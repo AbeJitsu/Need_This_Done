@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## Account-optional SMS tracking decision — 2026-12-02
+
+Documentation only: SMS receipt after durable persistence, scoped expiring tracking link, email fallback, optional separate authenticated account, revocation and security/integration tests. No provider selection, live message, token issuance, schema or application change; implementation and verification remain pending.
+
 ## Feature-branch CI trigger — 2026-12-02
 
 Existing Build Verification workflow updated to include pushes to the dated feature branch. No runtime pass or hosted migration claimed; verify actual run results.
