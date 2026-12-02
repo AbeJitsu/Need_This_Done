@@ -1,0 +1,97 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
+
+const initial = { categories: [] as string[], goals: "", minutes: 240, date: "", block: "Flexible", participation: "Flexible", zip: "", name: "", email: "", phone: "" };
+type Draft = typeof initial;
+const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents);
+
+export default function CalmerQuoteRequest() {
+  const [draft, setDraft] = useState<Draft>(initial);
+  const [review, setReview] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const estimate = calculateCalmerLaborCents(draft.minutes * 60);
+  const duration = Math.floor(draft.minutes / 60) + "h " + draft.minutes % 60 + "m";
+  function change<K extends keyof Draft>(key: K, value: Draft[K]) {
+    setDraft(previous => ({ ...previous, [key]: value }));
+    setReview(false);
+  }
+  function toggle(id: string) {
+    change("categories", draft.categories.includes(id) ? draft.categories.filter(item => item !== id) : [...draft.categories, id]);
+  }
+  function showReview() {
+    if (!form.current?.reportValidity() || !draft.goals.trim() || estimate === null) return;
+    setReview(true);
+    reviewHeading.current?.focus();
+  }
+
+  return (
+    <div className="calmer-request-panel">
+      <p className="calmer-preview-notice"><strong>Booking is not open yet.</strong> Try this quote-request preview using fictional information only. Nothing is sent, saved or charged.</p>
+      <form ref={form} onSubmit={event => event.preventDefault()} className="calmer-request-form" aria-label="Preview visit request">
+        <fieldset>
+          <legend>1. What would you like to accomplish?</legend>
+          <p>Choose any categories, or leave them unselected.</p>
+          <div className="calmer-choice-grid">
+            {CALMER_OUTCOMES.map(outcome => (
+              <label key={outcome.id} className="calmer-duration-option">
+                <input type="checkbox" checked={draft.categories.includes(outcome.id)} onChange={() => toggle(outcome.id)} />
+                <span>{outcome.name}</span>
+              </label>
+            ))}
+          </div>
+          <label htmlFor="quote-goals">Your goals or tasks</label>
+          <textarea id="quote-goals" rows={4} required minLength={3} maxLength={1000} value={draft.goals} onChange={event => change("goals", event.target.value)} placeholder="Example: organize a closet and set up my printer." />
+          <label htmlFor="quote-participation">How would you like to work?</label>
+          <select id="quote-participation" value={draft.participation} onChange={event => change("participation", event.target.value)}><option>Flexible</option><option>Work together</option><option>Delegate agreed tasks</option></select>
+        </fieldset>
+        <fieldset>
+          <legend>2. Choose estimated time</legend>
+          <p>{CALMER_RATE_MESSAGE}</p>
+          <div className="calmer-quick-times">
+            {[60, 120, 240, 480].map(minutes => <button className="calmer-duration-option" key={minutes} type="button" aria-pressed={draft.minutes === minutes} onClick={() => change("minutes", minutes)}>{minutes / 60} {minutes === 60 ? "hour" : "hours"}</button>)}
+          </div>
+          <label htmlFor="quote-duration">Fine-tune your estimate: {duration}</label>
+          <input id="quote-duration" type="range" min={60} max={CALMER_RATES.maxHours * 60} step={1} value={draft.minutes} aria-valuetext={duration} onChange={event => change("minutes", Number(event.target.value))} />
+          <div className="calmer-estimate-total" aria-live="polite"><span>Estimated labor</span><strong>{estimate === null ? "Unavailable" : money(estimate)}</strong></div>
+          <p>Materials and other agreed expenses are separate. This is an estimate, not a guaranteed completion time or final bill.</p>
+        </fieldset>
+        <fieldset>
+          <legend>3. Preferred visit</legend>
+          <div className="calmer-choice-grid">
+            <div><label htmlFor="quote-date">Preferred date (optional)</label><input id="quote-date" type="date" value={draft.date} onChange={event => change("date", event.target.value)} /></div>
+            <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
+            <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
+          </div>
+          <p>We plan to serve Citrus County. Dates and time blocks are preferences only, not verified availability.</p>
+        </fieldset>
+        <fieldset>
+          <legend>4. Example contact details</legend>
+          <p>Use fictional contact details for this preview. Do not enter passwords, payment information or sensitive personal information.</p>
+          <div className="calmer-choice-grid">
+            <div><label htmlFor="quote-name">Name</label><input id="quote-name" required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} placeholder="Example Customer" /></div>
+            <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder="example@example.com" /></div>
+            <div><label htmlFor="quote-phone">Phone (optional)</label><input id="quote-phone" type="tel" maxLength={30} value={draft.phone} onChange={event => change("phone", event.target.value)} placeholder="555-0100" /></div>
+          </div>
+        </fieldset>
+        <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
+        <div className="pf-actions"><button type="button" className="pf-button pf-button--green" onClick={showReview}>Review quote request</button><button type="button" className="pf-text-link" onClick={() => { setDraft(initial); setReview(false); }}>Clear draft</button></div>
+      </form>
+      <section className="calmer-request-review" aria-labelledby="quote-review-heading" hidden={!review}>
+        <h3 id="quote-review-heading" ref={reviewHeading} tabIndex={-1}>5. Review your draft</h3>
+        <dl>
+          <dt>Categories</dt><dd>{CALMER_OUTCOMES.filter(outcome => draft.categories.includes(outcome.id)).map(outcome => outcome.name).join(", ") || "No category selected"}</dd>
+          <dt>Goals</dt><dd className="whitespace-pre-wrap break-words">{draft.goals}</dd>
+          <dt>Participation</dt><dd>{draft.participation}</dd>
+          <dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd>
+          <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
+          <dt>Example contact</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
+        </dl>
+        <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>
+        <button type="button" className="pf-button pf-button--green" onClick={() => { setReview(false); form.current?.querySelector("textarea")?.focus(); }}>Edit request</button>
+      </section>
+    </div>
+  );
+}

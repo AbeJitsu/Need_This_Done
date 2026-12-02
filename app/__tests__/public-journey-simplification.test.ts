@@ -19,16 +19,17 @@ const source = (path: string) => readFileSync(resolve(appRoot, path), 'utf8').re
 describe('CALMER preview and retained legacy contracts', () => {
   it('introduces home and digital services without claiming live bookings', () => {
     const home = source('components/home/HomePageClient.tsx');
-    expect(home).toContain('Need something done?');
-    expect(home).toContain('CALMER_SERVICE_GROUPS');
-    expect(home).toContain('Booking is not open yet.');
+    expect(home).toContain('Make everyday life easier.');
+    expect(home).toContain('CALMER_OUTCOMES');
+    expect(home).toContain('<CalmerQuoteRequest />');
+    expect(source('components/public/CalmerQuoteRequest.tsx')).toContain('Booking is not open yet.');
     expect(home).toContain('href="/philosophy"');
     expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('Websites'))).toBe(true);
     expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('hardware'))).toBe(true);
   });
 
   it('uses the CALMER preview navigation and preserves the legacy journey contract', () => {
-    expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/services', '/pricing', '/about', '/philosophy']);
+    expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/services', '/pricing', '/how-it-works', '/about', '/faq']);
     expect(CALMER_VISIT_ACTION.href).toBe('/#request-visit');
     expect(source('components/public/PublicHeader.tsx')).toContain('CALMER_NAVIGATION');
     expect(source('components/public/PublicFooter.tsx')).toContain('CALMER_NAVIGATION');
@@ -70,14 +71,18 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(normalizePublicOfferId('managed-automation')).toBe('ai-operator');
   });
 
-  it('keeps contact concise and compatible with the projects API', () => {
+  it('keeps appointment and contact previews separate from legacy submissions', () => {
     const contact = source('app/contact/page.tsx');
-    expect(contact).toContain('What would you like to discuss?');
-    expect(contact).toContain('body.append("message", data.message)');
-    expect(contact).toContain('Is there a useful starting point?');
-    expect(contact).not.toContain('intakeContext');
-    for (const field of ['name', 'email', 'company']) expect(contact).toMatch(new RegExp(`body\\.append\\(["']${field}["']`));
-    expect(source('app/api/projects/route.ts')).toContain("formData.get('message')");
+    const quote = source('components/public/CalmerQuoteRequest.tsx');
+    expect(contact).toContain('General question messaging is not open');
+    expect(contact).not.toContain('/api/projects');
+    expect(quote).toContain('Nothing is sent, saved or charged.');
+    expect(quote).toContain('Review quote request');
+    expect(quote).toContain('calculateCalmerLaborCents(draft.minutes * 60)');
+    expect(quote).not.toMatch(/fetch\s*\(|localStorage|sessionStorage/);
+    expect(source('app/booking/page.tsx')).toContain('<CalmerQuoteRequest />');
+    expect(source('components/home/HomePageClient.tsx')).toContain('<CalmerQuoteRequest />');
+    expect(source('components/public/PublicChrome.tsx')).toContain('CALMER_QUESTION_ACTION');
   });
 
   it('distinguishes working examples from one inspectable independent project', () => {
@@ -94,16 +99,15 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(work.match(/<article\b/g)).toHaveLength(1);
     expect(work).toContain('The separate agent-execution experiment is paused');
     expect(work).toContain('EXAMPLE_SOURCE');
-    expect(home).toContain('CALMER_SERVICE_GROUPS');
+    expect(home).toContain('CALMER_OUTCOMES');
     expect(home).not.toContain('TaskBoard compact');
   });
 
   it('gives About and How It Works distinct portfolio jobs', () => {
     const howItWorks = source('app/how-it-works/page.tsx');
     const about = source('app/about/page.tsx');
-    expect(howItWorks).toContain('Find the cause.');
-    expect(howItWorks).toContain('Reproduce the problem');
-    expect(howItWorks).toContain('portfolio-import.test.ts');
+    expect(howItWorks).toContain('CALMER_STEPS');
+    expect(howItWorks).toContain('A request is not a confirmed appointment.');
     expect(about).toContain('Meet Abe Reyes.');
     expect(about).toContain('technology support');
     expect(about).toContain('href="/philosophy"');

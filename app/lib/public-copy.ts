@@ -5,9 +5,9 @@
  * summaries cannot quietly drift apart.
  */
 export const PUBLIC_CORE_PROMISE =
-  'Practical home services, computer help and website development in Citrus County, Florida. One appointment, multiple eligible tasks, one transparent rate.';
+  'Make everyday life easier with practical home, technology and personal project assistance in Citrus County, Florida. One transparent rate.';
 
-export const PUBLIC_BRAND_PROMISE = 'CALMER Home Services. Less stress. More done.';
+export const PUBLIC_BRAND_PROMISE = 'CALMER Home Services. Your priorities. Our time. A better everyday life.';
 export const PUBLIC_BRAND_TITLE = 'NeedThisDone.com | CALMER Home Services';
 
 export const PUBLIC_SITE_DESCRIPTION = `${PUBLIC_CORE_PROMISE} ${PUBLIC_BRAND_PROMISE}`;

@@ -1,0 +1,10 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
+import { CALMER_RATE_MESSAGE } from "@/lib/calmer-public";
+
+export const metadata: Metadata = { title: "Request a Visit", description: "Plan a CALMER visit and review an estimated quote.", alternates: { canonical: "/booking" } };
+
+export default function BookingPage() {
+  return <main id="main-content" className="pf-page"><section className="pf-page-intro pf-wrap"><p className="pf-eyebrow">Plan your visit</p><h1>Your priorities.<br /><em>Your appointment.</em></h1><p className="pf-lead">{CALMER_RATE_MESSAGE} Try the quote-request preview. Every actual visit will require confirmation.</p><div className="pf-actions"><Link href="/services" className="pf-text-link">Explore services</Link><Link href="/pricing" className="pf-text-link">Pricing details</Link></div></section><section className="pf-feature-section pf-wrap"><CalmerQuoteRequest /></section></main>;
+}

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CALMER_BRAND, CALMER_NAVIGATION, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
+import { CALMER_BRAND, CALMER_NAVIGATION, CALMER_QUESTION_ACTION, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 import { isPublicRouteCurrent } from "@/lib/public-journey";
 
 export default function PublicFooter() {
@@ -19,7 +19,7 @@ export default function PublicFooter() {
             {CALMER_NAVIGATION.map((link) => (
               <Link key={link.href} href={link.href} aria-current={isPublicRouteCurrent(pathname, link.href) ? "page" : undefined}>{link.label}</Link>
             ))}
-            <Link href={CALMER_VISIT_ACTION.href}>{CALMER_VISIT_ACTION.label}</Link>
+            <Link href="/philosophy">Our Philosophy</Link><Link href="/booking">Booking</Link><Link href={CALMER_VISIT_ACTION.href}>{CALMER_VISIT_ACTION.label}</Link><Link href={CALMER_QUESTION_ACTION.href}>{CALMER_QUESTION_ACTION.label}</Link>
           </nav>
         </div>
         <div className="pf-footer-bottom">

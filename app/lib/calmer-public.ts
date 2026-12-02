@@ -2,7 +2,7 @@
 export const CALMER_BRAND = {
   name: "NeedThisDone.com",
   serviceName: "CALMER Home Services",
-  tagline: "Less stress. More done.",
+  tagline: "Your priorities. Our time. A better everyday life.",
   area: "Citrus County, Florida",
   invitation: "Need something done that isn't listed? Just ask.",
 } as const;
@@ -10,12 +10,37 @@ export const CALMER_BRAND = {
 export const CALMER_NAVIGATION = [
   { href: "/services", label: "Services" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/how-it-works", label: "How It Works" },
   { href: "/about", label: "About" },
-  { href: "/philosophy", label: "Our Philosophy" },
+  { href: "/faq", label: "FAQ" },
 ] as const;
 
-// Until intake is implemented, this leads only to the honest preview notice.
+// Until secure intake is implemented, these lead to local-only preview interfaces.
 export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Request a Visit" } as const;
+export const CALMER_QUESTION_ACTION = { href: "/contact", label: "Ask a Question" } as const;
+export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
+export const CALMER_OUTCOMES = [
+  { id: "everyday", name: "Make life easier", detail: "A little help with ordinary tasks and everyday projects.", examples: ["Organize a kitchen", "Sort household items", "Discuss other everyday tasks"] },
+  { id: "home", name: "Make homes more functional", detail: "Make your space work better for you.", examples: ["Assemble furniture", "Organize storage", "Plan practical nonregulated improvements"] },
+  { id: "technology", name: "Make technology more useful", detail: "Get practical help with your devices, software and websites.", examples: ["Set up a computer or printer", "Troubleshoot Wi-Fi", "Discuss website improvements"] },
+  { id: "enjoy", name: "Make life more enjoyable", detail: "Make progress on a hobby or personal project, together or independently.", examples: ["Organize hobby supplies", "Plan a personal project", "Discuss an activity you have in mind"] },
+] as const;
+
+export const CALMER_STEPS = [
+  { title: "Tell us what matters", detail: "Describe your goals or tasks. Choose categories if useful, or simply tell us what you need." },
+  { title: "Choose your time", detail: "Estimate one to eight hours and request a preferred date and time." },
+  { title: "Agree on the details", detail: "We review scope, eligibility, availability, expenses and price before confirming." },
+  { title: "Let's get it done", detail: "Work together or delegate agreed tasks. Review the results and actual time before checkout." },
+] as const;
+
+export const CALMER_FAQ = [
+  { question: "Can I combine different tasks?", answer: "Yes. Bring a list of eligible tasks and we will agree on priorities and what fits the visit." },
+  { question: "What does a visit cost?", answer: "$100 includes the first 60 minutes. Every additional completed minute is $1. Agreed expenses are separate." },
+  { question: "Can I request a full day?", answer: "Yes, you can estimate up to eight hours. An eight-hour visit is $520 for labor, subject to scope and availability." },
+  { question: "Can we work together?", answer: "Yes. We can discuss working alongside you or completing an agreed task independently." },
+  { question: "What if my request is not listed?", answer: "Just ask. We review requests individually and exclude work requiring specialized licensing, permits or provider registration." },
+  { question: "Is my request a confirmed booking?", answer: "No. We must agree on scope, schedule and price first. In this preview, no requests are sent or saved." },
+] as const;
 
 export const CALMER_RATES = { firstHour: 100, includedMinutes: 60, additionalMinute: 1, maxHours: 8 } as const;
 
@@ -35,13 +60,14 @@ export function estimateCalmerVisit(hours: number): number | null {
 
 export const CALMER_RATE_MESSAGE = `$${CALMER_RATES.firstHour} for the first hour. $${CALMER_RATES.additionalMinute} for every additional completed minute.`;
 
+// Retain technical service group names for detailed discovery. Examples are candidates only.
 export const CALMER_SERVICE_GROUPS = [
-  {"name":"Home maintenance & assembly","detail":"Furniture assembly, painting, minor repairs and everyday household projects.","examples":["Assemble flat-pack furniture","Install freestanding storage and eligible shelving","Touch up paint, caulk and weatherstripping","Handle small, nonstructural household repairs"]},
-  {"name":"Computer & hardware help","detail":"Computers, printers, device setup, compatible upgrades and troubleshooting.","examples":["Set up a computer, printer or monitor","Diagnose common hardware issues","Install compatible memory or storage","Connect and configure peripherals"]},
-  {"name":"Software & home technology","detail":"Wi-Fi, phones, TVs, apps, backups and help learning your devices.","examples":["Troubleshoot home Wi-Fi and connected devices","Set up phones, tablets, TVs and streaming devices","Install apps and help with software updates","Assist with backups and file organization"]},
-  {"name":"Websites & software development","detail":"Website creation, maintenance, bug fixes and scoped software projects.","examples":["Build or update a website","Troubleshoot website errors","Improve usability and accessibility","Discuss custom software and small automation projects"]},
-  {"name":"Cleaning & organization","detail":"Household cleaning, decluttering, closets, garages and storage.","examples":["General household cleaning","Organize closets, cabinets and storage","Sort and declutter with your permission","Help prepare rooms or garages for use"]},
-  {"name":"Outdoor & routine pool care","detail":"Outdoor assistance, basic cleaning and routine pool care, subject to readiness.","examples":["Clean patios and outdoor areas","Help with basic yard upkeep","Skim and brush residential pools when service is ready","Discuss other routine, nonregulated outdoor tasks"]},
+  { name: "Home maintenance & assembly", detail: "Discuss eligible minor household projects.", examples: ["Assemble furniture", "Organize freestanding storage", "Discuss nonregulated improvements"] },
+  { name: "Computer & hardware help", detail: "Computers, printers and device support.", examples: ["Computer setup", "Printer troubleshooting", "Compatible upgrades"] },
+  { name: "Software & home technology", detail: "Help with everyday technology.", examples: ["Home Wi-Fi", "Apps and updates", "File organization and backups"] },
+  { name: "Websites & software development", detail: "Discuss your website or software project.", examples: ["Website updates", "Troubleshooting", "Usability improvements"] },
+  { name: "Everyday assistance & organization", detail: "Make everyday spaces easier to use.", examples: ["Sort household items", "Organize closets", "Discuss ordinary household tasks"] },
+  { name: "Personal projects", detail: "Make progress on something meaningful.", examples: ["Organize hobby supplies", "Plan a project", "Discuss a shared activity"] },
 ] as const;
 
 export const CALMER_PRINCIPLES = [

@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER outcome homepage and quote preview — 2026-12-02
+
+Source changes: outcome-led homepage, shared local-only request preview and dedicated booking route, outcome catalog, supporting How It Works, FAQ and non-submitting contact page, shared public CTAs, scoped styles and focused assertions. No new live intake, notifications, payment or schema. Local clone blocked by GitHub DNS; no full tests, build or browser evidence. Check exact Vercel commit and preview separately before acceptance. Remaining legacy routes, policy pages, service readiness, secure intake and real messaging require work.
+
 ## CALMER pricing application draft — 2026-12-02
 
 Source changes: shared integer-cent completed-minute calculation, 1–8 hour estimates, interactive minute-based pricing, homepage/philosophy copy, metadata and focused assertions. No local full test/build/browser evidence due to GitHub DNS/clone blocker. Deployment status separate. No payment, intake, schema, hosted mutation or production promotion.

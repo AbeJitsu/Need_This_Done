@@ -1,46 +1,8 @@
-import type { FAQPageContent } from '@/lib/page-content-types';
-import { defaultFAQContent } from '@/lib/default-page-content';
-import FAQPageClient from '@/components/faq/FAQPageClient';
-import { FAQPageJsonLd } from '@/components/seo/JsonLd';
-import { PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
+import type { Metadata } from "next";
+import Link from "next/link";
+import { CALMER_FAQ, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
-// ============================================================================
-// FAQ Page - Common Questions
-// ============================================================================
-// Answers common questions clients might have about the service.
-// Content is fetched from the database (if customized) or uses defaults.
-//
-// INLINE EDITING: This page supports inline editing for admins.
-// Click the floating pencil button to open the edit sidebar,
-// then click on any section to edit its content directly.
-
-export const metadata = {
-  title: 'FAQ - NeedThisDone',
-  description: PUBLIC_CORE_PROMISE,
-  alternates: { canonical: '/faq' },
-  openGraph: {
-    title: 'FAQ - NeedThisDone',
-    description: PUBLIC_CORE_PROMISE,
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image' as const,
-    title: 'FAQ - NeedThisDone',
-    description: PUBLIC_CORE_PROMISE,
-  },
-};
-
-// ============================================================================
-// Page Component
-// ============================================================================
-
+export const metadata: Metadata = { title: "Frequently Asked Questions", description: "Answers about flexible visits, prices and service boundaries.", alternates: { canonical: "/faq" } };
 export default function FAQPage() {
-  const content = defaultFAQContent as FAQPageContent;
-
-  return (
-    <>
-      <FAQPageJsonLd />
-      <FAQPageClient content={content} />
-    </>
-  );
+  return <main id="main-content" className="pf-page"><section className="pf-page-intro pf-wrap"><p className="pf-eyebrow">Common questions</p><h1>Good to know.<br /><em>Easy to ask.</em></h1><p className="pf-lead">Understand how flexible visits work before requesting one.</p></section><section className="pf-feature-section pf-wrap"><div className="calmer-faq">{CALMER_FAQ.map(item => <details key={item.question}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div></section><section className="pf-bottom-cta pf-wrap"><h2>Have another question?</h2><div className="pf-actions"><Link href="/contact" className="pf-button pf-button--green">Ask a Question</Link><Link href={CALMER_VISIT_ACTION.href} className="pf-text-link">{CALMER_VISIT_ACTION.label}</Link><Link href="/services" className="pf-text-link">Explore services</Link></div></section></main>;
 }

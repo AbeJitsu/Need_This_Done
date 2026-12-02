@@ -2,7 +2,7 @@
 
 Updated: 2026-12-02  
 Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: Outcome-led website strategy documented; application drafts need realignment. Coding paused pending owner direction.
+Status: Outcome-led public homepage and shared quote-request preview implemented; verification and secure intake pending.
 
 ## 1. Direction and scope
 
@@ -39,7 +39,7 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 
 - [ ] Verify the expanded service pillars against skills, equipment, insurance and local/state requirements; confirm service area and operating policies. Include everyday household chores, laundry, dishes, in-home meal prep, errands, shared activities, maintenance, cleaning, organization, outdoor care, computer hardware/software and website development. Exclude services requiring specialized licenses, certifications, permits or provider registration, including regulated AHCA homemaker/companion care and paid hardwired ceiling fan, fixture and switch work. Verify food, recreation, transportation and insurance boundaries before publication.
 - [ ] Approve NeedThisDone.com as prominent website identity with CALMER Home Services underneath, plus final typography, accessible palette and reusable components.
-- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. First draft implemented on this branch; build/browser review pending. Navigation now links to the dedicated Services and Pricing drafts; Request a Visit still points to the non-submitting homepage notice.
+- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. First draft implemented on this branch; build/browser review pending. Navigation now links to the dedicated Services and Pricing drafts; Request a Visit now points to the interactive non-submitting homepage quote preview; dedicated booking route reuses it.
 - [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
 - [ ] Review and update affected legacy portfolio tests, public metadata and links; preserve private auth and worker boundaries.
 - Acceptance: focused tests, public-copy audit, mobile/keyboard review and owner review. No production promotion.
@@ -47,7 +47,7 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 ### M2 — Complete public website and request UI [in progress; unverified]
 
 - [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; earlier Services and Pricing drafts exist but must be aligned with the expanded vision. Update shared catalog, homepage, About and Philosophy, metadata and navigation as needed. Explain ordinary household help, personal/lifestyle requests and hardware/software/web services with concrete examples and clear eligibility limits. Repurpose Work to show verified technical demonstrations and real completed projects, distinguishing independent examples from customer work. Retain an honest empty state for categories without evidence.
-- [ ] Build a shared appointment-request UI embedded on the homepage and available at /booking, following the checkout specification below. Retain entered selections through review and edits, support optional categories and free text, and clearly distinguish request from confirmation. Preview uses fictional inputs only; no network submission until secure intake is ready.
+- [ ] Build a shared appointment-request UI embedded on the homepage and available at /booking, following the checkout specification below. Initial local-only draft implemented; scope, duration, preference, fictional contact and editable review present; no transmission. Retain entered selections through review and edits, support optional categories and free text, and clearly distinguish request from confirmation. Preview uses fictional inputs only; no network submission until secure intake is ready.
 - [ ] Centralize deterministic pricing calculations; first draft implemented in shared application data, homepage and interactive pricing page with focused source/unit assertions; runtime verification pending.  test $100/$160/$220/$280/$340/$400/$460/$520 for whole-hour estimates and actual per-minute billing. The $100 minimum includes 60 minutes; subsequent completed minutes cost $1 each ($60/hour equivalent). Do not round additional time up to an hour or half hour. Test maximum eight daily service hours, single full-day versus two shorter bookings, validation and error states. Bill only completed minutes, discarding remaining seconds; test partial-minute boundary cases.
 - [ ] Update privacy and terms to match actual policies and data handling; review redirects, metadata, sitemap, robots, canonical domain, structured data and legacy route/API access.
 - Acceptance: a coherent end-to-end customer journey in a non-live preview, no false confirmations, no charges and no live data writes until M3 is approved and implemented.

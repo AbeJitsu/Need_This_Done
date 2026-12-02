@@ -1591,3 +1591,31 @@
 .public-shell .calmer-duration-option strong { margin-left: auto; }
 .public-shell .calmer-estimate-total { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; padding-block: 1rem; border-top: 1px solid #c8d3c9; }
 .public-shell .calmer-estimate-total strong { font-size: 2rem; color: var(--pf-green); }
+
+/* Outcome-led CALMER pages and local-only quote preview. */
+.public-shell .calmer-outcome-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.public-shell .calmer-principles-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; }
+.public-shell .calmer-steps { padding: 0; list-style: none; }
+.public-shell .calmer-faq { display: grid; gap: .75rem; }
+.public-shell .calmer-faq details { padding: 1rem 1.25rem; border: 1px solid #c8d3c9; background: #fffefb; border-radius: .75rem; }
+.public-shell .calmer-faq summary { cursor: pointer; font-weight: 700; }
+.public-shell .calmer-faq details p { margin-top: .75rem; }
+.public-shell .calmer-request-panel { max-width: 54rem; margin-inline: auto; border: 1px solid #c8d3c9; background: #fffefb; padding: clamp(1rem,4vw,2rem); border-radius: 1.25rem; }
+.public-shell .calmer-preview-notice { border-left: 3px solid #47715b; padding: .75rem 1rem; background: #edf2e9; }
+.public-shell .calmer-request-form { display: grid; gap: 1.5rem; margin-top: 1.5rem; }
+.public-shell .calmer-request-form fieldset { display: grid; gap: .65rem; border: 0; min-width: 0; padding: 0; }
+.public-shell .calmer-request-form legend { font-size: 1.15rem; font-weight: 700; margin-bottom: .5rem; }
+.public-shell .calmer-request-form label { font-weight: 600; display: block; }
+.public-shell .calmer-request-form label.calmer-duration-option { display: flex; }
+.public-shell .calmer-request-form :is(input:not([type=checkbox]):not([type=range]),textarea,select) { display: block; box-sizing: border-box; width: 100%; min-height: 44px; padding: .7rem; border: 1px solid #8b9f91; border-radius: .5rem; color: #18372e; background: white; }
+.public-shell .calmer-request-form input[type=range] { width: 100%; accent-color: #126b4e; }
+.public-shell .calmer-choice-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.public-shell .calmer-quick-times { display: flex; flex-wrap: wrap; gap: .5rem; }
+.public-shell .calmer-quick-times button[aria-pressed=true] { background: #dce8dd; border-color: #126b4e; }
+.public-shell .calmer-request-review { margin-top: 1.5rem; border-top: 1px solid #c8d3c9; padding-top: 1rem; }
+.public-shell .calmer-request-review dl { display: grid; gap: .3rem; }
+.public-shell .calmer-request-review dt { font-weight: 700; margin-top: .5rem; }
+.public-shell .calmer-request-review dd { margin: 0; overflow-wrap: anywhere; }
+.public-shell .calmer-shared-cta { padding-block: 2rem; border-top: 1px solid #c8d3c9; }
+.public-shell .calmer-shared-cta p { font-weight: 700; color: #18372e; }
+@media(max-width: 640px) { .public-shell .calmer-outcome-grid, .public-shell .calmer-choice-grid { grid-template-columns: minmax(0,1fr); } .public-shell .calmer-principles-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
