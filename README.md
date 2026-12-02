@@ -19,6 +19,12 @@ This repository is being repurposed from an independent developer portfolio and 
 
 These examples are candidates subject to legal scope, safety, skill, insurance and availability. Proposed supporting message: Your priorities. Our time. A better everyday life.
 
+## Website positioning
+
+Lead with the quality of everyday life, not a trade or a list of chores. Organize public service discovery around the four customer outcomes above; retain detailed service pillars as examples beneath those outcomes. Customers can delegate an agreed task or work alongside the specialist. The service is dedicated time and flexible assistance, not unlimited availability, a care agency or a promise to perform every requested activity.
+
+Proposed homepage hierarchy: NeedThisDone.com / CALMER Home Services; outcome-led headline about making everyday life easier; four customer outcomes; illustrative mixed-task visits; transparent hourly estimates; the person and CALMER philosophy; service area and scope boundaries; Request a Visit and a free-text invitation. Use the existing cream/green design as a starting point, with warm, practical imagery of functional spaces, everyday tasks and technology. Illustrative imagery must not be presented as completed customer work. Only publish service examples cleared for legal scope, safety, capability and insurance. The proposed supporting line and final visuals remain subject to owner review.
+
 ## Product and operating model
 
 - Working brand hierarchy: NeedThisDone.com is the prominent website identity and existing domain; CALMER Home Services (C-A-L-M-E-R, reflecting the framework) is the service identity immediately underneath. Proposed supporting line: "Less stress. More done." Use "Need something done that isn't listed? Just ask." as an invitation. Final wordmark, tagline and visual design remain subject to owner review.

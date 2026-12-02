@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER outcome-led website strategy — 2026-12-02
+
+Documentation only: consistent positioning, four outcomes, page-level requirements, shared presentation contract and implementation sequence. No new code, visual assets, runtime verification or production changes. Candidate service examples remain subject to scope and insurance checks.
+
 ## CALMER mission and legal scope — 2026-12-02
 
 Documentation only: four customer outcomes and strict exclusion of specialized license/permit/registration-required services. Specific candidate activities are not cleared for publication. No application or deployment validation claimed.

@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Defined outcome-led website strategy in README and ROADMAP: four customer outcomes, homepage sequence, brand hierarchy, proposed supporting line, consistent shared data, 1–8 hour estimates, open-ended requests, page acceptance criteria and implementation order. No application changes; existing drafts still require realignment. Specific service eligibility, design approval and runtime tests pending. Production unchanged. Rollback: reviewed forward revert.
+
 - 2026-12-02: Refined mission around easier life, more functional homes, useful technology and fulfilling activities. Owner established strict exclusion of regulated services; homeowner DIY status is not authorization for paid work. Updated README, roadmap and AGENTS. Application drafts remain unchanged; specific service eligibility and insurance review pending. No code, hosted or production changes. Rollback: reviewed forward revert.
 
 - 2026-12-02: Owner endorsed the broader vision of dependable time and assistance, including ordinary laundry, dishes, in-home meal prep, errands, personal projects and lifestyle activities. README and ROADMAP now specify 1–8 hour visits and the expanded service pillars. Reviewed Florida AHCA and 2026 statute 400.509; added a launch gate for covered homemaker/companion registration, advertising restrictions, and applicable food, activity and insurance requirements. Existing application drafts still reflect the earlier 1–4 hour model; no application code changes in this documentation commit. Pause further coding until owner directs implementation of the updated vision. Rollback: reviewed forward revert on the dated branch.
