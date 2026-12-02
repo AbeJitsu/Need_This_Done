@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER milestone reconciliation — 2026-12-02
+
+GitHub commit status for 802a1a5e865cc93ea95c4a0f68d8e96790a5650b returned Vercel success (Deployment has completed), updated 2026-12-02T21:51:02Z, dashboard https://vercel.com/vision2virtual/app/7jewieHXhGtGWFk7VnPChmxC9zPA. Production ref remained f21e02987dba116a357534cf766d3e10d67e8543. This is deployment-status evidence only; no rendered preview, local full test suite, RLS or end-to-end verification claimed. M1/M2 source progress recorded without marking acceptance complete; M3 next and not yet implemented. Documentation-only revision; no code, live data, notifications or payments.
+
 ## CALMER quote preview source corrections — 2026-12-02
 
 Corrected cent-to-dollar formatting and post-render review focus; added a source assertion. No runtime or browser verification yet.

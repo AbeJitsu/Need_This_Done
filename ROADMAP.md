@@ -2,7 +2,7 @@
 
 Updated: 2026-12-02  
 Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: Outcome-led public homepage and shared quote-request preview implemented; verification and secure intake pending.
+Status: Outcome-led homepage and quote-request preview implemented; Vercel deployment for application commit 802a1a5 reported success. M3 secure appointment intake is the next implementation milestone; M1/M2 acceptance and remaining public work stay open.
 
 ## 1. Direction and scope
 
@@ -35,29 +35,32 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 - [x] Consolidate the implementation roadmap and align repository guidance.
 - Acceptance: documentation reviewed for consistency, no production changes. This does not establish that any website changes have been built or tested.
 
-### M1 — Business readiness and public foundation [in progress; unverified]
+### M1 — Business readiness and public foundation [foundation implemented; acceptance open]
 
 - [ ] Verify the expanded service pillars against skills, equipment, insurance and local/state requirements; confirm service area and operating policies. Include everyday household chores, laundry, dishes, in-home meal prep, errands, shared activities, maintenance, cleaning, organization, outdoor care, computer hardware/software and website development. Exclude services requiring specialized licenses, certifications, permits or provider registration, including regulated AHCA homemaker/companion care and paid hardwired ceiling fan, fixture and switch work. Verify food, recreation, transportation and insurance boundaries before publication.
 - [ ] Approve NeedThisDone.com as prominent website identity with CALMER Home Services underneath, plus final typography, accessible palette and reusable components.
-- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. First draft implemented on this branch; build/browser review pending. Navigation now links to the dedicated Services and Pricing drafts; Request a Visit now points to the interactive non-submitting homepage quote preview; dedicated booking route reuses it.
-- [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
+- [x] Implement public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. Source implementation complete for this slice. Navigation links to supporting pages and Request a Visit points to the non-submitting homepage quote preview; /booking reuses it. Vercel reported deployment success for 802a1a5; rendered/browser, owner and full test acceptance remain open.
+- [x] Implement the open-ended invitation and practical CALMER examples in the public foundation. Service eligibility, accurate credentials and all-page claims still require launch review.
 - [ ] Review and update affected legacy portfolio tests, public metadata and links; preserve private auth and worker boundaries.
 - Acceptance: focused tests, public-copy audit, mobile/keyboard review and owner review. No production promotion.
 
-### M2 — Complete public website and request UI [in progress; unverified]
+### M2 — Complete public website and request UI [core preview implemented; remaining pages and acceptance open]
 
-- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; earlier Services and Pricing drafts exist but must be aligned with the expanded vision. Update shared catalog, homepage, About and Philosophy, metadata and navigation as needed. Explain ordinary household help, personal/lifestyle requests and hardware/software/web services with concrete examples and clear eligibility limits. Repurpose Work to show verified technical demonstrations and real completed projects, distinguishing independent examples from customer work. Retain an honest empty state for categories without evidence.
-- [ ] Build a shared appointment-request UI embedded on the homepage and available at /booking, following the checkout specification below. Initial local-only draft implemented; scope, duration, preference, fictional contact and editable review present; no transmission. Retain entered selections through review and edits, support optional categories and free text, and clearly distinguish request from confirmation. Preview uses fictional inputs only; no network submission until secure intake is ready.
-- [ ] Centralize deterministic pricing calculations; first draft implemented in shared application data, homepage and interactive pricing page with focused source/unit assertions; runtime verification pending.  test $100/$160/$220/$280/$340/$400/$460/$520 for whole-hour estimates and actual per-minute billing. The $100 minimum includes 60 minutes; subsequent completed minutes cost $1 each ($60/hour equivalent). Do not round additional time up to an hour or half hour. Test maximum eight daily service hours, single full-day versus two shorter bookings, validation and error states. Bill only completed minutes, discarding remaining seconds; test partial-minute boundary cases.
-- [ ] Update privacy and terms to match actual policies and data handling; review redirects, metadata, sitemap, robots, canonical domain, structured data and legacy route/API access.
+- [x] Implement outcome-led homepage and shared service data; rebuild Services, Pricing, How It Works and FAQ; replace legacy Contact UI with a clearly non-submitting preview page. Add shared Request a Visit / Ask a Question CTAs and links. Source implementation only; final consistency, accessibility, scope and content review pending.
+- [x] Implement the reusable quote-request preview on the homepage and /booking: optional categories, free-text goals, collaborative/delegated preference, minute-adjustable 1–8 hour estimate, preferred date/time, ZIP, fictional contact details and editable review. No submissions, saved requests, email or charges.
+- [x] Implement shared deterministic pricing calculation and estimate UI. $100 minimum includes 60 minutes; $1 per additional completed minute; discard leftover seconds. Whole-hour estimates $100/$160/$220/$280/$340/$400/$460/$520. Focused assertions exist; execution of the actual test suite remains pending.
+- [ ] Finish About/Philosophy consistency review, Work and genuine project evidence, accessible general-inquiry UI, Privacy and Terms. Confirm photography and final wording; do not invent completed projects or imply unverified services.
+- [ ] Review legacy redirects, metadata, sitemap, robots, canonical domain, structured data and exposed legacy APIs; resolve affected tests and complete mobile/keyboard/quote-flow review. Keep preview noindex and non-submitting until approved intake.
 - Acceptance: a coherent end-to-end customer journey in a non-live preview, no false confirmations, no charges and no live data writes until M3 is approved and implemented.
 
-### M3 — Secure appointment intake [planned]
+### M3 — Secure appointment intake [next; not started]
 
-- [ ] Design durable appointment/customer records, status history and notification delivery state with a unique public reference and submission idempotency; reuse existing authorization, validation and Supabase/RLS patterns. Confirm minimum necessary personal data and retention. Never route new home-service requests into legacy offer/agent/checkout workflows.
-- [ ] Implement manual approval, rejection, proposed changes, customer agreement, cancellation and rescheduling; prevent double-booking, enforce daily capacity and travel buffers at confirmation in a transaction. Persist requests before acknowledging receipt. Add transactional email acknowledgement and owner alert after persistence; confirmation/change/cancellation notifications only after corresponding authorized state changes. Keep notification failures separate from request state, with retry and delivery visibility; no live provider activation without approval.
-- [ ] Test valid and invalid requests, duplicate submissions, authorization, failure recovery and status transitions. No public route may invoke legacy agents, reports or checkout.
-- Acceptance: disposable local environment passes data and route tests; owner can review requests without exposing customer information. Hosted migration and external notifications remain separately approved.
+- [ ] M3.1 — Inspect existing Supabase schema, RLS, session/auth, server validation, rate-limit/idempotency and notification patterns. Design minimal appointment/customer records, requested and agreed scope/time, immutable pricing snapshot, unique non-sensitive reference, status-event history and notification state. Confirm data retention and owner-only read access. Prepare additive migration and local tests only; no hosted changes. Never reuse legacy offer/agent/checkout submission paths for household requests.
+- [ ] M3.2 — Implement a dedicated server-side request endpoint with schema validation, authoritative price recalculation, submission idempotency, service-area and abuse controls, and durable persistence before returning a reference. Connect the shared UI in an isolated test environment; preserve draft on failure and distinguish receipt from confirmation.
+- [ ] M3.3 — Implement minimum authenticated owner inbox, request detail and status history; manual review, rejection, changes, customer agreement, cancellation and rescheduling. Confirm atomically against overlap, eight-hour daily capacity, two-visit maximum and agreed travel/break buffers. Never accept regulated tasks.
+- [ ] M3.4 — Implement transactional email with test transport: customer acknowledgment and owner alert only after durable receipt; confirmation/change/cancellation messages only after valid state changes. Track delivery and retries separately; failed delivery must not erase a request. Inventory existing provider before selecting or activating anything.
+- [ ] M3.5 — Validate request persistence, duplicate clicks and concurrent confirmation, invalid inputs, RLS/owner authorization, failure/retry, state transitions and notification behavior in a disposable local/test environment. Review privacy, contact and service-area policies before enabling intake. No public route may invoke legacy agents, reports or checkout.
+- Acceptance: a fictional customer can submit once, receive a durable reference, and an authorized owner can review and update the request; tested server estimates and notification events agree with persisted records; unauthorized reads/writes fail. No public/live intake until M1/M2 launch blockers are resolved, verification passes, and hosted migration, email/provider activation and publication are separately approved.
 
 ### M4 — Owner operations [planned]
 
@@ -81,9 +84,17 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 - [ ] Evaluate improvements against real customer feedback, utilization and revenue; require separate approval for provider activation, external messaging and spending.
 - Acceptance: each improvement solves a demonstrated business problem and is tested; no speculative infrastructure expansion.
 
+### Current implementation snapshot — 2026-12-02
+
+- Application checkpoint: [802a1a5](https://github.com/AbeJitsu/Need_This_Done/commit/802a1a5e865cc93ea95c4a0f68d8e96790a5650b). GitHub Vercel status reported success at 2026-12-02 21:51:02 UTC (4:51 PM EST); [deployment dashboard](https://vercel.com/vision2virtual/app/7jewieHXhGtGWFk7VnPChmxC9zPA). This confirms deployment status, not rendered browser behavior, test suite completion or launch readiness.
+- Implemented source: shared brand/navigation/CTAs, homepage, Services, Pricing, About, Philosophy, How It Works, FAQ, dedicated Booking route and shared quote preview. Contact is a placeholder preview, not functional inquiry intake. Quote review is local-only and does not create a reference, database row, email or charge.
+- Remaining public work: Work, Privacy, Terms, real inquiry UI/intake, About/Philosophy final alignment, legacy routes/APIs, metadata, service eligibility and cross-page verification. No claim that M1 or M2 acceptance is complete.
+- Verification blocker carried from prior implementation: local clone/dependencies, installed Next.js docs and full tests were unavailable; browser checks and owner review of this exact preview are pending. Owner: site maintainer; resolve before M1/M2 acceptance and live intake. Production ref verified unchanged at f21e02987dba116a357534cf766d3e10d67e8543.
+- Next authorized implementation slice when coding resumes: M3.1, then M3.2/M3.3 in a non-live environment. Do not activate hosted writes or providers based on this documentation checkpoint.
+
 ## 3. Website inventory and disposition
 
-The original application contains 31 page-route definitions (including private and legacy routes); /philosophy and /booking are proposed additions.
+The original application contained 31 page-route definitions (including private and legacy routes); /philosophy and /booking have since been added in source.
 
 ### Route-by-route plan
 
@@ -127,11 +138,11 @@ Existing redirects in next.config.mjs need an explicit review; removing navigati
 
 ### Page-level implementation checklist
 
-These are planned requirements, not completed work. Follow README.md for business rules and brand hierarchy. Implement the shared foundation and customer pages before owner operations. Use existing components wherever practical.
+These are target requirements; milestone checkboxes and the implementation snapshot below distinguish completed source slices from verified acceptance. Follow README.md for business rules and brand hierarchy. Implement the shared foundation and customer pages before owner operations. Use existing components wherever practical.
 
 | Area or route | Content and implementation | Acceptance |
 |---|---|---|
-| Shared public foundation (M1) | Prominent NeedThisDone.com wordmark with CALMER Home Services beneath; proposed supporting line "Less stress. More done."; existing domain retained; accessible visual system, responsive navigation/footer, shared service and pricing data, metadata and internal links. Primary action: Request a Visit. | Owner reviews brand design; consistent identity and rates; mobile and keyboard navigation; no broken links to unreleased routes; no unverified claims. |
+| Shared public foundation (M1) | Prominent NeedThisDone.com wordmark with CALMER Home Services beneath; current preview supporting line "Your priorities. Our time. A better everyday life." (final approval pending); existing domain retained; accessible visual system, responsive navigation/footer, shared service and pricing data, metadata and internal links. Primary action: Request a Visit. | Owner reviews brand design; consistent identity and rates; mobile and keyboard navigation; no broken links to unreleased routes; no unverified claims. |
 | / (M1) | Outcome-led hero; four customer outcomes; examples of mixed-task visits; 1–8 hour estimates; owner and CALMER introduction; service area, legal scope, visit CTA and unlisted-task invitation. | Visitors understand the quality-of-life benefit, what dedicated time means, location, starting price and next step; all four outcomes and technical capabilities are represented. |
 | /about (M1) | Accurate owner background, approved photograph and relevant homeownership, technology, development and military experience if approved for publication; values and link to /philosophy. | No invented credentials, testimonials, staff or insurance claims. |
 | /philosophy (M1) | New page explaining Cooperate First, Assert Boundaries, Let It Go, Make It Clear, Exit Respectfully, Return & Repair; practical examples of listening, boundaries, accountability, pricing and addressing concerns. | All six principles explained; framework governs our conduct, not rules imposed on customers; repeated harm is not excused. |
@@ -148,7 +159,7 @@ These are planned requirements, not completed work. Follow README.md for busines
 | /admin/reports, /admin/settings, /admin/users (M4) | Owner-only revenue reporting, approved business settings and existing user management. | Accurate recorded totals; role and ownership checks; no unsupported financial claims. |
 | Legacy routes (M2/M5) | Apply individual dispositions in route inventory; review old redirects, blog content, reports, examples and private paused tools. Retain relevant technical evidence. | No stale portfolio navigation or misleading offer; no exposed private data or obsolete public execution paths; old code recoverable via Git. |
 
-Recommended implementation order: (1) align shared presentation data and existing homepage, About, Philosophy, Services and Pricing with four outcomes, 1–8 hour model and strict scope; (2) How It Works, FAQ, Work and Contact; (3) booking UI and legal pages; (4) legacy route, metadata, accessibility and cross-page consistency review; (5) secure intake and owner operations; (6) full validation and separate launch approval. Review each coherent slice before proceeding. Use the existing project status and release evidence to track actual changes.
+Recommended implementation order from current checkpoint: (1) M3.1 schema/security discovery and design, then M3.2 durable test intake and M3.3 owner inbox; (2) M3.4 notifications and M3.5 integration verification; (3) finish outstanding M1/M2 public-page, legal, scope, metadata and accessibility work before enabling live intake; (4) M4 arrival timer, checkout, authorized payment and receipts; (5) M5 full validation and separate launch approval. Keep all work on the dated branch and non-live until approved. Review each coherent slice and update factual ledgers.
 
 ## 4. Customer experience and operational boundaries
 
