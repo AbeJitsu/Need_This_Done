@@ -6,7 +6,7 @@ This repository is being repurposed from an independent developer portfolio and 
 
 **Mission:** Make everyday life easier by providing reliable, practical and respectful home services.
 
-**Vision:** Be the trusted person households call when they have a list of things that need doing. Sell useful time and capabilities, not a rigid menu of individual tasks. Keep the business simple, transparent and sustainable for one Home Services Specialist. The website exists to support this business.
+**Vision:** Be the trusted person households call when they have a list of things that need doing. Sell useful time and capabilities, not a rigid menu of individual tasks. Help with both physical household needs and digital problems, retaining the owner's existing software development capabilities. Keep the business simple, transparent and sustainable for one Home Services Specialist. The website exists to support this business.
 
 **Customer promise:** One appointment. Multiple eligible projects. One transparent rate.
 
@@ -14,10 +14,20 @@ This repository is being repurposed from an independent developer portfolio and 
 
 - Brand: CALMER Home Services. Tagline: Less stress. More done.
 - Role: Home Services Specialist, serving Citrus County, Florida. Exact service radius and launch date remain to be confirmed.
-- Offer: One appointment, multiple eligible household tasks. Maintenance, assembly, home technology, cleaning, organization, outdoor assistance and routine pool care, subject to skill readiness, insurance and applicable licensing. No regulated electrical, plumbing, structural or pool-equipment work without appropriate authorization. Verify local/state requirements before publishing the final catalog.
+- Offer: One appointment, multiple eligible household tasks. Maintenance, assembly, computer and technology help (hardware and software), website development and maintenance, cleaning, organization, outdoor assistance and routine pool care, subject to skill readiness, insurance and applicable licensing. No regulated electrical, plumbing, structural or pool-equipment work without appropriate authorization. Verify local/state requirements before publishing the final catalog.
 - Pricing: $100 including the first hour; $50 per additional hour ($25 per additional half hour). 1/2/3/4-hour estimates: $100/$150/$200/$250. Materials extra with prior customer agreement. Maximum two appointments and eight on-site hours per day. Proposed morning/afternoon blocks: 8–12 and 1–5; exact operating hours subject to confirmation. $500 is theoretical maximum daily gross revenue, not guaranteed income.
 - Domains: CalmerHomeServices.com intended primary, subject to registration/verification; preserve NeedThisDone.com. Domain purchase, DNS and redirects require separate approval.
 - Booking: Request first, manually confirm scope, availability, location and estimated price. No instant confirmation or charge in the initial release. Avoid claims of licenses, insurance, certifications, reviews or completed customer projects until substantiated.
+
+## Computer, technology and website services
+
+Technology is a core service category, not a discontinued offering. The owner's existing technical support and software development experience complements physical home services.
+
+- Hardware and devices: computer and peripheral setup, diagnostics, compatible upgrades, printers, phones, tablets, TVs, home Wi-Fi and plug-in smart devices, within demonstrated capabilities.
+- Software: application setup and troubleshooting, operating system updates, file organization, backup assistance, email and account setup, and everyday technology coaching.
+- Websites and development: building websites, maintaining existing websites, troubleshooting, accessibility and usability improvements, and scoped software development requests.
+- Assess each request before accepting work. Obtain authorization before accessing systems or data; protect customer privacy and credentials, agree on backups and potentially destructive changes, and avoid promises of data recovery or security outcomes.
+- The standard hourly visit model remains unchanged. Confirm separately how remote work, larger website/software projects, hosting costs and any ongoing maintenance will be scoped and priced before publishing those policies.
 
 ## Open-ended service requests
 

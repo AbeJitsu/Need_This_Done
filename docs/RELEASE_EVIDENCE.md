@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER technology service scope — 2026-12-02
+
+Updated README.md and ROADMAP.md to explicitly preserve hardware, software and website development services. Reviewed affected route dispositions and pricing boundaries. Documentation only; application implementation, tests and deployment remain pending.
+
 ## CALMER roadmap consolidation — 2026-12-02
 
 Consolidated the existing plan into README.md and ROADMAP.md, retained the old plan as a compatibility link, and aligned AGENTS.md. No new documents, application changes or runtime/deployment verification. Application validation remains pending before first code milestone.

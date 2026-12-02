@@ -28,7 +28,7 @@ The goal is a real, sustainable local home services business, not a software pro
 
 ### M1 — Business readiness and public foundation [next]
 
-- [ ] Verify service catalog against skills, equipment, insurance and local/state licensing requirements; confirm service area and operating policies.
+- [ ] Verify service catalog against skills, equipment, insurance and local/state licensing requirements; confirm service area and operating policies. Give computer hardware, software support and website development prominent placement as core capabilities, alongside physical home services.
 - [ ] Approve brand identity, typography, accessible color palette and reusable components.
 - [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page.
 - [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
@@ -37,7 +37,7 @@ The goal is a real, sustainable local home services business, not a software pro
 
 ### M2 — Complete public website and request UI [planned]
 
-- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; repurpose Work with an honest empty state until genuine project evidence exists.
+- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; explain hardware, software and website services with concrete examples. Repurpose Work to show verified technical demonstrations and real completed projects, distinguishing independent examples from customer work. Retain an honest empty state for categories without evidence.
 - [ ] Build /booking with free-text tasks, contact information, service-area check, preferred date/block and 1–4 hour estimate; make clear that requests require approval.
 - [ ] Centralize deterministic pricing calculations; test $100/$150/$200/$250 and additional half-hour increments, validation and error states.
 - [ ] Update privacy and terms to match actual policies and data handling; review redirects, metadata, sitemap, robots, canonical domain, structured data and legacy route/API access.
@@ -80,8 +80,8 @@ The original application contains 31 page-route definitions (including private a
 
 | Route | Proposed disposition |
 |---|---|
-| / | Rebuild: value proposition, categories, pricing, service area, booking CTA, philosophy introduction. |
-| /services | Rebuild: verified eligible services and exclusions; no unverified readiness claims. |
+| / | Rebuild: value proposition, physical and digital service categories, pricing, service area, booking CTA, philosophy introduction. |
+| /services | Rebuild: physical home services plus prominent Computer & Tech Help (hardware/software) and Website & Software Development categories; verified eligibility and exclusions. |
 | /pricing | Rebuild: duration calculator and clear materials/overage policy. |
 | /about | Rebuild: accurate owner background, experience, values and link to /philosophy. |
 | /philosophy | New: standalone CALMER framework and practical examples. |
@@ -89,18 +89,18 @@ The original application contains 31 page-route definitions (including private a
 | /booking | New: duration, preferred date/block, address or service-area check, task list and contact details; request only. |
 | /how-it-works | Rebuild: prioritize, request, confirm, complete, review and pay. |
 | /faq | Rebuild: scope, supplies, cancellations, pricing, pets and access. |
-| /work | Repurpose: real projects only; honest empty state until evidence exists. |
+| /work | Repurpose: verified technical examples and genuine completed projects, clearly distinguished; honest empty states where evidence is unavailable. |
 | /blog | Preserve for later; hide old developer content from new navigation. |
 | /blog/[slug] | Preserve/archive old articles; review individual redirects. |
 | /privacy | Update for actual collection, retention and providers before launch. |
 | /terms | Update with confirmed service terms, policies and customer approval. |
 | /login | Preserve secure owner access. |
-| /examples | Archive developer demonstrations. |
+| /examples | Review existing developer demonstrations; retain relevant, verified examples as optional proof of website/software capabilities, not as the primary customer journey. |
 | /resume | Archive resume; review existing redirect. |
 | /system | Archive paused assistant explanation. |
-| /website-fix | Retire old offer; review redirect. |
+| /website-fix | Repurpose or redirect to the website development and maintenance offering; retire outdated packaging, not the capability. |
 | /managed-automation | Retire old offer; review redirect. |
-| /ada-compliance | Retire old commercial offer; retain web accessibility standards. |
+| /ada-compliance | Review for website accessibility help; retire outdated packaging or redirect to relevant tech services. Do not promise legal compliance. |
 | /report/[id] | Review and secure/retire legacy report access; do not expose customer data. |
 | /build | Update legacy redirect to /booking once available. |
 | /build/success | Update legacy redirect; never imply a confirmed booking. |
@@ -124,7 +124,7 @@ A request is not a confirmed appointment. Unlisted tasks are welcome but never a
 
 ## 5. Decisions to resolve before launch
 
-Final service list and licensing checks; insurance; business registration; geographic boundary; materials reimbursement; cancellation/late arrival policy; appointment time increments and travel buffers; payment methods; privacy and retention; launch date; brand visuals; final CALMER language. Avoid publishing unfinished policies as facts.
+Final service list and licensing checks; scope/pricing of remote assistance and larger website/software projects; customer data and device-access procedures; insurance; business registration; geographic boundary; materials reimbursement; cancellation/late arrival policy; appointment time increments and travel buffers; payment methods; privacy and retention; launch date; brand visuals; final CALMER language. Avoid publishing unfinished policies as facts.
 
 The proposed time blocks, tagline, half-hour billing increments and visual identity remain subject to owner review; do not turn provisional decisions into published policies.
 
