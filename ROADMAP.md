@@ -2,13 +2,13 @@
 
 Updated: 2026-12-02  
 Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: Planning baseline established; application implementation and verification pending.
+Status: Expanded vision documented; application drafts need alignment with the revised model. Coding paused pending owner direction.
 
 ## 1. Direction and scope
 
 Read [README.md](README.md#active-direction--2026-12-02) for the authoritative business vision, pricing, service model and CALMER philosophy. This roadmap is the sole active execution plan; do not create competing roadmaps. Update this file when scope or priorities change, and record actual progress in [Project status](docs/PROJECT_STATUS.md).
 
-The goal is a real, sustainable local home services business, not a software product for its own sake. Success means customers understand the offer, can request help easily, and the owner can safely manage and complete paid appointments. Build the simplest useful system first; add software only when it solves an actual business need.
+The goal is a real, sustainable local household, personal, lifestyle and technology assistance business, not a software product for its own sake. Dedicated time and dependable help are the product; service categories are illustrative. Success means customers understand the offer, can request help easily, and the owner can safely manage and complete paid appointments. Build the simplest useful system first; add software only when it solves an actual business need.
 
 ### Release priorities
 
@@ -28,7 +28,7 @@ The goal is a real, sustainable local home services business, not a software pro
 
 ### M1 — Business readiness and public foundation [in progress; unverified]
 
-- [ ] Verify service catalog against skills, equipment, insurance and local/state licensing requirements; confirm service area and operating policies. Give computer hardware, software support and website development prominent placement as core capabilities, alongside physical home services.
+- [ ] Verify the expanded service pillars against skills, equipment, insurance and local/state requirements; confirm service area and operating policies. Include everyday household chores, laundry, dishes, in-home meal prep, errands, shared activities, maintenance, cleaning, organization, outdoor care, computer hardware/software and website development. Resolve AHCA homemaker/companion registration applicability, food-safety and activity/transportation limits before publishing affected offers.
 - [ ] Approve NeedThisDone.com as prominent website identity with CALMER Home Services underneath, plus final typography, accessible palette and reusable components.
 - [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. First draft implemented on this branch; build/browser review pending. Navigation now links to the dedicated Services and Pricing drafts; Request a Visit still points to the non-submitting homepage notice.
 - [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
@@ -37,9 +37,9 @@ The goal is a real, sustainable local home services business, not a software pro
 
 ### M2 — Complete public website and request UI [in progress; unverified]
 
-- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; Services and Pricing first drafts implemented, with shared catalog and interactive estimates; build/browser verification pending.  explain hardware, software and website services with concrete examples. Repurpose Work to show verified technical demonstrations and real completed projects, distinguishing independent examples from customer work. Retain an honest empty state for categories without evidence.
-- [ ] Build /booking with free-text tasks, contact information, service-area check, preferred date/block and 1–4 hour estimate; make clear that requests require approval.
-- [ ] Centralize deterministic pricing calculations; test $100/$150/$200/$250 and additional half-hour increments, validation and error states.
+- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; earlier Services and Pricing drafts exist but must be aligned with the expanded vision. Update shared catalog, homepage, About and Philosophy, metadata and navigation as needed. Explain ordinary household help, personal/lifestyle requests and hardware/software/web services with concrete examples and clear eligibility limits. Repurpose Work to show verified technical demonstrations and real completed projects, distinguishing independent examples from customer work. Retain an honest empty state for categories without evidence.
+- [ ] Build /booking with free-text tasks, contact information, service-area check, preferred date/block and 1–8 hour estimate, including full-day requests; make clear that requests require approval.
+- [ ] Centralize deterministic pricing calculations; test $100/$150/$200/$250/$300/$350/$400/$450 for whole-hour visits, maximum eight daily service hours, single full-day versus two shorter bookings, validation and error states. Half-hour billing remains provisional.
 - [ ] Update privacy and terms to match actual policies and data handling; review redirects, metadata, sitemap, robots, canonical domain, structured data and legacy route/API access.
 - Acceptance: a coherent end-to-end customer journey in a non-live preview, no false confirmations, no charges and no live data writes until M3 is approved and implemented.
 
@@ -80,9 +80,9 @@ The original application contains 31 page-route definitions (including private a
 
 | Route | Proposed disposition |
 |---|---|
-| / | Rebuild: value proposition, physical and digital service categories, pricing, service area, booking CTA, philosophy introduction. |
-| /services | Rebuild: physical home services plus prominent Computer & Tech Help (hardware/software) and Website & Software Development categories; verified eligibility and exclusions. |
-| /pricing | Rebuild: duration calculator and clear materials/overage policy. |
+| / | Rebuild: value proposition, household, personal, lifestyle and digital service categories, pricing, service area, booking CTA, philosophy introduction. |
+| /services | Rebuild: everyday household assistance including laundry, dishes and in-home meal preparation; home upkeep, cleaning, organization, outdoor care, personal/lifestyle assistance, computer/tech and website/software development. Advertise only verified eligible services. |
+| /pricing | Rebuild: 1–8 hour duration calculator and full-day option; clear expense and overage policy. |
 | /about | Rebuild: accurate owner background, experience, values and link to /philosophy. |
 | /philosophy | New: standalone CALMER framework and practical examples. |
 | /contact | Rebuild: general inquiry; no legacy offer IDs. |
@@ -123,11 +123,11 @@ These are planned requirements, not completed work. Follow README.md for busines
 | Area or route | Content and implementation | Acceptance |
 |---|---|---|
 | Shared public foundation (M1) | Prominent NeedThisDone.com wordmark with CALMER Home Services beneath; proposed supporting line "Less stress. More done."; existing domain retained; accessible visual system, responsive navigation/footer, shared service and pricing data, metadata and internal links. Primary action: Request a Visit. | Owner reviews brand design; consistent identity and rates; mobile and keyboard navigation; no broken links to unreleased routes; no unverified claims. |
-| / (M1) | Hero, physical and digital services, starting price, service area, CALMER introduction, visit CTA, invitation to ask about unlisted tasks. | Visitors can understand the offer, location, starting price and next step; technology is prominent. |
+| / (M1) | Hero, dedicated time and everyday assistance, physical and digital capabilities, starting price, service area, CALMER introduction, visit CTA, invitation to ask about unlisted tasks. | Visitors can understand the offer, location, starting price and next step; technology is prominent. |
 | /about (M1) | Accurate owner background, approved photograph and relevant homeownership, technology, development and military experience if approved for publication; values and link to /philosophy. | No invented credentials, testimonials, staff or insurance claims. |
 | /philosophy (M1) | New page explaining Cooperate First, Assert Boundaries, Let It Go, Make It Clear, Exit Respectfully, Return & Repair; practical examples of listening, boundaries, accountability, pricing and addressing concerns. | All six principles explained; framework governs our conduct, not rules imposed on customers; repeated harm is not excused. |
-| /services (M2) | Home maintenance, assembly, cleaning, organization, routine pool care, outdoor assistance, computer hardware, software/tech support, website/software development; examples, eligibility, limitations and free-text invitation. | Physical and digital services receive meaningful placement; no unverified skills or regulated work advertised without authorization. |
-| /pricing (M2) | Shared duration calculator, first-hour charge, additional hours, mixed-task example, materials and scope changes; larger/remote software work individually scoped until policies confirmed. | $100/$150/$200/$250 for 1/2/3/4 hours; test valid and invalid durations; no hidden charges; half-hour billing remains provisional. |
+| /services (M2) | Household chores, laundry, dishes, in-home meal prep, maintenance, assembly, cleaning, organization, routine pool care, outdoor assistance, computer hardware, software/tech support, website/software development, errands and lifestyle activities; examples, eligibility, limitations and free-text invitation. | Physical and digital services receive meaningful placement; no unverified skills or regulated work advertised without authorization. |
+| /pricing (M2) | Shared duration calculator, first-hour charge, additional hours, mixed-task example, materials and scope changes; larger/remote software work individually scoped until policies confirmed. | $100/$150/$200/$250/$300/$350/$400/$450 for 1–8 hours; test valid and invalid durations; no hidden charges; half-hour billing remains provisional. |
 | /how-it-works (M2) | List tasks, request visit, confirm scope/estimate/time, complete work, review results, settle payment. | Requests and confirmed appointments are clearly distinguished. |
 | /booking (M2 UI; M3 intake) | Name, contact method, service location or ZIP, free-text task list, optional category, preferred date/block, duration, estimate and review; accessible validation. | No passwords or unnecessary sensitive data; no live submission until intake is implemented; no automatic approval, charges or false confirmation. |
 | /work (M2) | Verified software demonstrations, personal home projects and real completed customer projects with permission; labels distinguish evidence types. | No invented projects or testimonials; honest empty state where evidence unavailable. |
@@ -139,17 +139,17 @@ These are planned requirements, not completed work. Follow README.md for busines
 | /admin/reports, /admin/settings, /admin/users (M4) | Owner-only revenue reporting, approved business settings and existing user management. | Accurate recorded totals; role and ownership checks; no unsupported financial claims. |
 | Legacy routes (M2/M5) | Apply individual dispositions in route inventory; review old redirects, blog content, reports, examples and private paused tools. Retain relevant technical evidence. | No stale portfolio navigation or misleading offer; no exposed private data or obsolete public execution paths; old code recoverable via Git. |
 
-Recommended implementation order: shared header/footer and homepage; About and Philosophy; Services and Pricing; How It Works, FAQ, Work and Contact; booking UI and legal pages; secure intake; owner operations; full validation. Review each coherent slice before proceeding. Use the existing project status and release evidence to track actual changes.
+Recommended implementation order: first align the existing shared data, homepage, About, Philosophy, Services and Pricing drafts with the expanded vision and 1–8 hour model; then How It Works, FAQ, Work and Contact; booking UI and legal pages; secure intake; owner operations; full validation. Review each coherent slice before proceeding. Use the existing project status and release evidence to track actual changes.
 
 ## 4. Customer experience and operational boundaries
 
-Discover services and prices → describe the household task list → request a preferred visit → owner reviews scope, location, skills, legal limits, materials and availability → mutually confirm → complete agreed work → review results and record payment.
+Discover services and prices → describe the customer's task list or proposed activity → request a preferred visit → owner reviews scope, location, skills, legal limits, materials and availability → mutually confirm → complete agreed work → review results and record payment.
 
 A request is not a confirmed appointment. Unlisted tasks are welcome but never automatically accepted. The business is owner-operated; do not imply employees, unlimited availability, completed projects, reviews, credentials or insurance that have not been substantiated. Never expose paused private functionality through a public route.
 
 ## 5. Decisions to resolve before launch
 
-Final service list and licensing checks; scope/pricing of remote assistance and larger website/software projects; customer data and device-access procedures; insurance; business registration; geographic boundary; materials reimbursement; cancellation/late arrival policy; appointment time increments and travel buffers; payment methods; privacy and retention; launch date; brand visuals; final CALMER language. Avoid publishing unfinished policies as facts.
+Final service list and licensing checks, including AHCA homemaker/companion scope and registration, in-home food preparation and allergy practices, transportation/recreation limits and insurance coverage; full-day scheduling, breaks and agreed expenses; scope/pricing of remote assistance and larger website/software projects; customer data and device-access procedures; insurance; business registration; geographic boundary; materials reimbursement; cancellation/late arrival policy; appointment time increments and travel buffers; payment methods; privacy and retention; launch date; brand visuals; final CALMER language. Avoid publishing unfinished policies as facts.
 
 The proposed time blocks, supporting tagline, half-hour billing increments and final wordmark/visual identity remain subject to owner review; do not turn provisional decisions into published policies.
 

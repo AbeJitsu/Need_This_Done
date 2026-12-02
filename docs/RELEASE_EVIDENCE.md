@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER expanded assistance vision — 2026-12-02
+
+Documentation only: broader household/personal/lifestyle and technology assistance, proposed full-day capacity at existing hourly rates, and regulatory review gates. Florida AHCA FAQ and 2026 section 400.509 reviewed; applicability to specific offerings and authorization are not established. No application change, registration, provider action or production promotion. Prior preview still needs alignment; no new runtime validation claimed.
+
 ## CALMER Services and Pricing drafts — 2026-12-02
 
 Dedicated pages, shared catalog and estimates, direct navigation, focused tests and metadata updated. Source inspection only; local lint, type-check, tests, rendered browser and new deployment verification pending. Earlier foundation deployment reported success through GitHub and owner reported viewing it; this is not verification of the new commit. No new intake or provider actions. Do not promote until required checks pass.
