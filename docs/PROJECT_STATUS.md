@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Owner refined M4 payment flow: after scope confirmation, email secure saved-card setup link, no charge at setup; charge $100 first-hour minimum upon Arrived, then collect only outstanding $1/completed extra minute and approved expenses at checkout. Record arrival and billable start separately, verify both payments independently and skip zero balance. README/ROADMAP updated; implementation, refund/cancellation/tax/break policies and provider verification remain pending. Supabase cloud project matched repository reference but is INACTIVE; database permissions are not verified. No restoration, live charge, email, schema or code changes.
+
 - 2026-12-02 18:09 EST: Milestone reconciliation. Application checkpoint 802a1a5e865cc93ea95c4a0f68d8e96790a5650b received Vercel success at 21:51:02 UTC (4:51 PM EST); production ref verified unchanged at f21e02987dba116a357534cf766d3e10d67e8543. M1 foundation and M2 core public/quote preview source implemented, acceptance still open. M3 secure intake is next, broken down into schema/RLS discovery, dedicated request endpoint, owner inbox and status controls, test email, integration verification. Outstanding Work, legal pages, inquiry intake, legacy/metadata, service readiness and full test/browser review remain launch gates. No database schema, application code, notification, payment or production changes in this documentation revision. Rollback: reviewed forward revert.
 
 - 2026-12-02: Source review corrected quote currency formatting (integer cents converted to dollars) and moved review heading focus until after rendering. Added focused source assertion; browser/build verification pending. No live submission.
