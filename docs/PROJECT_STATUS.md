@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Documented homepage-embedded reusable appointment checkout and supporting page CTAs, durable reference and lifecycle, manual confirmation and capacity, notifications after persistence, owner inbox, privacy/security and test criteria. This is a planning-only revision. The previous attempted homepage implementation did not produce a commit; the existing public drafts still use the earlier model. No code, schema, email, payments, provider activation or production changes. Payment method, email provider suitability, scheduling and cancellation policies remain pending. Rollback: reviewed forward revert on the dated branch.
+
 - 2026-12-02: Defined outcome-led website strategy in README and ROADMAP: four customer outcomes, homepage sequence, brand hierarchy, proposed supporting line, consistent shared data, 1–8 hour estimates, open-ended requests, page acceptance criteria and implementation order. No application changes; existing drafts still require realignment. Specific service eligibility, design approval and runtime tests pending. Production unchanged. Rollback: reviewed forward revert.
 
 - 2026-12-02: Refined mission around easier life, more functional homes, useful technology and fulfilling activities. Owner established strict exclusion of regulated services; homeowner DIY status is not authorization for paid work. Updated README, roadmap and AGENTS. Application drafts remain unchanged; specific service eligibility and insurance review pending. No code, hosted or production changes. Rollback: reviewed forward revert.

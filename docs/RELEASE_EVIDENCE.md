@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER appointment checkout and tracking plan — 2026-12-02
+
+Documentation only: shared homepage/booking request flow, review, durable references, manual scheduling and lifecycle, transactional notifications, owner inbox and acceptance criteria. No live intake, schema, code, emails, payment, provider activation or runtime verification. The homepage update was not committed before this planning revision.
+
 ## CALMER outcome-led website strategy — 2026-12-02
 
 Documentation only: consistent positioning, four outcomes, page-level requirements, shared presentation contract and implementation sequence. No new code, visual assets, runtime verification or production changes. Candidate service examples remain subject to scope and insurance checks.
