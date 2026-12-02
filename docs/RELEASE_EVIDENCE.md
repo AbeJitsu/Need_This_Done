@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## Approval and card-setup event sequence — 2026-12-02
+
+Documentation only: request -> owner notification; approval -> customer acceptance and secure setup link; verified setup -> owner readiness alert; explicit Arrived -> $100 payment and billable time after verified success; checkout -> remaining authorized amount. Test idempotency, delivery failure, setup failure and payment failure before activation. No runtime verification or live changes.
+
 ## Account-optional SMS tracking decision — 2026-12-02
 
 Documentation only: SMS receipt after durable persistence, scoped expiring tracking link, email fallback, optional separate authenticated account, revocation and security/integration tests. No provider selection, live message, token issuance, schema or application change; implementation and verification remain pending.

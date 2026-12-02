@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Owner confirmed automated new-request owner notification, approval-triggered customer acceptance and card-setup invitation, verified card-readiness owner notification, and no deposit at setup. $100 arrival payment occurs only on Arrived; billable timer starts after verified payment succeeds. Roadmap and README updated; no app code, database migration, message, payment or live provider activation in this change.
+
 - 2026-12-02: Owner requested automatic transactional SMS acknowledgment and private appointment tracking link without requiring an account. Updated M3 design and acceptance gates for consented mobile contact, email fallback, expiring/revocable one-appointment capability, customer-safe status projection, optional separate Google account claim, durable delivery and secure testing. Reuse existing provider ledgers first; SMS provider, registration, costs and exact link lifetime pending. M3 implementation remains open; no code, schema, live SMS or provider changes.
 
 - 2026-12-02: Expanded the existing Build Verification push trigger to the dated feature branch. Reuses existing disposable local Supabase, disabled provider configuration and code/database gates; no new production deployment or migration job. Execution status pending; inspect Actions results before claiming a pass.
