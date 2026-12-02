@@ -4,17 +4,26 @@ This repository is being repurposed from an independent developer portfolio and 
 
 ## Active direction — 2026-12-02
 
-**Mission:** Make everyday life easier by providing flexible, dependable and respectful household, personal, lifestyle and technology assistance.
+**Mission:** Make everyday life easier, homes more functional and life more fulfilling by providing dependable, flexible and respectful assistance.
 
-**Vision:** Be the trusted person customers call when they need an extra pair of hands, practical or technical expertise, assistance with an everyday task or project, or help participating in an activity. Sell dependable time, availability and capabilities rather than a rigid menu of tasks. Preserve physical and digital skills while making ordinary household chores equally welcome. Keep the business simple, transparent and sustainable for one independent operator. The website exists to support this business.
+**Vision:** Be the trusted person customers call when they need an extra pair of hands, practical or technical expertise, assistance with an everyday task or project, or help participating in an activity. Sell dependable time, availability and capabilities rather than a rigid menu of tasks. Help people improve how they use their homes, technology and everyday time, whether we work alongside them or independently on an agreed task. Preserve physical and digital skills while making ordinary household chores equally welcome. Keep the business simple, transparent and sustainable for one independent operator. The website exists to support this business.
 
 **Customer promise:** One dependable person. Your priorities. One transparent hourly visit model. Every appointment and activity is mutually agreed, subject to legal scope, safety, skill, insurance and availability.
+
+## Four customer outcomes
+
+- Make life easier: ordinary household chores, laundry, meal preparation and errands.
+- Make homes more functional: organization, assembly and practical nonregulated improvements.
+- Make technology more useful: hardware, software, websites and technology coaching.
+- Make life more enjoyable: mutually agreed shared projects, hobbies and recreational activities.
+
+These examples are candidates subject to legal scope, safety, skill, insurance and availability. Proposed supporting message: Your priorities. Our time. A better everyday life.
 
 ## Product and operating model
 
 - Working brand hierarchy: NeedThisDone.com is the prominent website identity and existing domain; CALMER Home Services (C-A-L-M-E-R, reflecting the framework) is the service identity immediately underneath. Proposed supporting line: "Less stress. More done." Use "Need something done that isn't listed? Just ask." as an invitation. Final wordmark, tagline and visual design remain subject to owner review.
 - Role: Home Services Specialist, serving Citrus County, Florida. Exact service radius and launch date remain to be confirmed.
-- Offer: Dedicated time for multiple eligible household, personal, lifestyle and digital tasks. The examples below are illustrative, not an exhaustive menu or a claim that every activity is currently available. Verify local/state requirements, insurance and readiness before advertising or accepting each category.
+- Offer: Dedicated time for multiple eligible household, personal, lifestyle and digital tasks. The examples below are illustrative, not an exhaustive menu or a claim that every activity is currently available. Verify local/state requirements, insurance and readiness before advertising or accepting each category. Exclude all services requiring specialized licenses, certifications, permits or provider registration.
 - Pricing: $100 including the first hour; $50 per additional hour. Proposed half-hour billing remains unapproved. Whole-hour estimates for 1–8 hours: $100/$150/$200/$250/$300/$350/$400/$450. Offer one full-day appointment or up to two shorter appointments subject to a maximum of eight service hours per day, scheduling, breaks, travel and feasibility. Two four-hour visits yield $500 theoretical gross; one eight-hour visit yields $450 theoretical gross, before expenses. Materials, ingredients, admission, activity fees and other agreed costs are separate. Exact operating hours, travel/break billing and expense policies remain open. Remote and larger software work remain individually scoped.
 - Domains: retain NeedThisDone.com as the primary website address. CalmerHomeServices.com may be considered as an optional secondary domain, subject to verification and owner approval. No domain switch is required. Domain purchase, DNS, canonical URL and redirects require separate approval.
 - Booking: Request first, manually confirm scope, availability, location and estimated price. No instant confirmation or charge in the initial release. Avoid claims of licenses, insurance, certifications, reviews or completed customer projects until substantiated.
@@ -22,18 +31,24 @@ This repository is being repurposed from an independent developer portfolio and 
 ## Service pillars and launch boundaries
 
 - Everyday household assistance: laundry, dishes, changing linens, routine household chores and helping with everyday projects.
-- In-home meal preparation: prepare ordinary meals using the customer's kitchen, with agreed ingredients, food-safety practices and allergy precautions; no medical diets, commercial food production or catering claims without appropriate review.
+- In-home meal preparation: prepare ordinary meals using the customer's kitchen, with agreed ingredients, food-safety practices and allergy precautions; no medical diets, commercial food production or catering. Offer ordinary in-home meal preparation only when the specific arrangement requires no specialized authorization.
 - Home maintenance and assembly: eligible minor repairs, painting, furniture assembly and similar nonregulated work.
 - Cleaning and organization: household cleaning, decluttering, closets, garages and storage.
 - Outdoor assistance: eligible outdoor chores, basic property upkeep and routine pool care, subject to demonstrated readiness.
 - Computer and technology: hardware, software, networking and devices.
 - Digital services: websites, development and scoped software/automation projects.
 - Personal assistance: shopping, errands and everyday projects, within authorization and insurance limits.
-- Lifestyle assistance: mutually agreed nonmedical shared activities, fishing and outings; no guiding, passenger transportation, vessel operation or paid recreational services requiring authorization or coverage unless verified.
+- Lifestyle assistance: mutually agreed nonmedical shared activities, fishing and outings; exclude regulated guiding, paid passenger transportation, compensated vessel operation and recreational services requiring specialized authorization. Shared activities must be lawful without such authorization and covered by insurance.
 
-Ordinary tasks do not automatically mean unrestricted commercial services. Florida Statutes sections 400.462 and 400.509 define and regulate homemaker/companion services for specified populations. Florida AHCA guidance states even solo homemaker/companion providers must register when providing covered services; applicable advertisements must contain the issued registration number. Confirm with AHCA which contemplated services and customers fall within that scope and obtain required registration before advertising or accepting covered work. Do not provide hands-on personal care, nursing, medication administration, medical supervision or other regulated care. Check any food-service, transportation, boating/fishing, trade, pool, local business and insurance requirements as relevant before offering those activities. No regulated electrical, plumbing, structural or pool-equipment work without appropriate authorization.
+### Non-negotiable legal scope
 
-References for owner verification: [Florida Statutes 400.509](https://www.leg.state.fl.us/statutes/index.cfm?App_mode=Display_Statute&URL=0400-0499/0400/Sections/0400.509.html) and [AHCA Homemaker and Companion Services FAQ](https://ahca.myflorida.com/health-quality-assurance/bureau-of-health-facility-regulation/long-term-care-services-unit/homemaker-companion-services-provider/general-information.html).
+Do not advertise, quote, accept or perform any service that requires specialized occupational or service-specific licensing, certification, permits or provider registration. If uncertain, decline or defer until verified. Customer consent, disclaimers, hourly billing and a homeowner's ability to perform DIY work do not authorize compensated regulated work.
+
+Exclude hardwired ceiling fan and light fixture installation, switch/outlet replacement, electrical wiring, regulated plumbing, HVAC, roofing, structural or permit-required contracting and regulated pool-equipment work. Florida DBPR lists paid ceiling fan installation among electrical services requiring licensure. Verify exact scope and local requirements for ordinary tasks. See [Florida DBPR](https://www2.myfloridalicense.com/).
+
+Exclude regulated homemaker/companion services, hands-on personal care, nursing, medication administration, commercial food production, paid passenger transportation and regulated recreational services. Florida section 400.509 requires registration for covered homemaker/companion services. Verify ordinary household assistance, meal preparation, errands and shared activities for their specific circumstances, applicable rules and insurance before offering them. Do not market as a care provider. See [Florida Statutes 400.509](https://www.leg.state.fl.us/statutes/index.cfm?App_mode=Display_Statute&URL=0400-0499/0400/Sections/0400.509.html).
+
+General business registration, tax receipts and insurance obligations remain separate requirements. Customer-facing scope message: We help with everyday tasks that do not require a licensed professional or other specialized authorization. If a request falls outside our legal scope or capabilities, we will let you know.
 
 ## Computer, technology and website services
 

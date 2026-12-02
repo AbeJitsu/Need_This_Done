@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER mission and legal scope — 2026-12-02
+
+Documentation only: four customer outcomes and strict exclusion of specialized license/permit/registration-required services. Specific candidate activities are not cleared for publication. No application or deployment validation claimed.
+
 ## CALMER expanded assistance vision — 2026-12-02
 
 Documentation only: broader household/personal/lifestyle and technology assistance, proposed full-day capacity at existing hourly rates, and regulatory review gates. Florida AHCA FAQ and 2026 section 400.509 reviewed; applicability to specific offerings and authorization are not established. No application change, registration, provider action or production promotion. Prior preview still needs alignment; no new runtime validation claimed.
