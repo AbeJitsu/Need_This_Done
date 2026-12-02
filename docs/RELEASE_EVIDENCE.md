@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER quote preview source corrections — 2026-12-02
+
+Corrected cent-to-dollar formatting and post-render review focus; added a source assertion. No runtime or browser verification yet.
+
 ## CALMER outcome homepage and quote preview — 2026-12-02
 
 Source changes: outcome-led homepage, shared local-only request preview and dedicated booking route, outcome catalog, supporting How It Works, FAQ and non-submitting contact page, shared public CTAs, scoped styles and focused assertions. No new live intake, notifications, payment or schema. Local clone blocked by GitHub DNS; no full tests, build or browser evidence. Check exact Vercel commit and preview separately before acceptance. Remaining legacy routes, policy pages, service readiness, secure intake and real messaging require work.

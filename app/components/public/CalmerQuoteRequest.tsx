@@ -1,17 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
 const initial = { categories: [] as string[], goals: "", minutes: 240, date: "", block: "Flexible", participation: "Flexible", zip: "", name: "", email: "", phone: "" };
 type Draft = typeof initial;
-const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents);
+const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
 export default function CalmerQuoteRequest() {
   const [draft, setDraft] = useState<Draft>(initial);
   const [review, setReview] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
   const estimate = calculateCalmerLaborCents(draft.minutes * 60);
   const duration = Math.floor(draft.minutes / 60) + "h " + draft.minutes % 60 + "m";
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
@@ -24,7 +25,6 @@ export default function CalmerQuoteRequest() {
   function showReview() {
     if (!form.current?.reportValidity() || !draft.goals.trim() || estimate === null) return;
     setReview(true);
-    reviewHeading.current?.focus();
   }
 
   return (

@@ -79,6 +79,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(quote).toContain('Nothing is sent, saved or charged.');
     expect(quote).toContain('Review quote request');
     expect(quote).toContain('calculateCalmerLaborCents(draft.minutes * 60)');
+    expect(quote).toContain('.format(cents / 100)');
     expect(quote).not.toMatch(/fetch\s*\(|localStorage|sessionStorage/);
     expect(source('app/booking/page.tsx')).toContain('<CalmerQuoteRequest />');
     expect(source('components/home/HomePageClient.tsx')).toContain('<CalmerQuoteRequest />');
