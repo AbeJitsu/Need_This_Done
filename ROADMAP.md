@@ -2,7 +2,7 @@
 
 Updated: 2026-12-02  
 Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: Outcome-led homepage and quote-request preview implemented; Vercel deployment for application commit 802a1a5 reported success. M3 secure appointment intake and customer portal are next; source discovery begun, cloud restoration in progress and database access unverified. M1/M2 acceptance and remaining public work stay open.
+Status: Outcome-led homepage and quote-request preview implemented; Vercel deployment for application commit 802a1a5 reported success. M3 secure appointment intake and customer portal are next; source discovery begun, cloud restored and privileged metadata access verified; CALMER schema and frontend persistence absent. M1/M2 acceptance and remaining public work stay open.
 
 ## 1. Direction and scope
 
@@ -92,6 +92,10 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 - Remaining public work: Work, Privacy, Terms, real inquiry UI/intake, About/Philosophy final alignment, legacy routes/APIs, metadata, service eligibility and cross-page verification. No claim that M1 or M2 acceptance is complete.
 - Verification blocker carried from prior implementation: local clone/dependencies, installed Next.js docs and full tests were unavailable; browser checks and owner review of this exact preview are pending. Owner: site maintainer; resolve before M1/M2 acceptance and live intake. Production ref verified unchanged at f21e02987dba116a357534cf766d3e10d67e8543.
 - Next authorized implementation slice when coding resumes: M3.1, then M3.2/M3.3 in a non-live environment. Do not activate hosted writes or providers based on this documentation checkpoint.
+
+### Cloud schema discovery checkpoint — 2026-12-02
+
+Supabase Cloud project oxhjtmozsdstbokwtnwa is ACTIVE_HEALTHY. Read-only SQL probes succeeded as postgres; schema USAGE and CREATE privileges are true, transaction_read_only is off and role bypasses RLS. This establishes administrative capability, not application-role safety or tested writes. Catalog search across schemas for CALMER/appointment/booking/visit/quote/payment_attempt/notification_log relations returned zero ordinary/partitioned tables. Existing public customer_accounts, customer_memberships, projects, user_roles and provider tables exist with RLS enabled; customer accounts and retired memberships have operator-only SELECT policies, projects operator-only policies, roles own/admin SELECT policies. Table grants alone do not prove accessible rows. Legacy commerce relations remain locked down in inspected grants; do not reopen them. Migration history count 110, max version 20260919021901; reconcile actual migration names and schema with repository before any additive change. No customer row data queried. Current CalmerQuoteRequest is local-only, preventDefault on submit, no fetch; no new secure intake or customer portal backend verified. Google configuration previously established per owner; prioritize schema and persistence, retain end-to-end auth/ownership test at integration gate rather than reconfigure OAuth. M3.1 discovery partially complete; design, migration reconciliation, non-live migration, RLS tests, server endpoint, and integration remain pending. Hosted writes require reviewed backup/dry run and separate approval. No schema or row changes made.
 
 ### Frontend-to-backend acceptance gate
 

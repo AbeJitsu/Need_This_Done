@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER cloud schema inspection — 2026-12-02
+
+Connected read-only catalog queries on ACTIVE_HEALTHY project oxhjtmozsdstbokwtnwa verified postgres connection, public schema CREATE/USAGE, read_only off and bypass RLS. No new appointment-related relations found by catalog name search. Inspected legacy RLS flags, policy definitions and grants; migration count 110, max version 20260919021901. No customer data read, write or migration executed. Quote component remains local-only. Operational schema, app role access, actual writes, RLS integration and deployment parity unverified. Do not treat metadata/admin access as completed M3.
+
 ## CALMER frontend/backend and customer access checkpoint — 2026-12-02
 
 Source inspection confirms login, conditional Google sign-in, Supabase session callback and existing authenticated workspace, plus separate operator checks. Actual Google sign-in, ownership, persistence, hosted schema/grants, RLS and customer portal are unverified. Cloud project restoration accepted; project COMING_UP at check. Legacy order-linked appointment and payment migrations have later retirement/lockdown history; live catalog reconciliation required. M3 now includes proposed /my-visits, verified guest claims, customer isolation and integration tests. Documentation only, no schema/app/provider changes. UI-only preview is not operational acceptance.
