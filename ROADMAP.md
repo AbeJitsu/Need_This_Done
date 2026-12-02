@@ -23,7 +23,7 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 
 - First: establish trustworthy service scope, brand, clear pricing, accessible public website and a safe appointment-request workflow.
 - Next: owner scheduling, customer history, job tracking and business reporting.
-- Later, when justified: invoicing/payment integrations, recurring visits and other automation. No new worker infrastructure or agent/prospecting expansion.
+- Next before launch: mobile arrival/timekeeping, reviewed checkout, authorized saved-card payment and receipt workflow. Later, when justified: recurring visits and other automation. No new worker infrastructure or agent/prospecting expansion.
 
 ## 2. Milestones and acceptance criteria
 
@@ -62,7 +62,7 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 ### M4 — Owner operations [planned]
 
 - [ ] Adapt authenticated owner dashboard for appointments, customer records, job history and agreed scope. Include new-request inbox, filters by status/date, schedule, customer contact, estimate/actual costs, audit history, notification delivery state and authorized actions. Provide the minimum owner request inbox in M3 so intake cannot go live without an owner review path.
-- [ ] Record actual time, materials, completion and payment status; provide gross revenue and capacity summaries without inventing transactions.
+- [ ] Implement mobile Arrived and Check Out actions, durable server timekeeping, approved pauses/expenses and final invoice review; record actual work, completion and payment separately. Implement and test authorized saved-card settlement, payment failure/authentication recovery, duplicate-charge prevention and verified receipts before launch. See checkout specification below. Provide gross collected revenue and capacity summaries without inventing transactions.
 - [ ] Preserve authorized access and test role/ownership boundaries.
 - Acceptance: owner can manage a test appointment from request through completion with a clear audit trail.
 
@@ -77,7 +77,7 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 
 ### M6 — Business-driven improvements [later]
 
-- [ ] Consider invoices, payments, receipts, recurring services and reminders only after need, cost and operational policy are confirmed.
+- [ ] Consider recurring services, repeat-customer conveniences and reminders only after need, cost and operational policy are confirmed. Initial visit checkout, payment and receipt functionality belong to M4, with separate activation approval.
 - [ ] Evaluate improvements against real customer feedback, utilization and revenue; require separate approval for provider activation, external messaging and spending.
 - Acceptance: each improvement solves a demonstrated business problem and is tested; no speculative infrastructure expansion.
 
@@ -177,6 +177,17 @@ Transactional emails: receipt to customer and new-request alert to owner after s
 Owner inbox and schedule: received requests, eligibility review, proposal/confirmation/decline, customer contact, upcoming schedule and conflicts, actual work/time/expense records, payment status, event and notification history. Later reporting: gross collected revenue distinct from estimated or unpaid work. M3 must include an authorized minimum review inbox before enabling customer intake; full reporting and operations follow in M4. Review privacy, consent, retention, cancellation, exact hours/buffers, contact fields, payment method and notification wording before launch.
 
 Acceptance tests: optional-category and unlisted-task flow; 1–8 hour server estimates; mobile and keyboard review/edit; invalid/out-of-area requests; duplicate clicks and retries; failed database writes and failed emails; restricted scope declined; no unauthorized record access; concurrent confirmation conflict; full-day capacity; proposed reschedule and cancellation; correct email content and no false confirmation; no live charges or sends until separately authorized. Do not enable live intake before the owner review path, privacy policy and notification delivery are tested.
+
+### Mobile visit execution and card checkout (M4, required before launch)
+
+Owner-approved direction: Confirm → Arrive → Check Out. Make the owner visit screen simple enough to use on a phone at the customer's home. Keep a visible elapsed-time display and current estimated labor, but derive billable time and charges from durable server records. The timer continues across refreshes, device sleep and interrupted connections; no continuous browser process is required.
+
+- Confirmation: record agreed scope, schedule, rate version, maximum authorized amount and customer acceptance. Offer a secure provider-hosted card setup flow after the initial request; collect express authorization to charge the final agreed visit price after work. Preserve authorization version, timestamp and provider references; never store card numbers/CVC. No upfront charge at request. Allow a customer-present payment link as fallback when card authorization is absent or authentication is required.
+- Arrival: authenticated owner explicitly presses Arrived at the agreed start of billable work. Server atomically records the start timestamp once; duplicate taps cannot reset it. Start only a confirmed visit, not on travel or GPS proximity. Display elapsed and billable time, with explicit pause/resume only under approved billing policy. Track approved additional scope and expenses before work or spending; require fresh consent if final amount exceeds authorization.
+- Checkout: freeze end timestamp once, compute labor and approved expenses in integer cents with the agreed rate/rounding/minimum/tax policy, show itemized review to owner and customer, and provide a deliberate Confirm & Charge action. Work completion and settlement remain separate. Do not charge merely because a timer ends, a page closes or an appointment expires.
+- Settlement: use an authorized, server-created payment attempt with a stable idempotency key and frozen invoice amount. Prevent parallel or repeated charges; reconcile ambiguous timeouts before retrying. Verify provider result and signed webhook events, including reference, amount, currency and environment. Never mark paid solely on client redirect. Track processing, action_required, failed, paid and refunded separately from visit status; allow customer payment link/authentication, controlled retry and approved refund/adjustment workflows. A failure leaves the completed visit and invoice intact. Issue one itemized receipt after verified payment success; record notification delivery and retry safely.
+- Safety and infrastructure: the existing Stripe Payment Link route handles legacy offerings, and its current webhook rejects live events and is limited to a fixed test invoice. Reuse suitable provider and idempotency patterns only after review; do not expose or repurpose the legacy fixed-price webhook as live appointment billing. Use the existing Supabase durable records and owner-only access, separate appointment payment references, test mode and verified webhook handling. Stripe saved-card setup and off-session use are candidate mechanisms (https://docs.stripe.com/api/setup_intents/object); confirm current provider terms, consent, authentication and exact configuration before implementation. Do not enable real payments, deploy hosted migrations, or send external messages without separate approvals.
+- Acceptance: arrival double-click, timer reload/recovery, pause/restart, invalid state, owner-only actions, time rounding and minimum charge, approved overage and expense, end-time freeze, duplicate checkout, concurrent requests, network timeout, authentication/decline, webhook replay and mismatched amount, verified receipt and refunds. Test all in a non-live environment. Owner must approve precise fractional-hour policy, nonbillable breaks, minimum, cancellation, taxes, receipts and authorized amount rules before real billing.
 
 ## 5. Decisions to resolve before launch
 

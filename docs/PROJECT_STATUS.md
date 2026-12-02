@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Owner requested arrival timer and mobile checkout that charges an authorized saved card on completion. README and roadmap now include Confirm/Arrive/Check Out, durable timekeeping, itemized invoice, consent/maximum charge, safe retries, verified payment and receipt, and M4 launch gate. Existing Stripe route/webhook inspected: legacy fixed-price checkout and fixed test invoice only; no live appointment payment capability verified. Documentation only, no code/schema/provider/payment changes. Billing increments, pauses, expenses, authorization and taxes pending. Rollback: reviewed forward revert.
+
 - 2026-12-02: Documented homepage-embedded reusable appointment checkout and supporting page CTAs, durable reference and lifecycle, manual confirmation and capacity, notifications after persistence, owner inbox, privacy/security and test criteria. This is a planning-only revision. The previous attempted homepage implementation did not produce a commit; the existing public drafts still use the earlier model. No code, schema, email, payments, provider activation or production changes. Payment method, email provider suitability, scheduling and cancellation policies remain pending. Rollback: reviewed forward revert on the dated branch.
 
 - 2026-12-02: Defined outcome-led website strategy in README and ROADMAP: four customer outcomes, homepage sequence, brand hierarchy, proposed supporting line, consistent shared data, 1–8 hour estimates, open-ended requests, page acceptance criteria and implementation order. No application changes; existing drafts still require realignment. Specific service eligibility, design approval and runtime tests pending. Production unchanged. Rollback: reviewed forward revert.

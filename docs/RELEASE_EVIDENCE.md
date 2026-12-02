@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER arrival timer and payment checkout plan — 2026-12-02
+
+Documentation only: mobile Arrived and Check Out, durable server timestamps, frozen itemized invoice, authorized saved-card settlement, verified receipt and payment recovery tests. Existing Stripe source inspected, not activated. No payment capability, live charge, runtime test, hosted change or approval claimed.
+
 ## CALMER appointment checkout and tracking plan — 2026-12-02
 
 Documentation only: shared homepage/booking request flow, review, durable references, manual scheduling and lifecycle, transactional notifications, owner inbox and acceptance criteria. No live intake, schema, code, emails, payment, provider activation or runtime verification. The homepage update was not committed before this planning revision.
