@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER per-minute billing policy — 2026-12-02
+
+Documentation only: approved minimum $100/60 minutes, $50/hour prorated thereafter, cent rounding once, example amounts and proposed completed-minute treatment. Implementation and tests pending. No live charges, code, schema or hosted changes.
+
 ## CALMER arrival timer and payment checkout plan — 2026-12-02
 
 Documentation only: mobile Arrived and Check Out, durable server timestamps, frozen itemized invoice, authorized saved-card settlement, verified receipt and payment recovery tests. Existing Stripe source inspected, not activated. No payment capability, live charge, runtime test, hosted change or approval claimed.
