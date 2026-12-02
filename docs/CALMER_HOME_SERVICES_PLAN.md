@@ -13,6 +13,12 @@ Status: Owner-approved direction; implementation staged, not launched.
 - Domains: CalmerHomeServices.com intended primary, subject to registration/verification; preserve NeedThisDone.com. Domain purchase, DNS and redirects require separate approval.
 - Booking: Request first, manually confirm scope, availability, location and estimated price. No instant confirmation or charge in the initial release. Avoid claims of licenses, insurance, certifications, reviews or completed customer projects until substantiated.
 
+## Open-ended service requests
+
+Customer-facing invitation: **Need something done that isn't listed? Just ask.**
+
+The service catalog is illustrative, not exhaustive. Invite customers to describe unlisted tasks on the homepage, services, FAQ and booking pages. Allow free-text task requests without forcing an existing category. Review each request for skill, safety, legal scope, time, equipment and materials before accepting; decline or suggest an appropriate licensed professional when necessary. Do not imply that all requests can be fulfilled.
+
 ## CALMER philosophy
 
 CALMER is our operating philosophy, not simply a name or a set of rules imposed on customers. Explain it in everyday language on a dedicated /philosophy page, with a short introduction on /about and a link from the homepage and footer.

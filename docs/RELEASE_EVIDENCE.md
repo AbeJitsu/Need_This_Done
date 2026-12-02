@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER service invitation — 2026-12-02
+
+Documented the open-ended service invitation and safe scope review. Documentation only; no implementation, provider action or deployment verified.
+
 ## CALMER planning baseline — 2026-12-02
 
 Branch: `feature/calmer-home-services-2026-12-02`, based on production at `f21e02987dba116a357534cf766d3e10d67e8543`. Owner-approved documentation only: master plan, pricing, route dispositions, philosophy page and release gates. No application change, runtime test, hosted integration, domain purchase, deployment or production promotion claimed. Application validation is required before the first code milestone is accepted. Rollback is a reviewed forward revert.
