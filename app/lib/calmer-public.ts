@@ -8,8 +8,8 @@ export const CALMER_BRAND = {
 } as const;
 
 export const CALMER_NAVIGATION = [
-  { href: "/#services", label: "Services" },
-  { href: "/#pricing", label: "Pricing" },
+  { href: "/services", label: "Services" },
+  { href: "/pricing", label: "Pricing" },
   { href: "/about", label: "About" },
   { href: "/philosophy", label: "Our Philosophy" },
 ] as const;
@@ -25,12 +25,12 @@ export function estimateCalmerVisit(hours: number): number | null {
 }
 
 export const CALMER_SERVICE_GROUPS = [
-  { name: "Home maintenance & assembly", detail: "Furniture assembly, painting, minor repairs and everyday household projects." },
-  { name: "Computer & hardware help", detail: "Computers, printers, device setup, compatible upgrades and troubleshooting." },
-  { name: "Software & home technology", detail: "Wi-Fi, phones, TVs, apps, backups and help learning your devices." },
-  { name: "Websites & software development", detail: "Website creation, maintenance, bug fixes and scoped software projects." },
-  { name: "Cleaning & organization", detail: "Household cleaning, decluttering, closets, garages and storage." },
-  { name: "Outdoor & routine pool care", detail: "Outdoor assistance, basic cleaning and routine pool care, subject to readiness." },
+  {"name":"Home maintenance & assembly","detail":"Furniture assembly, painting, minor repairs and everyday household projects.","examples":["Assemble flat-pack furniture","Install freestanding storage and eligible shelving","Touch up paint, caulk and weatherstripping","Handle small, nonstructural household repairs"]},
+  {"name":"Computer & hardware help","detail":"Computers, printers, device setup, compatible upgrades and troubleshooting.","examples":["Set up a computer, printer or monitor","Diagnose common hardware issues","Install compatible memory or storage","Connect and configure peripherals"]},
+  {"name":"Software & home technology","detail":"Wi-Fi, phones, TVs, apps, backups and help learning your devices.","examples":["Troubleshoot home Wi-Fi and connected devices","Set up phones, tablets, TVs and streaming devices","Install apps and help with software updates","Assist with backups and file organization"]},
+  {"name":"Websites & software development","detail":"Website creation, maintenance, bug fixes and scoped software projects.","examples":["Build or update a website","Troubleshoot website errors","Improve usability and accessibility","Discuss custom software and small automation projects"]},
+  {"name":"Cleaning & organization","detail":"Household cleaning, decluttering, closets, garages and storage.","examples":["General household cleaning","Organize closets, cabinets and storage","Sort and declutter with your permission","Help prepare rooms or garages for use"]},
+  {"name":"Outdoor & routine pool care","detail":"Outdoor assistance, basic cleaning and routine pool care, subject to readiness.","examples":["Clean patios and outdoor areas","Help with basic yard upkeep","Skim and brush residential pools when service is ready","Discuss other routine, nonregulated outdoor tasks"]},
 ] as const;
 
 export const CALMER_PRINCIPLES = [

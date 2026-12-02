@@ -1,26 +1,14 @@
-import { Metadata } from 'next';
-import UnifiedPricingPage from '@/components/pricing/UnifiedPricingPage';
-import { PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
-
-// ============================================================================
-// Pricing Page — Menu Board Overview
-// ============================================================================
-// Repository-owned pricing overview with guarded hosted-payment handoffs.
-// Quote authorization lives at /quote.
+import type { Metadata } from "next";
+import UnifiedPricingPage from "@/components/pricing/UnifiedPricingPage";
 
 export const metadata: Metadata = {
-  title: 'Pricing | NeedThisDone',
-  description: `${PUBLIC_CORE_PROMISE} We agree on the work and price with you before you commit.`,
-  alternates: { canonical: '/pricing' },
+  title: "Transparent Visit Pricing",
+  description: "Estimate a CALMER Home Services visit: $100 for the first hour and $50 per additional hour, with materials discussed separately.",
+  alternates: { canonical: "/pricing" },
   openGraph: {
-    title: 'Website Fix & Managed Automation Pricing | NeedThisDone',
-    description: PUBLIC_CORE_PROMISE,
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Website Fix & Managed Automation Pricing | NeedThisDone',
-    description: PUBLIC_CORE_PROMISE,
+    title: "Transparent Visit Pricing | CALMER Home Services",
+    description: "One appointment, multiple eligible tasks. Estimate your visit before requesting help.",
+    type: "website",
   },
 };
 

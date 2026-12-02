@@ -25,7 +25,7 @@ export default function AboutPage() {
         <div><p className="pf-eyebrow">Why CALMER</p><h2>Useful skills.<br /><em>One dependable approach.</em></h2></div>
         <div><p>I have worked in customer-facing roles, technology support and web application development. As a homeowner, I also know how everyday household tasks can add up.</p><p>My goal is to make it easier to get practical help in one visit, while being honest about what I can and cannot take on.</p><p>I am building an independent, owner-operated service for Citrus County. The CALMER framework guides how I intend to treat customers and handle concerns.</p></div>
       </section>
-      <section className="pf-bottom-cta pf-wrap"><h2>Have something in mind?</h2><p>{CALMER_BRAND.invitation}</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label}</Link><Link href="/#services" className="pf-text-link">See services <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
+      <section className="pf-bottom-cta pf-wrap"><h2>Have something in mind?</h2><p>{CALMER_BRAND.invitation}</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label}</Link><Link href="/services" className="pf-text-link">See services <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
     </main>
   );
 }

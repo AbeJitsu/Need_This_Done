@@ -1578,3 +1578,16 @@
 .public-shell .calmer-invitation { margin-top: 1.5rem; }
 .public-shell .calmer-principle-letter { font-size: 2rem; font-weight: 700; color: var(--pf-green); }
 .public-shell .pf-page h2.calmer-principle-name { font-size: 1.3rem; letter-spacing: -0.025em; }
+
+/* CALMER service details and pricing estimator. */
+.public-shell .calmer-service-list { display: grid; gap: .65rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.public-shell .calmer-service-list li { display: flex; align-items: flex-start; gap: .65rem; line-height: 1.5; }
+.public-shell .calmer-service-list svg { flex-shrink: 0; color: var(--pf-green); margin-top: .15rem; }
+.public-shell .calmer-duration-field { border: 0; min-width: 0; padding: 0; margin: 1.25rem 0; }
+.public-shell .calmer-duration-field legend { font-weight: 600; margin-bottom: .75rem; }
+.public-shell .calmer-duration-option { display: flex; align-items: center; gap: .75rem; border: 1px solid #c8d3c9; border-radius: .5rem; padding: .75rem; margin-bottom: .5rem; background: #fffefb; cursor: pointer; }
+.public-shell .calmer-duration-option input { accent-color: #126b4e; width: 1.1rem; height: 1.1rem; flex-shrink: 0; }
+.public-shell .calmer-duration-option input:focus-visible { outline: 3px solid #9a7427; outline-offset: 3px; }
+.public-shell .calmer-duration-option strong { margin-left: auto; }
+.public-shell .calmer-estimate-total { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; padding-block: 1rem; border-top: 1px solid #c8d3c9; }
+.public-shell .calmer-estimate-total strong { font-size: 2rem; color: var(--pf-green); }

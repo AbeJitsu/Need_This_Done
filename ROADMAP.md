@@ -30,14 +30,14 @@ The goal is a real, sustainable local home services business, not a software pro
 
 - [ ] Verify service catalog against skills, equipment, insurance and local/state licensing requirements; confirm service area and operating policies. Give computer hardware, software support and website development prominent placement as core capabilities, alongside physical home services.
 - [ ] Approve NeedThisDone.com as prominent website identity with CALMER Home Services underneath, plus final typography, accessible palette and reusable components.
-- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. First draft implemented on this branch; build/browser review pending. Navigation temporarily points to homepage service/pricing sections and a non-submitting booking notice until dedicated pages are ready.
+- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. First draft implemented on this branch; build/browser review pending. Navigation now links to the dedicated Services and Pricing drafts; Request a Visit still points to the non-submitting homepage notice.
 - [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
 - [ ] Review and update affected legacy portfolio tests, public metadata and links; preserve private auth and worker boundaries.
 - Acceptance: focused tests, public-copy audit, mobile/keyboard review and owner review. No production promotion.
 
-### M2 — Complete public website and request UI [planned]
+### M2 — Complete public website and request UI [in progress; unverified]
 
-- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; explain hardware, software and website services with concrete examples. Repurpose Work to show verified technical demonstrations and real completed projects, distinguishing independent examples from customer work. Retain an honest empty state for categories without evidence.
+- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; Services and Pricing first drafts implemented, with shared catalog and interactive estimates; build/browser verification pending.  explain hardware, software and website services with concrete examples. Repurpose Work to show verified technical demonstrations and real completed projects, distinguishing independent examples from customer work. Retain an honest empty state for categories without evidence.
 - [ ] Build /booking with free-text tasks, contact information, service-area check, preferred date/block and 1–4 hour estimate; make clear that requests require approval.
 - [ ] Centralize deterministic pricing calculations; test $100/$150/$200/$250 and additional half-hour increments, validation and error states.
 - [ ] Update privacy and terms to match actual policies and data handling; review redirects, metadata, sitemap, robots, canonical domain, structured data and legacy route/API access.

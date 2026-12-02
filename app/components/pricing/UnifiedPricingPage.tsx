@@ -1,78 +1,56 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { OfferComparison, ThreeStepFlow } from "@/components/public/PublicServiceVisuals";
-import PublicPageVisual from "@/components/public/PublicPageVisual";
+import { CALMER_BRAND, CALMER_RATES, CALMER_VISIT_ACTION, estimateCalmerVisit } from "@/lib/calmer-public";
+
+const durations = [1, 2, 3, CALMER_RATES.maxHours] as const;
 
 export default function UnifiedPricingPage() {
+  const [hours, setHours] = useState<number>(4);
+  const estimate = estimateCalmerVisit(hours);
   return (
-    <main
-      id="main-content"
-      className="min-h-screen bg-[var(--public-cream)] text-[var(--public-ink)]"
-    >
-      <section className="public-page-hero border-b border-[var(--public-ink)]/10">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 text-center sm:px-8 md:py-24 md:text-left lg:grid-cols-[.9fr_1.1fr] lg:items-center lg:gap-14">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[.2em] text-[var(--public-green)]">
-              Pricing
-            </p>
-            <h1 className="mt-5 font-playfair text-5xl font-black leading-tight md:text-7xl">
-              Know what help costs before you say yes.
-            </h1>
-            <p className="mx-auto mt-6 max-w-[60ch] text-lg leading-8 text-[var(--public-muted)] md:mx-0">
-              A clear price starts with a clear piece of work. Tell us what keeps
-              happening. We will agree on what needs to change with you.
-            </p>
+    <main id="main-content" className="pf-page">
+      <section className="pf-home-hero pf-wrap" aria-labelledby="pricing-heading">
+        <div>
+          <p className="pf-eyebrow"><span /> {CALMER_BRAND.serviceName} / Pricing</p>
+          <h1 id="pricing-heading">Simple rates.<br /><em>No guesswork.</em></h1>
+          <p className="pf-lead">Pay for your time with us, not a separate fee for each eligible task. We agree on the scope and estimate before work starts.</p>
+          <div className="pf-hero-context"><span>First hour: ${CALMER_RATES.firstHour}</span><span>Additional hour: ${CALMER_RATES.additionalHour}</span></div>
+          <p>Materials are separate. Larger website, software and remote projects are scoped individually.</p>
+        </div>
+        <div className="pf-hero-workbench">
+          <h2 id="estimate-heading">Estimate your visit</h2>
+          <fieldset className="calmer-duration-field">
+            <legend>Choose a duration</legend>
+            {durations.map(duration => (
+              <label className="calmer-duration-option" key={duration}>
+                <input type="radio" name="calmer-visit-hours" value={duration} checked={hours === duration} onChange={() => setHours(duration)} />
+                <span>{duration} {duration === 1 ? "hour" : "hours"}</span>
+                <strong>${estimateCalmerVisit(duration)}</strong>
+              </label>
+            ))}
+          </fieldset>
+          <div className="calmer-estimate-total" aria-live="polite" aria-atomic="true">
+            <span>Estimated labor for {hours} {hours === 1 ? "hour" : "hours"}</span>
+            <strong>${estimate}</strong>
           </div>
-          <PublicPageVisual kind="pricing-scope" priority />
+          <p>Estimate only. Materials and any separately agreed costs are not included. Booking is not open yet.</p>
+          <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div>
         </div>
       </section>
-
-      <div
-        className="relative mx-auto max-w-6xl scroll-mt-24 px-5 py-16 sm:px-8 md:py-24"
-        id="website-fix"
-      >
-        <span
-          id="website-improvement"
-          className="absolute top-0 scroll-mt-24"
-          aria-hidden="true"
-        />
-        <span
-          id="ai-operator"
-          className="absolute top-0 scroll-mt-24"
-          aria-hidden="true"
-        />
-        <span
-          id="managed-automation"
-          className="absolute top-0 scroll-mt-24"
-          aria-hidden="true"
-        />
-        <OfferComparison heading="Start with one thing you want to improve." />
-      </div>
-
-      <section className="mx-auto max-w-6xl px-5 pb-16 sm:px-8">
-        <p className="mb-10 max-w-[60ch] text-lg leading-8">
-          We agree on the work and price with you before you commit.
-        </p>
-        <ThreeStepFlow />
-      </section>
-
-      <section className="bg-[var(--public-sand)]">
-        <div className="mx-auto max-w-6xl px-5 py-16 text-center sm:px-8 md:py-24">
-          <h2 className="font-playfair text-4xl font-black md:text-5xl">
-            You can start with the problem.
-          </h2>
-          <p className="mx-auto mt-5 max-w-[60ch] leading-7 text-[var(--public-muted)]">
-            Share what is getting in the way. We will clarify the work and the
-            price before anything begins.
-          </p>
-          <Link
-            href="/contact"
-            className="public-button mt-8 inline-flex min-h-12 items-center gap-2 rounded-full bg-[var(--public-green)] px-7 py-3 font-bold text-white"
-          >
-            Start a conversation{" "}
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+      <section className="pf-feature-section pf-wrap" aria-labelledby="included-heading">
+        <div className="pf-section-heading"><div><p className="pf-eyebrow">One appointment</p><h2 id="included-heading">Make the most<br /><em>of your time.</em></h2></div><p>Combine eligible tasks and decide together what to prioritize. A time estimate is not a promise that every task will be finished.</p></div>
+        <div className="pf-example-cards">
+          <article className="pf-example-card"><div className="pf-card-copy"><h3>First hour</h3><p>${CALMER_RATES.firstHour} includes the first hour of an agreed local visit. There is no separate visit fee on top of that minimum.</p></div></article>
+          <article className="pf-example-card"><div className="pf-card-copy"><h3>Additional time</h3><p>${CALMER_RATES.additionalHour} per additional hour. Agree on extra time and any changes to scope before work continues.</p></div></article>
+          <article className="pf-example-card"><div className="pf-card-copy"><h3>Materials & other costs</h3><p>Materials are separate and discussed before purchase. Larger technical projects need an individual estimate.</p></div></article>
         </div>
+      </section>
+      <section className="pf-bottom-cta pf-wrap" aria-labelledby="pricing-questions">
+        <h2 id="pricing-questions">{CALMER_BRAND.invitation}</h2><p>Tell us about your task list. We will review what is feasible and agree on a clear price.</p>
+        <div className="pf-actions"><Link href="/services" className="pf-button pf-button--green">Explore services <ArrowRight size={17} aria-hidden="true" /></Link><Link href="/philosophy" className="pf-text-link">Our philosophy <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
     </main>
   );

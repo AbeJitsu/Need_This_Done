@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER Services and Pricing drafts — 2026-12-02
+
+Dedicated pages, shared catalog and estimates, direct navigation, focused tests and metadata updated. Source inspection only; local lint, type-check, tests, rendered browser and new deployment verification pending. Earlier foundation deployment reported success through GitHub and owner reported viewing it; this is not verification of the new commit. No new intake or provider actions. Do not promote until required checks pass.
+
 ## CALMER first public foundation draft — 2026-12-02
 
 Source changes: shared CALMER data, public header/footer, home, About and Philosophy, public metadata and focused tests. No runtime test, build, rendered accessibility, preview or production verification performed; repository clone and dependencies unavailable in this environment. The old portfolio and legal pages still need migration. Booking notice does not submit data. No hosted changes or provider activation. Do not promote this draft. Require full code gate, browser checks and remaining metadata/route migration before acceptance.

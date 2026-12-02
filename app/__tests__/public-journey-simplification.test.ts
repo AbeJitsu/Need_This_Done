@@ -28,7 +28,7 @@ describe('CALMER preview and retained legacy contracts', () => {
   });
 
   it('uses the CALMER preview navigation and preserves the legacy journey contract', () => {
-    expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/#services', '/#pricing', '/about', '/philosophy']);
+    expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/services', '/pricing', '/about', '/philosophy']);
     expect(CALMER_VISIT_ACTION.href).toBe('/#request-visit');
     expect(source('components/public/PublicHeader.tsx')).toContain('CALMER_NAVIGATION');
     expect(source('components/public/PublicFooter.tsx')).toContain('CALMER_NAVIGATION');
@@ -41,6 +41,10 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect([1, 2, 3, 4].map(estimateCalmerVisit)).toEqual([100, 150, 200, 250]);
     expect(estimateCalmerVisit(1.5)).toBe(125);
     for (const hours of [0, 4.5, 1.25, NaN, Infinity]) expect(estimateCalmerVisit(hours)).toBeNull();
+    const pricing = source('components/pricing/UnifiedPricingPage.tsx');
+    expect(pricing).toContain('estimateCalmerVisit(hours)');
+    expect(pricing).toContain('aria-live="polite"');
+    expect(pricing).not.toContain('OfferComparison');
     const home = source('components/home/HomePageClient.tsx');
     for (const id of ['services', 'pricing', 'request-visit']) expect(home).toContain('id="' + id + '"');
   });
@@ -79,9 +83,10 @@ describe('CALMER preview and retained legacy contracts', () => {
     const services = source('components/services/ServicesPageClient.tsx');
     const work = source('components/work/WorkPageClient.tsx');
     const home = source('components/home/HomePageClient.tsx');
-    expect(services).toContain('PUBLIC_CAPABILITIES');
-    expect(services).toContain('PUBLIC_CAPABILITIES_INTRO');
-    expect(services).toContain('React');
+    expect(services).toContain('CALMER_SERVICE_GROUPS');
+    expect(services).toContain('service.examples.map');
+    expect(services).toContain('licensed electrician');
+    expect(CALMER_SERVICE_GROUPS.every(group => group.examples.length >= 3)).toBe(true);
     expect(services).not.toContain('PUBLIC_OFFERS');
     expect(work).toContain('NeedThisDone is my own project.');
     expect(work).toContain('portfolio-examples.webp');

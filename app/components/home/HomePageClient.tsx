@@ -25,7 +25,7 @@ export default function HomePageClient() {
           <p className="pf-lead">Practical help around your home and with your technology. One appointment, multiple eligible tasks, one transparent rate.</p>
           <div className="pf-actions">
             <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link>
-            <Link href="/#services" className="pf-text-link">Explore services <ArrowRight size={17} aria-hidden="true" /></Link>
+            <Link href="/services" className="pf-text-link">Explore services <ArrowRight size={17} aria-hidden="true" /></Link>
           </div>
           <div className="pf-hero-context"><span>Home Services Specialist</span><span>First hour: ${CALMER_RATES.firstHour}</span></div>
         </div>
@@ -50,7 +50,7 @@ export default function HomePageClient() {
             </article>
           ))}
         </div>
-        <p className="calmer-invitation"><strong>{CALMER_BRAND.invitation}</strong> If we cannot safely or legally help, we will tell you.</p>
+        <p className="calmer-invitation"><strong>{CALMER_BRAND.invitation}</strong> If we cannot safely or legally help, we will tell you.</p><div className="pf-actions"><Link href="/services" className="pf-text-link">View all services <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
       <section id="pricing" className="pf-project-band" aria-labelledby="pricing-heading">
         <div className="pf-wrap pf-project-band-inner">
@@ -58,7 +58,7 @@ export default function HomePageClient() {
             <p className="pf-eyebrow">Clear pricing</p>
             <h2 id="pricing-heading">Pay for time.<br /><em>Not separate tasks.</em></h2>
             <p>${CALMER_RATES.firstHour} for the first hour and ${CALMER_RATES.additionalHour} for each additional hour. Combine eligible tasks within an agreed visit. Materials are separate and discussed in advance.</p>
-            <p>Larger website and software projects are scoped individually. All work is subject to availability and agreement.</p>
+            <p>Larger website and software projects are scoped individually. All work is subject to availability and agreement.</p><div className="pf-actions"><Link href="/pricing" className="pf-button pf-button--gold">Estimate your visit <ArrowRight size={17} aria-hidden="true" /></Link></div>
           </div>
           <div className="pf-layer-map" aria-label="Example appointment estimates">
             {[1, 2, 3, 4].map(hours => <div key={hours}><span>{hours} {hours === 1 ? "hour" : "hours"}</span><strong>${estimateCalmerVisit(hours)}</strong></div>)}

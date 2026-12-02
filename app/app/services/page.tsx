@@ -1,28 +1,14 @@
-import { Metadata } from 'next';
-import { seoConfig } from '@/lib/seo-config';
-import { PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
-import ServicesPageClient from '@/components/services/ServicesPageClient';
-
-// ============================================================================
-// Services Page - /services (Server Component)
-// ============================================================================
-// Keeps metadata server-rendered for SEO. All JSX + animations in client component.
+import type { Metadata } from "next";
+import ServicesPageClient from "@/components/services/ServicesPageClient";
 
 export const metadata: Metadata = {
-  title: 'Capabilities | NeedThisDone',
-  description:
-    PUBLIC_CORE_PROMISE,
-  alternates: { canonical: '/services' },
+  title: "Home & Technology Services",
+  description: "Explore CALMER Home Services in Citrus County: home maintenance, computer support, websites, cleaning, organization and routine outdoor care.",
+  alternates: { canonical: "/services" },
   openGraph: {
-    title: 'Capabilities | NeedThisDone',
-    description: PUBLIC_CORE_PROMISE,
-    url: `${seoConfig.baseUrl}/services`,
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Capabilities | NeedThisDone',
-    description: PUBLIC_CORE_PROMISE,
+    title: "Home & Technology Services | CALMER Home Services",
+    description: "One appointment, multiple eligible tasks. Discover practical home and technology help.",
+    type: "website",
   },
 };
 
