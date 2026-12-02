@@ -1,9 +1,13 @@
 # NeedThisDone — Project Status
 
-**Branch:** `fix/public-em-dash-2026-10-02` (based on `dev` at `d151f36ab2dbfba7d896951aaae395b19802809f`)
-**Last updated:** 2026-10-02
+**Branch:** `feature/calmer-home-services-2026-12-02` (based on production at `f21e02987dba116a357534cf766d3e10d67e8543`)
+**Last updated:** 2026-12-02
 
 ## Latest change
+
+- 2026-12-02: Owner approved the CALMER direction, dated feature branch, pricing model, page inventory and dedicated philosophy page. Canonical documentation and development guidance updated; historical evidence preserved. Documentation-only milestone: no application code, routes, dependencies, schema, provider configuration or production refs changed. Source documentation and branch comparison reviewed; build, lint and browser tests not run (owner: site maintainer; required before first application milestone, target 2026-12-03). No deployment verified or authorized. Rollback: reviewed forward revert on the feature branch.
+
+## Previous changes
 
 - On 2026-10-02, removed em dashes from authored application copy, including
   the homepage, metadata, articles, and UI labels. Added an automatic source

@@ -2,8 +2,8 @@
 
 ## Canonical sources
 
-`README.md` is the canonical public-portfolio and operating vision for NeedThisDone.
-It defines the active hiring-manager focus, the paused assistant experiment,
+`README.md` is the canonical product and operating vision for NeedThisDone.
+It defines the active CALMER direction on the dated feature branch, the historical portfolio, the paused assistant experiment,
 and the preserved authenticated-system boundaries. Read it before proposing
 or changing a workflow,
 provider, internal tool, browser surface, or public page.
@@ -17,12 +17,11 @@ Use the factual ledgers for changing execution state:
 - `docs/launch/LAUNCH_CHECKLIST.md` — numbered hosted-promotion controls.
 
 Do not duplicate changing product claims, milestones, or command inventories in
-agent instructions. Active work advances the developer portfolio and
-demonstrable application behavior. Assistant expansion remains paused unless the owner resumes it.
+agent instructions. Active work advances CALMER Home Services on the owner-authorized dated branch and demonstrable application behavior. Follow docs/CALMER_HOME_SERVICES_PLAN.md. Assistant expansion remains paused unless the owner resumes it.
 
 ## Stable safety boundaries
 
-- Work on `dev`; do not alter `production` without explicit approval.
+- Work on `feature/calmer-home-services-2026-12-02` for the CALMER initiative; otherwise use `dev`. Do not alter `production` without explicit approval.
 - Keep hosted backup, migration dry run, migration application, deployment,
   secret provisioning, provider activation, Mac activation, and live-action
   approval as separate steps.

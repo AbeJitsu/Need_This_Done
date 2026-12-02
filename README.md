@@ -1,8 +1,14 @@
 # NeedThisDone
 
-NeedThisDone is Abe Reyes's developer portfolio and independent full-stack application project. The active public-site focus is hiring managers: a short overview, inspectable working examples, one honest project story, experience, and a direct way to contact Abe.
+NeedThisDone is Abe Reyes's developer portfolio and independent full-stack application project. The former public-site focus was hiring managers: a short overview, inspectable working examples, one honest project story, experience, and a direct way to contact Abe.
 
-## Active direction — 2026-10-02
+## Active direction — 2026-12-02
+
+On the owner-authorized `feature/calmer-home-services-2026-12-02` branch, NeedThisDone is being repurposed into CALMER Home Services, an independent home services business in Citrus County, Florida. The customer-facing objective is to help households complete eligible tasks through a clear hourly appointment model ($100 first hour, $50 each additional hour). CALMER is the operating philosophy; a dedicated /philosophy page will explain the framework, linked from About and the homepage.
+
+The [implementation plan](docs/CALMER_HOME_SERVICES_PLAN.md) defines scope, routes, milestones, open decisions and release gates. This direction supersedes the historical portfolio objective on this branch only. Existing portfolio and private assistant code are preserved until reviewed; no worker expansion, hosted migration, provider activation, production deployment or domain change is authorized by this direction alone.
+
+## Historical portfolio direction — 2026-10-02
 
 The dated `feature/hiring-portfolio-2026-10-02` branch realigns the public site around demonstrable development work. `/examples` contains a React task board with browser persistence, a bounded Next.js contact-validation API, and a reproducible duplicate-detection example. The API returns a preview and stores no records. The site identifies AI-assisted development openly and claims no client projects or business results.
 

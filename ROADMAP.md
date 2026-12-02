@@ -1,10 +1,14 @@
 # NeedThisDone Roadmap
 
 This is an execution list, not a second vision document. Start with the
-[canonical portfolio and operating vision](README.md)
+[canonical product and operating vision](README.md)
 before adding work here.
 
-## Active portfolio sequence — 2026-10-02
+## Active CALMER sequence — 2026-12-02
+
+Follow [CALMER Home Services implementation plan](docs/CALMER_HOME_SERVICES_PLAN.md). Establish scope and the brand/philosophy first, rebuild essential public pages, add manual booking requests, then owner operations and later payment capabilities. Test each milestone before review; release and domain changes remain separately approved.
+
+## Historical portfolio sequence — 2026-10-02
 
 1. Make the deployed front door useful to hiring managers: introduce Abe, show working examples, and provide short paths to the project, approach, experience, and contact.
 2. Publish three inspectable examples: a React interface with browser persistence, a real bounded validation API, and a reproducible bug with regression tests.
