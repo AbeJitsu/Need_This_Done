@@ -1558,3 +1558,23 @@
     transform: none;
   }
 }
+
+/* CALMER preview additions; scoped to the public shell. */
+.public-shell .calmer-list-card ul {
+  list-style: none;
+  padding: 0;
+  margin: 1.5rem 0;
+  display: grid;
+  gap: 0.85rem;
+}
+.public-shell .calmer-list-card li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--pf-line);
+  padding-bottom: 0.75rem;
+}
+.public-shell .calmer-list-card li svg { flex-shrink: 0; color: var(--pf-green); }
+.public-shell .calmer-invitation { margin-top: 1.5rem; }
+.public-shell .calmer-principle-letter { font-size: 2rem; font-weight: 700; color: var(--pf-green); }
+.public-shell .pf-page h2.calmer-principle-name { font-size: 1.3rem; letter-spacing: -0.025em; }

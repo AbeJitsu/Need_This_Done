@@ -5,12 +5,13 @@ import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  PUBLIC_NAVIGATION,
-  PUBLIC_PRIMARY_ACTION,
-  isPublicRouteCurrent,
-} from "@/lib/public-journey";
+  CALMER_BRAND,
+  CALMER_NAVIGATION,
+  CALMER_VISIT_ACTION,
+} from "@/lib/calmer-public";
+import { isPublicRouteCurrent } from "@/lib/public-journey";
 
-const links = PUBLIC_NAVIGATION;
+const links = CALMER_NAVIGATION;
 
 export default function PublicHeader() {
   const pathname = usePathname();
@@ -42,10 +43,10 @@ export default function PublicHeader() {
           onClick={() => setOpen(false)}
         >
           <span className="pf-wordmark-mark" aria-hidden="true">
-            ar.
+            nd.
           </span>
           <span>
-            <strong>Abe Reyes</strong><small>NEEDTHISDONE / PORTFOLIO</small>
+            <strong>{CALMER_BRAND.name}</strong><small>{CALMER_BRAND.serviceName}</small>
           </span>
         </Link>
         <nav
@@ -67,10 +68,10 @@ export default function PublicHeader() {
         </nav>
         <div className="flex items-center gap-2">
           <Link
-            href={PUBLIC_PRIMARY_ACTION.href}
+            href={CALMER_VISIT_ACTION.href}
             className="hidden items-center rounded-full bg-[var(--public-green)] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#0c563e] focus-visible:ring-[#d0a94f] sm:inline-flex"
           >
-            {PUBLIC_PRIMARY_ACTION.label}
+            {CALMER_VISIT_ACTION.label}
           </Link>
           <button
             ref={trigger}
@@ -105,11 +106,11 @@ export default function PublicHeader() {
             </Link>
           ))}
           <Link
-            href={PUBLIC_PRIMARY_ACTION.href}
+            href={CALMER_VISIT_ACTION.href}
             onClick={() => setOpen(false)}
             className="mt-2 block rounded-lg bg-[var(--public-green)] px-3 py-3 text-center font-bold text-white"
           >
-            {PUBLIC_PRIMARY_ACTION.label}
+            {CALMER_VISIT_ACTION.label}
           </Link>
         </nav>
       )}

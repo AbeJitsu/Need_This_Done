@@ -26,11 +26,11 @@ The goal is a real, sustainable local home services business, not a software pro
 - [x] Consolidate the implementation roadmap and align repository guidance.
 - Acceptance: documentation reviewed for consistency, no production changes. This does not establish that any website changes have been built or tested.
 
-### M1 — Business readiness and public foundation [next]
+### M1 — Business readiness and public foundation [in progress; unverified]
 
 - [ ] Verify service catalog against skills, equipment, insurance and local/state licensing requirements; confirm service area and operating policies. Give computer hardware, software support and website development prominent placement as core capabilities, alongside physical home services.
 - [ ] Approve NeedThisDone.com as prominent website identity with CALMER Home Services underneath, plus final typography, accessible palette and reusable components.
-- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page.
+- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. First draft implemented on this branch; build/browser review pending. Navigation temporarily points to homepage service/pricing sections and a non-submitting booking notice until dedicated pages are ready.
 - [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
 - [ ] Review and update affected legacy portfolio tests, public metadata and links; preserve private auth and worker boundaries.
 - Acceptance: focused tests, public-copy audit, mobile/keyboard review and owner review. No production promotion.
@@ -62,7 +62,7 @@ The goal is a real, sustainable local home services business, not a software pro
 - [ ] Resolve launch-blocking business, licensing, insurance, pricing, privacy and policy decisions.
 - [ ] Run focused checks and full `npm run verify:code` (lint, type-check, unit, accessibility, production build); run relevant database/RLS and browser/mobile tests.
 - [ ] Review legacy redirects and exposed endpoints, booking scope, accessibility, security, metadata and public claims. Document blocked checks and rollback.
-- [ ] Verify exact commit in an authorized Vercel preview; obtain owner review.
+- [ ] Verify exact commit in an authorized Vercel preview; obtain owner review. Replace legacy OG imagery and remaining metadata/structured data, and remove preview noindex only at approved launch.
 - [ ] Separately approve hosted migrations if needed, domain registration/configuration, production promotion and public launch. Keep NeedThisDone.com under owner control.
 - Acceptance: evidence recorded in [Release evidence](docs/RELEASE_EVIDENCE.md); owner expressly approves launch. A branch commit alone is not deployment proof.
 

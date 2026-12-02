@@ -72,7 +72,7 @@ const playfair = Playfair_Display({
 export const metadata: Metadata = {
   // Basic metadata
   title: {
-    default: `${PUBLIC_BRAND_TITLE} | ${seoConfig.siteName}`,
+    default: PUBLIC_BRAND_TITLE,
     template: `%s | ${seoConfig.siteName}`,
   },
   description: seoConfig.description,
@@ -81,13 +81,13 @@ export const metadata: Metadata = {
   creator: 'Abe Reyes',
   publisher: seoConfig.siteName,
 
-  // Robots crawling configuration
+  // Feature preview: keep noindex until launch is explicitly approved.
   robots: {
-    index: true,
-    follow: true,
+    index: false,
+    follow: false,
     googleBot: {
-      index: true,
-      follow: true,
+      index: false,
+      follow: false,
       'max-video-preview': -1,
       'max-image-preview': 'large',
       'max-snippet': -1,
@@ -109,7 +109,7 @@ export const metadata: Metadata = {
     locale: 'en_US',
     url: seoConfig.baseUrl,
     siteName: seoConfig.siteName,
-    title: `${PUBLIC_BRAND_TITLE} | ${seoConfig.siteName}`,
+    title: PUBLIC_BRAND_TITLE,
     description: seoConfig.description,
     images: [
       {
@@ -124,7 +124,7 @@ export const metadata: Metadata = {
   // Twitter Card
   twitter: {
     card: 'summary_large_image',
-    title: `${PUBLIC_BRAND_TITLE} | ${seoConfig.siteName}`,
+    title: PUBLIC_BRAND_TITLE,
     description: PUBLIC_CORE_PROMISE,
     images: [`${seoConfig.baseUrl}/og-image.png`],
   },

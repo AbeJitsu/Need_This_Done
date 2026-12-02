@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER first public foundation draft — 2026-12-02
+
+Source changes: shared CALMER data, public header/footer, home, About and Philosophy, public metadata and focused tests. No runtime test, build, rendered accessibility, preview or production verification performed; repository clone and dependencies unavailable in this environment. The old portfolio and legal pages still need migration. Booking notice does not submit data. No hosted changes or provider activation. Do not promote this draft. Require full code gate, browser checks and remaining metadata/route migration before acceptance.
+
 ## CALMER page-level plan and brand hierarchy — 2026-12-02
 
 Updated the existing README and roadmap to preserve NeedThisDone.com as the primary identity and domain, with CALMER Home Services as the service identity. Added page-level requirements and acceptance criteria. Documentation only; no application implementation, tests or deployment verified.

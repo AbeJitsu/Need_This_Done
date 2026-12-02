@@ -12,7 +12,7 @@ export const seoConfig = {
   baseUrl: process.env.NEXT_PUBLIC_SITE_URL || 'https://needthisdone.com',
 
   // Site identity
-  siteName: 'Need This Done',
+  siteName: 'NeedThisDone.com',
   description: PUBLIC_SITE_DESCRIPTION,
   corePromise: PUBLIC_CORE_PROMISE,
 
@@ -36,15 +36,12 @@ export const seoConfig = {
 
   // SEO keywords
   keywords: [
-    'computer and technology generalist',
-    'full-stack developer portfolio',
-    'React and Next.js developer',
-    'technical systems builder',
-    'backend database API integrations',
-    'technical operations',
-    'Abe Reyes developer',
-    'React working examples',
-    'API validation and testing',
+    'Citrus County home services',
+    'home maintenance and assembly',
+    'computer hardware and software help',
+    'home technology support',
+    'website development and maintenance',
+    'CALMER Home Services',
   ],
 
   // Services for structured data

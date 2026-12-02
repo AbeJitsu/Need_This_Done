@@ -9,47 +9,40 @@ import {
 } from '@/lib/public-journey';
 import { contrastRatio } from '@/lib/wcag-contrast';
 import { PUBLIC_BRAND_TITLE } from '@/lib/public-copy';
+import { CALMER_BRAND, CALMER_NAVIGATION, CALMER_PRINCIPLES, CALMER_SERVICE_GROUPS, CALMER_VISIT_ACTION, estimateCalmerVisit } from '@/lib/calmer-public';
 import { seoConfig } from '@/lib/seo-config';
 
 const appRoot = resolve(__dirname, '..');
 const repositoryRoot = resolve(appRoot, '..');
 const source = (path: string) => readFileSync(resolve(appRoot, path), 'utf8').replace(/\s+/g, ' ');
 
-describe('portfolio public journey', () => {
-  it('introduces the developer and provides working examples', () => {
+describe('CALMER preview and retained legacy contracts', () => {
+  it('introduces home and digital services without claiming live bookings', () => {
     const home = source('components/home/HomePageClient.tsx');
-    expect(home).toContain('Build the useful thing.');
-    expect(home).toContain('Abe Reyes');
-    expect(home).toContain('TaskBoard compact');
-    expect(home).toContain('Try the working examples');
-    expect(home).toContain('href="/work"');
-    expect(home).toContain('href="/examples"');
-    expect(home).not.toContain('Your vision,');
-    expect(home).not.toContain('Bring us the problem');
-    expect(home).not.toMatch(/\b(?:LLMs?|RLS|provider|worker)\b/i);
+    expect(home).toContain('Need something done?');
+    expect(home).toContain('CALMER_SERVICE_GROUPS');
+    expect(home).toContain('Booking is not open yet.');
+    expect(home).toContain('href="/philosophy"');
+    expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('Websites'))).toBe(true);
+    expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('hardware'))).toBe(true);
   });
 
-  it('offers short paths to work, examples, approach, experience, and notes', () => {
-    expect(PUBLIC_NAVIGATION.map(link => link.label)).toEqual(['Selected Work', 'Examples', 'Approach', 'About', 'Notes']);
+  it('uses the CALMER preview navigation and preserves the legacy journey contract', () => {
+    expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/#services', '/#pricing', '/about', '/philosophy']);
+    expect(CALMER_VISIT_ACTION.href).toBe('/#request-visit');
+    expect(source('components/public/PublicHeader.tsx')).toContain('CALMER_NAVIGATION');
+    expect(source('components/public/PublicFooter.tsx')).toContain('CALMER_NAVIGATION');
     expect(PUBLIC_NAVIGATION.map(link => link.href)).toEqual(['/work', '/examples', '/how-it-works', '/about', '/blog']);
-    expect(PUBLIC_PRIMARY_ACTION).toEqual({ href: '/contact', label: 'Contact Abe' });
-    const destinations = PUBLIC_FOOTER_GROUPS.flatMap(group => group.links.map(link => link.href));
-    for (const link of PUBLIC_NAVIGATION) expect(destinations).toContain(link.href);
-    for (const route of ['/about', '/faq', '/contact', '/privacy', '/terms']) expect(destinations).toContain(route);
-    expect(destinations).not.toContain('/system');
-    expect(destinations).toContain('/work#case-studies');
-    expect(source('components/work/WorkPageClient.tsx')).toContain('href="/system"');
+    expect(PUBLIC_PRIMARY_ACTION.href).toBe('/contact');
+    expect(PUBLIC_FOOTER_GROUPS.flatMap(group => group.links.map(link => link.href))).toContain('/privacy');
   });
 
-  it('keeps the homepage short and links to the full pages', () => {
+  it('provides the agreed visit estimates and rejects unsupported durations', () => {
+    expect([1, 2, 3, 4].map(estimateCalmerVisit)).toEqual([100, 150, 200, 250]);
+    expect(estimateCalmerVisit(1.5)).toBe(125);
+    for (const hours of [0, 4.5, 1.25, NaN, Infinity]) expect(estimateCalmerVisit(hours)).toBeNull();
     const home = source('components/home/HomePageClient.tsx');
-    expect(home.match(/<section\b/g)).toHaveLength(4);
-    expect(home).toContain('href="/examples"');
-    expect(home).toContain('href="/work"');
-    expect(home).toContain('href="/contact"');
-    expect(home).not.toContain('id="approach"');
-    expect(home).not.toContain('id="notes"');
-    expect(source('components/public/PublicHeader.tsx')).not.toContain('getPublicHomeHref');
+    for (const id of ['services', 'pricing', 'request-visit']) expect(home).toContain('id="' + id + '"');
   });
 
   it('labels the optional system background as a paused unproven experiment', () => {
@@ -95,8 +88,8 @@ describe('portfolio public journey', () => {
     expect(work.match(/<article\b/g)).toHaveLength(1);
     expect(work).toContain('The separate agent-execution experiment is paused');
     expect(work).toContain('EXAMPLE_SOURCE');
-    expect(home).toContain('href="/work"');
-    expect(home).not.toContain('PUBLIC_EXAMPLES');
+    expect(home).toContain('CALMER_SERVICE_GROUPS');
+    expect(home).not.toContain('TaskBoard compact');
   });
 
   it('gives About and How It Works distinct portfolio jobs', () => {
@@ -105,9 +98,11 @@ describe('portfolio public journey', () => {
     expect(howItWorks).toContain('Find the cause.');
     expect(howItWorks).toContain('Reproduce the problem');
     expect(howItWorks).toContain('portfolio-import.test.ts');
-    expect(about).toContain('About Abe Reyes');
-    expect(about).toContain('AI-assisted development');
-    expect(about).toContain('Acadio');
+    expect(about).toContain('Meet Abe Reyes.');
+    expect(about).toContain('technology support');
+    expect(about).toContain('href="/philosophy"');
+    expect(CALMER_PRINCIPLES.map(principle => principle.letter).join('')).toBe('CALMER');
+    expect(source('app/philosophy/page.tsx')).toContain('not rules imposed on customers');
     expect(about).not.toContain('Meet the team');
   });
 
@@ -135,17 +130,18 @@ describe('portfolio public journey', () => {
   it('keeps the public front door separate from the assistant roadmap', () => {
     const readme = readFileSync(resolve(repositoryRoot, 'README.md'), 'utf8');
     const roadmap = readFileSync(resolve(repositoryRoot, 'ROADMAP.md'), 'utf8');
-    expect(readme).toContain('# NeedThisDone');
+    expect(readme).toContain('# CALMER Home Services');
     expect(readme).toContain('## Public website and private assistant');
-    expect(roadmap).toContain('Active portfolio sequence');
-    expect(roadmap).toContain('Assistant-first finish line (paused)');
+    expect(roadmap).toContain('Master Roadmap');
+    expect(roadmap).toContain('Historical reference');
     expect(readme).toContain('The earlier private assistant experiment is paused.');
   });
 
-  it('uses the developer identity in metadata and social sharing', () => {
-    expect(PUBLIC_BRAND_TITLE).toBe('Abe Reyes - Developer Portfolio');
+  it('uses CALMER metadata and blocks preview indexing', () => {
+    expect(PUBLIC_BRAND_TITLE).toContain('CALMER Home Services');
+    expect(CALMER_BRAND.name).toBe('NeedThisDone.com');
     expect(source('app/layout.tsx')).toContain('PUBLIC_BRAND_TITLE');
-    expect(source('public/og-image.svg')).toContain('Abe Reyes.');
-    expect(seoConfig.description).toContain('React and Next.js');
+    expect(seoConfig.description).toContain('Citrus County');
+    expect(source('app/layout.tsx')).toContain('index: false');
   });
 });
