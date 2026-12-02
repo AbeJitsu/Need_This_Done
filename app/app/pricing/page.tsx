@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import UnifiedPricingPage from "@/components/pricing/UnifiedPricingPage";
+import { CALMER_RATE_MESSAGE } from "@/lib/calmer-public";
 
 export const metadata: Metadata = {
   title: "Transparent Visit Pricing",
-  description: "Estimate a CALMER Home Services visit: $100 for the first hour and $50 per additional hour, with materials discussed separately.",
+  description: `Estimate a CALMER Home Services visit. ${CALMER_RATE_MESSAGE} Agreed expenses are separate.`,
   alternates: { canonical: "/pricing" },
   openGraph: {
     title: "Transparent Visit Pricing | CALMER Home Services",

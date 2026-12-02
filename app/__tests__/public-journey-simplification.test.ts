@@ -9,7 +9,7 @@ import {
 } from '@/lib/public-journey';
 import { contrastRatio } from '@/lib/wcag-contrast';
 import { PUBLIC_BRAND_TITLE } from '@/lib/public-copy';
-import { CALMER_BRAND, CALMER_NAVIGATION, CALMER_PRINCIPLES, CALMER_SERVICE_GROUPS, CALMER_VISIT_ACTION, estimateCalmerVisit } from '@/lib/calmer-public';
+import { CALMER_BRAND, CALMER_NAVIGATION, CALMER_PRINCIPLES, CALMER_SERVICE_GROUPS, CALMER_VISIT_ACTION, calculateCalmerLaborCents, estimateCalmerVisit } from '@/lib/calmer-public';
 import { seoConfig } from '@/lib/seo-config';
 
 const appRoot = resolve(__dirname, '..');
@@ -38,11 +38,12 @@ describe('CALMER preview and retained legacy contracts', () => {
   });
 
   it('provides the agreed visit estimates and rejects unsupported durations', () => {
-    expect([1, 2, 3, 4].map(estimateCalmerVisit)).toEqual([100, 150, 200, 250]);
-    expect(estimateCalmerVisit(1.5)).toBe(125);
-    for (const hours of [0, 4.5, 1.25, NaN, Infinity]) expect(estimateCalmerVisit(hours)).toBeNull();
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map(estimateCalmerVisit)).toEqual([100, 160, 220, 280, 340, 400, 460, 520]);
+    for (const hours of [0, 1.5, 8.01, 9, NaN, Infinity]) expect(estimateCalmerVisit(hours)).toBeNull();
+    for (const [seconds, cents] of [[0, 10000], [2700, 10000], [3659, 10000], [3660, 10100], [4500, 11500], [7800, 17000], [14400, 28000], [28800, 52000]]) expect(calculateCalmerLaborCents(seconds)).toBe(cents);
+    for (const seconds of [-1, 0.5, 28801, NaN, Infinity]) expect(calculateCalmerLaborCents(seconds)).toBeNull();
     const pricing = source('components/pricing/UnifiedPricingPage.tsx');
-    expect(pricing).toContain('estimateCalmerVisit(hours)');
+    expect(pricing).toContain('calculateCalmerLaborCents(minutes * 60)');
     expect(pricing).toContain('aria-live="polite"');
     expect(pricing).not.toContain('OfferComparison');
     const home = source('components/home/HomePageClient.tsx');

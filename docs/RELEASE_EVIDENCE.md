@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER pricing application draft — 2026-12-02
+
+Source changes: shared integer-cent completed-minute calculation, 1–8 hour estimates, interactive minute-based pricing, homepage/philosophy copy, metadata and focused assertions. No local full test/build/browser evidence due to GitHub DNS/clone blocker. Deployment status separate. No payment, intake, schema, hosted mutation or production promotion.
+
 ## CALMER one-dollar-per-minute rate — 2026-12-02
 
 Documentation only: $100 minimum assumed to retain first 60 minutes, $1 per additional completed minute, 4h $280 and 8h $520. Supersedes prior additional-hour rate. Implementation, owner review and runtime tests pending; no code or payment changes.

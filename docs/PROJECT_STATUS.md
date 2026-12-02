@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Applied new $100 first-hour minimum and $1 per additional completed minute in application pricing data, homepage, dedicated estimator, pricing metadata and CALMER philosophy. Added 1–8 hour estimates, minute controls and focused boundary assertions. No live billing or booking. Local GitHub DNS failure prevents clone/dependencies and installed Next.js guides; full build, test and browser gates pending (owner: site maintainer, before M2 acceptance). Remaining outcome-led homepage redesign, other customer pages and legacy cleanup pending. Rollback: reviewed forward revert on the dated branch.
+
 - 2026-12-02: Revised pricing direction to $100 including first 60 billable minutes and $1 per additional completed minute ($60/hour equivalent), interpreting the owner's proposal in the context of the previously agreed first-hour minimum. Updated active estimates, capacity revenue examples and checkout formula; previous $50/hour entries in historical ledgers are superseded. Pending owner correction if the minimum was intended differently. Documentation only; existing application prices still require alignment. No live charges or hosted changes.
 
 - 2026-12-02: Owner approved completed-minute billing; discard remaining seconds, apply $100 minimum and prorate additional completed minutes at $50/hour, rounding the final labor amount once to cents. README and ROADMAP updated with boundary tests. Documentation only; no code, payments or hosted changes. Break policies remain open.

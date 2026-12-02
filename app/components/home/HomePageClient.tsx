@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2 } from "lucide-react";
 import {
   CALMER_BRAND,
   CALMER_RATES,
+  CALMER_RATE_MESSAGE,
   CALMER_SERVICE_GROUPS,
   CALMER_VISIT_ACTION,
   estimateCalmerVisit,
@@ -22,12 +23,12 @@ export default function HomePageClient() {
         <div className="pf-hero-copy">
           <p className="pf-eyebrow"><span /> {CALMER_BRAND.serviceName} / {CALMER_BRAND.area}</p>
           <h1 id="home-heading">Need something done?<br /><em>Make life a little calmer.</em></h1>
-          <p className="pf-lead">Practical help around your home and with your technology. One appointment, multiple eligible tasks, one transparent rate.</p>
+          <p className="pf-lead">Make everyday life easier with dependable help around your home, with your technology and on your personal projects. One appointment, multiple eligible tasks, one transparent rate.</p>
           <div className="pf-actions">
             <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link>
             <Link href="/services" className="pf-text-link">Explore services <ArrowRight size={17} aria-hidden="true" /></Link>
           </div>
-          <div className="pf-hero-context"><span>Home Services Specialist</span><span>First hour: ${CALMER_RATES.firstHour}</span></div>
+          <div className="pf-hero-context"><span>Home Services Specialist</span><span>First hour: ${CALMER_RATES.firstHour}</span><span>Then ${CALMER_RATES.additionalMinute}/minute</span></div>
         </div>
         <div className="pf-hero-workbench calmer-list-card">
           <p className="pf-eyebrow">Example household to-do list</p>
@@ -57,18 +58,18 @@ export default function HomePageClient() {
           <div>
             <p className="pf-eyebrow">Clear pricing</p>
             <h2 id="pricing-heading">Pay for time.<br /><em>Not separate tasks.</em></h2>
-            <p>${CALMER_RATES.firstHour} for the first hour and ${CALMER_RATES.additionalHour} for each additional hour. Combine eligible tasks within an agreed visit. Materials are separate and discussed in advance.</p>
+            <p>{CALMER_RATE_MESSAGE} No rounding up to another hour. Combine eligible tasks within an agreed visit. Materials and other agreed expenses are separate.</p>
             <p>Larger website and software projects are scoped individually. All work is subject to availability and agreement.</p><div className="pf-actions"><Link href="/pricing" className="pf-button pf-button--gold">Estimate your visit <ArrowRight size={17} aria-hidden="true" /></Link></div>
           </div>
           <div className="pf-layer-map" aria-label="Example appointment estimates">
-            {[1, 2, 3, 4].map(hours => <div key={hours}><span>{hours} {hours === 1 ? "hour" : "hours"}</span><strong>${estimateCalmerVisit(hours)}</strong></div>)}
+            {[1, 2, 4, CALMER_RATES.maxHours].map(hours => <div key={hours}><span>{hours} {hours === 1 ? "hour" : "hours"}</span><strong>${estimateCalmerVisit(hours)}</strong></div>)}
           </div>
         </div>
       </section>
       <section className="pf-about-preview pf-wrap" aria-labelledby="philosophy-heading">
         <div><p className="pf-eyebrow">How we operate</p><h2 id="philosophy-heading">CALMER is more<br /><em>than a name.</em></h2></div>
         <div>
-          <p>We believe in working together, respecting boundaries, communicating clearly and taking responsibility for our work.</p>
+          <p>We believe in working together, respecting boundaries, communicating clearly and taking responsibility for our work. That means agreeing on your priorities and making the price easy to understand.</p>
           <div className="pf-actions"><Link href="/philosophy" className="pf-text-link">Our philosophy <ArrowRight size={17} aria-hidden="true" /></Link><Link href="/about" className="pf-text-link">Meet Abe <ArrowRight size={17} aria-hidden="true" /></Link></div>
         </div>
       </section>
