@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## Feature-branch CI trigger — 2026-12-02
+
+Existing Build Verification workflow updated to include pushes to the dated feature branch. No runtime pass or hosted migration claimed; verify actual run results.
+
 ## Brand-neutral reuse and database deployment design — 2026-12-02
 
 Read-only live catalog and migration source confirm existing customer/project/role and provider/email/calendar foundations; historical memberships retired and private boundaries preserved. Existing CI workflow, CLI version, local verification scripts and hosted migration stage manifest inspected. Reuse-first naming and migration/test gates documented; no schema changes, new migrations, test runs, hosted deployments or cloud branches claimed.
