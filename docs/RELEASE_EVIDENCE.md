@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER frontend/backend and customer access checkpoint — 2026-12-02
+
+Source inspection confirms login, conditional Google sign-in, Supabase session callback and existing authenticated workspace, plus separate operator checks. Actual Google sign-in, ownership, persistence, hosted schema/grants, RLS and customer portal are unverified. Cloud project restoration accepted; project COMING_UP at check. Legacy order-linked appointment and payment migrations have later retirement/lockdown history; live catalog reconciliation required. M3 now includes proposed /my-visits, verified guest claims, customer isolation and integration tests. Documentation only, no schema/app/provider changes. UI-only preview is not operational acceptance.
+
 ## CALMER two-stage payment decision — 2026-12-02
 
 Documentation only: secure card setup after scope confirmation, $100 arrival payment credited toward labor, final balance at checkout, distinct payment attempts and verified receipts. Stripe SetupIntent documentation supports future-use setup; live configuration and tests remain pending. Supabase project metadata access confirmed, project inactive, database access unverified. No hosted restoration or mutations, code, messages or charges.

@@ -53,6 +53,8 @@ agent instructions. Active work advances CALMER Home Services on the owner-autho
 Prefer existing validation, timeout, retry, authorization, and evidence
 patterns over parallel mechanisms.
 
+For any operational frontend feature, identify the corresponding durable Supabase record, server validation/authorization, migration or existing schema contract, least-privilege grants/RLS, and success/failure tests. Do not mark a workflow operational until persistence and authorization are verified end to end. Clearly label UI-only previews. Follow README and ROADMAP for customer versus operator access; never allow a new customer account to inherit private operator access.
+
 ## Subsystem guidance
 
 - `app/lib/AGENTS.md` covers reusable application-library boundaries.
