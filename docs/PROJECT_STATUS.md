@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Revised pricing direction to $100 including first 60 billable minutes and $1 per additional completed minute ($60/hour equivalent), interpreting the owner's proposal in the context of the previously agreed first-hour minimum. Updated active estimates, capacity revenue examples and checkout formula; previous $50/hour entries in historical ledgers are superseded. Pending owner correction if the minimum was intended differently. Documentation only; existing application prices still require alignment. No live charges or hosted changes.
+
 - 2026-12-02: Owner approved completed-minute billing; discard remaining seconds, apply $100 minimum and prorate additional completed minutes at $50/hour, rounding the final labor amount once to cents. README and ROADMAP updated with boundary tests. Documentation only; no code, payments or hosted changes. Break policies remain open.
 
 - 2026-12-02: Owner approved $100 minimum including first 60 minutes and actual per-minute billing thereafter at $50/hour. README and ROADMAP updated with deterministic cent calculation, examples, whole-hour estimate versus actual billing distinction, and no hour/half-hour rounding. Completed-minute treatment proposed, pending owner approval; other billing and payment policies remain pending. Documentation only; no application changes, deployment, hosted mutation or payments. Rollback: reviewed forward revert.

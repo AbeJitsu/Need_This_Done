@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER one-dollar-per-minute rate — 2026-12-02
+
+Documentation only: $100 minimum assumed to retain first 60 minutes, $1 per additional completed minute, 4h $280 and 8h $520. Supersedes prior additional-hour rate. Implementation, owner review and runtime tests pending; no code or payment changes.
+
 ## CALMER completed-minute billing decision — 2026-12-02
 
 Documentation only: completed-minute treatment approved; 60m59s = $100.00, 61m00s = $100.83. Implementation and runtime tests pending.
