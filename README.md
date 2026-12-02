@@ -12,11 +12,11 @@ This repository is being repurposed from an independent developer portfolio and 
 
 ## Product and operating model
 
-- Brand: CALMER Home Services. Tagline: Less stress. More done.
+- Working brand hierarchy: NeedThisDone.com is the prominent website identity and existing domain; CALMER Home Services (C-A-L-M-E-R, reflecting the framework) is the service identity immediately underneath. Proposed supporting line: "Less stress. More done." Use "Need something done that isn't listed? Just ask." as an invitation. Final wordmark, tagline and visual design remain subject to owner review.
 - Role: Home Services Specialist, serving Citrus County, Florida. Exact service radius and launch date remain to be confirmed.
 - Offer: One appointment, multiple eligible household tasks. Maintenance, assembly, computer and technology help (hardware and software), website development and maintenance, cleaning, organization, outdoor assistance and routine pool care, subject to skill readiness, insurance and applicable licensing. No regulated electrical, plumbing, structural or pool-equipment work without appropriate authorization. Verify local/state requirements before publishing the final catalog.
 - Pricing: $100 including the first hour; $50 per additional hour ($25 per additional half hour). 1/2/3/4-hour estimates: $100/$150/$200/$250. Materials extra with prior customer agreement. Maximum two appointments and eight on-site hours per day. Proposed morning/afternoon blocks: 8–12 and 1–5; exact operating hours subject to confirmation. $500 is theoretical maximum daily gross revenue, not guaranteed income.
-- Domains: CalmerHomeServices.com intended primary, subject to registration/verification; preserve NeedThisDone.com. Domain purchase, DNS and redirects require separate approval.
+- Domains: retain NeedThisDone.com as the primary website address. CalmerHomeServices.com may be considered as an optional secondary domain, subject to verification and owner approval. No domain switch is required. Domain purchase, DNS, canonical URL and redirects require separate approval.
 - Booking: Request first, manually confirm scope, availability, location and estimated price. No instant confirmation or charge in the initial release. Avoid claims of licenses, insurance, certifications, reviews or completed customer projects until substantiated.
 
 ## Computer, technology and website services

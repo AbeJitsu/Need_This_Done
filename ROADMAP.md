@@ -29,7 +29,7 @@ The goal is a real, sustainable local home services business, not a software pro
 ### M1 — Business readiness and public foundation [next]
 
 - [ ] Verify service catalog against skills, equipment, insurance and local/state licensing requirements; confirm service area and operating policies. Give computer hardware, software support and website development prominent placement as core capabilities, alongside physical home services.
-- [ ] Approve brand identity, typography, accessible color palette and reusable components.
+- [ ] Approve NeedThisDone.com as prominent website identity with CALMER Home Services underneath, plus final typography, accessible palette and reusable components.
 - [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page.
 - [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
 - [ ] Review and update affected legacy portfolio tests, public metadata and links; preserve private auth and worker boundaries.
@@ -116,6 +116,31 @@ The original application contains 31 page-route definitions (including private a
 
 Existing redirects in next.config.mjs need an explicit review; removing navigation alone is not access control. Keep old code recoverable in Git. Preserve private authorization boundaries and existing data. No new public route may reach legacy agent execution, prospecting, reports or checkout paths. Review API exposure separately before release.
 
+### Page-level implementation checklist
+
+These are planned requirements, not completed work. Follow README.md for business rules and brand hierarchy. Implement the shared foundation and customer pages before owner operations. Use existing components wherever practical.
+
+| Area or route | Content and implementation | Acceptance |
+|---|---|---|
+| Shared public foundation (M1) | Prominent NeedThisDone.com wordmark with CALMER Home Services beneath; proposed supporting line "Less stress. More done."; existing domain retained; accessible visual system, responsive navigation/footer, shared service and pricing data, metadata and internal links. Primary action: Request a Visit. | Owner reviews brand design; consistent identity and rates; mobile and keyboard navigation; no broken links to unreleased routes; no unverified claims. |
+| / (M1) | Hero, physical and digital services, starting price, service area, CALMER introduction, visit CTA, invitation to ask about unlisted tasks. | Visitors can understand the offer, location, starting price and next step; technology is prominent. |
+| /about (M1) | Accurate owner background, approved photograph and relevant homeownership, technology, development and military experience if approved for publication; values and link to /philosophy. | No invented credentials, testimonials, staff or insurance claims. |
+| /philosophy (M1) | New page explaining Cooperate First, Assert Boundaries, Let It Go, Make It Clear, Exit Respectfully, Return & Repair; practical examples of listening, boundaries, accountability, pricing and addressing concerns. | All six principles explained; framework governs our conduct, not rules imposed on customers; repeated harm is not excused. |
+| /services (M2) | Home maintenance, assembly, cleaning, organization, routine pool care, outdoor assistance, computer hardware, software/tech support, website/software development; examples, eligibility, limitations and free-text invitation. | Physical and digital services receive meaningful placement; no unverified skills or regulated work advertised without authorization. |
+| /pricing (M2) | Shared duration calculator, first-hour charge, additional hours, mixed-task example, materials and scope changes; larger/remote software work individually scoped until policies confirmed. | $100/$150/$200/$250 for 1/2/3/4 hours; test valid and invalid durations; no hidden charges; half-hour billing remains provisional. |
+| /how-it-works (M2) | List tasks, request visit, confirm scope/estimate/time, complete work, review results, settle payment. | Requests and confirmed appointments are clearly distinguished. |
+| /booking (M2 UI; M3 intake) | Name, contact method, service location or ZIP, free-text task list, optional category, preferred date/block, duration, estimate and review; accessible validation. | No passwords or unnecessary sensitive data; no live submission until intake is implemented; no automatic approval, charges or false confirmation. |
+| /work (M2) | Verified software demonstrations, personal home projects and real completed customer projects with permission; labels distinguish evidence types. | No invented projects or testimonials; honest empty state where evidence unavailable. |
+| /faq (M2) | Rates, materials, scope, combining tasks, tech assistance, appointments, access, pets and cancellation policies once confirmed; unlisted-task invitation. | Consistent with approved policies, clear next action, no invented answers. |
+| /contact (M2 UI; M3 intake) | General inquiry independent of booking, verified contact details, accessible form and free-text questions. | No obsolete offer identifiers or automatic external delivery before authorized intake. |
+| /privacy and /terms (M2/M5) | Rewrite for actual service policies, data collection, retention, providers, pricing and agreed scope. | Owner reviews actual practices; unresolved policies block launch rather than being represented as established. |
+| /login and /account (M4) | Retain existing secure authentication and account controls; review branding and links. | Existing access and ownership tests pass; no public access to owner data. |
+| /dashboard and /admin/operations (M4) | Owner scheduling, task scope, customer records, manual approvals, capacity, time and materials. | Authorized owner can manage a test request through completion without double booking. |
+| /admin/reports, /admin/settings, /admin/users (M4) | Owner-only revenue reporting, approved business settings and existing user management. | Accurate recorded totals; role and ownership checks; no unsupported financial claims. |
+| Legacy routes (M2/M5) | Apply individual dispositions in route inventory; review old redirects, blog content, reports, examples and private paused tools. Retain relevant technical evidence. | No stale portfolio navigation or misleading offer; no exposed private data or obsolete public execution paths; old code recoverable via Git. |
+
+Recommended implementation order: shared header/footer and homepage; About and Philosophy; Services and Pricing; How It Works, FAQ, Work and Contact; booking UI and legal pages; secure intake; owner operations; full validation. Review each coherent slice before proceeding. Use the existing project status and release evidence to track actual changes.
+
 ## 4. Customer experience and operational boundaries
 
 Discover services and prices → describe the household task list → request a preferred visit → owner reviews scope, location, skills, legal limits, materials and availability → mutually confirm → complete agreed work → review results and record payment.
@@ -126,7 +151,7 @@ A request is not a confirmed appointment. Unlisted tasks are welcome but never a
 
 Final service list and licensing checks; scope/pricing of remote assistance and larger website/software projects; customer data and device-access procedures; insurance; business registration; geographic boundary; materials reimbursement; cancellation/late arrival policy; appointment time increments and travel buffers; payment methods; privacy and retention; launch date; brand visuals; final CALMER language. Avoid publishing unfinished policies as facts.
 
-The proposed time blocks, tagline, half-hour billing increments and visual identity remain subject to owner review; do not turn provisional decisions into published policies.
+The proposed time blocks, supporting tagline, half-hour billing increments and final wordmark/visual identity remain subject to owner review; do not turn provisional decisions into published policies.
 
 ## 6. Development and rollback
 

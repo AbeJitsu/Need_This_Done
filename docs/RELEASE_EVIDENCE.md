@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER page-level plan and brand hierarchy — 2026-12-02
+
+Updated the existing README and roadmap to preserve NeedThisDone.com as the primary identity and domain, with CALMER Home Services as the service identity. Added page-level requirements and acceptance criteria. Documentation only; no application implementation, tests or deployment verified.
+
 ## CALMER technology service scope — 2026-12-02
 
 Updated README.md and ROADMAP.md to explicitly preserve hardware, software and website development services. Reviewed affected route dispositions and pricing boundaries. Documentation only; application implementation, tests and deployment remain pending.

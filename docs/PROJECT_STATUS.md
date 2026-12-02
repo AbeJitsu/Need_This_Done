@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Expanded the existing roadmap with page-level content, functionality, acceptance criteria and implementation order. Owner proposed retaining NeedThisDone.com as the prominent website identity with CALMER Home Services beneath; README and roadmap now reflect that hierarchy, with the final visual design open for review. Documentation only; no application code or production changes, and application validation remains pending. Rollback: reviewed forward revert on the dated feature branch.
+
 - 2026-12-02: Owner confirmed that computer hardware, software support and website/software development remain core CALMER services. Updated the canonical vision, service catalog requirements, route dispositions and open decisions; relevant existing technical examples may be retained as verified evidence. Standard visit pricing remains unchanged; remote and larger project pricing remains open. Documentation only; no application, provider or production changes. Application tests pending. Rollback: reviewed forward revert on the dated feature branch.
 
 - 2026-12-02: Consolidated CALMER planning into README.md (vision and operating rules) and ROADMAP.md (single execution plan, route dispositions, acceptance criteria and open decisions). Retained the old plan as a link-only compatibility page and preserved the former roadmap in Git history. Updated AGENTS.md to point to the authoritative documents. Documentation only; no application code, hosted state or production changes. Document headings, route inventory and links reviewed; application tests remain pending until M1. Rollback: reviewed forward revert on the dated feature branch.
