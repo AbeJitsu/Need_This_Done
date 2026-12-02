@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## Brand-neutral reuse and database deployment design — 2026-12-02
+
+Read-only live catalog and migration source confirm existing customer/project/role and provider/email/calendar foundations; historical memberships retired and private boundaries preserved. Existing CI workflow, CLI version, local verification scripts and hosted migration stage manifest inspected. Reuse-first naming and migration/test gates documented; no schema changes, new migrations, test runs, hosted deployments or cloud branches claimed.
+
 ## CALMER cloud schema inspection — 2026-12-02
 
 Connected read-only catalog queries on ACTIVE_HEALTHY project oxhjtmozsdstbokwtnwa verified postgres connection, public schema CREATE/USAGE, read_only off and bypass RLS. No new appointment-related relations found by catalog name search. Inspected legacy RLS flags, policy definitions and grants; migration count 110, max version 20260919021901. No customer data read, write or migration executed. Quote component remains local-only. Operational schema, app role access, actual writes, RLS integration and deployment parity unverified. Do not treat metadata/admin access as completed M3.

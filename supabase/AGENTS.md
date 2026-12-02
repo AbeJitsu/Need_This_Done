@@ -22,6 +22,9 @@ migration, and Storage rules.
 
 ## Migration discipline
 
+- Use brand-neutral business-domain names and inventory existing compatible objects before adding new ones. Do not duplicate customer, provider or notification records, or reopen retired grants.
+- Reconcile repository and hosted migration history; test against disposable local Supabase with synthetic data and existing CI gates. Never target a hosted project with reset. Require exact-commit backup, reviewed dry run, separate approval and post-application verification before any hosted migration.
+
 - Use the next zero-padded migration number and a descriptive snake-case name.
 - Explain purpose, impact, data handling, verification, and rollback in
   migration comments.
