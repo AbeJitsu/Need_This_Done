@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER completed-minute billing decision — 2026-12-02
+
+Documentation only: completed-minute treatment approved; 60m59s = $100.00, 61m00s = $100.83. Implementation and runtime tests pending.
+
 ## CALMER per-minute billing policy — 2026-12-02
 
 Documentation only: approved minimum $100/60 minutes, $50/hour prorated thereafter, cent rounding once, example amounts and proposed completed-minute treatment. Implementation and tests pending. No live charges, code, schema or hosted changes.
