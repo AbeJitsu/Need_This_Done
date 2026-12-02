@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02: Consolidated CALMER planning into README.md (vision and operating rules) and ROADMAP.md (single execution plan, route dispositions, acceptance criteria and open decisions). Retained the old plan as a link-only compatibility page and preserved the former roadmap in Git history. Updated AGENTS.md to point to the authoritative documents. Documentation only; no application code, hosted state or production changes. Document headings, route inventory and links reviewed; application tests remain pending until M1. Rollback: reviewed forward revert on the dated feature branch.
+
 - 2026-12-02: Added the owner's open-ended service invitation to the CALMER plan, including homepage, services, FAQ and booking placements and manual review of unlisted tasks. Documentation only; no application or hosted changes. Application tests remain pending.
 
 - 2026-12-02: Owner approved the CALMER direction, dated feature branch, pricing model, page inventory and dedicated philosophy page. Canonical documentation and development guidance updated; historical evidence preserved. Documentation-only milestone: no application code, routes, dependencies, schema, provider configuration or production refs changed. Source documentation and branch comparison reviewed; build, lint and browser tests not run (owner: site maintainer; required before first application milestone, target 2026-12-03). No deployment verified or authorized. Rollback: reviewed forward revert on the feature branch.

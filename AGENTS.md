@@ -7,8 +7,7 @@ It defines the active CALMER direction on the dated feature branch, the historic
 and the preserved authenticated-system boundaries. Read it before proposing
 or changing a workflow,
 provider, internal tool, browser surface, or public page.
-`ROADMAP.md` is the current outcome sequence and proof criteria; it must follow
-the README rather than redefine it.
+`ROADMAP.md` is the sole active outcome sequence, route inventory, milestones and proof criteria; it must follow the README rather than redefine it.
 
 Use the factual ledgers for changing execution state:
 
@@ -17,7 +16,7 @@ Use the factual ledgers for changing execution state:
 - `docs/launch/LAUNCH_CHECKLIST.md` — numbered hosted-promotion controls.
 
 Do not duplicate changing product claims, milestones, or command inventories in
-agent instructions. Active work advances CALMER Home Services on the owner-authorized dated branch and demonstrable application behavior. Follow docs/CALMER_HOME_SERVICES_PLAN.md. Assistant expansion remains paused unless the owner resumes it.
+agent instructions. Active work advances CALMER Home Services on the owner-authorized dated branch and demonstrable application behavior. Follow ROADMAP.md as the sole active implementation roadmap; use README.md for vision and business rules. The former CALMER plan is a compatibility link only. Assistant expansion remains paused unless the owner resumes it.
 
 ## Stable safety boundaries
 

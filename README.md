@@ -1,12 +1,48 @@
-# NeedThisDone
+# CALMER Home Services (NeedThisDone)
 
-NeedThisDone is Abe Reyes's developer portfolio and independent full-stack application project. The former public-site focus was hiring managers: a short overview, inspectable working examples, one honest project story, experience, and a direct way to contact Abe.
+This repository is being repurposed from an independent developer portfolio and application experiment into CALMER Home Services. The dated feature branch contains the new direction; the current production website remains unchanged until an approved release.
 
 ## Active direction — 2026-12-02
 
-On the owner-authorized `feature/calmer-home-services-2026-12-02` branch, NeedThisDone is being repurposed into CALMER Home Services, an independent home services business in Citrus County, Florida. The customer-facing objective is to help households complete eligible tasks through a clear hourly appointment model ($100 first hour, $50 each additional hour). CALMER is the operating philosophy; a dedicated /philosophy page will explain the framework, linked from About and the homepage.
+**Mission:** Make everyday life easier by providing reliable, practical and respectful home services.
 
-The [implementation plan](docs/CALMER_HOME_SERVICES_PLAN.md) defines scope, routes, milestones, open decisions and release gates. This direction supersedes the historical portfolio objective on this branch only. Existing portfolio and private assistant code are preserved until reviewed; no worker expansion, hosted migration, provider activation, production deployment or domain change is authorized by this direction alone.
+**Vision:** Be the trusted person households call when they have a list of things that need doing. Sell useful time and capabilities, not a rigid menu of individual tasks. Keep the business simple, transparent and sustainable for one Home Services Specialist. The website exists to support this business.
+
+**Customer promise:** One appointment. Multiple eligible projects. One transparent rate.
+
+## Product and operating model
+
+- Brand: CALMER Home Services. Tagline: Less stress. More done.
+- Role: Home Services Specialist, serving Citrus County, Florida. Exact service radius and launch date remain to be confirmed.
+- Offer: One appointment, multiple eligible household tasks. Maintenance, assembly, home technology, cleaning, organization, outdoor assistance and routine pool care, subject to skill readiness, insurance and applicable licensing. No regulated electrical, plumbing, structural or pool-equipment work without appropriate authorization. Verify local/state requirements before publishing the final catalog.
+- Pricing: $100 including the first hour; $50 per additional hour ($25 per additional half hour). 1/2/3/4-hour estimates: $100/$150/$200/$250. Materials extra with prior customer agreement. Maximum two appointments and eight on-site hours per day. Proposed morning/afternoon blocks: 8–12 and 1–5; exact operating hours subject to confirmation. $500 is theoretical maximum daily gross revenue, not guaranteed income.
+- Domains: CalmerHomeServices.com intended primary, subject to registration/verification; preserve NeedThisDone.com. Domain purchase, DNS and redirects require separate approval.
+- Booking: Request first, manually confirm scope, availability, location and estimated price. No instant confirmation or charge in the initial release. Avoid claims of licenses, insurance, certifications, reviews or completed customer projects until substantiated.
+
+## Open-ended service requests
+
+Customer-facing invitation: **Need something done that isn't listed? Just ask.**
+
+The service catalog is illustrative, not exhaustive. Invite customers to describe unlisted tasks on the homepage, services, FAQ and booking pages. Allow free-text task requests without forcing an existing category. Review each request for skill, safety, legal scope, time, equipment and materials before accepting; decline or suggest an appropriate licensed professional when necessary. Do not imply that all requests can be fulfilled.
+
+## CALMER philosophy
+
+CALMER is our operating philosophy, not simply a name or a set of rules imposed on customers. Explain it in everyday language on a dedicated /philosophy page, with a short introduction on /about and a link from the homepage and footer.
+
+| Principle | Customer-facing spirit |
+|---|---|
+| Cooperate First | Listen, ask rather than assume, and seek a workable solution together. |
+| Assert Boundaries | Respect limits, safety, scope and each person's right to decline. |
+| Let It Go | Forgive honest mistakes without ignoring harmful or repeated patterns. |
+| Make It Clear | Make expectations, prices, priorities and commitments understandable. |
+| Exit Respectfully | If a disagreement cannot be resolved, step away professionally and safely. |
+| Return & Repair | Reconnect when appropriate, take accountability and correct what can be corrected. |
+
+Illustrate with examples: agree on the task list before work; explain when a licensed trade is needed; discuss any materials or changes before spending; resolve concerns respectfully. No promises of unlimited rework or compulsory customer participation. The owner will review final public wording.
+
+## Project execution
+
+[ROADMAP.md](ROADMAP.md) is the single active implementation roadmap: page inventory, milestones, acceptance criteria, open decisions and release gates. [Project status](docs/PROJECT_STATUS.md) records actual progress; [Release evidence](docs/RELEASE_EVIDENCE.md) records verified results. Existing portfolio and private assistant code are preserved until reviewed. No worker expansion, hosted migration, provider activation, domain change or production promotion is authorized by this vision alone.
 
 ## Historical portfolio direction — 2026-10-02
 
@@ -117,14 +153,14 @@ The MacBook Pro and Mac mini are implementation examples, not architectural requ
 
 NeedThisDone has two related but separate boundaries:
 
-- The public website presents Abe Reyes, demonstrable application work, source links, and experience. Visitors can ask about a role or project. A public submission starts a conversation; it does not approve work or expose the private worker.
+- The current production public website presents the historical developer portfolio. The CALMER feature branch will replace that customer-facing experience with home services and manual appointment requests. A public submission does not approve work or expose the private worker.
 - The private assistant is the authenticated system described above. It owns the planning, approval, execution, and evidence lifecycle.
 
 The public [`/system` background](app/app/system/page.tsx) labels the original request-to-result design as a paused, unproven experiment. Internal proof and operational status are rendered only in the authenticated operator workspace at `/admin/operations`, using [`app/lib/system-progress.ts`](app/lib/system-progress.ts).
 
 ## Documentation and evidence
 
-- [Roadmap](ROADMAP.md) — the required proof sequence and acceptance criteria.
+- [Roadmap](ROADMAP.md) — the sole active CALMER implementation plan, page dispositions, priorities and acceptance criteria.
 - [Project status](docs/PROJECT_STATUS.md) — implementation state, validation results, blockers, and rollback notes.
 - [Release evidence](docs/RELEASE_EVIDENCE.md) — what is verified, pending, or not claimable.
 - [Build progress map](docs/BUILD_PROGRESS_MAP.md) — the private operator checklist for implementation proof.

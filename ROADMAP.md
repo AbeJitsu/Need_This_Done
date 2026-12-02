@@ -1,248 +1,140 @@
-# NeedThisDone Roadmap
+# CALMER Home Services — Master Roadmap
 
-This is an execution list, not a second vision document. Start with the
-[canonical product and operating vision](README.md)
-before adding work here.
+Updated: 2026-12-02  
+Working branch: `feature/calmer-home-services-2026-12-02`  
+Status: Planning baseline established; application implementation and verification pending.
 
-## Active CALMER sequence — 2026-12-02
+## 1. Direction and scope
 
-Follow [CALMER Home Services implementation plan](docs/CALMER_HOME_SERVICES_PLAN.md). Establish scope and the brand/philosophy first, rebuild essential public pages, add manual booking requests, then owner operations and later payment capabilities. Test each milestone before review; release and domain changes remain separately approved.
+Read [README.md](README.md#active-direction--2026-12-02) for the authoritative business vision, pricing, service model and CALMER philosophy. This roadmap is the sole active execution plan; do not create competing roadmaps. Update this file when scope or priorities change, and record actual progress in [Project status](docs/PROJECT_STATUS.md).
 
-## Historical portfolio sequence — 2026-10-02
+The goal is a real, sustainable local home services business, not a software product for its own sake. Success means customers understand the offer, can request help easily, and the owner can safely manage and complete paid appointments. Build the simplest useful system first; add software only when it solves an actual business need.
 
-1. Make the deployed front door useful to hiring managers: introduce Abe, show working examples, and provide short paths to the project, approach, experience, and contact.
-2. Publish three inspectable examples: a React interface with browser persistence, a real bounded validation API, and a reproducible bug with regression tests.
-3. Verify keyboard access, error recovery, mobile layouts, and the production build. Publish a dated branch preview before reviewing promotion.
-4. Expand the portfolio only when a new example shows a distinct, useful capability. The immediate evidence is independent work, not invented client projects.
+### Release priorities
 
-Assistant expansion, worker hosting, and scheduled agent execution are paused. The retained proof sequence below is historical guidance if a practical outcome warrants resuming it. Local Mac hosting is not a requirement for this portfolio or its examples.
+- First: establish trustworthy service scope, brand, clear pricing, accessible public website and a safe appointment-request workflow.
+- Next: owner scheduling, customer history, job tracking and business reporting.
+- Later, when justified: invoicing/payment integrations, recurring visits and other automation. No new worker infrastructure or agent/prospecting expansion.
 
-## Assistant-first finish line (paused)
+## 2. Milestones and acceptance criteria
 
-The first release-worthy proof is one real, controlled LLM client → Supabase →
-configured worker-host workflow. Local tests alone do not meet this finish line.
+### M0 — Establish direction [complete: documentation only]
 
-```text
-[ Owner requests work in the browser ]
-                 |
-                 v
-[ Hermes returns a bounded plan and allowed model route ]
-                 |
-                 v
-[ Owner approves the frozen plan in the browser ]
-                 |
-                 v
-[ Configured local or cloud worker claims it outward and returns result, cost, and private assets ]
-                 |
-                 v
-[ Owner reviews the evidence in the authenticated browser ]
-```
+- [x] Create owner-approved dated feature branch from production.
+- [x] Establish business vision, pricing, CALMER philosophy and open-ended service invitation.
+- [x] Inventory existing page routes and define dispositions.
+- [x] Consolidate the implementation roadmap and align repository guidance.
+- Acceptance: documentation reviewed for consistency, no production changes. This does not establish that any website changes have been built or tested.
 
-It is complete only when all of these are true:
+### M1 — Business readiness and public foundation [next]
 
-1. The browser shows the requested work, plan, tool authority, expected asset,
-   model route, and any cost before execution.
-2. A designated read-only task is claimed by the outbound-only rehearsal Mac
-   and returns its result, cost record, and reviewable private asset without
-   changing client, production, or worktree state.
-3. An unapproved, altered, expired, stopped, or paid-route task fails closed.
-4. A later, separately approved coding rehearsal changes only its designated
-   worktree and returns a reviewable diff and evidence. It does not begin until
-   the read-only proof is accepted.
+- [ ] Verify service catalog against skills, equipment, insurance and local/state licensing requirements; confirm service area and operating policies.
+- [ ] Approve brand identity, typography, accessible color palette and reusable components.
+- [ ] Replace public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page.
+- [ ] Include "Need something done that isn't listed? Just ask." and practical examples of CALMER; avoid unverified service or credential claims.
+- [ ] Review and update affected legacy portfolio tests, public metadata and links; preserve private auth and worker boundaries.
+- Acceptance: focused tests, public-copy audit, mobile/keyboard review and owner review. No production promotion.
 
-## Preserved assistant sequence (paused)
+### M2 — Complete public website and request UI [planned]
 
-1. Keep one durable browser approval and private-asset lifecycle in Next.js and
-   Supabase; remove or avoid duplicate queues, dashboards, memory stores, and
-   control planes.
-2. Keep the site-account-to-MCP boundary separate from worker authentication:
-   site login identifies the owner, an owner-scoped bearer credential authorizes
-   `/api/mcp`, and Hermes/OpenClaw retain their private worker-host credentials.
-   Store only token hashes and show raw MCP tokens once; prove migration 113 and
-   RLS locally before any hosted migration or endpoint proof.
-3. Connect the signed private bridge to a real loopback OpenClaw Gateway on a
-   correctly configured local computer or cloud machine, while preserving the
-   outbound-only boundary and frozen-plan checks. The MacBook Pro is the first
-   rehearsal example and the Mac mini is the intended always-on example; neither
-   is a permanent architecture requirement.
-4. Use Hermes to return the bounded plan and approved model route. Prefer an
-   allowed OpenRouter free route; surface a paid route for separate browser
-   approval instead of silently falling back.
-5. Keep the existing `REDIS_URL` integration for transient acceleration and
-   coordination only. Add no second durable queue or database.
-6. Configure the private vector-memory projection with
-   `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN`, and the optional
-   `VECTOR_MEMORY_NAMESPACE`. The vector index must have a hosted embedding
-   model; vector memory must never restore the retired chatbot or page
-   indexing.
-7. Rehearse and record the read-only workflow. Then separately approve and
-   rehearse one tiny Codex worktree task.
+- [ ] Rebuild Services, Pricing, How It Works, FAQ and Contact; repurpose Work with an honest empty state until genuine project evidence exists.
+- [ ] Build /booking with free-text tasks, contact information, service-area check, preferred date/block and 1–4 hour estimate; make clear that requests require approval.
+- [ ] Centralize deterministic pricing calculations; test $100/$150/$200/$250 and additional half-hour increments, validation and error states.
+- [ ] Update privacy and terms to match actual policies and data handling; review redirects, metadata, sitemap, robots, canonical domain, structured data and legacy route/API access.
+- Acceptance: a coherent end-to-end customer journey in a non-live preview, no false confirmations, no charges and no live data writes until M3 is approved and implemented.
 
-## Scheduled-work readiness — 2026-09-18
+### M3 — Secure appointment intake [planned]
 
-The `feature/work-hermes-scheduler-2026-09-18` branch records the intended
-ChatGPT Work → NeedThisDone MCP → durable schedule → outbound Mac mini Hermes
-path in
-[`bridge/rehearsal/MAC_MINI_HERMES_SCHEDULER_SETUP.txt`](bridge/rehearsal/MAC_MINI_HERMES_SCHEDULER_SETUP.txt).
-It now includes the draft-only durable schedule/run foundation and outbound
-Hermes tick loop. It does not activate a Mac, connect ChatGPT Work, expose
-schedule-management MCP tools, or make the current MCP dispatcher live.
+- [ ] Design minimal appointment/customer records and retention; reuse existing authorization, validation and Supabase/RLS patterns.
+- [ ] Implement manual approval, rejection and rescheduling; prevent double-booking, enforce daily capacity and travel buffers.
+- [ ] Test valid and invalid requests, duplicate submissions, authorization, failure recovery and status transitions. No public route may invoke legacy agents, reports or checkout.
+- Acceptance: disposable local environment passes data and route tests; owner can review requests without exposing customer information. Hosted migration and external notifications remain separately approved.
 
-The next implementation slice is schedule management: validated IANA timezone
-creation, pause/resume, and owner-visible review history. The durable layer
-already coalesces a missed daily run and inserts at most one approval-required
-run for its schedule-time identity. Hermes remains outbound-only and never
-accepts an inbound connection. MCP tools and a ChatGPT Work-compatible OAuth
-2.1 resource server are separate code and hosted-proof increments. The first
-pilot remains draft-only; coding and all external actions keep per-run approval.
+### M4 — Owner operations [planned]
 
-## MCP account boundary — 2026-09-10
+- [ ] Adapt authenticated owner dashboard for appointments, customer records, job history and agreed scope.
+- [ ] Record actual time, materials, completion and payment status; provide gross revenue and capacity summaries without inventing transactions.
+- [ ] Preserve authorized access and test role/ownership boundaries.
+- Acceptance: owner can manage a test appointment from request through completion with a clear audit trail.
 
-The account-authentication increment establishes one narrow boundary: an
-authenticated NeedThisDone owner creates and revokes owner-scoped credentials
-from Account Settings, and a compatible LLM presents that bearer credential to
-`/api/mcp`. The server resolves the owner and credential, rejects missing,
-malformed, revoked, expired, cross-origin, or unavailable-storage requests,
-records last use, and passes the owner context into the Hermes contract. Raw
-tokens are never persisted and are returned only in the creation response.
+### M5 — Validate and launch [planned; explicit approval required]
 
-This does not authenticate or activate Hermes/OpenClaw on a worker host, wire
-durable MCP-to-Hermes dispatch, activate Redis or vector memory, prove hosted
-Supabase/Vercel, or rebuild the chatbot. The required next proof is disposable
-local Supabase migration 113/RLS plus the local account/API/MCP checks; hosted
-promotion remains a separately approved later stage.
+- [ ] Resolve launch-blocking business, licensing, insurance, pricing, privacy and policy decisions.
+- [ ] Run focused checks and full `npm run verify:code` (lint, type-check, unit, accessibility, production build); run relevant database/RLS and browser/mobile tests.
+- [ ] Review legacy redirects and exposed endpoints, booking scope, accessibility, security, metadata and public claims. Document blocked checks and rollback.
+- [ ] Verify exact commit in an authorized Vercel preview; obtain owner review.
+- [ ] Separately approve hosted migrations if needed, domain registration/configuration, production promotion and public launch. Keep NeedThisDone.com under owner control.
+- Acceptance: evidence recorded in [Release evidence](docs/RELEASE_EVIDENCE.md); owner expressly approves launch. A branch commit alone is not deployment proof.
 
-## Authenticated owner workspace — 2026-09-11
+### M6 — Business-driven improvements [later]
 
-The feature branch now makes `/dashboard` the authenticated owner-facing place
-to review durable requests, current status, updates, checks, references, and
-results. It uses the existing Supabase session and owner ID, with migration 114
-adding read-only owner policies for workflow records and immutable artifact
-versions. The previous operator cockpit is preserved at `/admin/operations`;
-operator planning, approvals, dispatch, worker controls, and internal health
-remain behind the existing operator boundary.
+- [ ] Consider invoices, payments, receipts, recurring services and reminders only after need, cost and operational policy are confirmed.
+- [ ] Evaluate improvements against real customer feedback, utilization and revenue; require separate approval for provider activation, external messaging and spending.
+- Acceptance: each improvement solves a demonstrated business problem and is tested; no speculative infrastructure expansion.
 
-This first slice is read-only. It does not claim that a public contact request
-is linked to an owner, that the Hermes dispatcher is live, or that a worker has
-completed a customer workflow. The next implementation slice is to connect an
-accepted request to an authenticated owner record, then add the approved
-request-creation path and a private-file preview once the local RLS proof is
-green.
+## 3. Website inventory and disposition
 
-## Foundation progress map — 2026-09-09
+The original application contains 31 page-route definitions (including private and legacy routes); /philosophy and /booking are proposed additions.
 
-| Capability | Current state | Next proof |
-| --- | --- | --- |
-| Vision and operating boundaries | Canonical in `README.md` and this roadmap | Keep implementation aligned with the approval and source-of-truth rules |
-| Browser approval and durable workflow lifecycle | Built and locally tested through the retained `agent_plans` / run / task records | Complete a real read-only worker-host rehearsal |
-| Redis | Existing `REDIS_URL` client is active for cache, rate limits, and deduplication | Use it for transient workflow signals only after durable dispatch exists |
-| Vector memory | Private Upstash Vector adapter and environment contract are implemented locally; chatbot/page indexing remains retired | Configure the index and run a namespaced upsert/query check |
-| MCP facade | Device-independent schemas, owner-scoped account credentials, a local Streamable HTTP handler, owner-context propagation, and an opt-in stage-reporting Playwright diagnostic are implemented and tested; the diagnostic now enforces real local Supabase first and a separate hosted read-only profile; production remote access and Hermes persistence wiring remain pending | Pass migration 113/RLS and the local profile, then the hosted profile, then connect the dispatcher to durable Hermes records |
-| Worker host | Any correctly configured local computer, private server, or cloud machine; not activated | Configure the private bridge environment and validate the loopback Gateway |
-| MacBook Pro (example) | Abe's interactive coding and first bridge-rehearsal host | Use for the first rehearsal if selected |
-| Mac mini (example) | Intended always-on worker-host example; not activated | Repeat the approved worker proof if selected |
-| OpenClaw/GitHub coding worker | Coding worker contract remains future; OpenClaw is the worker and its Codex agent runtime is the coding engine | Add isolated worktree, branch, checks, commit SHA, and review evidence |
+### Route-by-route plan
 
-## Test evidence map
+| Route | Proposed disposition |
+|---|---|
+| / | Rebuild: value proposition, categories, pricing, service area, booking CTA, philosophy introduction. |
+| /services | Rebuild: verified eligible services and exclusions; no unverified readiness claims. |
+| /pricing | Rebuild: duration calculator and clear materials/overage policy. |
+| /about | Rebuild: accurate owner background, experience, values and link to /philosophy. |
+| /philosophy | New: standalone CALMER framework and practical examples. |
+| /contact | Rebuild: general inquiry; no legacy offer IDs. |
+| /booking | New: duration, preferred date/block, address or service-area check, task list and contact details; request only. |
+| /how-it-works | Rebuild: prioritize, request, confirm, complete, review and pay. |
+| /faq | Rebuild: scope, supplies, cancellations, pricing, pets and access. |
+| /work | Repurpose: real projects only; honest empty state until evidence exists. |
+| /blog | Preserve for later; hide old developer content from new navigation. |
+| /blog/[slug] | Preserve/archive old articles; review individual redirects. |
+| /privacy | Update for actual collection, retention and providers before launch. |
+| /terms | Update with confirmed service terms, policies and customer approval. |
+| /login | Preserve secure owner access. |
+| /examples | Archive developer demonstrations. |
+| /resume | Archive resume; review existing redirect. |
+| /system | Archive paused assistant explanation. |
+| /website-fix | Retire old offer; review redirect. |
+| /managed-automation | Retire old offer; review redirect. |
+| /ada-compliance | Retire old commercial offer; retain web accessibility standards. |
+| /report/[id] | Review and secure/retire legacy report access; do not expose customer data. |
+| /build | Update legacy redirect to /booking once available. |
+| /build/success | Update legacy redirect; never imply a confirmed booking. |
+| /guide | Retain redirect to /faq. |
+| /dashboard | Future authenticated business command center. |
+| /account | Preserve secure account settings. |
+| /admin/operations | Future authorized appointment operations. |
+| /admin/reports | Future revenue reporting. |
+| /admin/settings | Future business settings. |
+| /admin/users | Preserve secure user management. |
+| /employee | Archive from active navigation until staffing is needed. |
+| /prospecting | Archive paused prospecting functionality; no new outreach. |
 
-Each capability must carry the narrowest useful evidence at each layer:
+Existing redirects in next.config.mjs need an explicit review; removing navigation alone is not access control. Keep old code recoverable in Git. Preserve private authorization boundaries and existing data. No new public route may reach legacy agent execution, prospecting, reports or checkout paths. Review API exposure separately before release.
 
-| Layer | Evidence we can build now | What remains later |
-| --- | --- | --- |
-| Unit | Pure validation, credential hashing/redaction, MCP auth outcomes, owner-scoped API behavior, status mapping, Redis coordination helpers, and vector REST request/response tests | None for deterministic behavior |
-| Contract | MCP/Hermes schemas, bridge signatures, worker payloads, Supabase lifecycle shapes, Redis signals, and vector provenance metadata | Confirm the live clients use the same contract |
-| Integration | Disposable local Supabase/RLS including migration 113, controlled Redis, signed bridge routes, and mocked Upstash REST; the MCP diagnostic adds a real local-Supabase-first check | Hosted Supabase, Upstash account, and Mac runtime integration |
-| Browser/E2E | Existing approval/review journeys plus the opt-in MCP vertical-slice diagnostic with health, auth, discovery, and workflow-stage evidence | A real worker-backed journey, vector projection, and remote compatible-LLM connector |
-| Live rehearsal | Not available in this environment | Selected local/cloud worker host, Vercel, Supabase, Redis/vector, provider, and durable result |
+## 4. Customer experience and operational boundaries
 
-Passing local tests never changes a capability to “live” or “hosted.”
+Discover services and prices → describe the household task list → request a preferred visit → owner reviews scope, location, skills, legal limits, materials and availability → mutually confirm → complete agreed work → review results and record payment.
 
-## TDD policy and test-suite audit
+A request is not a confirmed appointment. Unlisted tasks are welcome but never automatically accepted. The business is owner-operated; do not imply employees, unlimited availability, completed projects, reviews, credentials or insurance that have not been substantiated. Never expose paused private functionality through a public route.
 
-Test count is not the quality measure. A test is retained when it protects at
-least one of these things:
+## 5. Decisions to resolve before launch
 
-- a user-visible outcome or API response;
-- a security, approval, ownership, or source-of-truth boundary;
-- a durable data invariant or migration/RLS rule;
-- a replaceable-worker or provider contract; or
-- an accessibility, responsive, or retirement requirement that would be easy
-  to regress silently.
+Final service list and licensing checks; insurance; business registration; geographic boundary; materials reimbursement; cancellation/late arrival policy; appointment time increments and travel buffers; payment methods; privacy and retention; launch date; brand visuals; final CALMER language. Avoid publishing unfinished policies as facts.
 
-The test-first sequence for each new capability is: write the smallest failing
-contract test, implement only enough behavior to pass it, run the narrow test,
-then run the relevant broader gate and record the evidence here and in
-`docs/RELEASE_EVIDENCE.md`.
+The proposed time blocks, tagline, half-hour billing increments and visual identity remain subject to owner review; do not turn provisional decisions into published policies.
 
-| Current suite | Why it exists | Audit decision |
-| --- | --- | --- |
-| Required deterministic unit/API tests: 70 files and 370 tests in the latest code gate | Fast feedback for validation, authorization, idempotency, provider adapters, public contracts, and pure library behavior | Keep behavior coverage; consolidate shared fixtures/helpers only when failure meaning stays clear |
-| Security, RLS, schema, and provider-recovery suites | Prove database permissions and durable invariants that mocked unit tests cannot prove | Keep separate from the fast unit gate and run through `verify:database` |
-| Accessibility tests: 6 files and 60 tests | Protect keyboard, semantic, and axe-level regressions on retained UI primitives and flows | Keep the meaningful accessibility matrix; parameterize repeated setup rather than deleting variants |
-| Browser/E2E suites | Prove route composition, authentication, approval, recovery, responsive behavior, and real browser boundaries | Keep focused journeys; do not treat every page assertion as an end-to-end workflow proof |
-| Bridge and worker tests | Prove signatures, frozen-plan checks, loopback behavior, artifact safety, and no-delivery defaults | Keep worker safety tests separate because the Mac runtime has platform-specific evidence |
-| Retired-surface and documentation tests | Prove that removed systems do not quietly return and that canonical docs remain aligned | Keep one focused assertion set per boundary; remove only after the boundary itself is removed |
+## 6. Development and rollback
 
-The first audit found no safe behavior deletions yet. The apparent volume is
-mostly separate boundaries and parameterized UI/accessibility cases. The
-initial consolidation target is test setup and repeated fixtures, not
-assertions. Any future test removal must name the invariant it duplicates,
-show the surviving test that protects it, and be followed by a full relevant
-gate. A passing test that only mirrors implementation details is a candidate
-for replacement with a public-contract assertion.
+- Work only on the dated feature branch for CALMER. Before changing application code, inspect the current worktree, read applicable AGENTS.md and installed Next.js documentation, and preserve other work.
+- Keep changes small, testable and reversible; update status and evidence ledgers when implementation or validation changes. Use Git history rather than duplicating historical specifications.
+- Keep production unchanged until explicitly approved. If needed, use a reviewed forward revert; never force-push, destructively reset hosted data or bypass authorization.
+- Existing stack and private system boundaries are preserved. No new database, worker host, provider or paid service without a demonstrated need and owner approval.
 
-## Explicitly not active
+## 7. Historical reference
 
-- Treating the separately approved public outcome-partner front door, Website
-  Fix, or Managed Automation as a change to the assistant product direction.
-- A public worker endpoint, public Mac backend, autonomous agent, or a second
-  owner-control surface.
-- Automatic external messages, publication, spend, or system changes.
-- New providers, integrations, agent roles, or tools without a need proven by
-  the assistant workflow.
-
-## Public homepage and optional `/system` proof
-
-The public homepage explains what NeedThisDone does, how it works in practical
-terms, and why visitors should share their vision. Its primary navigation is
-What We Do → How We Work → Examples → Why Us, and the page ends with Share Your
-Vision. How We Work remains part of the primary reassurance path. The page
-keeps the work understandable without requiring technical detail.
-The public [system overview](app/app/system/page.tsx) stays focused on the
-plain-language difference between a conversation and a controlled path from
-request to result. It explains the four stages—define, approve, execute, and
-review—without exposing internal providers, evidence commands, or operational
-status. The private operator workspace at `/admin/operations` owns the detailed
-proof lanes, worker health, and implementation state.
-
-Keep `/system` available as optional detail from a contextual Work-page link and
-its direct URL, while keeping it out of the primary homepage navigation, global
-footer, and conversion path. Changes to the homepage sections, CTA destinations, footer
-link, card geometry, or motion must update the homepage assertions in
-`app/e2e/ai-employee-product.spec.ts` and the factual ledgers. Changes to the
-system stage model, metadata, direct CTAs, or responsive card geometry must
-update its route assertions and the same ledgers.
-
-## Public `/system` case study
-
-The public [system background](app/app/system/page.tsx) describes a paused
-experiment and its original design goals. It must say that the complete live
-workflow remains unproven and keep the active portfolio examples easy to reach.
-If its stage model,
-stack descriptions, CTA destinations, or responsive card geometry changes,
-update the route assertions in `app/e2e/ai-employee-product.spec.ts` and record
-the new validation in [Project status](docs/PROJECT_STATUS.md) and [Release evidence](docs/RELEASE_EVIDENCE.md).
-
-## Later, only under a new approval
-
-- Hosted migration, deployment, secret provisioning, provider activation, or
-  Mac runtime activation. Each connection needs its own scoped approval.
-- External email, publishing, spend, or customer-facing automation.
-- Any expansion of the assistant's authority, the private asset policy, or the
-  browser-visible product surface.
-
-The current factual state and validation record live in
-[Project Status](docs/PROJECT_STATUS.md) and
-[Release Evidence](docs/RELEASE_EVIDENCE.md). The four-gate implementation
-checklist lives in [Build Progress Map](docs/BUILD_PROGRESS_MAP.md), and the
-`/system` page presents the paused experiment without claiming live proof.
+The prior portfolio and paused assistant roadmap remains available at [the immutable pre-consolidation revision](https://github.com/AbeJitsu/Need_This_Done/blob/6677d76b581a9ca66db4b93e9f9656b1cb614bd5/ROADMAP.md). It is historical reference, not an active CALMER work queue. Retain existing private security and release requirements in AGENTS.md, test strategy, launch checklist and factual ledgers.

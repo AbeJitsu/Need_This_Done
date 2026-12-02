@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER roadmap consolidation — 2026-12-02
+
+Consolidated the existing plan into README.md and ROADMAP.md, retained the old plan as a compatibility link, and aligned AGENTS.md. No new documents, application changes or runtime/deployment verification. Application validation remains pending before first code milestone.
+
 ## CALMER service invitation — 2026-12-02
 
 Documented the open-ended service invitation and safe scope review. Documentation only; no implementation, provider action or deployment verified.
