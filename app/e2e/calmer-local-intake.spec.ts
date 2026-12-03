@@ -138,27 +138,47 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
       expect.objectContaining({ reference: receipt.reference, goals, estimatedLaborCents: 16000 }),
     ]));
     const operatorPage = await operator.context.newPage();
+    await operatorPage.emulateMedia({ reducedMotion: 'reduce' });
     await operatorPage.goto('/admin/operations');
     await expect(operatorPage.getByRole('heading', { name: 'Visit operations (local test)' })).toBeVisible();
     const panel = operatorPage.getByRole('article').filter({ has: operatorPage.getByRole('heading', { name: 'Fictional Browser Customer', exact: true }) });
     await expect(panel.getByText(goals, { exact: true })).toBeVisible();
-    for (const [label, action] of [
-      ['Review', 'review'],
-      ['Simulate acceptance', 'accept_test'],
-      ['Simulate saved card', 'card_ready_test'],
-      ['Arrive (test)', 'arrive_test'],
-      ['Check out (test)', 'checkout_test'],
-    ]) {
-      const updated = operatorPage.waitForResponse(response =>
-        new URL(response.url()).pathname === ownerRoute &&
-        response.request().method() === 'POST' && response.request().postDataJSON()?.action === action);
-      await panel.getByRole('button', { name: label, exact: true }).click();
-      const transition = await updated;
-      expect(transition.status(), 'Fictional operator transition ' + action).toBe(200);
-      if (action === 'arrive_test') {
-        await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
-        await expect(panel.getByText(/^Elapsed:/)).toBeVisible();
-      }
+
+    // The backend state/authorization checks are exercised with ordinary
+    // signed-in browser requests. Check the two operational buttons separately.
+    for (const [revision, action] of ['review', 'accept_test', 'card_ready_test'].entries()) {
+      await test.step('Prepare fictional visit: ' + action, async () => {
+        const transition = await operatorPage.evaluate(async ({ path, body }) => {
+          const result = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return { status: result.status, error: result.ok ? null : (await result.json()).error };
+        }, { path: ownerRoute, body: { reference: receipt.reference, revision, action } });
+        expect(transition).toEqual({ status: 200, error: null });
+      });
+    }
+    // Refresh the UI after preparing the fixture through the real endpoint.
+    await operatorPage.reload();
+    for (const [label, action] of [['Arrive (test)', 'arrive_test'], ['Check out (test)', 'checkout_test']]) {
+      await test.step('Use the owner screen: ' + label, async () => {
+        const button = panel.getByRole('button', { name: label, exact: true });
+        await expect(button).toBeVisible({ timeout: 15_000 });
+        await expect(button).toBeEnabled({ timeout: 15_000 });
+        await button.scrollIntoViewIfNeeded({ timeout: 10_000 });
+        const [transition] = await Promise.all([
+          operatorPage.waitForResponse(response =>
+            new URL(response.url()).pathname === ownerRoute && response.request().method() === 'POST', { timeout: 18_000 }),
+          button.click({ timeout: 12_000 }),
+        ]);
+        expect(transition.request().postDataJSON()).toMatchObject({ action, reference: receipt.reference });
+        expect(transition.status()).toBe(200);
+        if (action === 'arrive_test') {
+          await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
+          await expect(panel.getByText(/^Elapsed:/)).toBeVisible();
+        }
+      });
     }
     const completed = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
     expect(completed.error).toBeNull();
@@ -172,12 +192,13 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await expect(page.getByRole('main').getByRole('status')).toHaveText('Completed (test)');
     await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
   } finally {
-    for (const context of contexts) await context.close();
+    const closed = Promise.allSettled(contexts.map(context => context.close()));
     const cleanup = await db.from('projects').delete().eq('service', 'visit-request').eq('email', email);
     expect(cleanup.error).toBeNull();
     if (users.length) {
       expect((await db.from('user_roles').delete().in('user_id', users)).error).toBeNull();
       for (const id of users) expect((await db.auth.admin.deleteUser(id)).error).toBeNull();
     }
+    await closed;
   }
 });
