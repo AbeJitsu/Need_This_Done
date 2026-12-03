@@ -8,6 +8,13 @@ export function visitRequestTestEnabled(): boolean {
     && process.env.NEXT_PUBLIC_SUPABASE_URL === 'http://127.0.0.1:54321';
 }
 
+export function visitBillingConsentTestEnabled(): boolean {
+  return visitRequestTestEnabled()
+    && process.env.VISIT_BILLING_CONSENT_TEST_MODE === 'true'
+    && process.env.OFFLINE_ASSEMBLY_PROOF === 'true'
+    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled';
+}
+
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export function isSameLocalVisitOrigin(request: Request): boolean {

@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { isSameLocalVisitOrigin, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
+import { matchingTestVisitConsent, testVisitBillingOffer } from '@/lib/visit-billing-consent';
 import { issueTestTracking } from '@/lib/visit-tracking';
 import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
@@ -41,12 +42,19 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
     const { reference, revision, action, date, time, driveMinutes } = parsed.data;
     const db = getSupabaseAdmin();
-    const row = await db.from('projects').select('intake_context,email').eq('id', reference).eq('service', 'visit-request').maybeSingle();
+    const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
     const context = row.data?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
+    const consentEnabled = visitBillingConsentTestEnabled();
+    if (consentEnabled && (action === 'card_ready_test' || action === 'arrive_test')) {
+      const offer = testVisitBillingOffer(context, row.data?.visit_scheduled_start, row.data?.visit_scheduled_end);
+      if (!offer || !matchingTestVisitConsent(context.billingConsentHistory, row.data?.user_id, offer)) {
+        return response({ error: 'The customer must accept the current test payment terms first.' }, 409);
+      }
+    }
     const now = Date.now();
     const window = needsSlot(action) ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
@@ -84,7 +92,11 @@ export async function POST(request: NextRequest) {
     // Write appointment times and the revision in one statement; the database
     // constraint makes competing bookings atomic even across two owner tabs.
     const updated = await db.from('projects').update({
-      intake_context: { ...context, workflow: next, ...(arrival ? { arrivalTracking: arrival.record } : {}) },
+      intake_context: {
+        ...context, workflow: next,
+        ...(window && consentEnabled ? { billingApprovalRevision: next.revision } : {}),
+        ...(arrival ? { arrivalTracking: arrival.record } : {}),
+      },
       ...(window ? { visit_scheduled_start: window.start, visit_scheduled_end: window.end, visit_route_check: routeCheck } : {}),
       ...(action === 'cancel_test' ? { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null } : {}),
     }).eq('id', reference).eq('service', 'visit-request').eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();

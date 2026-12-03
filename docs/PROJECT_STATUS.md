@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: My Appointments now records a fictional customer's explicit consent to the proposed labor ceiling, tied to the confirmed scope, schedule and account. The server derives the amount and signs off only on the current revision. Rescheduling invalidates the previous consent without erasing the record. Test card readiness and arrival cannot continue until the linked customer agrees again. Full disposable browser CI is pending. No card is collected, no provider is called, no hosted database or production is changed. Rollback: reviewed feature-branch revert.
+
 - 2026-12-03 UTC: The simulated account invitation passed the full disposable browser/database run on `df5a2fd`. Built the next test-only payment contract: saving a card creates no payment, arrival requires a matching confirmed setup, and checkout credits a verified $100 before planning only the authorized extra labor. No route or provider calls this contract yet. Next: use the existing ledger to persist the visit consent, verified intent and charge attempts; then prove the isolated sandbox behavior before any hosted action. Rollback: reviewed feature-branch revert.
 
 - 2026-12-03 UTC: Wired a separate simulated account invitation after the fictional request saves. The existing React Email and fake transactional ledger draw the link from the same private capability the claim page verifies. The customer deliberately clicks to link a matching signed-in account. The browser suite no longer grants access by editing ownership directly. Exact browser proof, authorized inbox proof, Google sign-in, invitation renewal and live activation remain open. Revert the feature-branch change if needed; no new database migration or hosted change.

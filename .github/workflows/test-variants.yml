@@ -124,6 +124,7 @@ jobs:
           export VISIT_REQUEST_TEST_MODE=true
           export NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3100
           export TRANSACTIONAL_RESEND_PROVIDER=fake
+          export VISIT_BILLING_CONSENT_TEST_MODE=true
           npm run test:calmer-intake
 
       - name: Verify manifest and rehearsal controls

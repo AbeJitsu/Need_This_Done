@@ -16,6 +16,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
   expect(process.env.TRANSACTIONAL_RESEND_PROVIDER).toBe('fake');
   expect(process.env.OFFLINE_ASSEMBLY_PROOF).toBe('true');
   expect(process.env.STRIPE_INVOICE_PROVIDER).toBe('disabled');
+  expect(process.env.VISIT_BILLING_CONSENT_TEST_MODE).toBe('true');
   expect(process.env.SKIP_EMAILS).toBe('true');
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
   if (!anonKey) throw new Error('Missing disposable local database anonymous key.');
@@ -216,6 +217,48 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect((await page.request.get(ownerRoute)).status()).toBe(401);
 
     const scheduledDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const consentRoute = '/api/visit-billing/consent';
+    const origin = browserUrl.origin;
+    let firstApprovalRevision: number | undefined;
+    const consentBody = (revision: number) => ({
+      reference: receipt.reference, approvalRevision: revision, termsVersion: 'visit-labor-v1', accepted: true,
+    });
+    async function approveTestTerms(revision: number) {
+      const paymentNotReady = await operator.context.request.post(ownerRoute, {
+        headers: { Origin: origin }, data: { reference: receipt.reference, revision, action: 'card_ready_test' },
+      });
+      expect(paymentNotReady.status()).toBe(409);
+      expect(await paymentNotReady.json()).toMatchObject({ error: 'The customer must accept the current test payment terms first.' });
+      const missingAccount = await page.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
+      expect(missingAccount.status()).toBe(401);
+      const wrongAccount = await unrelated.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
+      expect(wrongAccount.status()).toBe(404);
+      const operatorCannotConsent = await operator.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
+      expect(operatorCannotConsent.status()).toBe(404);
+      if (firstApprovalRevision !== undefined) {
+        const stale = await linked.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(firstApprovalRevision) });
+        expect(stale.status()).toBe(409);
+      }
+      await linkedPage.reload();
+      const form = linkedPage.getByRole('form', { name: 'Test payment consent' });
+      const saveButton = form.getByRole('button', { name: 'Save test payment consent' });
+      await expect(form.getByText(/up to \$160\.00 total/)).toBeVisible();
+      await expect(saveButton).toBeDisabled();
+      await form.getByRole('checkbox', { name: 'I agree to these test payment terms.' }).check();
+      const [consented] = await Promise.all([
+        linkedPage.waitForResponse(r => new URL(r.url()).pathname === consentRoute && r.request().method() === 'POST'),
+        saveButton.click(),
+      ]);
+      expect(consented.status()).toBe(200);
+      expect(await consented.json()).toEqual({ recorded: true });
+      expect(consented.request().postDataJSON()).toEqual(consentBody(revision));
+      await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
+      const repeat = await linked.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
+      expect(repeat.status()).toBe(200);
+      if (firstApprovalRevision === undefined) firstApprovalRevision = revision;
+      await operatorPage.reload();
+      await expect(panel).toBeVisible();
+    }
     const ownerSteps = [
       ['Review', 'review'],
       ['Confirm visit (test)', 'accept_test'],
@@ -244,6 +287,10 @@ test('persists a fictional mobile booking, links the verified account, and prote
         expect(transition.status()).toBe(200);
         if (action === 'accept_test') await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
         if (action === 'reschedule_test') await expect(panel.getByText(/Confirmed window .*11:00 AM/)).toBeVisible();
+        if (action === 'accept_test' || action === 'reschedule_test') {
+          const { revision } = await transition.json();
+          await approveTestTerms(revision);
+        }
         if (action === 'arrive_test') {
           await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
           await expect(panel.getByText(/^Elapsed:/)).toBeVisible();
@@ -253,9 +300,14 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const completed = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', receipt.reference).single();
     expect(completed.error).toBeNull();
     expect(completed.data?.intake_context?.workflow).toMatchObject({
-      state: 'completed', revision: 6, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
+      state: 'completed', revision: 8, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
     });
 
+    const history = completed.data?.intake_context?.billingConsentHistory;
+    expect(history).toHaveLength(2);
+    expect(history).toMatchObject([2, 4].map(approvalRevision => ({ userId: linked.id, scope: goals, approvalRevision, maximumLaborCents: 16000, termsVersion: 'visit-labor-v1' })));
+    expect(history[0].agreementId).not.toBe(history[1].agreementId);
+    expect(history[0].startsAt).not.toBe(history[1].startsAt);
     expect(completed.data?.visit_scheduled_start?.slice(0, 10)).toBe(scheduledDate);
     expect(Date.parse(completed.data?.visit_scheduled_end ?? '') - Date.parse(completed.data?.visit_scheduled_start ?? '')).toBe(120 * 60_000);
     await linkedPage.reload();
@@ -283,7 +335,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
       expect(await updatedTracking.json()).toEqual({ status: 'completed', testMode: true });
       await expect(fromEmail.getByRole('status')).toHaveText('Completed (test)');
       await expect(fromEmail).toHaveURL(/\/visit$/);
-      for (const value of [goals, email, address, '11:00 AM']) {
+      for (const value of [goals, email, address, '11:00 AM', 'Test payment consent']) {
         await expect(fromEmail.getByText(value, { exact: false })).toHaveCount(0);
       }
     } finally {

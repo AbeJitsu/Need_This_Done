@@ -3,10 +3,11 @@ import type Stripe from 'stripe';
 import { z } from 'zod';
 import { calculateCalmerLaborCents, CALMER_RATES } from '@/lib/calmer-public';
 import { calculateVisitSettlement } from '@/lib/visit-workflow';
+import { visitBillingAuthorization, visitBillingTermsVersion } from '@/lib/visit-billing-consent';
+export { visitBillingTermsVersion } from '@/lib/visit-billing-consent';
 
 const arrivalCents = CALMER_RATES.firstHour * 100;
 const maxLaborCents = calculateCalmerLaborCents(CALMER_RATES.maxHours * 3600)!;
-export const visitBillingTermsVersion = 'visit-labor-v1';
 const purpose = z.enum(['setup', 'arrival', 'checkout']);
 type Purpose = z.infer<typeof purpose>;
 
@@ -18,7 +19,7 @@ export const visitBillingAgreementSchema = z.object({
   customerId: z.string().regex(/^cus_[A-Za-z0-9]+$/),
   termsVersion: z.literal(visitBillingTermsVersion),
   consentedAt: z.iso.datetime(),
-  authorization: z.literal('arrival-and-final-labor'),
+  authorization: z.literal(visitBillingAuthorization),
   maximumLaborCents: z.number().int().min(arrivalCents).max(maxLaborCents),
 }).strict();
 type Agreement = z.infer<typeof visitBillingAgreementSchema>;

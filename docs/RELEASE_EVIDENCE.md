@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER test payment consent — 2026-12-03 UTC
+
+483 local unit tests passed (four skipped), including consent shape, server-derived labor cap, and binding to the current scope, window and user. App type-check and touched-file lint passed. The revised disposable mobile walkthrough exercises the terms checkbox, rejection for anonymous and unrelated accounts (including the operator), idempotent repeat, required fresh consent after reschedule, release of the simulated card gate, and two stored consent records. Exact browser and Supabase CI is pending. No real card setup, captured payment, Stripe receipt or live application behavior was exercised.
+
 ## CALMER visit payment rules — 2026-12-03 UTC
 
-Local tests cover setup with no payment, sandbox-only evidence, the matching setup and payment intents, rejected pending/failed/wrong customer/wrong amount/wrong currency evidence, stable separate retry keys, the $100 arrival credit, per-completed-minute rounding, no second charge on a zero balance, and stopping above the authorized labor ceiling. The focused suite passed 20 tests, including the unchanged legacy checkout/webhook tests. All 480 required unit tests, type-check and touched-file lint passed locally (four unit tests skipped). No provider connected, charges executed, webhook signatures verified for the new path, or visit/payment state persisted by this contract. Use [Stripe's Setup Intent guidance](https://docs.stripe.com/payments/setup-intents) and [idempotency contract](https://docs.stripe.com/api/idempotent_requests) for the next adapter slice.
+Local tests cover setup with no payment, sandbox-only evidence, the matching setup and payment intents, rejected pending/failed/wrong customer/wrong amount/wrong currency evidence, stable separate retry keys, the $100 arrival credit, per-completed-minute rounding, no second charge on a zero balance, and stopping above the authorized labor ceiling. The focused suite passed 20 tests, including the unchanged legacy checkout/webhook tests. All 480 required unit tests, type-check and touched-file lint passed locally (four unit tests skipped). Full [Build Verification 47059649043](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47059649043) on `e9c11b7` also passed and produced release metadata. No provider connected, charges executed, webhook signatures verified for the new path, or visit/payment state persisted by this contract. Use [Stripe's Setup Intent guidance](https://docs.stripe.com/payments/setup-intents) and [idempotency contract](https://docs.stripe.com/api/idempotent_requests) for the next adapter slice.
 
 ## CALMER simulated email invitation and account link — 2026-12-03 UTC
 
