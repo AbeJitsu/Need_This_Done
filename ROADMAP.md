@@ -6,7 +6,7 @@ Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all rel
 
 ## Build checklist
 
-**Open next:** Connect the guarded Stripe sandbox setup adapter to a verified customer and durable visit operation. Prepare isolated real-inbox and test-provider checks for owner approval. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
+**Open next (build first):** Finish the public page purpose and message pass below. Keep completing offline build work, including the guarded Stripe sandbox integration with the existing visit and payment ledger. Defer Resend account investigation, configuration, and real-inbox tests until the build is ready; the account's current status is unconfirmed. Real bookings, emails, charges, and production promotion remain disabled.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -42,6 +42,30 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 **Customer paths in the current preview:** Home and Services help someone decide if the work fits; Pricing gives an estimate; How It Works explains the steps; About, Philosophy and Work build trust without presenting visit ideas as completed jobs; FAQ and Contact guide the next decision. Booking is the single quote flow; Visit Status Help explains where the private email link will come from. Privacy and Terms explain this preview and stay out of indexing pending owner review. No parallel contact form, live booking, or provider calls are enabled.
 
 **Keep the eventual flow simple:** Customer requests → confirmation of receipt and an email with one private status link → Abe reviews and confirms scope/time → customer authorizes the card separately → Abe signs in to Operations and taps Arrive → the first-hour payment is verified and then timekeeping begins → checkout charges only the approved remainder and sends a receipt. The guest link shows status only. A test Arrive action is not a live charge.
+
+### Public page purpose pass: CALMER
+
+- **C · Cooperate First:** Use one customer story: find practical help in Citrus County, see what it costs, then request a visit. A request is not a reservation, and a quote is not payment authorization. Lead with “Request a Visit”; keep “Check your visit” as a separate path for existing customers.
+- **A · Assert Boundaries:** Use consistent service limits and price language: $100 covers the first 60 billable minutes; $1 per additional completed minute only if both agree and time allows. Clearly distinguish preview from operational behavior. Approve public service and policy claims before release. Never promise a message, a booking, or payment from the preview.
+- **L · Let It Go:** Inventory inherited links before removing or redirecting anything. Keep old portfolio demos out of the service navigation. Preserve useful code and technical examples where they belong, but don’t present them as completed home-service visits. Don’t add a second quote form, new CMS, or new public pages to fix duplicated content.
+- **M · Make It Clear:** Give every page one job and one useful next action. Review headings, navigation labels, calls to action, price and availability copy, page titles, search summaries, and footer links using the same shared messaging.
+- **E · Exit Respectfully:** Defer actual Resend setup and inbox testing until the build is ready. Keep the fake transport for the automated walkthrough. Leave production and existing external links unchanged until any redirect or launch is approved.
+- **R · Return & Repair:** Fix the shared copy and core flow first, then simplify the support pages and remove dead ends from navigation. Reuse the existing public-browser link checks, spot-check the journey on phones, and finish with one request-to-receipt walkthrough. Check completion against what each page helps a customer do, not just whether it loads.
+
+| Existing page | Purpose and next action |
+| --- | --- |
+| Home | Understand the offer and four service outcomes quickly, then start the shared quote. |
+| Services | Compare what fits and what does not, then request a mixed-task visit or read pricing. |
+| Pricing | Understand the first-hour minimum and optional extra time, then estimate a visit. |
+| How It Works | Understand request, confirmation, tracking, and payment without reading policy text, then try the quote. |
+| Booking | Provide a direct route to the same quote form and explain what does and does not happen after it. |
+| About | Meet Abe and understand who will show up and how he works; link to Services or the quote. |
+| Philosophy | Explain the CALMER values through practical examples. Keep it as supporting material from About and the footer, not a required booking step. |
+| Work | Show examples of how a visit can combine tasks. Prefer “Visit Ideas” for the customer-facing label; move technical demos out of the customer journey. No invented client results. |
+| FAQ | Answer the questions that block a decision, linking to the source page instead of repeating it. |
+| Contact | Route people to the correct next step. Don’t promise a way to send a message while messaging is closed; use a truthful label such as “Find help” in preview. |
+| Visit Status Help | Explain where an existing customer finds their private link and what it shows. Keep this separate from booking and the authenticated appointment portal. |
+| Privacy and Terms | Explain data use and practical booking/payment rules. Keep in the footer and obtain owner approval before publication. |
 
 ### The one release walkthrough
 
