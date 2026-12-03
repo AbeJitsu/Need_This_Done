@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER core public journey copy — 2026-12-03 UTC
+
+Home, Services, Pricing, How It Works and Booking distinguish a preview from a real visit. One shared quote still serves both entry points. Updated browser coverage goes from Services to the $160 two-hour labor estimate, then to the homepage quote and standalone form, without sending or booking. Type-check, touched-file lint and 523 required unit tests passed (four skipped). The full browser matrix and simulated booking-to-receipt check are pending on the exact candidate. The [prior roadmap commit verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47185807218) passed at `84b8fa3` (release artifact 15764254457). No actual email, charges, hosted database changes or production promotion.
+
 ## CALMER Stripe sandbox setup adapter — 2026-12-03 UTC
 
 Prepared a server-only adapter for no-charge [Stripe-hosted Checkout setup](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted), followed by retrieval of the exact completed test session and its verified SetupIntent. Only the dedicated sandbox key and explicit loopback configuration are accepted, and the client is never initialized under offline CI, hosted database, live email, or legacy billing flags. Unit tests use an SDK double. No route is wired to this adapter, no key was provisioned and no Stripe request was made. The live-provider-free mobile walkthrough remains the current verified application behavior. See the [separately approved sandbox checklist](launch/LAUNCH_CHECKLIST.md#isolated-stripe-setup-and-settlement-proof-requires-separate-approval).

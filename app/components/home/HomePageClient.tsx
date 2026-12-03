@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, CalendarDays, CheckCircle2, CreditCard, MessageCircle, Timer } from "lucide-react";
 import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
-import { CALMER_BRAND, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PRINCIPLES, CALMER_QUESTION_ACTION, CALMER_RATES, CALMER_RATE_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_STATUS_HELP, CALMER_VISIT_ACTION, estimateCalmerVisit } from "@/lib/calmer-public";
+import { CALMER_BRAND, CALMER_CHECK_VISIT, CALMER_EXTRA_TIME_MESSAGE, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PREVIEW_MESSAGE, CALMER_PRINCIPLES, CALMER_QUESTION_ACTION, CALMER_RATES, CALMER_RATE_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION, estimateCalmerVisit } from "@/lib/calmer-public";
 
 const STEP_ICONS = [MessageCircle, CalendarDays, Timer, CreditCard] as const;
 
@@ -20,8 +20,8 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
           <p className="pf-eyebrow"><span /> {CALMER_BRAND.serviceName} / {CALMER_BRAND.area}</p>
           <h1 id="home-heading">Make everyday life easier.<br /><em>Make more time for what matters.</em></h1>
           <p className="pf-lead">One dependable person to help with your home, technology and personal projects. Just tell us what you need in your own words.</p>
-          <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link><Link href={CALMER_STATUS_HELP.href} className="pf-text-link">Check your visit <ArrowRight size={17} aria-hidden="true" /></Link></div>
-          <div className="pf-hero-context"><span>First hour: ${CALMER_RATES.firstHour}</span><span>Then ${CALMER_RATES.additionalMinute}/minute</span><span>Up to {CALMER_RATES.maxHours} hours</span></div>
+          <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link><Link href={CALMER_CHECK_VISIT.href} className="pf-text-link">{CALMER_CHECK_VISIT.label} <ArrowRight size={17} aria-hidden="true" /></Link></div>
+          <div className="pf-hero-context"><span>First hour: ${CALMER_RATES.firstHour}</span><span>Then ${CALMER_RATES.additionalMinute} per completed minute</span><span>Up to {CALMER_RATES.maxHours} hours</span></div>
         </div>
         <div className="pf-hero-workbench calmer-list-card">
           <p className="pf-eyebrow">Your priorities. Our time.</p><h2>One visit.<br /><em>More possibilities.</em></h2>
@@ -37,7 +37,7 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
       <section id="visit-steps" className="pf-feature-section pf-wrap" aria-labelledby="steps-heading">
         <div className="pf-section-heading">
           <div><p className="pf-eyebrow">How it works</p><h2 id="steps-heading">A visit in four steps</h2></div>
-          <p>Here’s how a visit will work. This preview doesn’t send requests or take payments.</p>
+          <p>Here’s how a visit will work. {CALMER_PREVIEW_MESSAGE}</p>
         </div>
         <ol className="calmer-outcome-grid calmer-steps" aria-label="Visit steps">
           {CALMER_STEPS.map((step, index) => {
@@ -62,7 +62,7 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
         <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Plan your own visit <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
       <section id="pricing" className="pf-project-band" aria-labelledby="pricing-heading">
-        <div className="pf-wrap pf-project-band-inner"><div><p className="pf-eyebrow">Make it clear</p><h2 id="pricing-heading">Simple pricing.<br /><em>Your time matters.</em></h2><p>{CALMER_RATE_MESSAGE} No rounding up to the next hour. Materials and agreed expenses are separate.</p><p>Choose how much time you’d like to start with. If you want more time during the visit, we can keep going when we both agree and the schedule allows.</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--gold">Estimate and request a visit</Link><Link href="/pricing" className="pf-text-link">Pricing details <ArrowRight size={17} aria-hidden="true" /></Link></div></div><div className="pf-layer-map" aria-label="Example appointment estimates">{[1, 2, 4, 8].map(hours => <div key={hours}><span>{hours} {hours === 1 ? "hour" : "hours"}</span><strong>${estimateCalmerVisit(hours)}</strong></div>)}</div></div>
+        <div className="pf-wrap pf-project-band-inner"><div><p className="pf-eyebrow">Make it clear</p><h2 id="pricing-heading">Simple pricing.<br /><em>Your time matters.</em></h2><p>{CALMER_RATE_MESSAGE} No rounding up to the next hour. Materials and agreed expenses are separate.</p><p>Choose how much time you’d like to start with. {CALMER_EXTRA_TIME_MESSAGE}</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--gold">Estimate and request a visit</Link><Link href="/pricing" className="pf-text-link">Pricing details <ArrowRight size={17} aria-hidden="true" /></Link></div></div><div className="pf-layer-map" aria-label="Example appointment estimates">{[1, 2, 4, 8].map(hours => <div key={hours}><span>{hours} {hours === 1 ? "hour" : "hours"}</span><strong>${estimateCalmerVisit(hours)}</strong></div>)}</div></div>
       </section>
       <section className="pf-about-preview pf-wrap" aria-labelledby="about-heading"><div><p className="pf-eyebrow">Meet your specialist</p><h2 id="about-heading">Practical skills.<br /><em>A personal approach.</em></h2></div><div><p>Meet Abe Reyes, the person behind CALMER Home Services. His background brings together customer service, practical projects and technology support.</p><div className="pf-actions"><Link href="/about" className="pf-text-link">Get to know Abe <ArrowRight size={17} aria-hidden="true" /></Link></div></div></section>
       <section className="pf-feature-section pf-wrap" aria-labelledby="philosophy-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Our philosophy</p><h2 id="philosophy-heading">Live and work<br /><em>CALMER.</em></h2></div><p>How we treat people matters as much as what we accomplish.</p></div><div className="calmer-principles-grid">{CALMER_PRINCIPLES.map(principle => <article className="pf-example-card" key={principle.letter}><div className="pf-card-copy"><p className="calmer-principle-letter" aria-hidden="true">{principle.letter}</p><h3>{principle.name}</h3><p>{principle.spirit}</p></div></article>)}</div><div className="pf-actions"><Link href="/philosophy" className="pf-text-link">Explore our philosophy <ArrowRight size={17} aria-hidden="true" /></Link></div></section>

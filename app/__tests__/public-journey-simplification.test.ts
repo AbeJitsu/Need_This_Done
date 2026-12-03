@@ -111,7 +111,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     const howItWorks = source('app/how-it-works/page.tsx');
     const about = source('app/about/page.tsx');
     expect(howItWorks).toContain('CALMER_STEPS');
-    expect(howItWorks).toContain('A request is not a confirmed appointment.');
+    expect(howItWorks).toContain('{CALMER_REQUEST_MESSAGE}');
     expect(about).toContain('Meet Abe Reyes.');
     expect(about).toContain('technology support');
     expect(about).toContain('href="/philosophy"');

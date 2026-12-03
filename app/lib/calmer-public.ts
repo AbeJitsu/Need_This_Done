@@ -18,8 +18,12 @@ export const CALMER_NAVIGATION = [
 // Until secure intake is implemented, these lead to local-only preview interfaces.
 export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Request a Visit" } as const;
 export const CALMER_QUESTION_ACTION = { href: "/contact", label: "Ask a Question" } as const;
+export const CALMER_CHECK_VISIT = { href: "/visit", label: "Check your visit" } as const;
 export const CALMER_STATUS_HELP = { href: "/visit", label: "Visit status help" } as const;
 export const CALMER_OWNER_ACCESS = { href: "/login?next=/admin/operations", label: "Owner sign-in" } as const;
+export const CALMER_REQUEST_MESSAGE = "A request is not a confirmed appointment.";
+export const CALMER_PREVIEW_MESSAGE = "This preview doesn’t send requests or take payments.";
+export const CALMER_EXTRA_TIME_MESSAGE = "We can keep going only if we both agree and the schedule allows.";
 export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
 export const CALMER_OUTCOMES = [
   { id: "everyday", name: "Make life easier", detail: "A little help with ordinary tasks and everyday projects.", examples: ["Organize a kitchen", "Sort household items", "Discuss other everyday tasks"] },
@@ -30,9 +34,9 @@ export const CALMER_OUTCOMES = [
 
 export const CALMER_STEPS = [
   { title: "Tell us what you need", detail: "Use your own words. Pick how much time you’d like to start with. A rough estimate is fine." },
-  { title: "Agree on a time", detail: "We’ll confirm what we can help with, when we’ll come, and what it’s expected to cost." },
-  { title: "Follow your visit", detail: "Open your private link to check the status. When we arrive, a new link shows how long we’ve been working. No sign-in needed." },
-  { title: "Review and pay", detail: "See the actual time and get a receipt. If we both agree to keep going, extra minutes after the first hour stay $1 each." },
+  { title: "Agree on a time", detail: "Agree with us on the work, time and cost before you have an appointment." },
+  { title: "Follow your visit", detail: "Check your status from a private email link. At arrival, a separate email link shows elapsed work time. No sign-in needed for either." },
+  { title: "Review and pay", detail: "The first hour is paid at arrival. At checkout, see the work time, any approved balance and your receipt." },
 ] as const;
 
 export const CALMER_FAQ = [
@@ -42,7 +46,7 @@ export const CALMER_FAQ = [
   { question: "Can I request a full day?", answer: "Yes, you can estimate up to eight hours. An eight-hour visit is $520 for labor, subject to scope and availability." },
   { question: "Can we work together?", answer: "Yes. We can discuss working alongside you or completing an agreed task independently." },
   { question: "What if my request is not listed?", answer: "Just ask. We review requests individually and exclude work requiring specialized licensing, permits or provider registration." },
-  { question: "Is my request a confirmed booking?", answer: "No. We must agree on scope, schedule and price first. In this preview, no requests are sent or saved." },
+  { question: "Is my request a confirmed booking?", answer: `No. ${CALMER_REQUEST_MESSAGE} We agree on the work, time and price first. ${CALMER_PREVIEW_MESSAGE}` },
 ] as const;
 
 export const CALMER_RATES = { firstHour: 100, includedMinutes: 60, additionalMinute: 1, maxHours: 8 } as const;

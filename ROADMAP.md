@@ -67,6 +67,8 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 | Visit Status Help | Explain where an existing customer finds their private link and what it shows. Keep this separate from booking and the authenticated appointment portal. |
 | Privacy and Terms | Explain data use and practical booking/payment rules. Keep in the footer and obtain owner approval before publication. |
 
+**Public copy progress (Dec 3):** Core page copy is implemented on Home, Services, Pricing, How It Works and Booking. The existing quote form is still shared; no live integration changed. The next slice covers customer support pages, starting with Contact and Visit Ideas. Browser matrix and exact release evidence are tracked in [Release Evidence](docs/RELEASE_EVIDENCE.md#calmer-core-public-journey-copy--2026-12-03-utc).
+
 ### The one release walkthrough
 
 Use one fictional visit as the main release proof: phone request → saved record → private status link from a test email → owner confirms scope/time → separate test card authorization → owner taps Arrive → verified sandbox first-hour payment and timer → owner checks out → receipt and completed status. Extend the same browser scenario as each slice is added; do not count a simulated or fixture-seeded step as a live integration. Keep smaller pricing, access, retry and migration checks automatic because a successful visit does not prove those failure cases. Abe's manual review is the walkthrough on the candidate plus real-device and business-copy signoff, not a rerun of the unit suite.

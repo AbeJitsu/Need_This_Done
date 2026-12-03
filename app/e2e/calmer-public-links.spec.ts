@@ -59,9 +59,34 @@ test('public next steps keep customer quote, status help, and owner sign-in sepa
   await page.getByRole('link', { name: 'See how visits work' }).click();
   const how = page.getByRole('main');
   await expect(how.getByRole('heading', { name: 'Get an update by email' })).toBeVisible();
+  await expect(how.getByText('A request is not a confirmed appointment.', { exact: true })).toBeVisible();
   await how.getByRole('link', { name: 'Request a Visit', exact: true }).click();
   await expect(page).toHaveURL(/#request-visit$/);
   await expect(page.getByRole('form', { name: 'Preview visit request' })).toBeVisible();
   await page.getByRole('link', { name: 'Owner sign-in', exact: true }).click();
   await expect(page).toHaveURL(/\/login\?next=\/admin\/operations$/);
+});
+
+test('a new customer can move from services to a clear price and the shared quote', async ({ page }) => {
+  await page.goto('/services');
+  const main = page.getByRole('main');
+  await expect(main.getByText(/Mix different kinds of help in one visit/)).toBeVisible();
+  await main.getByRole('link', { name: 'See pricing', exact: true }).click();
+  await expect(page).toHaveURL(/\/pricing$/);
+
+  await main.getByRole('button', { name: '2 hours', exact: true }).click();
+  const estimate = main.getByText('Estimated labor for 2h 0m', { exact: true });
+  await expect(estimate).toBeVisible();
+  await expect(main.getByText('$160', { exact: true })).toBeVisible();
+  await expect(main.getByText(/only if we both agree and the schedule allows/)).toBeVisible();
+
+  await main.getByRole('link', { name: 'Request a Visit', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/#request-visit$/);
+  const form = main.getByRole('form', { name: 'Preview visit request' });
+  await expect(form.getByText('Booking is not open yet.')).toBeVisible();
+
+  await main.getByRole('link', { name: 'Open the request form on its own', exact: true }).click();
+  await expect(page).toHaveURL(/\/booking$/);
+  await expect(main.getByText(/A request is not a confirmed appointment/)).toBeVisible();
+  await expect(form).toBeVisible();
 });

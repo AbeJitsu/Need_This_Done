@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { CALMER_BRAND, CALMER_RATES, CALMER_RATE_MESSAGE, CALMER_VISIT_ACTION, calculateCalmerLaborCents } from "@/lib/calmer-public";
+import { CALMER_BRAND, CALMER_EXTRA_TIME_MESSAGE, CALMER_RATES, CALMER_RATE_MESSAGE, CALMER_VISIT_ACTION, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
 export default function UnifiedPricingPage() {
   const [minutes, setMinutes] = useState(240);
@@ -47,7 +47,7 @@ export default function UnifiedPricingPage() {
         <div className="pf-section-heading"><div><p className="pf-eyebrow">One appointment</p><h2 id="included-heading">Make the most<br /><em>of your time.</em></h2></div><p>Combine eligible tasks and decide together what to prioritize. A time estimate is not a promise that every task will be finished.</p></div>
         <div className="pf-example-cards">
           <article className="pf-example-card"><div className="pf-card-copy"><h3>First hour</h3><p>${CALMER_RATES.firstHour} includes the first hour of an agreed local visit. There is no separate visit fee on top of that minimum.</p></div></article>
-          <article className="pf-example-card"><div className="pf-card-copy"><h3>Additional time</h3><p>{CALMER_RATE_MESSAGE} Remaining seconds do not count as another minute. Agree on extra time before continuing.</p></div></article>
+          <article className="pf-example-card"><div className="pf-card-copy"><h3>Additional time</h3><p>{CALMER_RATE_MESSAGE} We don’t round up. {CALMER_EXTRA_TIME_MESSAGE}</p></div></article>
           <article className="pf-example-card"><div className="pf-card-copy"><h3>Materials & other costs</h3><p>Materials are separate and discussed before purchase. Larger technical projects need an individual estimate.</p></div></article>
         </div>
       </section>
