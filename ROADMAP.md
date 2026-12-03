@@ -2,7 +2,7 @@
 
 Updated: 2026-12-02  
 Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: Initial local intake tests passed on a25c8fc and 5a32038; local-only status tracking, owner workflow simulation and authenticated read surface implemented in source in this checkpoint. New tests queued, real account claim/scheduling/SMS/provider billing and full verification remain open. Fake-only email event hooks reuse existing durable Resend ledger; integration assertions pending. No hosted writes or schema changes. Release NO-GO. M1/M2 acceptance and remaining public work stay open.
+Status: Initial local intake tests passed on a25c8fc and 5a32038; local-only status tracking, owner workflow simulation and authenticated read surface implemented in source in this checkpoint. Intermediate TypeScript String.replaceAll failure corrected to regex replacement, rerun pending. New tests queued, real account claim/scheduling/SMS/provider billing and full verification remain open. Fake-only email event hooks reuse existing durable Resend ledger; integration assertions pending. No hosted writes or schema changes. Release NO-GO. M1/M2 acceptance and remaining public work stay open.
 
 ## 1. Direction and scope
 

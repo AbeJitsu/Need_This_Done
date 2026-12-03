@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-02 EST: Intermediate workflow commit acb7a5d code gate failed TypeScript on String.replaceAll (target library). Replaced both occurrences with compatible regex replace; rerun required. No security gates bypassed.
+
 - 2026-12-02 EST: Added automatic local fake-only transactional email after initial persistence and selected state transitions, reusing durable Resend provider ledger, synthetic addresses and idempotent event keys. Expanded integration checks for five fake provider records, no token leakage, expiry and anonymous provider denial. Fixed guest tracking fragment handling through development effect replay. No real SMS/email delivery, outbox/retry guarantees, actual card setup or hosted changes. Tests added, execution pending.
 
 - 2026-12-02 EST: Added local-only guest status link, owner review and explicitly simulated arrival/checkout workflow, authenticated customer read page and customer sign-in return, pure pricing/timer tests plus extended real disposable database integration tests. No new tables; reuse projects intake_context, existing auth and operator check. Owner role route tests mock auth while real persistence is exercised; real session and cross-account browser tests pending. Actual SMS/email, account claiming, token rotation, scheduling capacity, real Stripe setup/payment and complete security remain open. CI results pending; production unchanged. Prior 5a32038 CI passed initial persistence/manifest, failed legacy assertions, audit and historical rehearsal. No hosted changes or external actions. Forward revert on feature branch.
