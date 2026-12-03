@@ -5,6 +5,10 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: Moved four icon-led visit steps near the top of the homepage. Matching How It Works steps keep the language short and make asking, agreeing, following and paying distinct. The homepage clearly labels the flow as planned and connects to the non-submitting quote preview. Exact visual browser gate pending.
+
+- 2026-12-03 UTC: Added a private arrival timer link to the local fake customer notification. Arrival saves a separate hashed, expiring link in the existing visit record; the original link stays status-only. The new link shows completed elapsed minutes without sign-in, refreshes while in progress and stops at checkout. No raw token or billing details go to the saved record or customer API. Durable fake delivery and projection checks added; exact CI pending. No hosted writes, real messages or payments.
+
 - 2026-12-03 UTC: Simplified the homepage, how-it-works steps, booking intro and shared preview form around picking a starting amount of time. Preview defaults to one hour; the $100 first hour and $1 per additional completed minute stay the same. Continuing requires mutual agreement and room in the schedule. No server pricing, payment authorization, database or live booking changes. Browser assertions added; exact CI pending.
 
 - 2026-12-03 UTC: Built test-mode appointment availability rules. The shared quote keeps dates provisional and accepts a fictional address only in test mode; Operations displays estimated Citrus County daylight for the chosen date and asks for manually checked drive minutes when another visit is booked. The owner endpoint enforces 24-hour notice and a complete daylight window; migration 120 serializes against the daily ledger and enforces the checked drive plus 30 minutes against the current neighbor. No drive or break time was added to the billing calculation. Local checks passed; exact Supabase/browser replay is pending. No live maps, GPS, messages, billing, availability or hosted DB activation. Correct hosted migrations forward only.

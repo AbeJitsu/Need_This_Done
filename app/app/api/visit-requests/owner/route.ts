@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
+import { issueTestTracking } from '@/lib/visit-tracking';
 import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
 export const dynamic = 'force-dynamic';
@@ -99,10 +100,12 @@ export async function POST(request: NextRequest) {
         routeCheck = { neighborId: neighbor.id, start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end, driveMinutes };
       }
     }
+    // The arrival link is separate so a request-status link cannot gain timer access.
+    const arrival = action === 'arrive_test' ? issueTestTracking(new Date(now)) : null;
     // Write appointment times and the revision in one statement; the database
     // constraint makes competing bookings atomic even across two owner tabs.
     const updated = await db.from('projects').update({
-      intake_context: { ...context, workflow: next },
+      intake_context: { ...context, workflow: next, ...(arrival ? { arrivalTracking: arrival.record } : {}) },
       ...(window ? { visit_scheduled_start: window.start, visit_scheduled_end: window.end, visit_route_check: routeCheck } : {}),
       ...(action === 'cancel_test' ? { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null } : {}),
     }).eq('id', reference).eq('service', 'visit-request').eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
@@ -116,8 +119,11 @@ export async function POST(request: NextRequest) {
     if (updated.error) return response({ error: 'Could not save test visit.' }, 503);
     if (!updated.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
     const notifyStates: readonly VisitTestNotice[] = ['accepted', 'card_ready', 'completed', 'declined'];
-    const notificationTest = next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice) && typeof row.data?.email === 'string'
-      ? await sendVisitTestNotifications({ reference, email: row.data.email, event: next.state as VisitTestNotice }) : 'disabled';
+    const notice: VisitTestNotice | null = arrival ? 'arrived' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
+      ? next.state as VisitTestNotice : null;
+    const notificationTest = notice && typeof row.data?.email === 'string'
+      ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, trackingPath: arrival ? '/visit#' + reference + '.' + arrival.token : undefined })
+      : 'disabled';
     return response({ state: next.state, revision: next.revision, testMode: true, notificationTest });
   } catch { return response({ error: 'Invalid or unavailable test action.' }, 400); }
 }

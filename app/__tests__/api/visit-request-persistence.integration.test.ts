@@ -11,6 +11,11 @@ import { POST } from '@/app/api/visit-requests/route';
 import { POST as status } from '@/app/api/visit-status/route';
 import { GET as ownerList, POST as ownerAction } from '@/app/api/visit-requests/owner/route';
 import { NextResponse } from 'next/server';
+import { sendVisitTestNotifications } from '@/lib/visit-notifications';
+vi.mock('@/lib/visit-notifications', async importOriginal => {
+  const implementation = await importOriginal<typeof import('@/lib/visit-notifications')>();
+  return { ...implementation, sendVisitTestNotifications: vi.fn(implementation.sendVisitTestNotifications) };
+});
 const { verifyAdmin } = vi.hoisted(() => ({ verifyAdmin: vi.fn() }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
 
@@ -65,9 +70,27 @@ describe('disposable local visit request persistence', () => {
     expect(acceptance.status).toBe(200);
     expect((await acceptance.json()).notificationTest).toBe('simulated');
     expect((await act(reference, 'card_ready_test', 2)).status).toBe(200);
-    expect((await act(reference, 'arrive_test', 3)).status).toBe(200);
+    const arrival = await act(reference, 'arrive_test', 3);
+    expect(arrival.status).toBe(200);
+    expect(await arrival.json()).toEqual({ state: 'in_progress', revision: 4, testMode: true, notificationTest: 'simulated' });
+    const arrivalCall = vi.mocked(sendVisitTestNotifications).mock.calls.find(([notice]) => notice.event === 'arrived' && notice.reference === reference);
+    expect(arrivalCall?.[0].trackingPath).toMatch(/^\/visit#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
+    const timerToken = arrivalCall![0].trackingPath!.split('.')[1];
+    expect(timerToken).not.toBe(token);
+    expect(await (await track(token)).json()).toEqual({ status: 'in_progress', testMode: true });
+    const running = await getAdminClient().from('projects').select('intake_context').eq('id', id).single();
+    expect(running.error).toBeNull();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(running.data!.intake_context.workflow.startedAt) + 125_000);
+    try {
+      expect(await (await track(timerToken)).json()).toEqual({ status: 'in_progress', testMode: true, elapsedMinutes: 2 });
+    } finally {
+      clock.mockRestore();
+    }
+    expect((await act(reference, 'arrive_test', 3)).status).toBe(409);
     expect((await act(reference, 'checkout_test', 4)).status).toBe(200);
     expect(await (await track(token)).json()).toEqual({ status: 'completed', testMode: true });
+    const finalTimer = await (await track(timerToken)).json();
+    expect(finalTimer).toEqual({ status: 'completed', testMode: true, elapsedMinutes: expect.any(Number) });
     const retry = await submit(fixture);
     expect(retry.status).toBe(200);
     expect((await retry.json()).reference).toBe(id);
@@ -79,11 +102,14 @@ describe('disposable local visit request persistence', () => {
     expect(stored.error).toBeNull();
     expect(stored.data).toMatchObject({ status: 'submitted', intake_context: { kind: 'visit_request', estimatedMinutes: 157, estimatedLaborCents: 19700, workflow: { state: 'completed', simulatedArrivalCents: 10000, simulatedFinalCents: 0 } } });
     expect(JSON.stringify(stored.data)).not.toContain(token);
+    expect(JSON.stringify(stored.data)).not.toContain(timerToken);
     const notices = await getAdminClient().from('provider_operations').select('idempotency_key,status,provider_reference,request_metadata').like('idempotency_key', 'visit-test:' + id + ':%');
     expect(notices.error).toBeNull();
-    expect(notices.data).toHaveLength(5);
+    expect(notices.data).toHaveLength(6);
+    expect(notices.data?.filter(row => row.idempotency_key.endsWith(':arrived:customer'))).toHaveLength(1);
     expect(notices.data?.every(notice => notice.status === 'succeeded' && notice.provider_reference?.startsWith('fake-resend-'))).toBe(true);
     expect(JSON.stringify(notices.data)).not.toContain(token);
+    expect(JSON.stringify(notices.data)).not.toContain(timerToken);
     const anonymousNotices = await getAnonClient().from('provider_operations').select('id').limit(1);
     expect(anonymousNotices.error || anonymousNotices.data?.length === 0).toBeTruthy();
     const anonymous = await getAnonClient().from('projects').select('id').eq('id', id);

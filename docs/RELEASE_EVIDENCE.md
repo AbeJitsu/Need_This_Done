@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER arrival notice and private timer — 2026-12-03 UTC
+
+[Build Verification 47039671821](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47039671821) passed the public, quality, travel API and schema rehearsal checks; the browser still fell back to status help after the successful private-link API response. This candidate strips the fragment without asking the application router to remount the page. The arrival candidate also adds a disposable integration check for one fake notice with a distinct hashed capability, two minutes of server-calculated elapsed time, frozen elapsed time after checkout, and status-only behavior with the original link. Verify the fake ledger does not record raw tokens. Local app type-check and changed-file lint passed, as did 31 focused public language, journey and visit-workflow tests. Timing display and test email are not proof of live SMS or payment verification. Exact disposable API and browser CI is pending.
+
 ## CALMER daylight and drive-time guardrails — 2026-12-03 UTC
 
 Eight focused tests, app type-check and touched-file lint passed locally. A minimal PostgreSQL smoke check applied migrations 118–120 and rejected a missing/stale neighbor plan and a gap shorter than a 25-minute drive plus a 30-minute break. It accepted an exact 55-minute gap, preserved the old window after a rejected move, and reused a canceled slot. The exact browser, Supabase and full CI result remains pending. Daylight is calculated locally for a central Citrus County reference using [NOAA's published solar equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF), with margin at both ends. Drive time in test mode is entered by the owner; no live map traffic, GPS, address transfer, messaging or billing was verified.

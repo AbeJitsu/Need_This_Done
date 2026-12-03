@@ -11,6 +11,11 @@ for (const entry of ['/', '/booking']) {
 
     await page.goto(entry);
     if (entry === '/') {
+      const steps = page.getByRole('list', { name: 'Visit steps' });
+      await expect(steps.getByRole('heading')).toHaveText([
+        'Tell us what you need', 'Agree on a time', 'Follow your visit', 'Review and pay',
+      ]);
+      await expect(page.getByText('This preview doesn’t send requests or take payments.', { exact: false })).toBeVisible();
       await page.getByRole('main').getByRole('link', { name: 'Request a Visit', exact: true }).first().click();
       await expect(page).toHaveURL(/#request-visit$/);
     }

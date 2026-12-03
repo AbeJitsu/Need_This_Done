@@ -20,10 +20,18 @@ export async function POST(request: NextRequest) {
     const input = trackingInputSchema.safeParse(JSON.parse(raw));
     if (!input.success) return unavailable();
     const row = await getSupabaseAdmin().from('projects').select('intake_context').eq('id', input.data.reference).eq('service', 'visit-request').maybeSingle();
-    if (row.error || !row.data || row.data.intake_context?.kind !== 'visit_request' || !validTracking(row.data.intake_context?.tracking, input.data.token)) return unavailable();
+    if (row.error || !row.data || row.data.intake_context?.kind !== 'visit_request') return unavailable();
     const workflow = workflowSchema.safeParse(row.data.intake_context.workflow);
     if (!workflow.success) return unavailable();
-    // Fixed projection; never serialize the database record or token.
-    return response({ status: workflow.data.state, testMode: true }, 200);
+    const now = Date.now();
+    const timerLink = validTracking(row.data.intake_context.arrivalTracking, input.data.token, now);
+    if (!timerLink && !validTracking(row.data.intake_context.tracking, input.data.token, now)) return unavailable();
+    // Fixed projection; a separate arrival link may also show whole elapsed
+    // minutes. No exact timestamps, amounts, customer details or token.
+    const { state, startedAt, endedAt } = workflow.data;
+    const start = startedAt ? Date.parse(startedAt) : NaN;
+    const end = state === 'completed' && endedAt ? Date.parse(endedAt) : state === 'in_progress' ? now : NaN;
+    const showElapsed = timerLink && Number.isFinite(start) && Number.isFinite(end) && end >= start;
+    return response({ status: state, testMode: true, ...(showElapsed ? { elapsedMinutes: Math.floor((end - start) / 60_000) } : {}) }, 200);
   } catch { return unavailable(); }
 }

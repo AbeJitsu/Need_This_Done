@@ -16,6 +16,7 @@ const labels: Record<string, string> = {
 
 export default function VisitTracking() {
   const [message, setMessage] = useState('Checking status...');
+  const [elapsedMinutes, setElapsedMinutes] = useState<number | null>(null);
   const [checking, setChecking] = useState(true);
   const [hasLink, setHasLink] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -23,11 +24,17 @@ export default function VisitTracking() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     // Keep the capability only in this tab's component memory, including
     // through Strict Mode's effect replay; a reload requires reopening the link.
-    capability.current ??= window.location.hash.slice(1);
+    const fragment = window.location.hash.slice(1);
+    capability.current ??= fragment;
     const [reference, token] = capability.current.split('.');
-    window.history.replaceState(window.history.state, '', window.location.pathname);
+    if (fragment) {
+      // Strip the capability without asking Next's patched history method
+      // to navigate/remount this screen and discard its in-memory token.
+      History.prototype.replaceState.call(window.history, window.history.state, '', window.location.pathname);
+    }
     if (!reference || !token) {
       setMessage('Open the private link from your message to check your appointment status.');
       setChecking(false);
@@ -47,17 +54,27 @@ export default function VisitTracking() {
         if (controller.signal.aborted) return;
         if (result.ok && typeof body.status === 'string' && Object.prototype.hasOwnProperty.call(labels, body.status)) {
           setMessage(labels[body.status]);
+          const minutes = Number.isInteger(body.elapsedMinutes) && body.elapsedMinutes >= 0 ? body.elapsedMinutes : null;
+          setElapsedMinutes(minutes);
+          if (body.status === 'in_progress' && minutes !== null) timer = setTimeout(() => { void check(); }, 30_000);
         } else {
+          setElapsedMinutes(null);
           setMessage('This tracking link is unavailable.');
         }
       } catch {
-        if (!controller.signal.aborted) setMessage('Status could not be checked. Try again.');
+        if (!controller.signal.aborted) {
+          setElapsedMinutes(null);
+          setMessage('Status could not be checked. Try again.');
+        }
       } finally {
         if (!controller.signal.aborted) setChecking(false);
       }
     }
     void check();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [refresh]);
 
   return (
@@ -65,6 +82,9 @@ export default function VisitTracking() {
       <h1>Your appointment status</h1>
       <p>Local fictional-data test. No actual appointment or payment.</p>
       <p role="status">{checking ? 'Checking status...' : message}</p>
+      {elapsedMinutes !== null && (
+        <p><strong>{message === 'Completed (test)' ? 'Total time:' : 'Time so far:'}</strong> {elapsedMinutes === 0 ? 'Less than a minute' : elapsedMinutes + (elapsedMinutes === 1 ? ' minute' : ' minutes')}</p>
+      )}
       {hasLink && (
         <button
           type="button"

@@ -29,10 +29,10 @@ export const CALMER_OUTCOMES = [
 ] as const;
 
 export const CALMER_STEPS = [
-  { title: "Tell us what matters", detail: "Describe your goals or tasks. Choose categories if useful, or simply tell us what you need." },
-  { title: "Pick a starting amount of time", detail: "Choose how much time you’d like to start with, from one to eight hours. A rough estimate is fine." },
-  { title: "Agree on the details", detail: "We review scope, eligibility, availability, expenses and price before confirming." },
-  { title: "Let's get it done", detail: "Work together or let us handle it. If you want more time, we’ll agree to it before we keep going, if the schedule allows." },
+  { title: "Tell us what you need", detail: "Use your own words. Pick how much time you’d like to start with. A rough estimate is fine." },
+  { title: "Agree on a time", detail: "We’ll confirm what we can help with, when we’ll come, and what it’s expected to cost." },
+  { title: "Follow your visit", detail: "Open your private link to check the status. When we arrive, a new link shows how long we’ve been working. No sign-in needed." },
+  { title: "Review and pay", detail: "See the actual time and get a receipt. If we both agree to keep going, extra minutes after the first hour stay $1 each." },
 ] as const;
 
 export const CALMER_FAQ = [
