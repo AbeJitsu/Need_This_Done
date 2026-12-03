@@ -77,6 +77,18 @@ export default defineConfig({
       testMatch: /(retained-core-smoke|ai-employee-product|portfolio-examples|calmer-quote-preview|calmer-public-links)\.spec\.ts/,
     },
 
+    // Engine coverage for the real public journey, separate from legacy smoke tests.
+    ...([
+      ['calmer-iphone-webkit', 'iPhone 12'],
+      ['calmer-android-chromium', 'Pixel 7'],
+      ['calmer-desktop-webkit', 'Desktop Safari'],
+      ['calmer-desktop-firefox', 'Desktop Firefox'],
+    ] as const).map(([name, device]) => ({
+      name,
+      use: devices[device],
+      testMatch: /calmer-(quote-preview|public-links)\.spec\.ts/,
+    })),
+
     {
       name: 'calmer-local-intake',
       use: {

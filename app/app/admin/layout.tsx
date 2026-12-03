@@ -55,10 +55,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   // Render admin layout with sidebar
   // ============================================================================
   return (
-    <div className={`flex min-h-screen ${containerBg.page}`}>
+    <div className={`flex min-h-screen flex-col lg:flex-row ${containerBg.page}`}>
       <AdminSidebar />
-      <main className="flex-1 overflow-auto lg:ml-0">
-        <div className="p-6 lg:p-8">
+      <main className="min-w-0 flex-1">
+        <div className="p-4 sm:p-6 lg:p-8">
           {children}
         </div>
       </main>

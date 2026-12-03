@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The complete database release gate and live booking remain open.
+Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The full disposable database rehearsal passed on the prior candidate. The latest owner UI fix and cross-browser checks need an exact green run; live booking remains disabled.
 
 ## Build checklist
 
-**Open next:** Clear the database SQL lint and finish the full rehearsal in A, then start B. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
+**Open next:** Confirm the mobile owner controls and the public browser matrix in CI, then complete the real-device and launch-copy review in B. Build secure account claiming, scheduling, and consented notifications in C before sandbox billing in D. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -21,16 +21,17 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 
 ### A. Restore the release baseline (maintainer)
 
-- [ ] Repair the disposable migration rehearsal so it runs the reviewed migrations and completes schema, grant and row-level access checks. Keep the existing safety checks and local-only scope.
+- [x] Repair the disposable migration rehearsal so it runs the reviewed migrations and completes schema, grant and row-level access checks. Keep the existing safety checks and local-only scope.
 - [x] Reconcile the old portfolio, route inventory and copy tests with the CALMER rebrand. Update obsolete expectations without removing security coverage or re-exposing private or retired routes.
 - [x] Resolve the production dependency audit, starting with critical advisories; rerun the audit and affected application tests.
 - [ ] Record a green required code, browser, database and dependency run on the exact candidate commit. Record or resolve any skipped checks; don't count a skip as a pass.
 
 ### B. Finish the public experience (maintainer + Abe)
 
-- [ ] Complete or intentionally defer Work examples; finish an accessible contact path, Privacy and Terms. Review redirects, canonical URLs, search indexing and public links.
+- [x] Finish preview Work examples, the Contact path, Visit Status Help, and preview Privacy and Terms. Verify public internal links and fragments. Final launch policy approvals, redirects, canonical URLs and search-indexing review remain separate.
+- [ ] Verify responsive public links, navigation, and quote editing in desktop Chromium (Chrome/Edge engine), Firefox and WebKit, Android-sized Chromium, and iPhone-sized WebKit. Emulation is not a physical device or a certified branded-browser check.
 - [ ] Approve service area, advertised work, exclusions, insurance/readiness, hours, fees and cancellation/expense policies before publishing those claims.
-- [ ] On a physical iPhone, check all four service outcomes, navigation, an unlisted or mixed-task request, quote editing, and clear request-versus-confirmation copy. Confirm no real data or requests leave a preview.
+- [ ] On physical iPhone Safari and Android Chrome, check all four service outcomes, navigation, a mixed-task quote, quote editing, and request-versus-confirmation copy. Check portrait and landscape, keyboard/form behavior and no sideways scrolling. Spot-check current desktop Chrome, Edge, Firefox and Safari; verify owner Arrive and Check Out only in the isolated test environment. Confirm no real data or requests leave a preview.
 
 **Customer paths in the current preview:** Home and Services help someone decide if the work fits; Pricing gives an estimate; How It Works explains the steps; About, Philosophy and Work build trust without presenting visit ideas as completed jobs; FAQ and Contact guide the next decision. Booking is the single quote flow; Visit Status Help explains where the private text link will come from. Privacy and Terms explain this preview and stay out of indexing pending owner review. No parallel contact form, live booking, or provider calls are enabled.
 
@@ -57,7 +58,7 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. The code/build, browser, production dependency audit, and exact schema/grant manifest passed at `fad39a0`. A later candidate passed SQL lint and the schema manifest, then stopped on an older run-access test fixture. The full database gate remains open. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
+**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. [Build Verification 47031948077, attempt 2](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47031948077/attempts/2) passed code/build, public Chromium, production audit, and the full database rehearsal. Its mobile owner Arrive click was blocked by the overlaying admin menu. The next candidate replaces that overlay with an in-flow menu initially closed on mobile and expands cross-browser coverage. An exact green run and physical-device checks are still pending. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
 
 ## 1. Direction and scope
 

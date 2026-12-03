@@ -189,14 +189,14 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ci-test-service-role-key
         run: npm run verify:code
 
-      - name: Install Chromium for CALMER preview
-        id: calmer-chromium
+      - name: Install Chromium, Firefox, and WebKit for CALMER preview
+        id: calmer-browsers
         if: ${{ !cancelled() && steps.code-deps.outcome == 'success' }}
         working-directory: ./app
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
 
-      - name: Verify the CALMER quote preview in desktop and mobile browsers
-        if: ${{ !cancelled() && steps.calmer-chromium.outcome == 'success' }}
+      - name: Verify CALMER links and quote flow across desktop and mobile browser engines
+        if: ${{ !cancelled() && steps.calmer-browsers.outcome == 'success' }}
         working-directory: ./app
         env:
           ENV_TARGET: local

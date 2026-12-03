@@ -138,9 +138,27 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
       expect.objectContaining({ reference: receipt.reference, goals, estimatedLaborCents: 16000 }),
     ]));
     const operatorPage = await operator.context.newPage();
+    await operatorPage.setViewportSize({ width: 390, height: 844 });
     await operatorPage.emulateMedia({ reducedMotion: 'reduce' });
     await operatorPage.goto('/admin/operations');
     await expect(operatorPage.getByRole('heading', { name: 'Visit operations (local test)' })).toBeVisible();
+    const nav = operatorPage.getByRole('complementary', { name: 'Admin navigation' });
+    const openMenu = operatorPage.getByRole('button', { name: 'Open admin menu' });
+    const closeMenu = operatorPage.getByRole('button', { name: 'Close admin menu' });
+    await expect(openMenu).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav).toBeHidden();
+    await openMenu.click();
+    await expect(nav.getByRole('link', { name: 'Operations', exact: true })).toBeVisible();
+    await expect(closeMenu).toHaveAttribute('aria-expanded', 'true');
+    await nav.getByRole('link', { name: 'Operations', exact: true }).press('Escape');
+    await expect(nav).toBeHidden();
+    await expect(openMenu).toBeFocused();
+
+    await operatorPage.setViewportSize({ width: 1280, height: 800 });
+    await expect(nav).toBeVisible();
+    await expect(openMenu).toBeHidden();
+    await operatorPage.setViewportSize({ width: 390, height: 844 });
+    await expect(nav).toBeHidden();
     const panel = operatorPage.getByRole('article').filter({ has: operatorPage.getByRole('heading', { name: 'Fictional Browser Customer', exact: true }) });
     await expect(panel.getByText(goals, { exact: true })).toBeVisible();
 
@@ -161,6 +179,8 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     }
     // Refresh the UI after preparing the fixture through the real endpoint.
     await operatorPage.reload();
+    await expect(openMenu).toHaveAttribute('aria-expanded', 'false');
+    await expect(nav).toBeHidden();
     for (const [label, action] of [['Arrive (test)', 'arrive_test'], ['Check out (test)', 'checkout_test']]) {
       await test.step('Use the owner screen: ' + label, async () => {
         const button = panel.getByRole('button', { name: label, exact: true });

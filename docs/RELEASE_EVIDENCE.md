@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER responsive release gate — 2026-12-03 UTC
+
+[Build Verification 47031948077, attempt 2](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47031948077/attempts/2) passed public links/quote, code/build, production audit, and the full disposable database migration and access rehearsal. The mobile owner UI failed because the open admin sidebar intercepted Arrive. The correction puts mobile navigation in the page flow, closed by default. The new test checks menu visibility, keyboard dismissal and desktop sidebar visibility, then clicks Arrive and Check Out without bypassing browser hit testing and verifies persisted completion. The expanded public gate runs 13-page navigation and mixed-task quotes across six browser/viewport profiles: desktop Chromium, iPhone-sized Chromium, Android-sized Chromium, iPhone-sized WebKit, desktop WebKit, and desktop Firefox. Exact candidate results and physical-device review are pending; this does not certify Safari or Edge as branded desktop browsers, or a physical iOS/Android device.
+
 ## CALMER public journey and links — 2026-12-03 UTC
 
 Eight Chromium checks passed locally across desktop and phone-sized viewports. They exercised 13 public preview pages, same-site link destinations and fragments, screen overflow, the quote flow, visit status help, and the dedicated owner sign-in link. The Work source links were retained and its broken About fragment was fixed. Privacy and Terms are preview explanations, not launch-approved policies. Physical iPhone review and arbitrary off-site delivery were not verified.
