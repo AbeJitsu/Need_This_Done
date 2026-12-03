@@ -8,6 +8,8 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }), RATE_LIMITS: { API_GENERAL: {} } }));
 import { POST } from '@/app/api/visit-requests/route';
+import { POST as claim } from '@/app/api/visit-claims/route';
+import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { POST as status } from '@/app/api/visit-status/route';
 import { GET as ownerList, POST as ownerAction } from '@/app/api/visit-requests/owner/route';
 import { NextResponse } from 'next/server';
@@ -16,8 +18,8 @@ vi.mock('@/lib/visit-notifications', async importOriginal => {
   const implementation = await importOriginal<typeof import('@/lib/visit-notifications')>();
   return { ...implementation, sendVisitTestNotifications: vi.fn(implementation.sendVisitTestNotifications) };
 });
-const { verifyAdmin } = vi.hoisted(() => ({ verifyAdmin: vi.fn() }));
-vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
+const { verifyAdmin, verifyAuth } = vi.hoisted(() => ({ verifyAdmin: vi.fn(), verifyAuth: vi.fn() }));
+vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
 
 const id = randomUUID();
 const fixture = { requestId: id, categories: ['home'], goals: 'Organize test shelf', minutes: 157, date: '', block: 'Flexible', participation: 'Flexible', zip: '34442', name: 'Fictional fixture', email: 'visit@example.invalid', phone: '', smsConsent: false };
@@ -212,9 +214,69 @@ describe('disposable local visit request persistence', () => {
       vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
     }
   });
+  it('binds one unexpired invitation to its verified customer without broadening database access', async () => {
+    const db = getAdminClient();
+    const reference = randomUUID();
+    const email = `visit-claim-${reference}@example.invalid`;
+    const password = randomUUID() + 'x9';
+    const created = await db.auth.admin.createUser({ email, password, email_confirm: true });
+    expect(created.error).toBeNull();
+    const user = created.data.user!;
+    const rawInvite = issueTestVisitClaim();
+    const expired = issueTestVisitClaim(new Date(Date.now() - 3_600_000));
+    const tracking = issueTestTracking();
+    const open = (token: string, origin = 'http://localhost') => claim(new NextRequest('http://localhost/api/visit-claims', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, token }),
+    }));
+    try {
+      expect((await db.from('projects').insert({
+        id: reference, name: 'Fictional claim test', email, service: 'visit-request', message: 'Test only',
+        intake_context: { kind: 'visit_request', tracking: tracking.record },
+        visit_claim_digest: expired.digest, visit_claim_expires_at: expired.expiresAt,
+      })).error).toBeNull();
+      const customer = getAnonClient();
+      expect((await customer.auth.signInWithPassword({ email, password })).error).toBeNull();
+      const fetched = await customer.auth.getUser();
+      expect(fetched.error).toBeNull();
+      const verified = fetched.data.user!;
+      expect(verified.email_confirmed_at).toBeTruthy();
+
+      verifyAuth.mockResolvedValue({ error: NextResponse.json({ error: 'Sign in' }, { status: 401 }) });
+      expect((await open(expired.token)).status).toBe(401);
+      verifyAuth.mockResolvedValue({ user: verified });
+      expect((await open(expired.token)).status).toBe(404);
+      expect((await open(rawInvite.token, 'https://other.example.invalid')).status).toBe(403);
+      expect((await db.from('projects').update({
+        visit_claim_digest: rawInvite.digest, visit_claim_expires_at: rawInvite.expiresAt,
+      }).eq('id', reference)).error).toBeNull();
+
+      const args = { p_reference: reference, p_user: user.id, p_verified_email: email, p_digest: rawInvite.digest };
+      expect((await getAnonClient().rpc('claim_visit_request', args)).error).not.toBeNull();
+      expect((await customer.rpc('claim_visit_request', args)).error).not.toBeNull();
+      verifyAuth.mockResolvedValue({ user: { ...verified, email_confirmed_at: undefined } });
+      expect((await open(rawInvite.token)).status).toBe(404);
+      verifyAuth.mockResolvedValue({ user: { ...verified, email: 'different@example.invalid' } });
+      expect((await open(rawInvite.token)).status).toBe(404);
+      verifyAuth.mockResolvedValue({ user: verified });
+      expect((await open(tracking.token)).status).toBe(404);
+      const results = await Promise.all([open(rawInvite.token), open(rawInvite.token)]);
+      expect(results.map(result => result.status).sort()).toEqual([200, 404]);
+      expect(await results.find(result => result.ok)!.json()).toEqual({ linked: true });
+      expect((await open(rawInvite.token)).status).toBe(404);
+
+      const stored = await db.from('projects').select('user_id,visit_claim_digest,visit_claim_expires_at,intake_context').eq('id', reference).single();
+      expect(stored.error).toBeNull();
+      expect(stored.data).toMatchObject({ user_id: user.id, visit_claim_digest: null, visit_claim_expires_at: null, intake_context: { tracking: tracking.record } });
+      expect((await customer.from('projects').select('id').eq('id', reference)).data ?? []).toEqual([]);
+    } finally {
+      await db.from('projects').delete().eq('id', reference);
+      await db.auth.admin.deleteUser(user.id);
+    }
+  });
   it('fails closed outside local test mode', async () => {
     vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'false');
     expect((await submit(fixture)).status).toBe(503);
+    expect((await claim(new NextRequest('http://localhost/api/visit-claims', { method: 'POST' }))).status).toBe(404);
     vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'true');
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.invalid');
     expect((await submit(fixture)).status).toBe(503);

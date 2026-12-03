@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER appointment account claim backend — 2026-12-03 UTC
+
+Required local unit gate passed (468 tests, four skipped), as did type-check and changed-file lint. A standalone disposable PostgreSQL smoke test applied migration 121 and checked role grants, wrong identity and digest, expiry, first use, replay denial, and cleared claim fields. A full disposable Supabase integration case is included for concurrent redemption, authenticated and anonymous database denials, origin, confirmed email and guest-token separation; it is pending exact CI. No end-to-end invite email, Google login, claims UI, hosted migration or production change verified.
+
 ## CALMER homepage entry points and reopened email links — 2026-12-03 UTC
 
 [Build Verification 47043460936](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47043460936) at `88b17fb` passed the six-profile public browser matrix, disposable Supabase migration and access rehearsal, and the mobile lifecycle through checkout and reopening the original private link. Fake email, audit and bridge passed. The required code gate caught an exact-copy assertion for an older disclosure that the homepage no longer uses; the release artifact did not run. The follow-up aligns the assertion to the existing example and scope disclosures without changing customer copy or relaxing access tests. The fresh all-gates result, physical phone and real inbox checks remain pending.

@@ -674,6 +674,18 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
     }
   });
 
+  it('allows only the service role to execute the invoker appointment claim', async () => {
+    const result = await getPool().query(`
+      select has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role,
+             has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated,
+             has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
+             p.prosecdef as security_definer
+      from pg_proc p
+      where p.oid = 'public.claim_visit_request(uuid,uuid,text,text)'::regprocedure
+    `);
+    expect(result.rows).toEqual([{ service_role: true, authenticated: false, anon: false, security_definer: false }]);
+  });
+
   it('rebuilds project attachments as a private, server-controlled bucket', async () => {
     const bucket = await getPool().query<{
       public: boolean;

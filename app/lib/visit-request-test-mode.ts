@@ -7,3 +7,24 @@ export function visitRequestTestEnabled(): boolean {
     && process.env.VISIT_REQUEST_TEST_MODE === 'true'
     && process.env.NEXT_PUBLIC_SUPABASE_URL === 'http://127.0.0.1:54321';
 }
+
+const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+export function isSameLocalVisitOrigin(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  const requestUrl = new URL(request.url);
+  if (origin === requestUrl.origin) return true;
+  // Next may use a loopback server hostname different from the browser's.
+  // Trust only the explicitly configured local app origin, never forwarded headers.
+  const localSite = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!localSite || !loopbackHosts.has(requestUrl.hostname)) return false;
+  try {
+    const configured = new URL(localSite);
+    return loopbackHosts.has(configured.hostname) &&
+      (configured.protocol === 'http:' || configured.protocol === 'https:') &&
+      !configured.username && !configured.password && origin === configured.origin;
+  } catch {
+    return false;
+  }
+}

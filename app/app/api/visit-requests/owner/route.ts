@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { isSameLocalVisitOrigin, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { issueTestTracking } from '@/lib/visit-tracking';
@@ -15,27 +15,6 @@ const overlap = 'That time overlaps another confirmed visit. Choose a different 
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test';
 const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum(visitActions), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict()
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined);
-
-const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
-
-function isSameLocalOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get('origin');
-  if (!origin) return false;
-  const requestUrl = new URL(request.url);
-  if (origin === requestUrl.origin) return true;
-  // Next may use a loopback server hostname different from the browser's.
-  // Trust only the explicitly configured local app origin, never forwarded headers.
-  const localSite = process.env.NEXT_PUBLIC_SITE_URL;
-  if (!localSite || !loopbackHosts.has(requestUrl.hostname)) return false;
-  try {
-    const configured = new URL(localSite);
-    return loopbackHosts.has(configured.hostname) &&
-      (configured.protocol === 'http:' || configured.protocol === 'https:') &&
-      !configured.username && !configured.password && origin === configured.origin;
-  } catch {
-    return false;
-  }
-}
 
 export async function GET() {
   if (!visitRequestTestEnabled()) return response({ error: 'Test visits are unavailable.' }, 503);
@@ -55,7 +34,7 @@ export async function POST(request: NextRequest) {
   const auth = await verifyAdmin();
   if (auth.error) return auth.error;
   try {
-    if (!isSameLocalOrigin(request)) return response({ error: 'Invalid request origin.' }, 403);
+    if (!isSameLocalVisitOrigin(request)) return response({ error: 'Invalid request origin.' }, 403);
     const raw = await request.text();
     if (raw.length > 1024) return response({ error: 'Invalid request.' }, 400);
     const parsed = actionSchema.safeParse(JSON.parse(raw));

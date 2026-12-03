@@ -5,6 +5,11 @@ import { z } from 'zod';
 export const trackingInputSchema = z.object({ reference: z.string().uuid(), token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
 const trackingRecordSchema = z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), expiresAt: z.string() });
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+export const visitClaimDigest = (token: string) => hash('visit-account-claim:v1:' + token);
+export function issueTestVisitClaim(now: Date = new Date()) {
+  const token = randomBytes(32).toString('base64url');
+  return { token, digest: visitClaimDigest(token), expiresAt: new Date(now.getTime() + 30 * 60 * 1000).toISOString() };
+}
 export function issueTestTracking(now: Date = new Date()) {
   const token = randomBytes(32).toString('base64url');
   return { token, record: { digest: hash(token), expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString() } };
