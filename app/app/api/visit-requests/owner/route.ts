@@ -7,6 +7,7 @@ import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions }
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { matchingTestVisitConsent, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
+import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { issueTestTracking } from '@/lib/visit-tracking';
 import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
@@ -132,7 +133,9 @@ export async function POST(request: NextRequest) {
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
     const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
     if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
-    if (checkoutAt && next.simulatedFinalCents !== verifiedFinalCents) {
+    const testReceipt = checkoutAt && verifiedFinalCents !== undefined
+      ? buildTestVisitReceipt(next, verifiedFinalCents) : null;
+    if (checkoutAt && !testReceipt) {
       return response({ error: 'Timer stopped. The recorded test balance does not match the visit.' }, 503);
     }
     let routeCheck: { neighborId: string; start: string; end: string; driveMinutes: number } | null = null;
@@ -171,6 +174,7 @@ export async function POST(request: NextRequest) {
     const update = db.from('projects').update({
       intake_context: {
         ...nextContext, workflow: next,
+        ...(testReceipt ? { testReceipt } : {}),
         ...(window && consentEnabled ? { billingApprovalRevision: next.revision } : {}),
         ...(arrival ? { arrivalTracking: arrival.record } : {}),
       },
@@ -193,7 +197,7 @@ export async function POST(request: NextRequest) {
     if (updated.error) return response({ error: 'Could not save test visit.' }, 503);
     if (!updated.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
     const notifyStates: readonly VisitTestNotice[] = ['accepted', 'canceled', 'card_ready', 'completed', 'declined'];
-    const notice: VisitTestNotice | null = arrival ? 'arrived' : action === 'reschedule_test' ? 'rescheduled' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
+    const notice: VisitTestNotice | null = testReceipt ? 'receipt' : arrival ? 'arrived' : action === 'reschedule_test' ? 'rescheduled' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
       ? next.state as VisitTestNotice : null;
     const notificationTest = notice && typeof row.data?.email === 'string'
       ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, revision: next.revision, trackingPath: arrival ? '/visit#' + reference + '.' + arrival.token : undefined })

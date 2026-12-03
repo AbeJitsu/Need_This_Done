@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/visit-request-test-mode', () => ({ visitRequestTestEnabled: () => true }));
+vi.mock('@/lib/visit-request-test-mode', () => ({
+  visitRequestTestEnabled: () => true,
+  visitBillingConsentTestEnabled: () => process.env.VISIT_BILLING_CONSENT_TEST_MODE === 'true',
+}));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { sendVisitTestNotifications } from '@/lib/visit-notifications';
 
@@ -42,6 +45,26 @@ describe('visit delivery boundary', () => {
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
     expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingPath })).toBe('disabled');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('requires the test billing gate and links only to the private receipt', async () => {
+    vi.stubEnv('VISIT_BILLING_CONSENT_TEST_MODE', 'false');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'receipt' })).toBe('disabled');
+    expect(send).not.toHaveBeenCalled();
+    vi.stubEnv('VISIT_BILLING_CONSENT_TEST_MODE', 'true');
+    expect(await sendVisitTestNotifications({ reference: 'https://outside.invalid', email, event: 'receipt' })).toBe('failed');
+    expect(await sendVisitTestNotifications({ reference, email: 'outside@example.com', event: 'receipt' })).toBe('disabled');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'receipt' })).toBe('simulated');
+    const link = 'http://localhost:3100/my-visits#receipt-' + reference;
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      to: email, subject: '[Test] Your receipt is ready',
+      operationKey: 'visit-test:' + reference + ':receipt:customer',
+      html: expect.stringContaining(link), text: expect.stringContaining(link),
+    }));
+    for (const body of [send.mock.calls[0][0].text, send.mock.calls[0][0].html]) {
+      expect(body).not.toMatch(/\$100|\$0\.00|\/visit#/);
+    }
   });
 
   it('returns a fake delivery failure to its caller', async () => {

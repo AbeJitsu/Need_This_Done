@@ -1,5 +1,5 @@
 import 'server-only';
-import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { visitBillingConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
 
 const templates = {
@@ -11,6 +11,7 @@ const templates = {
   card_ready: { owner: 'owner_card_ready' },
   arrived: { customer: 'customer_arrived' },
   completed: { customer: 'customer_completed' },
+  receipt: { customer: 'customer_receipt' },
   declined: { customer: 'customer_declined' },
 } as const satisfies Record<string, Partial<Record<'customer' | 'owner', VisitEmailKind>>>;
 
@@ -32,6 +33,11 @@ export async function sendVisitTestNotifications(input: {
 }): Promise<'simulated' | 'disabled' | 'failed'> {
   if (!visitTestCanSimulateEmail(input.email)) return 'disabled';
   const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath);
+  if (input.event === 'receipt') {
+    if (!visitBillingConsentTestEnabled()) return 'disabled';
+    if (!links.portal || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.reference)) return 'failed';
+    links.portal = new URL('#receipt-' + input.reference, links.portal).href;
+  }
   if (input.event === 'account_invite' && !links.claim) return 'failed';
   if ((input.event === 'arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
   if (input.event === 'rescheduled' && (typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 1)) return 'failed';

@@ -383,6 +383,21 @@ test('persists a fictional mobile booking, links the verified account, and prote
       .eq('idempotency_key', 'visit-billing:test:' + receipt.reference + ':checkout').maybeSingle();
     expect(finalCharge.error).toBeNull();
     expect(finalCharge.data).toBeNull();
+    expect(completed.data?.intake_context?.testReceipt).toMatchObject({
+      kind: 'simulated_visit_receipt', currency: 'usd', laborCents: 10000, arrivalCents: 10000, finalCents: 0,
+      endedAt: completed.data?.intake_context?.workflow?.endedAt,
+    });
+    const receiptNotice = await db.from('provider_operations')
+      .select('status,provider_reference,request_metadata')
+      .eq('provider', 'resend_transactional')
+      .eq('idempotency_key', 'visit-test:' + receipt.reference + ':receipt:customer').single();
+    expect(receiptNotice.error).toBeNull();
+    expect(receiptNotice.data).toMatchObject({
+      status: 'succeeded', provider_reference: expect.stringMatching(/^fake-resend-/),
+      request_metadata: { subject: '[Test] Your receipt is ready' },
+    });
+    expect(JSON.stringify(receiptNotice.data)).not.toMatch(/fake.*<html|#receipt-|example\.invalid/);
+
 
 
     expect(await readFakeSetupOperations()).toEqual([
@@ -395,8 +410,25 @@ test('persists a fictional mobile booking, links the verified account, and prote
     ]);
     expect(completed.data?.visit_scheduled_start?.slice(0, 10)).toBe(scheduledDate);
     expect(Date.parse(completed.data?.visit_scheduled_end ?? '') - Date.parse(completed.data?.visit_scheduled_start ?? '')).toBe(120 * 60_000);
+    const receiptPath = '/my-visits#receipt-' + receipt.reference;
+    await linkedPage.goto(receiptPath);
     await linkedPage.reload();
     await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
+    const privateReceipt = linkedPage.getByRole('region', { name: 'Test receipt' });
+    await expect(privateReceipt).toHaveAttribute('id', 'receipt-' + receipt.reference);
+    await expect(privateReceipt).toContainText('Simulation only. No real payment was made.');
+    await expect(privateReceipt.getByText('$100.00', { exact: true })).toHaveCount(2);
+    await expect(privateReceipt.getByText('$0.00', { exact: true })).toBeVisible();
+    await unrelatedPage.goto(receiptPath);
+    await expect(unrelatedPage.getByRole('heading', { name: 'Test receipt', exact: true })).toHaveCount(0);
+    const anonymousReceipt = await page.context().newPage();
+    try {
+      await anonymousReceipt.goto(receiptPath);
+      expect(new URL(anonymousReceipt.url()).pathname).toBe('/login');
+      await expect(anonymousReceipt.getByRole('heading', { name: 'Test receipt', exact: true })).toHaveCount(0);
+    } finally {
+      await anonymousReceipt.close();
+    }
     await expect(linkedPage.getByText(/Confirmed start \(test\):.*11:00 AM/)).toBeVisible();
     // Open status help first, then the genuine email link in the same tab.
     // Only the fragment changes, so this must work without a React remount.
@@ -420,7 +452,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
       expect(await updatedTracking.json()).toEqual({ status: 'completed', testMode: true });
       await expect(fromEmail.getByRole('main').getByRole('status')).toHaveText('Completed (test)');
       await expect(fromEmail).toHaveURL(/\/visit$/);
-      for (const value of [goals, email, address, '11:00 AM', 'Test payment consent']) {
+      for (const value of [goals, email, address, '11:00 AM', 'Test payment consent', 'Test receipt', '$100.00']) {
         await expect(fromEmail.getByText(value, { exact: false })).toHaveCount(0);
       }
     } finally {

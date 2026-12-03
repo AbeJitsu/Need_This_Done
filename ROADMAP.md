@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all release checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) on `b6061f5`. [Zero-charge fake card setup passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47135636768) on `34628b1`. [Verified fake arrival passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47151014478) on `7242bf4`. The exact checkout retest is pending. Hosted booking remains disabled.
+Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all release checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) on `b6061f5`. [Zero-charge fake card setup passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47135636768) on `34628b1`. [Verified fake arrival passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47151014478) on `7242bf4`. [Frozen simulated checkout passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47153414832) on `98033b1`; the candidate that adds a private test receipt is pending its exact run. Hosted booking remains disabled.
 
 ## Build checklist
 
-**Open next:** Prove checkout freezes the timer, credits the recorded arrival and never records a zero-balance payment. Next, wire a simulated receipt and prepare approved real-inbox and Stripe sandbox checks. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
+**Open next:** Prove the complete fictional booking through the customer’s private simulated receipt. Next, prepare isolated real-inbox and Stripe sandbox checks for owner approval. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -89,7 +89,7 @@ Use one fictional visit as the main release proof: phone request → saved recor
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) exercised a fictional booking, verified account linking, consent after rescheduling, and simulated arrival and checkout. It also passed the public browser matrix and disposable Supabase rehearsal. The test-only card setup candidate also passed; the arrival ledger candidate needs its own green run. No current evidence permits hosted booking, live provider activation, or production promotion.
+**Preview GO; production NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47153414832) covered fictional booking, account linking, consent after rescheduling, zero-charge card setup, verified simulated arrival and no extra payment at zero-balance checkout. The private receipt candidate needs its own green run. This is no evidence for hosted booking or real provider activation.
 
 ## 1. Direction and scope
 

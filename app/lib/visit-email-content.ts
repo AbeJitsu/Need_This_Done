@@ -3,8 +3,8 @@ import { createElement } from 'react';
 import { isVisitClaimPath } from '@/lib/visit-link';
 import VisitUpdateEmail, { type VisitUpdateEmailProps } from '@/emails/VisitUpdateEmail';
 
-// Use one clear action per update. Receipt is a template only until the
-// verified payment flow can trigger it; visit completion is not a receipt.
+// Use one clear action per update. A receipt has its own durable event and
+// links to the private portal; a generic completion is not payment evidence.
 const messages = {
   customer_received: {
     title: 'We received your request',

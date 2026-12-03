@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER private simulated receipt — 2026-12-03 UTC
+
+After verified fake settlement, checkout saves an itemized **test receipt** with the completed visit and uses the existing fake email ledger to send only a sign-in link. No payment information appears in the email, guest projection or unrelated account view. The walkthrough now visits the receipt as the linked customer and checks the fake delivery record. Exact mobile test pending. No real email, hosted write, Stripe call or charge.
+
 ## CALMER frozen simulated checkout — 2026-12-03 UTC
 
-Check Out saves a single end time before validating setup and arrival from the existing private ledger. Retries retain that time. Zero skips a payment record; a positive authorized remainder uses a distinct idempotent fake payment. Missing evidence or a balance above the approved ceiling leaves the timer stopped without marking completion. Focused checks cover a $15 remainder, a zero balance, no verified arrival, repeated requests and the approval ceiling. The mobile flow exercises the zero-balance case only and is pending. No actual receipt, Stripe call, hosted write or charge.
+Check Out saves a single end time before validating setup and arrival from the existing private ledger. Retries retain that time. Zero skips a payment record; a positive authorized remainder uses a distinct idempotent fake payment. Missing evidence or a balance above the approved ceiling leaves the timer stopped without marking completion. Focused checks cover a $15 remainder, a zero balance, no verified arrival, repeated requests and the approval ceiling. [Build Verification 47153414832](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47153414832) passed all jobs on `98033b1` (artifact 15750348717); the mobile flow exercised the zero-balance case only. No actual receipt, Stripe call, hosted write or charge.
 
 ## CALMER simulated arrival payment — 2026-12-03 UTC
 
