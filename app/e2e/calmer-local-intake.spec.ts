@@ -103,8 +103,13 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await expect(page.getByText(email, { exact: true })).toHaveCount(0);
     await expectNoDirectRecord(receipt.reference);
     expect((await page.request.get(ownerRoute)).status()).toBe(401);
-    await page.goto('/my-visits');
-    expect(new URL(page.url()).pathname).toBe('/login');
+    const anonymousPortal = await page.context().newPage();
+    try {
+      await anonymousPortal.goto('/my-visits');
+      expect(new URL(anonymousPortal.url()).pathname).toBe('/login');
+    } finally {
+      await anonymousPortal.close();
+    }
 
     const linked = await createFixtureLogin('linked-customer');
     const unrelated = await createFixtureLogin('unrelated-customer');
@@ -208,9 +213,20 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
 
     await linkedPage.reload();
     await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
-    await page.goto(receipt.trackingPath);
+    // The customer is still on the original private status screen. Refresh
+    // it using the real control, rather than seeding state or reopening the link.
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('Request received');
+    const [updatedTracking] = await Promise.all([
+      page.waitForResponse(response =>
+        new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Check status again' }).click(),
+    ]);
+    expect(updatedTracking.status()).toBe(200);
+    expect(await updatedTracking.json()).toEqual({ status: 'completed', testMode: true });
     await expect(page.getByRole('main').getByRole('status')).toHaveText('Completed (test)');
+    await expect(page).toHaveURL(/\/visit$/);
     await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(email, { exact: true })).toHaveCount(0);
   } finally {
     const closed = Promise.allSettled(contexts.map(context => context.close()));
     const cleanup = await db.from('projects').delete().eq('service', 'visit-request').eq('email', email);

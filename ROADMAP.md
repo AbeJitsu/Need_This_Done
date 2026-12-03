@@ -37,11 +37,16 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 
 **Keep the eventual flow simple:** Customer requests → confirmation of receipt and a consented text with one private status link → Abe reviews and confirms scope/time → customer authorizes the card separately → Abe signs in to Operations and taps Arrive → the first-hour payment is verified and then timekeeping begins → checkout charges only the approved remainder and sends a receipt. The guest link shows status only. A test Arrive action is not a live charge.
 
+### The one release walkthrough
+
+Use one fictional visit as the main release proof: phone request → saved record → private status link from a test text → owner confirms scope/time → separate test card authorization → owner taps Arrive → verified sandbox first-hour payment and timer → owner checks out → receipt and completed status. Extend the same browser scenario as each slice is added; do not count a simulated or fixture-seeded step as a live integration. Keep smaller pricing, access, retry and migration checks automatic because a successful visit does not prove those failure cases. Abe's manual review is the walkthrough on the candidate plus real-device and business-copy signoff, not a rerun of the unit suite.
+
 ### C. Finish secure booking and scheduling (maintainer)
 
 - [ ] Implement the reviewed non-production intake path with bounded validation, service-area and abuse controls, server pricing, duplicate handling, safe retry and a durable receipt. Inspect hosted schema parity read-only before proposing migrations. Do not reuse the local-only test switch for hosted intake.
 - [ ] Verify customer sign-in and secure, single-use claim of a guest request. Guests see status only; authenticated customers see only appointments linked to their verified account. Test expiration, revocation, logout and cross-account denial.
 - [ ] Verify owner sign-in and review, confirmation, changes and cancellation against a disposable database. Enforce capacity and overlap rules and test two requests competing for one time slot.
+- [ ] Confirm a guest can check the latest status on the already-open private page without revealing details or persisting the link in browser storage. The local UI is implemented; exact browser evidence is pending.
 - [ ] Verify appointment email/SMS event, consent, failure/retry and duplicate behavior with test transport. A notification failure must not erase a saved request.
 
 ### D. Finish timekeeping and payments (maintainer + Abe)
