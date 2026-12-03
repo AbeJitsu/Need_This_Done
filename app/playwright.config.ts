@@ -77,6 +77,15 @@ export default defineConfig({
       testMatch: /(retained-core-smoke|ai-employee-product|portfolio-examples|calmer-quote-preview)\.spec\.ts/,
     },
 
+    {
+      name: 'calmer-local-intake',
+      use: {
+        ...devices['iPhone 12'],
+        browserName: 'chromium',
+      },
+      testMatch: /calmer-local-intake\.spec\.ts/,
+    },
+
     // No saved state: these specs create real local Supabase sessions or mock
     // only the display payload when the test is strictly a layout contract.
     {

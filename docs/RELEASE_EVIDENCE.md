@@ -2,6 +2,12 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER release review — 2026-12-03 UTC
+
+[Build Verification 47019217353](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47019217353) at `6a84b08`: isolated visit intake and simulated owner workflow passed; the hosted-like migration rehearsal stopped before its row-level access checks because the expected Postgres-version file was absent. The code gate failed legacy assertions. The production dependency audit reported 21 advisories, including two critical. The browser step was skipped after locked Playwright failed to install Chromium on Ubuntu 26.04. The [Vercel feature preview](https://vercel.com/vision2virtual/app/5yHw6SKMnogvmP8ah29obSuTwPK4) deployed; it is non-submitting by design.
+
+Added one phone-sized browser test that exercises real local HTTP and reads back the saved fictional row from disposable Supabase. It verifies the private tracking view without live notifications or payments. Browser jobs now use Ubuntu 24.04. Fresh GitHub Actions result required; implementation is not proof. No real customer sign-in, owner browser checkout, hosted intake, messages, charges, migration or production launch was verified.
+
 ## CALMER non-submitting quote preview — 2026-12-03 UTC
 
 Browser coverage for both public entry points exercises keyboard submission, accurate estimates at 121 and 60 minutes, editing, clearing, and absence of any visit POST. Test command: `cd app && npm run test:calmer-preview` with a loopback app; CI runs Chromium in desktop and iPhone-sized profiles with test intake and providers disabled. This is not Safari-device, live intake, checkout, or release acceptance.

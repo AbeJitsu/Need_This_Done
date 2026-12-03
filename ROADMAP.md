@@ -1,8 +1,16 @@
 # CALMER Home Services — Master Roadmap
 
-Updated: 2026-12-02  
+Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: Initial local intake tests passed on a25c8fc and 5a32038; local-only status tracking, owner workflow simulation and authenticated read surface implemented in source in this checkpoint. Intermediate TypeScript String.replaceAll failure corrected to regex replacement, rerun pending. New tests queued, real account claim/scheduling/SMS/provider billing and full verification remain open. Fake-only email event hooks reuse existing durable Resend ledger; integration assertions pending. No hosted writes or schema changes. Release NO-GO. M1/M2 acceptance and remaining public work stay open.
+Status: **Preview GO; production NO-GO.** The public quote preview deploys and its four local browser checks passed. The isolated API/database suite passed the simulated workflow. Hosted intake is explicitly disabled; live account ownership, scheduling, notifications, payments, and release gates are not verified.
+
+## Current release decision — 2026-12-03 UTC
+
+- **Preview only:** The [feature-branch preview](https://vercel.com/vision2virtual/app/5yHw6SKMnogvmP8ah29obSuTwPK4) deployed at `6a84b08`. The homepage and /booking passed four local Chromium checks (desktop and iPhone-sized). These verify entry, review, editing, pricing, and no submission in preview mode, not physical Safari-device verification or hosted database writes.
+- **Isolated API and database:** [Build Verification 47019217353](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47019217353) passed visit persistence and simulated owner workflow checks against disposable Supabase. That proves local save/retry, guest status, simulated state changes and fake notifications exercised by the suite, with mocked operator auth. It does not prove real Google sign-in, owner access in a browser, a hosted migration, or live providers.
+- **Browser-to-database verification:** A separate disposable-only browser check now drives /booking, checks the actual server receipt and saved Supabase record, then opens the private status link. The locked Playwright runner is pinned to Ubuntu 24.04 for these checks because Chromium could not install on the previous Ubuntu 26.04 runner. **Fresh CI evidence required on the new commit.** No hosted customer data or provider calls are part of this check.
+- **Before any production promotion:** All required checks must pass for the exact release commit. Prior CI still failed old portfolio/route assertions, the migration/RLS rehearsal stopped before policy checks, and the dependency audit reported two critical advisories. Review the public service scope, contact path, privacy and terms. Operational launch additionally requires approved hosted schema/intake, verified customer and operator access, scheduling, notification and payment behavior, and the separate hosted-promotion approvals. Do not switch the local-only flag into a hosted bypass to meet a date.
+- **Release order:** 1) clear the runner and existing CI blockers while preserving access checks; 2) verify one complete fictional visit across customer and owner views; 3) review the exact preview, business boundaries and rollback; 4) seek approval for specific hosted steps. A preview deployment never substitutes for a release gate.
 
 ## 1. Direction and scope
 

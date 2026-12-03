@@ -34,7 +34,7 @@ jobs:
         run: npm audit --omit=dev
 
   database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
@@ -63,6 +63,7 @@ jobs:
         run: supabase start
 
       - name: Configure local-only test environment
+        id: local-app-env
         shell: bash
         run: |
           set -euo pipefail
@@ -102,12 +103,33 @@ jobs:
           npx vitest run --config vitest.integration.config.ts __tests__/api/visit-request-persistence.integration.test.ts
           npx vitest run --config vitest.unit.config.ts __tests__/lib/visit-workflow.test.ts
 
+      - name: Install Chromium for disposable CALMER booking
+        id: intake-chromium
+        if: ${{ !cancelled() && steps.local-app-env.outcome == 'success' }}
+        working-directory: ./app
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify mobile booking through the real server and disposable database
+        if: ${{ !cancelled() && steps.intake-chromium.outcome == 'success' }}
+        working-directory: ./app
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source ../.env.local.profile
+          set +a
+          export VISIT_REQUEST_TEST_MODE=true
+          npm run test:calmer-intake
+
       - name: Verify manifest and rehearsal controls
+        id: rehearsal-controls
+        if: ${{ !cancelled() && steps.local-app-env.outcome == 'success' }}
         run: |
           bash -n scripts/use-env.sh scripts/rehearse-local-data-migration.sh scripts/rehearse-hosted-095-to-106.sh
           npm run verify:pre-key-ci
 
       - name: Rehearse hosted-like 095 to 106 and run schema/RLS gate
+        if: ${{ !cancelled() && steps.rehearsal-controls.outcome == 'success' }}
         env:
           ALLOW_HOSTED_LIKE_REHEARSAL: I_UNDERSTAND_THIS_RESETS_LOCAL_SUPABASE
         run: npm run rehearse:hosted-like -- --execute
@@ -140,7 +162,7 @@ jobs:
         run: npm test
 
   code:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:

@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: Reconciled the roadmap against exact feature commit `6a84b08` and GitHub Actions run 47019217353. Added a real browser → API → disposable-Supabase booking and guest-status check; pinned the browser test runners to Ubuntu 24.04. Code-only until fresh CI evidence; no production change. Browser quote preview passed locally on the prior commit; CI skipped it when Chromium setup failed. The API suite passed; the migration/RLS rehearsal, legacy assertions and production dependency audit did not pass. Launch remains blocked. Rollback: reviewed forward revert on the feature branch.
+
 - 2026-12-03 UTC: The shared quote preview now accepts keyboard submission for review without saving or sending the draft. Added desktop and iPhone-sized Chromium browser checks for the homepage and /booking, including required fields, optional categories, minute pricing, review focus, editing, and no intake request. Wired them into the existing code gate without dropping earlier checks. No hosted database, provider, or production changes. Rollback: reviewed forward revert on the feature branch.
 
 - 2026-12-02 EST: Intermediate workflow commit acb7a5d code gate failed TypeScript on String.replaceAll (target library). Replaced both occurrences with compatible regex replace; rerun required. No security gates bypassed.
