@@ -155,6 +155,7 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       - name: Install dependencies
+        id: code-deps
         working-directory: ./app
         run: npm ci
 
@@ -164,6 +165,28 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-test-anon-key
           SUPABASE_SERVICE_ROLE_KEY: ci-test-service-role-key
         run: npm run verify:code
+
+      - name: Install Chromium for CALMER preview
+        id: calmer-chromium
+        if: ${{ !cancelled() && steps.code-deps.outcome == 'success' }}
+        working-directory: ./app
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify the CALMER quote preview in desktop and mobile browsers
+        if: ${{ !cancelled() && steps.calmer-chromium.outcome == 'success' }}
+        working-directory: ./app
+        env:
+          ENV_TARGET: local
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3100
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-preview-not-a-live-anon-key
+          SUPABASE_SERVICE_ROLE_KEY: ci-preview-not-a-live-service-role-key
+          VISIT_REQUEST_TEST_MODE: 'false'
+          TRANSACTIONAL_RESEND_PROVIDER: disabled
+          PROSPECTING_RESEND_PROVIDER: disabled
+          CALENDAR_PROVIDER: disabled
+          STRIPE_INVOICE_PROVIDER: disabled
+        run: npm run test:calmer-preview
 
   release-metadata:
     needs: [audit, database, bridge, code]

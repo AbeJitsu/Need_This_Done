@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test';
+
+for (const entry of ['/', '/booking']) {
+  test(`reviews and edits a fictional quote from ${entry} without sending it`, async ({ page, baseURL }) => {
+    expect(new URL(baseURL ?? '').hostname).toMatch(/^(?:127\.0\.0\.1|localhost)$/);
+    const submissions: string[] = [];
+    await page.route('**/api/visit-requests', async route => {
+      submissions.push(route.request().method());
+      await route.abort();
+    });
+
+    await page.goto(entry);
+    if (entry === '/') {
+      await page.getByRole('main').getByRole('link', { name: 'Request a Visit', exact: true }).first().click();
+      await expect(page).toHaveURL(/#request-visit$/);
+    }
+
+    const form = page.getByRole('form', { name: 'Preview visit request' });
+    const goals = form.getByLabel('Your goals or tasks');
+    const reviewButton = form.getByRole('button', { name: 'Review quote request' });
+    const heading = page.getByRole('heading', { name: '5. Review your draft' });
+
+    await expect(page.getByText('Booking is not open yet.')).toBeVisible();
+    await reviewButton.click();
+    await expect(heading).toBeHidden();
+    await expect(goals).toBeFocused();
+
+    await goals.fill('Organize a closet and set up a printer');
+    await form.getByRole('button', { name: '2 hours', exact: true }).click();
+    const duration = form.getByRole('slider');
+    await duration.press('ArrowRight');
+    await expect(duration).toHaveAttribute('aria-valuetext', '2h 1m');
+    await form.getByLabel('Service ZIP code').fill('34442');
+    await form.getByLabel('Name', { exact: true }).fill('Fictional Customer');
+    const email = form.getByLabel('Email', { exact: true });
+    await email.fill('calmer@example.invalid');
+    await email.press('Enter');
+
+    await expect(heading).toBeFocused();
+    await expect(page.getByText('No category selected', { exact: true })).toBeVisible();
+    await expect(page.getByText('2h 1m · $161.00', { exact: true })).toBeVisible();
+    await expect(page.getByText(/This request has not been submitted/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save fictional test request' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Edit request' }).click();
+    await expect(goals).toBeFocused();
+    await expect(goals).toHaveValue('Organize a closet and set up a printer');
+    await form.getByRole('button', { name: '1 hour', exact: true }).click();
+    await reviewButton.click();
+    await expect(page.getByText('1h 0m · $100.00', { exact: true })).toBeVisible();
+    await form.getByRole('button', { name: 'Clear draft' }).click();
+    await expect(goals).toHaveValue('');
+    await expect(heading).toBeHidden();
+    expect(submissions).toEqual([]);
+  });
+}

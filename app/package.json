@@ -46,6 +46,7 @@
     "review:hosted-migration-stage": "node ../scripts/apply-hosted-migration-stage.mjs",
     "apply:hosted-migration-stage": "node ../scripts/apply-hosted-migration-stage.mjs",
     "test:e2e": "playwright test",
+    "test:calmer-preview": "playwright test e2e/calmer-quote-preview.spec.ts --project=public --project=public-mobile --reporter=line",
     "test:browser-harness": "env -u NO_COLOR NODE_ENV=development PLAYWRIGHT_PORT=3100 playwright test e2e/browser-harness.spec.ts --project=public",
     "test:hermes-browser": "env -u NO_COLOR NODE_ENV=development PLAYWRIGHT_PORT=3101 playwright test e2e/hermes-plan-preview.spec.ts --project=auth-contract",
     "test:e2e:ui": "playwright test --ui",

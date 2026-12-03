@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: The shared quote preview now accepts keyboard submission for review without saving or sending the draft. Added desktop and iPhone-sized Chromium browser checks for the homepage and /booking, including required fields, optional categories, minute pricing, review focus, editing, and no intake request. Wired them into the existing code gate without dropping earlier checks. No hosted database, provider, or production changes. Rollback: reviewed forward revert on the feature branch.
+
 - 2026-12-02 EST: Intermediate workflow commit acb7a5d code gate failed TypeScript on String.replaceAll (target library). Replaced both occurrences with compatible regex replace; rerun required. No security gates bypassed.
 
 - 2026-12-02 EST: Added automatic local fake-only transactional email after initial persistence and selected state transitions, reusing durable Resend provider ledger, synthetic addresses and idempotent event keys. Expanded integration checks for five fake provider records, no token leakage, expiry and anonymous provider denial. Fixed guest tracking fragment handling through development effect replay. No real SMS/email delivery, outbox/retry guarantees, actual card setup or hosted changes. Tests added, execution pending.

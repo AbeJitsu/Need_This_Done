@@ -29,7 +29,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
     change("categories", draft.categories.includes(id) ? draft.categories.filter(item => item !== id) : [...draft.categories, id]);
   }
   function showReview() {
-    if (!form.current?.reportValidity() || !draft.goals.trim() || estimate === null) return;
+    if (busy || receipt || !draft.goals.trim() || estimate === null) return;
     setReview(true);
   }
 
@@ -57,7 +57,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
   return (
     <div className="calmer-request-panel">
       <p className="calmer-preview-notice">{testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>Booking is not open yet.</strong> Try this quote-request preview using fictional information only. Nothing is sent, saved or charged.</>}</p>
-      <form ref={form} onSubmit={event => event.preventDefault()} className="calmer-request-form" aria-label="Preview visit request">
+      <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label="Preview visit request">
         <fieldset disabled={busy || receipt !== null}>
           <legend>1. What would you like to accomplish?</legend>
           <p>Choose any categories, or leave them unselected.</p>
@@ -105,7 +105,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
           <label className="calmer-duration-option"><input type="checkbox" checked={draft.smsConsent} onChange={event => change("smsConsent", event.target.checked)} /> <span>Request transactional appointment text updates (test only; no texts sent).</span></label>
         </fieldset>
         <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
-        <div className="pf-actions"><button type="button" className="pf-button pf-button--green" disabled={busy || receipt !== null} onClick={showReview}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(initial); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
+        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(initial); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
       </form>
       <section className="calmer-request-review" aria-labelledby="quote-review-heading" hidden={!review}>
         <h3 id="quote-review-heading" ref={reviewHeading} tabIndex={-1}>5. Review your draft</h3>

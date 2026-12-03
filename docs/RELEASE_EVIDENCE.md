@@ -2,6 +2,12 @@
 
 **Last updated:** 2026-12-02
 
+## CALMER non-submitting quote preview — 2026-12-03 UTC
+
+Browser coverage for both public entry points exercises keyboard submission, accurate estimates at 121 and 60 minutes, editing, clearing, and absence of any visit POST. Test command: `cd app && npm run test:calmer-preview` with a loopback app; CI runs Chromium in desktop and iPhone-sized profiles with test intake and providers disabled. This is not Safari-device, live intake, checkout, or release acceptance.
+
+Phone review: in the non-production preview, tap Request a Visit, use fictional details, and review a two-hour estimate ($160 labor). Change the duration and review again; no booking or payment should be created.
+
 ## Workflow type compatibility correction — 2026-12-02 EST
 
 CI 47002981129 code gate reported TS2551 on replaceAll in customer and owner components; source corrected to regex replace. New verification required; no full pass or live deployment claimed.
