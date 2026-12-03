@@ -2,14 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
-test('saves a fictional mobile booking and reads its status from disposable Supabase', async ({ page, baseURL }) => {
-  test.setTimeout(90_000);
-  expect(new URL(baseURL ?? '').hostname).toMatch(/^(?:127\.0\.0\.1|localhost)$/);
+test('persists a fictional mobile booking and enforces guest, customer, and operator access', async ({ page, browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const browserUrl = new URL(baseURL ?? '');
+  expect(browserUrl.hostname).toMatch(/^(?:127\.0\.0\.1|localhost)$/);
   expect(process.env.ENV_TARGET).toBe('local');
   expect(process.env.VISIT_REQUEST_TEST_MODE).toBe('true');
   expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321');
   expect(process.env.TRANSACTIONAL_RESEND_PROVIDER).toBe('disabled');
   expect(process.env.STRIPE_INVOICE_PROVIDER).toBe('disabled');
+  expect(process.env.SKIP_EMAILS).toBe('true');
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+  if (!anonKey) throw new Error('Missing disposable local database anonymous key.');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) throw new Error('Missing disposable local database service key.');
   const db = createClient('http://127.0.0.1:54321', key, {
@@ -17,6 +21,41 @@ test('saves a fictional mobile booking and reads its status from disposable Supa
   });
   const email = `calmer-browser-${randomUUID()}@example.invalid`;
   const goals = 'Organize a fictional closet and set up a printer';
+
+  const localUrl = 'http://127.0.0.1:54321';
+  const users: string[] = [];
+  const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = [];
+  const password = 'local-calmer-' + randomUUID() + '-A1!';
+  const ownerRoute = '/api/visit-requests/owner';
+
+  async function createFixtureLogin(label: string) {
+    const fixtureEmail = `calmer-${label}-${randomUUID()}@example.test`;
+    const { data, error } = await db.auth.admin.createUser({
+      email: fixtureEmail, password, email_confirm: true,
+    });
+    expect(error).toBeNull();
+    if (!data.user) throw new Error('Could not create a disposable test account.');
+    const id = data.user.id;
+    users.push(id);
+    const context = await browser.newContext({ baseURL: browserUrl.origin });
+    contexts.push(context);
+    const session = await context.request.post('/api/auth/login', { data: { email: fixtureEmail, password } });
+    expect(session.status()).toBe(200);
+    const signedIn = await session.json();
+    expect(signedIn.user?.id).toBe(id);
+    if (!signedIn.session?.access_token) throw new Error('Disposable login did not issue an access token.');
+    return { id, context, token: String(signedIn.session.access_token) };
+  }
+
+  async function expectNoDirectRecord(reference: string, token?: string) {
+    const direct = createClient(localUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      ...(token ? { global: { headers: { Authorization: `Bearer ${token}` } } } : {}),
+    });
+    const result = await direct.from('projects').select('id').eq('id', reference);
+    if (result.error) expect(result.error.code).toBe('42501');
+    else expect(result.data).toEqual([]);
+  }
 
   try {
     await page.goto('/booking');
@@ -58,8 +97,67 @@ test('saves a fictional mobile booking and reads its status from disposable Supa
     await expect(page).toHaveURL(/\/visit$/);
     await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
     await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+    await expectNoDirectRecord(receipt.reference);
+    expect((await page.request.get(ownerRoute)).status()).toBe(401);
+    await page.goto('/my-visits');
+    expect(new URL(page.url()).pathname).toBe('/login');
+
+    const linked = await createFixtureLogin('linked-customer');
+    const unrelated = await createFixtureLogin('unrelated-customer');
+    const operator = await createFixtureLogin('operator');
+    // Test fixture only: the hosted claim workflow is still unimplemented.
+    const bind = await db.from('projects').update({ user_id: linked.id })
+      .eq('id', receipt.reference).eq('email', email).select('id,user_id').single();
+    expect(bind.error).toBeNull();
+    expect(bind.data).toEqual({ id: receipt.reference, user_id: linked.id });
+
+    const linkedPage = await linked.context.newPage();
+    await linkedPage.goto('/my-visits');
+    await expect(linkedPage.getByRole('heading', { name: goals })).toBeVisible();
+    await expect(linkedPage.getByText('Status: received. Estimated labor: $160.00', { exact: true })).toBeVisible();
+    await expect(linkedPage.getByText(email, { exact: true })).toHaveCount(0);
+    expect((await linked.context.request.get(ownerRoute)).status()).toBe(403);
+    await expectNoDirectRecord(receipt.reference, linked.token);
+
+    const unrelatedPage = await unrelated.context.newPage();
+    await unrelatedPage.goto('/my-visits');
+    await expect(unrelatedPage.getByText('No visits have been linked to this account.')).toBeVisible();
+    await expect(unrelatedPage.getByRole('heading', { name: goals })).toHaveCount(0);
+    expect((await unrelated.context.request.get(ownerRoute)).status()).toBe(403);
+    await expectNoDirectRecord(receipt.reference, unrelated.token);
+
+    const grant = await db.from('user_roles').upsert({ user_id: operator.id, role: 'admin' }, { onConflict: 'user_id' });
+    expect(grant.error).toBeNull();
+    const ownerList = await operator.context.request.get(ownerRoute);
+    expect(ownerList.status()).toBe(200);
+    expect((await ownerList.json()).visits).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reference: receipt.reference, goals, estimatedLaborCents: 16000 }),
+    ]));
+    for (const [revision, action] of ['review', 'accept_test', 'card_ready_test', 'arrive_test', 'checkout_test'].entries()) {
+      const transition = await operator.context.request.post(ownerRoute, {
+        headers: { Origin: browserUrl.origin },
+        data: { reference: receipt.reference, revision, action },
+      });
+      expect(transition.status(), 'Fictional operator transition ' + action).toBe(200);
+    }
+    const completed = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
+    expect(completed.error).toBeNull();
+    expect(completed.data?.intake_context?.workflow).toMatchObject({
+      state: 'completed', revision: 5, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
+    });
+
+    await linkedPage.reload();
+    await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
+    await page.goto(receipt.trackingPath);
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('Completed (test)');
+    await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
   } finally {
+    for (const context of contexts) await context.close();
     const cleanup = await db.from('projects').delete().eq('service', 'visit-request').eq('email', email);
     expect(cleanup.error).toBeNull();
+    if (users.length) {
+      expect((await db.from('user_roles').delete().in('user_id', users)).error).toBeNull();
+      for (const id of users) expect((await db.auth.admin.deleteUser(id)).error).toBeNull();
+    }
   }
 });

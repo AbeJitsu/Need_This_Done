@@ -13,6 +13,7 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REQUIRED_ACKNOWLEDGEMENT="I_UNDERSTAND_THIS_RESETS_LOCAL_SUPABASE"
 LOCAL_PROJECT_ID="Need_This_Done"
 LOCAL_DB_CONTAINER="supabase_db_$LOCAL_PROJECT_ID"
+LOCAL_GATEWAY_CONTAINER="supabase_kong_$LOCAL_PROJECT_ID"
 mode="preflight"
 
 if [ "${1:-}" = "--execute" ] && [ "$#" -eq 1 ]; then
@@ -69,13 +70,75 @@ if ! container_state="$("$DOCKER_BIN" inspect --format '{{.State.Running}}:{{ind
   exit 1
 fi
 
+run_local_sql() {
+  "$DOCKER_BIN" exec "$LOCAL_DB_CONTAINER" \
+    psql --username postgres --dbname postgres --set ON_ERROR_STOP=on -qAt -c "$1"
+}
+
+verify_history() {
+  local expected="$1" actual
+  actual="$(run_local_sql 'select version from supabase_migrations.schema_migrations order by version collate "C"')" || return 1
+  if [ "$actual" != "$expected" ]; then
+    echo "Release rehearsal migration history did not match the expected local history." >&2
+    diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
+    return 1
+  fi
+}
+
+seed_local_buckets_with_retry() {
+  local workdir="$1" log="$2" attempt gateway_state
+  for attempt in 1 2 3 4 5 6; do
+    if NO_COLOR=1 supabase seed buckets --local --workdir "$workdir" --yes </dev/null >"$log" 2>&1; then
+      cat "$log"
+      return 0
+    fi
+    cat "$log" >&2
+    grep -Fxq 'Error status 502: An invalid response was received from the upstream server' "$log" || return 1
+    if [ "$attempt" -eq 3 ]; then
+      # The API gateway may retain a stale upstream connection after Storage
+      # restarts. Restart only this running, labeled disposable local gateway.
+      gateway_state="$("$DOCKER_BIN" inspect --format '{{.State.Running}}:{{index .Config.Labels "com.supabase.cli.project"}}' "$LOCAL_GATEWAY_CONTAINER")" || return 1
+      if [ "$gateway_state" != "true:$LOCAL_PROJECT_ID" ]; then
+        echo "Refusing recovery: the expected disposable local API gateway is unavailable." >&2
+        return 1
+      fi
+      echo "Restarting the disposable local API gateway after repeated Storage 502 responses."
+      "$DOCKER_BIN" restart "$LOCAL_GATEWAY_CONTAINER" >/dev/null || return 1
+    fi
+    if [ "$attempt" -lt 6 ]; then
+      sleep 3
+    fi
+  done
+  echo "Disposable local Storage did not regain readiness after reset." >&2
+  return 1
+}
+
+reset_and_verify_local() {
+  local workdir="$1" expected="$2" log="$rehearsal_root/local-reset.log" status
+  if NO_COLOR=1 supabase db reset --local --workdir "$workdir" --no-seed >"$log" 2>&1; then
+    cat "$log"
+  else
+    status=$?
+    cat "$log" >&2
+    # In the pinned CLI, DB setup finishes before restart; the last reset
+    # operation calls the same bucket seeder as the standalone local command.
+    # Do not accept a restart error, unrelated error or mismatched history.
+    grep -Fxq 'Restarting containers...' "$log" &&
+      grep -Fxq 'Error status 502: An invalid response was received from the upstream server' "$log" || return "$status"
+    verify_history "$expected" || return "$status"
+    echo "Verified local migration history; retrying the failed local Storage seeding phase."
+    seed_local_buckets_with_retry "$workdir" "$rehearsal_root/local-storage.log" || return "$status"
+  fi
+  verify_history "$expected"
+}
+
 rehearsal_root="$(mktemp -d /tmp/needthisdone-hosted-106.XXXXXX)"
 cleanup_required=false
 restore_local_state() {
   local restore_status=0
   if $cleanup_required; then
     echo "Restoring the fixture-free disposable local Supabase state at the repository head."
-    supabase db reset --local --no-seed || restore_status=$?
+    reset_and_verify_local "$PROJECT_ROOT" "$expected_history" || restore_status=$?
   fi
   if [[ "$rehearsal_root" == /tmp/needthisdone-hosted-106.* ]]; then
     rm -rf -- "$rehearsal_root"
@@ -100,6 +163,7 @@ for version_file in postgres-version rest-version storage-version gotrue-version
 done
 
 candidate_versions=()
+baseline_versions=()
 post_111_migrations=()
 for migration in supabase/migrations/*.sql; do
   filename="$(basename "$migration")"
@@ -121,20 +185,18 @@ for migration in supabase/migrations/*.sql; do
   esac
   candidate_versions+=("$version")
   if [ "$version" -le 106 ]; then
+    baseline_versions+=("$version")
     cp "$migration" "$rehearsal_root/supabase/migrations/$filename"
   elif [ "$version" -gt 111 ]; then
     post_111_migrations+=("$migration")
   fi
 done
 
+baseline_history="$(printf '%s\n' "${baseline_versions[@]}" | LC_ALL=C sort)"
+expected_history="$(printf '%s\n' "${candidate_versions[@]}" | LC_ALL=C sort)"
 echo "Resetting disposable local Supabase to the hosted-like migration head 106."
 cleanup_required=true
-supabase db reset --local --workdir "$rehearsal_root" --no-seed
-
-run_local_sql() {
-  "$DOCKER_BIN" exec "$LOCAL_DB_CONTAINER" \
-    psql --username postgres --dbname postgres --set ON_ERROR_STOP=on -qAt -c "$1"
-}
+reset_and_verify_local "$rehearsal_root" "$baseline_history"
 
 baseline_head="$(run_local_sql "select max(version) from supabase_migrations.schema_migrations")"
 if [ "$baseline_head" != "106" ]; then
@@ -174,13 +236,7 @@ if [ "${#post_111_migrations[@]}" -gt 0 ]; then
   echo "Applying the remaining repository migrations to the disposable local stack."
   supabase migration up --local --workdir "$rehearsal_root"
 fi
-expected_history="$(printf '%s\n' "${candidate_versions[@]}" | LC_ALL=C sort)"
-actual_history="$(run_local_sql 'select version from supabase_migrations.schema_migrations order by version collate "C"')"
-if [ "$actual_history" != "$expected_history" ]; then
-  echo "Release rehearsal migration history did not match the repository candidate." >&2
-  diff -u <(printf '%s\n' "$expected_history") <(printf '%s\n' "$actual_history") || true
-  exit 1
-fi
+verify_history "$expected_history"
 
 echo "Running the real schema, RLS, grant, and provider-workflow database gate at the repository head."
 npm run verify:database
