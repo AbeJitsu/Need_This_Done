@@ -1,4 +1,5 @@
 import HomePageClient from '@/components/home/HomePageClient';
+import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { PUBLIC_BRAND_TITLE, PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
 
 // ============================================================================
@@ -40,5 +41,5 @@ export const metadata = {
 // ============================================================================
 
 export default function HomePage() {
-  return <HomePageClient />;
+  return <HomePageClient testSubmissionEnabled={visitRequestTestEnabled()} />;
 }

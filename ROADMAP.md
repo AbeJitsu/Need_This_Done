@@ -2,7 +2,7 @@
 
 Updated: 2026-12-02  
 Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: Outcome-led homepage and quote-request preview implemented; Vercel deployment for application commit 802a1a5 reported success. M3 secure appointment intake and customer portal are next; source discovery begun, cloud restored and privileged metadata access verified; CALMER schema and frontend persistence absent. M1/M2 acceptance and remaining public work stay open.
+Status: Public quote preview implemented; M3 local-only initial persistence slice in source, verification pending. Cloud remains active; no hosted appointment writes or schema changes authorized. First full CI run failed code, dependency audit and historical migration verification. M1/M2 acceptance and remaining public work stay open.
 
 ## 1. Direction and scope
 
@@ -92,6 +92,12 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 - Remaining public work: Work, Privacy, Terms, real inquiry UI/intake, About/Philosophy final alignment, legacy routes/APIs, metadata, service eligibility and cross-page verification. No claim that M1 or M2 acceptance is complete.
 - Verification blocker carried from prior implementation: local clone/dependencies, installed Next.js docs and full tests were unavailable; browser checks and owner review of this exact preview are pending. Owner: site maintainer; resolve before M1/M2 acceptance and live intake. Production ref verified unchanged at f21e02987dba116a357534cf766d3e10d67e8543.
 - Next authorized implementation slice when coding resumes: M3.1, then M3.2/M3.3 in a non-live environment. Do not activate hosted writes or providers based on this documentation checkpoint.
+
+### M3 initial request implementation checkpoint — 2026-12-02
+
+Reuse existing projects primary key and versioned intake_context for the first local synthetic request; dedicated brand-neutral /api/visit-requests endpoint does not invoke legacy intake/worker/provider flows. Shared homepage and booking component can submit only when server test mode explicitly enabled and Supabase URL is exact loopback. Server validates, recalculates estimate and persists before returning a reference; idempotent retry uses project UUID and matching payload fingerprint; no real email addresses accepted in this test. SMS consent captured as test intent only, not authorization to send. No schema migration needed for this narrow slice. Integration assertion covers real local writes, retry, mismatch, invalid amount/duration, anon denial and hosted-disabled gate. Scheduling, customer association, owner inbox, tracking tokens, notifications and settlement remain unimplemented; do not treat project UUID as access capability. Before expanding, review legacy callers and ownership boundaries, reconcile migrations and design constrained scheduling and payment records.
+
+First CI run 46998331655: local Supabase startup and bridge passed; unit tests 431 passed, 11 failed (stale public portfolio/doc/route expectations), audit reported 21 production dependency vulnerabilities (2 critical), migration manifest failed to read historical source commit in shallow checkout. Database job now requests full Git history and runs the new isolated intake integration check before historical rehearsal. All gates remain required; no pass yet. Owner: site maintainer; resolve before operational acceptance. Cloud version history includes timestamped equivalents of 110–116; do not blindly push. Local installed Next.js docs/full checkout unavailable to assistant; source patterns and CI used, local compilation/browser verification pending.
 
 ### Cloud schema discovery checkpoint — 2026-12-02
 

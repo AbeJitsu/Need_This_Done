@@ -21,7 +21,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     const home = source('components/home/HomePageClient.tsx');
     expect(home).toContain('Make everyday life easier.');
     expect(home).toContain('CALMER_OUTCOMES');
-    expect(home).toContain('<CalmerQuoteRequest />');
+    expect(home).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
     expect(source('components/public/CalmerQuoteRequest.tsx')).toContain('Booking is not open yet.');
     expect(home).toContain('href="/philosophy"');
     expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('Websites'))).toBe(true);
@@ -80,9 +80,11 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(quote).toContain('Review quote request');
     expect(quote).toContain('calculateCalmerLaborCents(draft.minutes * 60)');
     expect(quote).toContain('.format(cents / 100)');
-    expect(quote).not.toMatch(/fetch\s*\(|localStorage|sessionStorage/);
-    expect(source('app/booking/page.tsx')).toContain('<CalmerQuoteRequest />');
-    expect(source('components/home/HomePageClient.tsx')).toContain('<CalmerQuoteRequest />');
+    expect(quote).toContain("fetch('/api/visit-requests'");
+    expect(quote).not.toMatch(/localStorage|sessionStorage/);
+    expect(source('lib/visit-request-test-mode.ts')).toContain('http://127.0.0.1:54321');
+    expect(source('app/booking/page.tsx')).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
+    expect(source('components/home/HomePageClient.tsx')).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
     expect(source('components/public/PublicChrome.tsx')).toContain('CALMER_QUESTION_ACTION');
   });
 

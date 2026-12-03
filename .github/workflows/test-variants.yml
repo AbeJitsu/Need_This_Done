@@ -40,6 +40,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -87,6 +89,17 @@ jobs:
           } > .env.local.profile
           ln -s .env.local.profile .env.local
           ln -s "$GITHUB_WORKSPACE/.env.local" app/.env.local
+
+      - name: Verify isolated visit intake persistence
+        working-directory: ./app
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source ../.env.local.profile
+          set +a
+          export VISIT_REQUEST_TEST_MODE=true
+          npx vitest run --config vitest.integration.config.ts __tests__/api/visit-request-persistence.integration.test.ts
 
       - name: Verify manifest and rehearsal controls
         run: |

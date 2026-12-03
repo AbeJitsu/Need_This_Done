@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## Initial local visit intake source and CI findings — 2026-12-02
+
+Shared quote UI and local-only endpoint persist synthetic requests through existing projects with versioned context, deterministic server pricing, primary-key idempotency and no provider calls. Dedicated integration test and CI step added; full-history checkout addresses historical manifest lookup. Prior run 46998331655: code 431 passed/11 failed, audit 21 production vulnerabilities including 2 critical, migration verification failed before RLS rehearsal, bridge passed. New source/tests not yet executed; no hosted writes, schema changes or live notifications. All security gates remain mandatory.
+
 ## Approval and card-setup event sequence — 2026-12-02
 
 Documentation only: request -> owner notification; approval -> customer acceptance and secure setup link; verified setup -> owner readiness alert; explicit Arrived -> $100 payment and billable time after verified success; checkout -> remaining authorized amount. Test idempotency, delivery failure, setup failure and payment failure before activation. No runtime verification or live changes.
