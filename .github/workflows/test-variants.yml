@@ -126,6 +126,11 @@ jobs:
           export TRANSACTIONAL_RESEND_PROVIDER=fake
           export VISIT_BILLING_CONSENT_TEST_MODE=true
           export CALMER_INTAKE_BUILT_SERVER=true
+          # Generate an ephemeral secret for the production-mode localhost auth handler.
+          # This does not configure Google sign-in or use a hosted credential.
+          export NEXTAUTH_URL="$NEXT_PUBLIC_SITE_URL"
+          NEXTAUTH_SECRET="$(openssl rand -hex 32)"
+          export NEXTAUTH_SECRET
           npm run test:calmer-intake
 
       - name: Verify manifest and rehearsal controls

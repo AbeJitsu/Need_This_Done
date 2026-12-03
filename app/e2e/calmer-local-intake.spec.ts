@@ -274,27 +274,43 @@ test('persists a fictional mobile booking, links the verified account, and prote
     for (const [label, action] of ownerSteps) {
       await test.step('Use the owner screen: ' + label, async () => {
         if (action === 'accept_test' || action === 'reschedule_test') {
-          if (action === 'reschedule_test') await panel.getByText('Reschedule visit', { exact: true }).click();
-          await panel.getByLabel('Visit date').fill(scheduledDate);
-          await panel.getByLabel('Start time (Eastern)').fill(action === 'accept_test' ? '10:00' : '11:00');
+          await test.step('Enter and verify the agreed slot', async () => {
+            const changing = action === 'reschedule_test';
+            if (changing) {
+              await panel.getByText('Reschedule visit', { exact: true }).click({ timeout: 8_000 });
+            }
+            const slot = panel.getByRole('group', {
+              name: changing ? 'Choose the new time (Eastern)' : 'Confirm the agreed time (Eastern)',
+            });
+            const date = slot.getByLabel('Visit date', { exact: true });
+            const time = slot.getByLabel('Start time (Eastern)', { exact: true });
+            const start = changing ? '11:00' : '10:00';
+            await expect(date).toBeEditable({ timeout: 10_000 });
+            await date.fill(scheduledDate, { timeout: 8_000 });
+            await expect(date).toHaveValue(scheduledDate);
+            await time.fill(start, { timeout: 8_000 });
+            await expect(time).toHaveValue(start);
+          }, { timeout: 40_000 });
         }
-        const button = panel.getByRole('button', { name: label, exact: true });
-        await expect(button).toBeVisible({ timeout: 15_000 });
-        await expect(button).toBeEnabled({ timeout: 15_000 });
-        await button.scrollIntoViewIfNeeded({ timeout: 10_000 });
-        const [transition] = await Promise.all([
-          operatorPage.waitForResponse(response =>
-            new URL(response.url()).pathname === ownerRoute && response.request().method() === 'POST', { timeout: 18_000 }),
-          button.click({ timeout: 12_000 }),
-        ]);
-        expect(transition.request().postDataJSON()).toMatchObject({ action, reference: receipt.reference });
-        expect(transition.status()).toBe(200);
-        if (action === 'accept_test') await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
-        if (action === 'reschedule_test') await expect(panel.getByText(/Confirmed window .*11:00 AM/)).toBeVisible();
-        if (action === 'accept_test' || action === 'reschedule_test') {
-          const { revision } = await transition.json();
-          await approveTestTerms(revision);
-        }
+        const transition = await test.step('Submit and verify the owner transition', async () => {
+          const button = panel.getByRole('button', { name: label, exact: true });
+          await expect(button).toBeVisible({ timeout: 10_000 });
+          await expect(button).toBeEnabled({ timeout: 10_000 });
+          await button.scrollIntoViewIfNeeded({ timeout: 8_000 });
+          const [result] = await Promise.all([
+            operatorPage.waitForResponse(response =>
+              new URL(response.url()).pathname === ownerRoute && response.request().method() === 'POST', { timeout: 18_000 }),
+            button.click({ timeout: 12_000 }),
+          ]);
+          expect(result.request().postDataJSON()).toMatchObject({ action, reference: receipt.reference });
+          expect(result.status()).toBe(200);
+          const body = await result.json();
+          expect(body.revision).toEqual(expect.any(Number));
+          if (action === 'accept_test') await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
+          if (action === 'reschedule_test') await expect(panel.getByText(/Confirmed window .*11:00 AM/)).toBeVisible();
+          return body;
+        }, { timeout: 45_000 });
+        if (action === 'accept_test' || action === 'reschedule_test') await approveTestTerms(transition.revision);
         if (action === 'arrive_test') {
           await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
           await expect(panel.getByText(/^Elapsed:/)).toBeVisible();
