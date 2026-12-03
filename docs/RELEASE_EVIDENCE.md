@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER Stripe sandbox setup adapter — 2026-12-03 UTC
+
+Prepared a server-only adapter for no-charge [Stripe-hosted Checkout setup](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted), followed by retrieval of the exact completed test session and its verified SetupIntent. Only the dedicated sandbox key and explicit loopback configuration are accepted, and the client is never initialized under offline CI, hosted database, live email, or legacy billing flags. Unit tests use an SDK double. No route is wired to this adapter, no key was provisioned and no Stripe request was made. The live-provider-free mobile walkthrough remains the current verified application behavior. See the [separately approved sandbox checklist](launch/LAUNCH_CHECKLIST.md#isolated-stripe-setup-and-settlement-proof-requires-separate-approval).
+
 ## CALMER private simulated receipt — 2026-12-03 UTC
 
-After verified fake settlement, checkout saves an itemized **test receipt** with the completed visit and uses the existing fake email ledger to send only a sign-in link. No payment information appears in the email, guest projection or unrelated account view. The walkthrough now visits the receipt as the linked customer and checks the fake delivery record. Exact mobile test pending. No real email, hosted write, Stripe call or charge.
+After verified fake settlement, checkout saves an itemized **test receipt** with the completed visit and uses the existing fake email ledger to send only a sign-in link. No payment information appears in the email, guest projection or unrelated account view. The walkthrough now visits the receipt as the linked customer and checks the fake delivery record. [Build Verification 47166089876](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47166089876) passed every job at `770d7ea` (release artifact 15757640050). No real email, hosted write, Stripe call or charge.
 
 ## CALMER frozen simulated checkout — 2026-12-03 UTC
 
