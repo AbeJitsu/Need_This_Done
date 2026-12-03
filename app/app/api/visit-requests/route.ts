@@ -41,14 +41,14 @@ export async function POST(request: NextRequest) {
     const context = buildVisitRequestContext(value);
     const fingerprint = createHash('sha256').update(JSON.stringify({ name: value.name, email: value.email, context })).digest('hex');
     const admin = getSupabaseAdmin();
-    const saved = await withTimeout(admin.from('projects').insert({
+    const saved = await withTimeout(Promise.resolve(admin.from('projects').insert({
       id: value.requestId, name: value.name, email: value.email, message: value.goals,
       service: 'visit-request', status: 'submitted', user_id: null, customer_id: null,
       intake_context: { ...context, submissionFingerprint: fingerprint },
-    }).select('id').single(), TIMEOUT_LIMITS.DATABASE, 'Save test visit request');
+    }).select('id').single()), TIMEOUT_LIMITS.DATABASE, 'Save test visit request');
     if (saved.error) {
       if (saved.error.code !== '23505') return response({ error: 'Could not save request. Retry the same draft.' }, 503);
-      const previous = await withTimeout(admin.from('projects').select('id,intake_context').eq('id', value.requestId).eq('service', 'visit-request').maybeSingle(), TIMEOUT_LIMITS.DATABASE, 'Reconcile test visit retry');
+      const previous = await withTimeout(Promise.resolve(admin.from('projects').select('id,intake_context').eq('id', value.requestId).eq('service', 'visit-request').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Reconcile test visit retry');
       if (previous.error) return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
       if (!previous.data || previous.data.intake_context?.submissionFingerprint !== fingerprint) return response({ error: 'This request key is already in use with different details. Review your original submission.' }, 409);
       return response({ reference: previous.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true }, 200);

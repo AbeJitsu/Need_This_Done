@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## M3 local persistence proof and release blockers — 2026-12-02 EST
+
+GitHub Actions https://github.com/AbeJitsu/Need_This_Done/actions/runs/46999743829 on a25c8fc: database job's isolated visit intake persistence step passed 2/2 tests; migration manifest verified 38 mappings/22 gates; historical rehearsal failed missing local CLI postgres-version file. Code failed TS2345/TS18046 on PostgREST builders; current source wraps with Promise.resolve, rerun pending. Audit failed, bridge passed, release metadata skipped. Vercel status failure: https://vercel.com/vision2virtual/app/pXrQ547W85Nv6xTsrqh4ht4QKbud . Production ref f21e02987dba116a357534cf766d3e10d67e8543 unchanged. No browser proof, hosted application test, schema changes, provider calls or full acceptance claimed. Status-only guest access documented; implementation pending. Release NO-GO.
+
 ## Initial local visit intake source and CI findings — 2026-12-02
 
 Shared quote UI and local-only endpoint persist synthetic requests through existing projects with versioned context, deterministic server pricing, primary-key idempotency and no provider calls. Dedicated integration test and CI step added; full-history checkout addresses historical manifest lookup. Prior run 46998331655: code 431 passed/11 failed, audit 21 production vulnerabilities including 2 critical, migration verification failed before RLS rehearsal, bridge passed. New source/tests not yet executed; no hosted writes, schema changes or live notifications. All security gates remain mandatory.
