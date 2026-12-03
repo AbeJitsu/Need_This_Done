@@ -95,7 +95,9 @@ describe('disposable local visit request persistence', () => {
     expect(finalTimer).toEqual({ status: 'completed', testMode: true, elapsedMinutes: expect.any(Number) });
     const retry = await submit(fixture);
     expect(retry.status).toBe(200);
-    expect((await retry.json()).reference).toBe(id);
+    const reconciled = await retry.json();
+    expect(reconciled.reference).toBe(id);
+    expect(reconciled.simulatedClaimPath).toBeUndefined();
     expect((await submit({ ...fixture, minutes: 158 })).status).toBe(409);
     expect((await submit({ ...fixture, estimatedLaborCents: 1 })).status).toBe(400);
     expect((await submit({ ...fixture, minutes: 481 })).status).toBe(400);
@@ -107,7 +109,10 @@ describe('disposable local visit request persistence', () => {
     expect(JSON.stringify(stored.data)).not.toContain(timerToken);
     const notices = await getAdminClient().from('provider_operations').select('idempotency_key,status,provider_reference,request_metadata').like('idempotency_key', 'visit-test:' + id + ':%');
     expect(notices.error).toBeNull();
-    expect(notices.data).toHaveLength(6);
+    expect(notices.data).toHaveLength(7);
+    expect(notices.data?.filter(row => row.idempotency_key.endsWith(':account_invite:customer'))).toHaveLength(1);
+    expect(receipt.simulatedClaimPath).toMatch(/^\/visit\/claim#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
+    expect(JSON.stringify(notices.data)).not.toContain(receipt.simulatedClaimPath.split('.')[1]);
     expect(notices.data?.filter(row => row.idempotency_key.endsWith(':arrived:customer'))).toHaveLength(1);
     expect(notices.data?.every(notice => notice.status === 'succeeded' && notice.provider_reference?.startsWith('fake-resend-'))).toBe(true);
     expect(JSON.stringify(notices.data)).not.toContain(token);

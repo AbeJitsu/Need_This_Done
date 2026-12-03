@@ -6,14 +6,15 @@ import { createClient } from '@supabase/supabase-js';
 // app server would compete with the ordinary five-attempt login limit.
 test.describe.configure({ retries: 0 });
 
-test('persists a fictional mobile booking and enforces guest, customer, and operator access', async ({ page, browser, baseURL }) => {
+test('persists a fictional mobile booking, links the verified account, and protects guest and owner access', async ({ page, browser, baseURL }) => {
   test.setTimeout(150_000);
   const browserUrl = new URL(baseURL ?? '');
   expect(browserUrl.hostname).toMatch(/^(?:127\.0\.0\.1|localhost)$/);
   expect(process.env.ENV_TARGET).toBe('local');
   expect(process.env.VISIT_REQUEST_TEST_MODE).toBe('true');
   expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321');
-  expect(process.env.TRANSACTIONAL_RESEND_PROVIDER).toBe('disabled');
+  expect(process.env.TRANSACTIONAL_RESEND_PROVIDER).toBe('fake');
+  expect(process.env.OFFLINE_ASSEMBLY_PROOF).toBe('true');
   expect(process.env.STRIPE_INVOICE_PROVIDER).toBe('disabled');
   expect(process.env.SKIP_EMAILS).toBe('true');
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -33,8 +34,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
   const password = 'local-calmer-' + randomUUID() + '-A1!';
   const ownerRoute = '/api/visit-requests/owner';
 
-  async function createFixtureLogin(label: string) {
-    const fixtureEmail = `calmer-${label}-${randomUUID()}@example.test`;
+  async function createFixtureLogin(label: string, fixtureEmail = `calmer-${label}-${randomUUID()}@example.invalid`) {
     const { data, error } = await db.auth.admin.createUser({
       email: fixtureEmail, password, email_confirm: true,
     });
@@ -81,7 +81,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     const response = await saved;
     expect(response.status()).toBe(201);
     const receipt = await response.json();
-    expect(receipt).toMatchObject({ status: 'received', estimatedLaborCents: 16000, testMode: true, notificationTest: 'disabled' });
+    expect(receipt).toMatchObject({ status: 'received', estimatedLaborCents: 16000, testMode: true, notificationTest: 'simulated' });
     const trackingPath = await page.getByRole('link', { name: 'Open private test status link' }).getAttribute('href');
     expect(trackingPath).toBe(receipt.trackingPath);
     expect(trackingPath).toMatch(/^\/visit#[a-f0-9-]+\.[A-Za-z0-9_-]+$/);
@@ -96,6 +96,35 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
       intake_context: { kind: 'visit_request', serviceAddress: address, estimatedMinutes: 120, estimatedLaborCents: 16000, workflow: { state: 'received' } },
     });
 
+    const claimPath = await page.getByRole('link', { name: 'Open link from simulated invitation' }).getAttribute('href');
+    expect(claimPath).toBe(receipt.simulatedClaimPath);
+    expect(claimPath).toMatch(/^\/visit\/claim#[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/);
+    expect(claimPath!.split('.')[1]).not.toBe(trackingPath!.split('.')[1]);
+    const operation = await db.from('provider_operations')
+      .select('status,provider_reference,request_metadata').eq('idempotency_key', 'visit-test:' + receipt.reference + ':account_invite:customer').single();
+    expect(operation.error).toBeNull();
+    expect(operation.data).toMatchObject({ status: 'succeeded', provider_reference: expect.stringMatching(/^fake-resend-/) });
+    expect(JSON.stringify(operation.data)).not.toContain(claimPath!.split('.')[1]);
+
+    async function attemptClaim(claimPage: typeof page, expectedStatus: number) {
+      await claimPage.goto(claimPath!);
+      await expect(claimPage.getByRole('heading', { name: 'Link your appointment' })).toBeVisible();
+      await expect(claimPage).toHaveURL(/\/visit\/claim$/);
+      const [result] = await Promise.all([
+        claimPage.waitForResponse(r => new URL(r.url()).pathname === '/api/visit-claims' && r.request().method() === 'POST'),
+        claimPage.getByRole('button', { name: 'Link my visit' }).click(),
+      ]);
+      expect(result.status()).toBe(expectedStatus);
+    }
+    const anonymousClaim = await page.context().newPage();
+    try {
+      await attemptClaim(anonymousClaim, 401);
+      await expect(anonymousClaim.getByRole('link', { name: 'Sign in in a new tab' })).toHaveAttribute('href', '/login?next=/my-visits');
+      await expect(anonymousClaim.getByText(goals)).toHaveCount(0);
+    } finally {
+      await anonymousClaim.close();
+    }
+
     const anonymousPortal = await page.context().newPage();
     try {
       await anonymousPortal.goto('/my-visits');
@@ -104,24 +133,30 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
       await anonymousPortal.close();
     }
 
-    const linked = await createFixtureLogin('linked-customer');
+    const linked = await createFixtureLogin('linked-customer', email);
     const unrelated = await createFixtureLogin('unrelated-customer');
     const operator = await createFixtureLogin('operator');
-    // Test fixture only: the hosted claim workflow is still unimplemented.
-    const bind = await db.from('projects').update({ user_id: linked.id })
-      .eq('id', receipt.reference).eq('email', email).select('id,user_id').single();
-    expect(bind.error).toBeNull();
-    expect(bind.data).toEqual({ id: receipt.reference, user_id: linked.id });
-
+    const unrelatedPage = await unrelated.context.newPage();
+    await attemptClaim(unrelatedPage, 404);
+    await expect(unrelatedPage.getByRole('status')).toContainText('This invitation isn’t available');
     const linkedPage = await linked.context.newPage();
-    await linkedPage.goto('/my-visits');
+    await linkedPage.setViewportSize({ width: 390, height: 844 });
+    await attemptClaim(linkedPage, 200);
+    await expect(linkedPage.getByRole('status')).toHaveText('Your visit is linked.');
+    await linkedPage.getByRole('link', { name: 'See my appointments' }).click();
+
+    const bound = await db.from('projects').select('id,user_id,visit_claim_digest,visit_claim_expires_at').eq('id', receipt.reference).single();
+    expect(bound.error).toBeNull();
+    expect(bound.data).toEqual({ id: receipt.reference, user_id: linked.id, visit_claim_digest: null, visit_claim_expires_at: null });
+    const replay = await linked.context.newPage();
+    try { await attemptClaim(replay, 404); } finally { await replay.close(); }
+
     await expect(linkedPage.getByRole('heading', { name: goals })).toBeVisible();
     await expect(linkedPage.getByText('Status: received. Estimated labor: $160.00', { exact: true })).toBeVisible();
     await expect(linkedPage.getByText(email, { exact: true })).toHaveCount(0);
     expect((await linked.context.request.get(ownerRoute)).status()).toBe(403);
     await expectNoDirectRecord(receipt.reference, linked.token);
 
-    const unrelatedPage = await unrelated.context.newPage();
     await unrelatedPage.goto('/my-visits');
     await expect(unrelatedPage.getByText('No visits have been linked to this account.')).toBeVisible();
     await expect(unrelatedPage.getByRole('heading', { name: goals })).toHaveCount(0);
@@ -256,6 +291,17 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     }
   } finally {
     const closed = Promise.allSettled(contexts.map(context => context.close()));
+    const fixtures = await db.from('projects').select('id').eq('service', 'visit-request').eq('email', email);
+    expect(fixtures.error).toBeNull();
+    for (const fixture of fixtures.data ?? []) {
+      const ops = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + fixture.id + ':%');
+      expect(ops.error).toBeNull();
+      const ids = (ops.data ?? []).map(row => row.id);
+      if (ids.length) {
+        expect((await db.from('resend_transactional_messages').delete().in('operation_id', ids)).error).toBeNull();
+        expect((await db.from('provider_operations').delete().in('id', ids)).error).toBeNull();
+      }
+    }
     const cleanup = await db.from('projects').delete().eq('service', 'visit-request').eq('email', email);
     expect(cleanup.error).toBeNull();
     if (users.length) {

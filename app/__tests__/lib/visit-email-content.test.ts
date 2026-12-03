@@ -3,11 +3,13 @@ import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/li
 
 const path = '/visit#00000000-0000-4000-8000-000000000001.' + 'a'.repeat(43);
 const origin = 'http://127.0.0.1:3100';
-const links = testVisitEmailLinks(origin, path);
+const claimPath = '/visit/claim#00000000-0000-4000-8000-000000000001.' + 'b'.repeat(43);
+const links = testVisitEmailLinks(origin, path, claimPath);
 
 describe('visit email templates', () => {
   const cases: [VisitEmailKind, string][] = [
     ['customer_received', 'Check request status'],
+    ['customer_account_invite', 'Link my visit'],
     ['customer_confirmed', 'See my appointment'],
     ['customer_rescheduled', 'See the new time'],
     ['customer_canceled', 'See my appointments'],
@@ -38,6 +40,18 @@ describe('visit email templates', () => {
       expect((await renderVisitEmail(kind, links, true)).html).not.toContain(path);
     }
     expect((await renderVisitEmail('customer_completed', links, true)).subject).not.toContain('receipt');
+  });
+
+  it('keeps the one-use invitation separate from status and timer messages', async () => {
+    const invite = await renderVisitEmail('customer_account_invite', links, true);
+    expect(invite.html).toContain(origin + claimPath);
+    expect(invite.text).toContain(origin + claimPath);
+    expect(invite.text).not.toContain(origin + path);
+    expect(invite.text).toContain('expires in 30 minutes');
+    for (const kind of ['customer_received', 'customer_arrived', 'owner_request'] as const) {
+      expect((await renderVisitEmail(kind, links, true)).html).not.toContain(claimPath);
+    }
+    expect(testVisitEmailLinks(origin, undefined, '//outside.invalid/visit/claim#broken').claim).toBeUndefined();
   });
 
   it('does not build tracking links to a foreign host or untrusted path', () => {

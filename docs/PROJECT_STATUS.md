@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: Wired a separate simulated account invitation after the fictional request saves. The existing React Email and fake transactional ledger draw the link from the same private capability the claim page verifies. The customer deliberately clicks to link a matching signed-in account. The browser suite no longer grants access by editing ownership directly. Exact browser proof, authorized inbox proof, Google sign-in, invitation renewal and live activation remain open. Revert the feature-branch change if needed; no new database migration or hosted change.
+
 - 2026-12-03 UTC: Prepared the local-only appointment claim backend and migration 121. With a seeded 30-minute invitation and a confirmed matching Supabase session, the same database update attaches the existing account and clears the invitation. No guest status link, unverified email, expired invite, or ordinary database role can claim it. No customer link delivery or UI is enabled yet; this needs the next disposable browser walkthrough. No hosted changes. Rollback before application: reviewed feature-branch revert; hosted corrections are forward-only.
 
 - 2026-12-03 UTC: Wired the front page for Request a Visit and Check your visit. Four service cards, visual steps and the quote appear before background content; visit help explains how to find the email and where to ask for help. The tracking screen handles opening a different private email link in the same tab without leaving the capability in the URL. No new live intake, email or payment capability. The exact browser and disposable database checks passed, including the reopened link; required code verification stopped on a stale homepage-copy assertion. The assertion is updated; the combined gate is pending.

@@ -4,6 +4,7 @@ import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/li
 
 const templates = {
   request_received: { customer: 'customer_received', owner: 'owner_request' },
+  account_invite: { customer: 'customer_account_invite' },
   accepted: { customer: 'customer_confirmed' },
   rescheduled: { customer: 'customer_rescheduled' },
   canceled: { customer: 'customer_canceled' },
@@ -15,16 +16,23 @@ const templates = {
 
 export type VisitTestNotice = keyof typeof templates;
 
+export function visitTestCanSimulateEmail(email: string): boolean {
+  return visitRequestTestEnabled() && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake'
+    && process.env.OFFLINE_ASSEMBLY_PROOF === 'true' && email.endsWith('.invalid');
+}
+
 // Reuse the durable transactional ledger. These calls cannot send live email.
 export async function sendVisitTestNotifications(input: {
   reference: string;
   email: string;
   event: VisitTestNotice;
   trackingPath?: string;
+  claimPath?: string;
   revision?: number;
 }): Promise<'simulated' | 'disabled' | 'failed'> {
-  if (!visitRequestTestEnabled() || process.env.TRANSACTIONAL_RESEND_PROVIDER !== 'fake' || process.env.OFFLINE_ASSEMBLY_PROOF !== 'true' || !input.email.endsWith('.invalid')) return 'disabled';
-  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath);
+  if (!visitTestCanSimulateEmail(input.email)) return 'disabled';
+  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath);
+  if (input.event === 'account_invite' && !links.claim) return 'failed';
   if ((input.event === 'arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
   if (input.event === 'rescheduled' && (typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 1)) return 'failed';
   try {

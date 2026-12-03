@@ -1,5 +1,6 @@
 import { render } from '@react-email/components';
 import { createElement } from 'react';
+import { isVisitClaimPath } from '@/lib/visit-link';
 import VisitUpdateEmail, { type VisitUpdateEmailProps } from '@/emails/VisitUpdateEmail';
 
 // Use one clear action per update. Receipt is a template only until the
@@ -10,6 +11,12 @@ const messages = {
     body: 'We’ll review what you need and get back to you. Your visit is not booked yet.',
     action: { label: 'Check request status', target: 'tracking' },
     note: 'The link is private and expires. You don’t need to sign in to check the status.',
+  },
+  customer_account_invite: {
+    title: 'Link your visit to your account',
+    body: 'If you’d like to see the details of this visit, sign in with the email you used to request it. You can still check the status without an account using your separate status email.',
+    action: { label: 'Link my visit', target: 'claim' },
+    note: 'This private link can be used once and expires in 30 minutes.',
   },
   customer_confirmed: {
     title: 'Your visit is confirmed',
@@ -60,9 +67,9 @@ const messages = {
 } as const;
 
 export type VisitEmailKind = keyof typeof messages;
-export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner', string>>;
+export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner' | 'claim', string>>;
 
-export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string): VisitEmailLinks {
+export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, claimPath?: string): VisitEmailLinks {
   try {
     const url = new URL(siteUrl || 'http://localhost:3000');
     if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) return {};
@@ -70,6 +77,7 @@ export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string): Vi
       portal: new URL('/my-visits', url.origin).href,
       help: new URL('/visit', url.origin).href,
       owner: new URL('/admin/operations', url.origin).href,
+      ...(isVisitClaimPath(claimPath) ? { claim: new URL(claimPath, url.origin).href } : {}),
       ...(trackingPath && /^\/visit#[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(trackingPath) ? { tracking: new URL(trackingPath, url.origin).href } : {}),
     };
   } catch {

@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER simulated email invitation and account link — 2026-12-03 UTC
+
+The feature branch now issues a separate 30-minute invitation in the fake email path only. The disposable browser walkthrough opens a copy of the simulated email's link, checks fake acceptance without raw capability storage, rejects anonymous and unrelated sessions, links the verified account, and checks replay and customer isolation. The customer page strips the fragment, keeps it in memory only, and does not claim on page load. The invitation path is unavailable outside fictional local tests. Local type-check, changed-file lint and the unit suite passed (471 tests, four skipped), including no auto-claim and retry after sign-in. Exact browser/database CI is pending. This is not actual Resend or Google delivery evidence, nor permission for production.
+
 ## CALMER appointment account claim backend — 2026-12-03 UTC
 
-Required local unit gate passed (468 tests, four skipped), as did type-check and changed-file lint. A standalone disposable PostgreSQL smoke test applied migration 121 and checked role grants, wrong identity and digest, expiry, first use, replay denial, and cleared claim fields. A full disposable Supabase integration case is included for concurrent redemption, authenticated and anonymous database denials, origin, confirmed email and guest-token separation; it is pending exact CI. No end-to-end invite email, Google login, claims UI, hosted migration or production change verified.
+Required local unit gate passed (468 tests, four skipped), as did type-check and changed-file lint. A standalone disposable PostgreSQL smoke test applied migration 121 and checked role grants, wrong identity and digest, expiry, first use, replay denial, and cleared claim fields. A full disposable Supabase integration case is included for concurrent redemption, authenticated and anonymous database denials, origin, confirmed email and guest-token separation; it passed in [Build Verification 47048327647](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47048327647) on `c306652`, including the release metadata job. The browser walkthrough on that commit still seeded ownership. No end-to-end invite email, Google login, claims UI, hosted migration or production change was verified there.
 
 ## CALMER homepage entry points and reopened email links — 2026-12-03 UTC
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { isVisitClaimPath } from '@/lib/visit-link';
 import { useEffect, useRef, useState } from "react";
 import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
@@ -12,7 +13,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [receipt, setReceipt] = useState<{ reference: string; estimatedLaborCents: number; trackingPath?: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ reference: string; estimatedLaborCents: number; trackingPath?: string; simulatedClaimPath?: string } | null>(null);
   const requestKey = useRef<string | null>(null);
   const submitting = useRef(false);
   const form = useRef<HTMLFormElement>(null);
@@ -49,7 +50,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
         setError(typeof body.error === 'string' ? body.error : 'Could not verify receipt. Retry the same draft.');
         return;
       }
-      setReceipt({ reference: body.reference, estimatedLaborCents: body.estimatedLaborCents, trackingPath: typeof body.trackingPath === 'string' && /^\/visit#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(body.trackingPath) ? body.trackingPath : undefined });
+      setReceipt({ reference: body.reference, estimatedLaborCents: body.estimatedLaborCents, trackingPath: typeof body.trackingPath === 'string' && /^\/visit#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(body.trackingPath) ? body.trackingPath : undefined, simulatedClaimPath: isVisitClaimPath(body.simulatedClaimPath) ? body.simulatedClaimPath : undefined });
     } catch { setError('Could not verify receipt. Retry the same draft.'); }
     finally { submitting.current = false; setBusy(false); }
   }
@@ -116,7 +117,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
           <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
           <dt>Example contact</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
         </dl>
-        {testSubmissionEnabled ? <><p>Test request only. No confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>Test request saved.</strong><p>Reference: {receipt.reference}</p><p>Server estimate: {money(receipt.estimatedLaborCents)}. Not confirmed.</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitTestRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
+        {testSubmissionEnabled ? <><p>Test request only. No real confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>Test request saved.</strong><p>Reference: {receipt.reference}</p><p>Server estimate: {money(receipt.estimatedLaborCents)}. Not confirmed.</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}{receipt.simulatedClaimPath && <p><a href={receipt.simulatedClaimPath}>Open link from simulated invitation</a></p>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitTestRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
         <button type="button" className="pf-button pf-button--green" disabled={busy || receipt !== null} onClick={() => { setReview(false); form.current?.querySelector("textarea")?.focus(); }}>Edit request</button>
       </section>
     </div>

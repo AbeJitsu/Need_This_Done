@@ -1,3 +1,4 @@
+import { visitClaimPrefix } from '@/lib/visit-link';
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -5,9 +6,9 @@ import { visitRequestSchema, buildVisitRequestContext } from '@/lib/visit-reques
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
-import { issueTestTracking } from '@/lib/visit-tracking';
+import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
-import { sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { sendVisitTestNotifications, visitTestCanSimulateEmail } from '@/lib/visit-notifications';
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status: number) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -45,10 +46,12 @@ export async function POST(request: NextRequest) {
     const fingerprint = createHash('sha256').update(JSON.stringify({ name: value.name, email: value.email, context })).digest('hex');
     const admin = getSupabaseAdmin();
     const tracking = issueTestTracking();
+    const invite = visitTestCanSimulateEmail(value.email) ? issueTestVisitClaim() : null;
     const workflow = initialVisitWorkflow(new Date().toISOString());
     const saved = await withTimeout(Promise.resolve(admin.from('projects').insert({
       id: value.requestId, name: value.name, email: value.email, message: value.goals,
       service: 'visit-request', status: 'submitted', user_id: null, customer_id: null,
+      ...(invite ? { visit_claim_digest: invite.digest, visit_claim_expires_at: invite.expiresAt } : {}),
       intake_context: { ...context, submissionFingerprint: fingerprint, tracking: tracking.record, workflow },
     }).select('id').single()), TIMEOUT_LIMITS.DATABASE, 'Save test visit request');
     if (saved.error) {
@@ -60,8 +63,14 @@ export async function POST(request: NextRequest) {
     }
     if (!saved.data?.id) return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
     const trackingPath = '/visit#' + saved.data.id + '.' + tracking.token;
-    const notificationTest = await sendVisitTestNotifications({ reference: saved.data.id, email: value.email, event: 'request_received', trackingPath });
-    return response({ reference: saved.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true, trackingPath, notificationTest }, 201);
+    const claimPath = invite ? visitClaimPrefix + saved.data.id + '.' + invite.token : undefined;
+    const [notificationTest, claimNotice] = await Promise.all([
+      sendVisitTestNotifications({ reference: saved.data.id, email: value.email, event: 'request_received', trackingPath }),
+      claimPath ? sendVisitTestNotifications({ reference: saved.data.id, email: value.email, event: 'account_invite', claimPath }) : null,
+    ]);
+    // The fake provider never stores message bodies. The fictional local preview
+    // opens this copy of its link only after the durable fake email succeeds.
+    return response({ reference: saved.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true, trackingPath, notificationTest, ...(claimNotice === 'simulated' ? { simulatedClaimPath: claimPath } : {}) }, 201);
   } catch {
     return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
   }
