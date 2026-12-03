@@ -7,7 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 test.describe.configure({ retries: 0 });
 
 test('persists a fictional mobile booking, links the verified account, and protects guest and owner access', async ({ page, browser, baseURL }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(210_000);
   const browserUrl = new URL(baseURL ?? '');
   expect(browserUrl.hostname).toMatch(/^(?:127\.0\.0\.1|localhost)$/);
   expect(process.env.ENV_TARGET).toBe('local');
@@ -224,40 +224,44 @@ test('persists a fictional mobile booking, links the verified account, and prote
       reference: receipt.reference, approvalRevision: revision, termsVersion: 'visit-labor-v1', accepted: true,
     });
     async function approveTestTerms(revision: number) {
-      const paymentNotReady = await operator.context.request.post(ownerRoute, {
-        headers: { Origin: origin }, data: { reference: receipt.reference, revision, action: 'card_ready_test' },
+      await test.step('Block card readiness until consent and reject other accounts', async () => {
+        const paymentNotReady = await operator.context.request.post(ownerRoute, {
+          timeout: 12_000, headers: { Origin: origin }, data: { reference: receipt.reference, revision, action: 'card_ready_test' },
+        });
+        expect(paymentNotReady.status()).toBe(409);
+        expect(await paymentNotReady.json()).toMatchObject({ error: 'The customer must accept the current test payment terms first.' });
+        const missingAccount = await page.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(revision) });
+        expect(missingAccount.status()).toBe(401);
+        const wrongAccount = await unrelated.context.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(revision) });
+        expect(wrongAccount.status()).toBe(404);
+        const operatorCannotConsent = await operator.context.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(revision) });
+        expect(operatorCannotConsent.status()).toBe(404);
+        if (firstApprovalRevision !== undefined) {
+          const stale = await linked.context.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(firstApprovalRevision) });
+          expect(stale.status()).toBe(409);
+        }
       });
-      expect(paymentNotReady.status()).toBe(409);
-      expect(await paymentNotReady.json()).toMatchObject({ error: 'The customer must accept the current test payment terms first.' });
-      const missingAccount = await page.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
-      expect(missingAccount.status()).toBe(401);
-      const wrongAccount = await unrelated.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
-      expect(wrongAccount.status()).toBe(404);
-      const operatorCannotConsent = await operator.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
-      expect(operatorCannotConsent.status()).toBe(404);
-      if (firstApprovalRevision !== undefined) {
-        const stale = await linked.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(firstApprovalRevision) });
-        expect(stale.status()).toBe(409);
-      }
-      await linkedPage.reload();
-      const form = linkedPage.getByRole('form', { name: 'Test payment consent' });
-      const saveButton = form.getByRole('button', { name: 'Save test payment consent' });
-      await expect(form.getByText(/up to \$160\.00 total/)).toBeVisible();
-      await expect(saveButton).toBeDisabled();
-      await form.getByRole('checkbox', { name: 'I agree to these test payment terms.' }).check();
-      const [consented] = await Promise.all([
-        linkedPage.waitForResponse(r => new URL(r.url()).pathname === consentRoute && r.request().method() === 'POST'),
-        saveButton.click(),
-      ]);
-      expect(consented.status()).toBe(200);
-      expect(await consented.json()).toEqual({ recorded: true });
-      expect(consented.request().postDataJSON()).toEqual(consentBody(revision));
-      await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
-      const repeat = await linked.context.request.post(consentRoute, { headers: { Origin: origin }, data: consentBody(revision) });
-      expect(repeat.status()).toBe(200);
-      if (firstApprovalRevision === undefined) firstApprovalRevision = revision;
-      await operatorPage.reload();
-      await expect(panel).toBeVisible();
+      await test.step('Record current consent in My Appointments and refresh owner view', async () => {
+        await linkedPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+        const form = linkedPage.getByRole('form', { name: 'Test payment consent' });
+        const saveButton = form.getByRole('button', { name: 'Save test payment consent' });
+        await expect(form.getByText(/up to \$160\.00 total/)).toBeVisible();
+        await expect(saveButton).toBeDisabled();
+        await form.getByRole('checkbox', { name: 'I agree to these test payment terms.' }).check({ timeout: 10_000 });
+        const [consented] = await Promise.all([
+          linkedPage.waitForResponse(r => new URL(r.url()).pathname === consentRoute && r.request().method() === 'POST', { timeout: 18_000 }),
+          saveButton.click({ timeout: 12_000 }),
+        ]);
+        expect(consented.status()).toBe(200);
+        expect(await consented.json()).toEqual({ recorded: true });
+        expect(consented.request().postDataJSON()).toEqual(consentBody(revision));
+        await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
+        const repeat = await linked.context.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(revision) });
+        expect(repeat.status()).toBe(200);
+        if (firstApprovalRevision === undefined) firstApprovalRevision = revision;
+        await operatorPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+        await expect(panel).toBeVisible();
+      });
     }
     const ownerSteps = [
       ['Review', 'review'],

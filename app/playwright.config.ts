@@ -21,7 +21,15 @@ dotenv.config({ path: path.resolve(__dirname, '../.env.local') });
 // Base URL for E2E tests
 const playwrightPort = Number(process.env.PLAYWRIGHT_PORT || '3100');
 const baseURL = process.env.BASE_URL || `http://127.0.0.1:${playwrightPort}`;
-const playwrightDistDir = process.env.PLAYWRIGHT_NEXT_DIST_DIR || '.next-playwright';
+const useBuiltIntakeServer = process.env.CALMER_INTAKE_BUILT_SERVER === 'true';
+if (useBuiltIntakeServer && (process.env.ENV_TARGET !== 'local'
+  || process.env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321'
+  || process.env.STRIPE_INVOICE_PROVIDER !== 'disabled'
+  || process.env.TRANSACTIONAL_RESEND_PROVIDER !== 'fake'
+  || process.env.OFFLINE_ASSEMBLY_PROOF !== 'true')) {
+  throw new Error('The built intake test requires loopback Supabase and provider-free fixtures.');
+}
+const playwrightDistDir = process.env.PLAYWRIGHT_NEXT_DIST_DIR || (useBuiltIntakeServer ? '.next-calmer-intake' : '.next-playwright');
 
 export default defineConfig({
   // ============================================================================
@@ -133,10 +141,12 @@ export default defineConfig({
           // Use a dedicated dist directory instead of deleting .next. This
           // lets browser checks run beside a local developer server. Polling
           // avoids macOS file-watch exhaustion in large worktrees.
-          command: `NODE_ENV=development NEXT_DIST_DIR=${playwrightDistDir} NEXT_TSCONFIG=tsconfig.playwright.json WATCHPACK_POLLING=true SKIP_CACHE=true SKIP_EMAILS=true npx next dev --webpack --hostname 127.0.0.1 --port ${playwrightPort}`,
+          command: useBuiltIntakeServer
+            ? `export NODE_ENV=production NEXT_DIST_DIR=${playwrightDistDir} SKIP_CACHE=true SKIP_EMAILS=true; npm run build && npx next start --hostname 127.0.0.1 --port ${playwrightPort}`
+            : `NODE_ENV=development NEXT_DIST_DIR=${playwrightDistDir} NEXT_TSCONFIG=tsconfig.playwright.json WATCHPACK_POLLING=true SKIP_CACHE=true SKIP_EMAILS=true npx next dev --webpack --hostname 127.0.0.1 --port ${playwrightPort}`,
           url: baseURL,
           reuseExistingServer: false, // Always start fresh server with SKIP_CACHE
-          timeout: 120 * 1000,
+          timeout: (useBuiltIntakeServer ? 300 : 120) * 1000,
         },
       }),
 });
