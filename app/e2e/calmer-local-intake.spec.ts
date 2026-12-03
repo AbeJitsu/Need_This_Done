@@ -336,6 +336,11 @@ test('persists a fictional mobile booking, links the verified account, and prote
         if (action === 'arrive_test') {
           await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
           await expect(panel.getByText(/^Elapsed:/)).toBeVisible();
+          const repeated = await operator.context.request.post(ownerRoute, {
+            timeout: 12_000, headers: { Origin: origin },
+            data: { action, reference: receipt.reference, revision: revision - 1 },
+          });
+          expect(repeated.status()).toBe(409);
         }
       });
     }
@@ -350,6 +355,20 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(history).toMatchObject([2, 4].map(approvalRevision => ({ userId: linked.id, scope: goals, approvalRevision, maximumLaborCents: 16000, termsVersion: 'visit-labor-v1' })));
     expect(history[0].agreementId).not.toBe(history[1].agreementId);
     expect(history[0].startsAt).not.toBe(history[1].startsAt);
+    expect(completed.data?.intake_context).not.toHaveProperty('billingArrivalClaim');
+    const fakeArrival = await db.from('provider_operations')
+      .select('provider_reference,status,request_metadata,response_metadata,completed_at')
+      .eq('provider', 'stripe').eq('operation_type', 'visit_arrival_charge_test')
+      .eq('idempotency_key', 'visit-billing:test:' + receipt.reference + ':arrival').single();
+    expect(fakeArrival.error).toBeNull();
+    expect(fakeArrival.data).toMatchObject({
+      status: 'succeeded', provider_reference: expect.stringMatching(/^pi_FakeArrival/),
+      request_metadata: { visit_id: receipt.reference, agreement_id: history[1].agreementId, approval_revision: 4 },
+      response_metadata: { simulated: true, mode: 'payment', amount_cents: 10000, currency: 'usd' },
+    });
+    expect(Date.parse(completed.data?.intake_context?.workflow?.startedAt))
+      .toBeGreaterThanOrEqual(Date.parse(fakeArrival.data?.completed_at));
+
     expect(await readFakeSetupOperations()).toEqual([
       {
         operation_type: 'visit_card_setup_test', status: 'succeeded',
@@ -397,7 +416,8 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(fixtures.error).toBeNull();
     for (const fixture of fixtures.data ?? []) {
       const fakeSetup = await db.from('provider_operations').delete()
-        .eq('provider', 'stripe').eq('operation_type', 'visit_card_setup_test').like('idempotency_key', 'visit-billing:test:' + fixture.id + ':%');
+        .eq('provider', 'stripe').in('operation_type', ['visit_card_setup_test', 'visit_arrival_charge_test'])
+        .like('idempotency_key', 'visit-billing:test:' + fixture.id + ':%');
       expect(fakeSetup.error).toBeNull();
       const ops = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + fixture.id + ':%');
       expect(ops.error).toBeNull();

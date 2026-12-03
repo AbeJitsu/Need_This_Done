@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+const { rpc, from, lookup } = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), lookup: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ rpc }) }));
-import { recordFakeVisitCardSetup } from '@/lib/visit-fake-card-setup';
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ rpc, from }) }));
+import { recordFakeVisitArrival, recordFakeVisitCardSetup } from '@/lib/visit-fake-card-setup';
 import type { TestVisitConsent } from '@/lib/visit-billing-consent';
 
 const visitId = '00000000-0000-4000-8000-000000000001';
@@ -27,6 +27,10 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
   vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://127.0.0.1:3100');
   rpc.mockReset().mockImplementation(async (_, args) => ({ data: echo(args), error: null }));
+  lookup.mockReset().mockResolvedValue({ data: null, error: null });
+  const filters = { eq: vi.fn().mockReturnThis(), maybeSingle: lookup };
+  from.mockReset().mockReturnValue({ select: vi.fn().mockReturnValue(filters) });
+
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -66,5 +70,27 @@ describe('fake card setup ledger', () => {
       ...echo(args), response_metadata: { ...args.target_response_metadata, amount_cents: 10000 },
     } }));
     expect(await recordFakeVisitCardSetup(visitId, consent)).toBe(false);
+  });
+});
+
+
+describe('fake arrival proof', () => {
+  it('does not record a payment without durable setup for the same agreement', async () => {
+    expect(await recordFakeVisitArrival(visitId, consent)).toBe(false);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(from).toHaveBeenCalledWith('provider_operations');
+  });
+
+  it('records exactly the same $100 test operation on a retry', async () => {
+    expect(await recordFakeVisitCardSetup(visitId, consent)).toBe(true);
+    lookup.mockResolvedValue({ data: echo(rpc.mock.calls[0][1]), error: null });
+    expect(await recordFakeVisitArrival(visitId, consent)).toBe(true);
+    expect(await recordFakeVisitArrival(visitId, consent)).toBe(true);
+    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[2]);
+    expect(rpc.mock.calls[1][1]).toMatchObject({
+      target_operation_type: 'visit_arrival_charge_test',
+      target_idempotency_key: 'visit-billing:test:' + visitId + ':arrival',
+      target_response_metadata: { simulated: true, mode: 'payment', amount_cents: 10000, currency: 'usd' },
+    });
   });
 });

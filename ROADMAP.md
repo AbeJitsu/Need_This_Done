@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all release checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) on `b6061f5`. The next candidate adds zero-charge fake card setup in the private ledger; its exact rerun is pending. Hosted booking remains disabled.
+Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all release checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) on `b6061f5`. [Zero-charge fake card setup passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47135636768) on `34628b1`. The candidate for verified fake arrival is pending its exact run. Hosted booking remains disabled.
 
 ## Build checklist
 
-**Open next:** Prove zero-charge fake card setup in the same mobile journey, then bind separate verified test arrival and checkout attempts to the existing provider ledger. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
+**Open next:** Prove the recorded fake arrival before starting the timer, then freeze and verify checkout against the authorized remaining balance. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -89,7 +89,7 @@ Use one fictional visit as the main release proof: phone request → saved recor
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) exercised a fictional booking, verified account linking, consent after rescheduling, and simulated arrival and checkout. It also passed the public browser matrix and disposable Supabase rehearsal. The new test-only card setup candidate still needs its own green run. No current evidence permits hosted booking, live provider activation, or production promotion.
+**Preview GO; production NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) exercised a fictional booking, verified account linking, consent after rescheduling, and simulated arrival and checkout. It also passed the public browser matrix and disposable Supabase rehearsal. The test-only card setup candidate also passed; the arrival ledger candidate needs its own green run. No current evidence permits hosted booking, live provider activation, or production promotion.
 
 ## 1. Direction and scope
 

@@ -6,7 +6,7 @@ import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitRequestTes
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { matchingTestVisitConsent, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
-import { hasFakeVisitCardSetup, recordFakeVisitCardSetup } from '@/lib/visit-fake-card-setup';
+import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup } from '@/lib/visit-fake-card-setup';
 import { issueTestTracking } from '@/lib/visit-tracking';
 import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
@@ -58,21 +58,46 @@ export async function POST(request: NextRequest) {
         return response({ error: 'The customer must accept the current test payment terms first.' }, 409);
       }
     }
-    const now = Date.now();
-    const window = needsSlot(action) ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
-    if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
-    const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
-    if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
+    const arrivalClaim = context.billingArrivalClaim;
+    const recordingArrival = action === 'arrive_test' && consent;
+    if (arrivalClaim !== undefined && (!recordingArrival || arrivalClaim !== consent?.agreementId)) {
+      return response({ error: 'A simulated arrival is awaiting verification. Refresh and retry Arrive.' }, 409);
+    }
+    if (!availableVisitActions(workflow.data.state).includes(action)) {
+      return response({ error: 'Action is not available for this visit.' }, 409);
+    }
     if (consent) {
       try {
         const ready = action === 'card_ready_test'
           ? await recordFakeVisitCardSetup(reference, consent)
           : await hasFakeVisitCardSetup(reference, consent);
         if (!ready) return response({ error: 'Verified simulated card setup is required for the current agreement.' }, 409);
+        if (recordingArrival) {
+          if (arrivalClaim === undefined) {
+            // Reserve the current agreement before recording even a fake payment.
+            // Competing schedule edits also check this marker on their final write.
+            const claimed = await db.from('projects').update({
+              intake_context: { ...context, billingArrivalClaim: consent.agreementId },
+            }).eq('id', reference).eq('service', 'visit-request')
+              .eq('intake_context->workflow->>revision', String(revision))
+              .is('intake_context->>billingArrivalClaim', null).select('id').maybeSingle();
+            if (claimed.error) return response({ error: 'Could not reserve the test arrival.' }, 503);
+            if (!claimed.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
+          }
+          if (!await recordFakeVisitArrival(reference, consent)) {
+            return response({ error: 'Simulated arrival payment could not be verified. Retry Arrive.' }, 503);
+          }
+        }
       } catch {
         return response({ error: 'Could not access the test payment record. Refresh before retrying.' }, 503);
       }
     }
+    // The server starts the timer only after the fake payment is durable.
+    const now = Date.now();
+    const window = needsSlot(action) ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
+    if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
+    const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
+    if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
     let routeCheck: { neighborId: string; start: string; end: string; driveMinutes: number } | null = null;
     if (window && date) {
       const issue = bookingTimeIssue(date, window, now);
@@ -104,15 +129,20 @@ export async function POST(request: NextRequest) {
     const arrival = action === 'arrive_test' ? issueTestTracking(new Date(now)) : null;
     // Write appointment times and the revision in one statement; the database
     // constraint makes competing bookings atomic even across two owner tabs.
-    const updated = await db.from('projects').update({
+    const nextContext = { ...context };
+    delete nextContext.billingArrivalClaim;
+    const update = db.from('projects').update({
       intake_context: {
-        ...context, workflow: next,
+        ...nextContext, workflow: next,
         ...(window && consentEnabled ? { billingApprovalRevision: next.revision } : {}),
         ...(arrival ? { arrivalTracking: arrival.record } : {}),
       },
       ...(window ? { visit_scheduled_start: window.start, visit_scheduled_end: window.end, visit_route_check: routeCheck } : {}),
       ...(action === 'cancel_test' ? { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null } : {}),
-    }).eq('id', reference).eq('service', 'visit-request').eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
+    }).eq('id', reference).eq('service', 'visit-request').eq('intake_context->workflow->>revision', String(revision));
+    const updated = await (recordingArrival
+      ? update.eq('intake_context->>billingArrivalClaim', recordingArrival.agreementId)
+      : update.is('intake_context->>billingArrivalClaim', null)).select('id').maybeSingle();
     if (updated.error?.code === '23P01') return response({ error: overlap }, 409);
     if (updated.error?.code === 'P0001' && updated.error.message === 'visit_daily_capacity_exceeded') {
       return response({ error: fullDay }, 409);
