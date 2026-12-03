@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER email-first visit updates — 2026-12-03 UTC
+
+App type-check, touched-file lint, 467 unit tests (four skipped), and 52 accessibility tests passed locally with the CI dummy configuration. The tests render ten React Email variants in HTML and plain text, keep the arrival link separate from the original status link, test the fake durable transport, check per-revision reschedule keys, and ensure fake mode rejects real addresses. Read-only Resend account check: needthisdone.com was verified for sending with open and click tracking off. This does not verify the deployed application credentials, exact From/reply-to address or end-to-end delivery. The receipt template is not a completion email or proof of payment. Exact CI and authorized real inbox proof are still pending. The earlier arrival API test passed, but the browser had discarded its in-memory token after a dev-server reload; the walkthrough now reopens the actual emailed-link equivalent after checkout and then checks refresh. It does not claim the link survives a full document reload.
+
 ## CALMER arrival notice and private timer — 2026-12-03 UTC
 
 [Build Verification 47039671821](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47039671821) passed the public, quality, travel API and schema rehearsal checks; the browser still fell back to status help after the successful private-link API response. This candidate strips the fragment without asking the application router to remount the page. The arrival candidate also adds a disposable integration check for one fake notice with a distinct hashed capability, two minutes of server-calculated elapsed time, frozen elapsed time after checkout, and status-only behavior with the original link. Verify the fake ledger does not record raw tokens. Local app type-check and changed-file lint passed, as did 31 focused public language, journey and visit-workflow tests. Timing display and test email are not proof of live SMS or payment verification. Exact disposable API and browser CI is pending.

@@ -58,7 +58,7 @@ test('public next steps keep customer quote, status help, and owner sign-in sepa
   await expect(page.getByText(/A sample quote does not create an appointment or a tracking link/)).toBeVisible();
   await page.getByRole('link', { name: 'See how visits work' }).click();
   const how = page.getByRole('main');
-  await expect(how.getByRole('heading', { name: 'Get an update by text' })).toBeVisible();
+  await expect(how.getByRole('heading', { name: 'Get an update by email' })).toBeVisible();
   await how.getByRole('link', { name: 'Request a Visit', exact: true }).click();
   await expect(page).toHaveURL(/#request-visit$/);
   await expect(page.getByRole('form', { name: 'Preview visit request' })).toBeVisible();

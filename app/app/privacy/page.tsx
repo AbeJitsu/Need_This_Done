@@ -22,14 +22,14 @@ const privacyPreview: PrivacyPageContent = {
     title: 'Use fictional details',
     items: [
       'The booking preview does not submit your appointment details.',
-      'It does not send text messages or collect payment details.',
+      'It does not send appointment emails or collect payment details.',
       'Please leave real contact and sensitive information out of the preview.',
     ],
   },
   sections: [
     {
       title: 'What this preview covers',
-      content: 'You can explore services and try a sample quote. The booking preview does not submit your appointment details, create an appointment, send a text or collect card details. Use fictional information even if a field looks like a real request.',
+      content: 'You can explore services and try a sample quote. The booking preview does not submit your appointment details, create an appointment, send an email or collect card details. Use fictional information even if a field looks like a real request.',
     },
     {
       title: 'What a live request would ask for',
@@ -40,8 +40,8 @@ const privacyPreview: PrivacyPageContent = {
       content: 'The planned private link would show the status of one request, not contact information, pricing or work details. Keep that link private. We plan to require sign-in and verified account access for full appointment details.',
     },
     {
-      title: 'Texts and payments',
-      content: 'The planned text would share a private status link with people who agree to receive appointment texts. Payment setup would use a separate provider after confirmation. Neither feature is active in this preview.',
+      title: 'Email and payments',
+      content: 'The planned appointment email would share a private status link with the person who requested the visit. Payment setup would use a separate provider after confirmation. Neither feature is active in this preview.',
     },
     {
       title: 'Before live bookings open',

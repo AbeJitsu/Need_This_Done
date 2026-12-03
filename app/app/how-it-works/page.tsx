@@ -15,7 +15,7 @@ export default function HowItWorksPage() {
         <p className="pf-eyebrow">Clear expectations</p>
         <h1>From a request<br /><em>to a better day.</em></h1>
         <p className="pf-lead">Tell us what matters. We agree on the work, time and price before an appointment.</p>
-        <p>Booking, text updates, and payments are not active in this preview.</p>
+        <p>Booking, email updates, and payments are not active in this preview.</p>
       </section>
       <section className="pf-feature-section pf-wrap" aria-label="Steps for planning a visit">
         <ol className="calmer-outcome-grid calmer-steps">
@@ -30,8 +30,8 @@ export default function HowItWorksPage() {
         <h2 id="visit-after-request">What happens after you request a visit?</h2>
         <div className="pf-example-cards">
           <article className="pf-example-card"><div className="pf-card-copy">
-            <h3>Get an update by text</h3>
-            <p>When booking opens, you can choose to get a private link by text. It will show the status without making you sign in.</p>
+            <h3>Get an update by email</h3>
+            <p>When booking opens, we’ll email you a private status link. You don’t need to sign in to check the status.</p>
             <p>A request is not a confirmed appointment.</p>
             <Link href={CALMER_STATUS_HELP.href} className="pf-text-link">{CALMER_STATUS_HELP.label}</Link>
           </div></article>

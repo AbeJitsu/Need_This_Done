@@ -33,7 +33,7 @@ export default function ContactPage() {
           </div></article>
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>Check a visit</h3>
-            <p>Once bookings open, use the private link from your text for a status update. A quote preview has no status to check.</p>
+            <p>Once bookings open, use the private link from your email for a status update. A quote preview has no status to check.</p>
             <Link href={CALMER_STATUS_HELP.href} className="pf-text-link">{CALMER_STATUS_HELP.label}</Link>
           </div></article>
         </div>

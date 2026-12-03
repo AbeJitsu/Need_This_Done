@@ -118,11 +118,11 @@ export async function POST(request: NextRequest) {
     }
     if (updated.error) return response({ error: 'Could not save test visit.' }, 503);
     if (!updated.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
-    const notifyStates: readonly VisitTestNotice[] = ['accepted', 'card_ready', 'completed', 'declined'];
-    const notice: VisitTestNotice | null = arrival ? 'arrived' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
+    const notifyStates: readonly VisitTestNotice[] = ['accepted', 'canceled', 'card_ready', 'completed', 'declined'];
+    const notice: VisitTestNotice | null = arrival ? 'arrived' : action === 'reschedule_test' ? 'rescheduled' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
       ? next.state as VisitTestNotice : null;
     const notificationTest = notice && typeof row.data?.email === 'string'
-      ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, trackingPath: arrival ? '/visit#' + reference + '.' + arrival.token : undefined })
+      ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, revision: next.revision, trackingPath: arrival ? '/visit#' + reference + '.' + arrival.token : undefined })
       : 'disabled';
     return response({ state: next.state, revision: next.revision, testMode: true, notificationTest });
   } catch { return response({ error: 'Invalid or unavailable test action.' }, 400); }

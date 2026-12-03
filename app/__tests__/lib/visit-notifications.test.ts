@@ -1,0 +1,51 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { send } = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/visit-request-test-mode', () => ({ visitRequestTestEnabled: () => true }));
+vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
+import { sendVisitTestNotifications } from '@/lib/visit-notifications';
+
+const reference = '00000000-0000-4000-8000-000000000001';
+const email = 'example@example.invalid';
+const trackingPath = '/visit#' + reference + '.' + 'b'.repeat(43);
+
+describe('visit delivery boundary', () => {
+  beforeEach(() => {
+    send.mockReset().mockResolvedValue('fake-resend-message');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://localhost:3100');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('sends rendered HTML and plain text to the fake durable adapter', async () => {
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingPath })).toBe('simulated');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      to: email, subject: '[Test] Your visit has started',
+      operationKey: 'visit-test:' + reference + ':arrived:customer',
+      html: expect.stringContaining(trackingPath), text: expect.stringContaining(trackingPath),
+    }));
+  });
+
+  it('uses a distinct key for a later schedule change, and reports a canceled visit', async () => {
+    for (const revision of [4, 4, 5]) expect(await sendVisitTestNotifications({ reference, email, event: 'rescheduled', revision })).toBe('simulated');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'canceled', revision: 6 })).toBe('simulated');
+    expect(send.mock.calls.map(([input]) => input.operationKey)).toEqual(
+      ['rescheduled-4', 'rescheduled-4', 'rescheduled-5', 'canceled'].map(event => 'visit-test:' + reference + ':' + event + ':customer'),
+    );
+  });
+
+  it('does not attempt live sends, real recipients, or an arrival notice without its link', async () => {
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived' })).toBe('failed');
+    expect(await sendVisitTestNotifications({ reference, email: 'customer@example.com', event: 'arrived', trackingPath })).toBe('disabled');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingPath })).toBe('disabled');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('returns a fake delivery failure to its caller', async () => {
+    send.mockRejectedValueOnce(new Error('synthetic provider failure'));
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingPath })).toBe('failed');
+  });
+});

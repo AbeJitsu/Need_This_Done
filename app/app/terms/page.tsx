@@ -23,7 +23,7 @@ const termsPreview: TermsPageContent = {
     items: [
       'A request is not a confirmed appointment.',
       'We plan to agree with you on the work, timing and estimate before confirming.',
-      'This preview does not submit a request, send a text or charge anything.',
+      'This preview does not submit a request, send an email or charge anything.',
     ],
   },
   sections: [

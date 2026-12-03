@@ -97,13 +97,11 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>4. Example contact details</legend>
-          <p>Use fictional contact details for this preview. Do not enter passwords, payment information or sensitive personal information.</p>
+          <p>Appointment updates are planned by email. Use fictional contact details for this preview. Do not enter passwords, payment information or sensitive personal information.</p>
           <div className="calmer-choice-grid">
             <div><label htmlFor="quote-name">Name</label><input id="quote-name" required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} placeholder="Example Customer" /></div>
             <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder={testSubmissionEnabled ? "example@example.invalid" : "example@example.com"} /></div>
-            <div><label htmlFor="quote-phone">Phone (optional)</label><input id="quote-phone" type="tel" maxLength={30} value={draft.phone} onChange={event => change("phone", event.target.value)} placeholder="555-0100" /></div>
           </div>
-          <label className="calmer-duration-option"><input type="checkbox" checked={draft.smsConsent} onChange={event => change("smsConsent", event.target.checked)} /> <span>Request transactional appointment text updates (test only; no texts sent).</span></label>
         </fieldset>
         <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
         <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(initial); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>

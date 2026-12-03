@@ -226,9 +226,10 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await linkedPage.reload();
     await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
     await expect(linkedPage.getByText(/Confirmed start \(test\):.*11:00 AM/)).toBeVisible();
-    // The customer is still on the original private status screen. Refresh
-    // it using the real control, rather than seeding state or reopening the link.
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Request received');
+    // After checkout the customer can reopen the genuine request link from
+    // their email. A full dev-server reload intentionally clears the capability.
+    await page.goto(trackingPath!, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('Completed (test)', { timeout: 15_000 });
     const [updatedTracking] = await Promise.all([
       page.waitForResponse(response =>
         new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST'),

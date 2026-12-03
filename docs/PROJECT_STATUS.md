@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: Switched launch notifications to email only; SMS/Twilio deferred. Added one lightweight branded React Email layout and ten message variants, rendered in HTML and plain text. Request, confirmation, rescheduling, cancellation, arrival, completion and decline use the existing fake Resend flow; the separate receipt template is not yet triggered. The quote and preview pages no longer offer texting. Live delivery, sender/configuration verification, approved test inbox and payment settlement remain open. No live provider or DB changes.
+
 - 2026-12-03 UTC: Moved four icon-led visit steps near the top of the homepage. Matching How It Works steps keep the language short and make asking, agreeing, following and paying distinct. The homepage clearly labels the flow as planned and connects to the non-submitting quote preview. Exact visual browser gate pending.
 
 - 2026-12-03 UTC: Added a private arrival timer link to the local fake customer notification. Arrival saves a separate hashed, expiring link in the existing visit record; the original link stays status-only. The new link shows completed elapsed minutes without sign-in, refreshes while in progress and stops at checkout. No raw token or billing details go to the saved record or customer API. Durable fake delivery and projection checks added; exact CI pending. No hosted writes, real messages or payments.

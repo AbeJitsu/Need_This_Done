@@ -1,0 +1,92 @@
+import { render } from '@react-email/components';
+import { createElement } from 'react';
+import VisitUpdateEmail, { type VisitUpdateEmailProps } from '@/emails/VisitUpdateEmail';
+
+// Use one clear action per update. Receipt is a template only until the
+// verified payment flow can trigger it; visit completion is not a receipt.
+const messages = {
+  customer_received: {
+    title: 'We received your request',
+    body: 'We’ll review what you need and get back to you. Your visit is not booked yet.',
+    action: { label: 'Check request status', target: 'tracking' },
+    note: 'The link is private and expires. You don’t need to sign in to check the status.',
+  },
+  customer_confirmed: {
+    title: 'Your visit is confirmed',
+    body: 'We’ve agreed on a time to help. Sign in to check your appointment details.',
+    action: { label: 'See my appointment', target: 'portal' },
+  },
+  customer_rescheduled: {
+    title: 'Your visit time changed',
+    body: 'We saved the new time. Sign in to check when to expect us.',
+    action: { label: 'See the new time', target: 'portal' },
+  },
+  customer_canceled: {
+    title: 'Your visit was canceled',
+    body: 'The appointment is no longer booked. If you still need help, you can make a new request when booking is open.',
+    action: { label: 'See my appointments', target: 'portal' },
+  },
+  customer_arrived: {
+    title: 'Your visit has started',
+    body: 'The timer is running. Open your private link to see how long the visit has been going.',
+    action: { label: 'See time so far', target: 'tracking' },
+    note: 'No sign-in needed. Keep this link private.',
+  },
+  customer_completed: {
+    title: 'Your visit is complete',
+    body: 'Your visit has ended. Sign in to review the appointment.',
+    action: { label: 'See my appointment', target: 'portal' },
+  },
+  customer_declined: {
+    title: 'We couldn’t confirm your request',
+    body: 'There is no appointment booked for this request. If your plans change, you can make a new request when booking is open.',
+    action: { label: 'Visit status help', target: 'help' },
+  },
+  customer_receipt: {
+    title: 'Your receipt is ready',
+    body: 'Sign in to see your receipt and the payment details for your completed visit.',
+    action: { label: 'View my receipt', target: 'portal' },
+  },
+  owner_request: {
+    title: 'A visit request needs review',
+    body: 'Open Operations to review the request. This is not a confirmed appointment.',
+    action: { label: 'Review the request', target: 'owner' },
+  },
+  owner_card_ready: {
+    title: 'A visit is marked ready for payment',
+    body: 'Open Operations to review the appointment. Card setup does not charge the customer.',
+    action: { label: 'Open Operations', target: 'owner' },
+  },
+} as const;
+
+export type VisitEmailKind = keyof typeof messages;
+export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner', string>>;
+
+export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string): VisitEmailLinks {
+  try {
+    const url = new URL(siteUrl || 'http://localhost:3000');
+    if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) return {};
+    return {
+      portal: new URL('/my-visits', url.origin).href,
+      help: new URL('/visit', url.origin).href,
+      owner: new URL('/admin/operations', url.origin).href,
+      ...(trackingPath && /^\/visit#[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(trackingPath) ? { tracking: new URL(trackingPath, url.origin).href } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+export async function renderVisitEmail(kind: VisitEmailKind, links: VisitEmailLinks, test: boolean) {
+  const message = messages[kind];
+  const url = links[message.action.target];
+  const props: VisitUpdateEmailProps = {
+    title: message.title, preview: message.body, body: message.body,
+    action: url ? { label: message.action.label, url } : undefined,
+    note: url && 'note' in message ? message.note : undefined,
+    test,
+  };
+  const node = createElement(VisitUpdateEmail, props);
+  const [html, text] = await Promise.all([render(node), render(node, { plainText: true })]);
+  return { subject: (test ? '[Test] ' : '') + message.title, html, text };
+}
