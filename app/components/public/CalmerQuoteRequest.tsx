@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
-const initial = { categories: [] as string[], goals: "", minutes: 240, date: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
+const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_RATES.includedMinutes), date: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
@@ -75,15 +75,15 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
           <select id="quote-participation" value={draft.participation} onChange={event => change("participation", event.target.value)}><option>Flexible</option><option>Work together</option><option>Delegate agreed tasks</option></select>
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
-          <legend>2. Choose estimated time</legend>
+          <legend>2. How much time would you like to start with?</legend>
           <p>{CALMER_RATE_MESSAGE}</p>
           <div className="calmer-quick-times">
             {[60, 120, 240, 480].map(minutes => <button className="calmer-duration-option" key={minutes} type="button" aria-pressed={draft.minutes === minutes} onClick={() => change("minutes", minutes)}>{minutes / 60} {minutes === 60 ? "hour" : "hours"}</button>)}
           </div>
-          <label htmlFor="quote-duration">Fine-tune your estimate: {duration}</label>
+          <label htmlFor="quote-duration">Adjust your starting time: {duration}</label>
           <input id="quote-duration" type="range" min={60} max={CALMER_RATES.maxHours * 60} step={1} value={draft.minutes} aria-valuetext={duration} onChange={event => change("minutes", Number(event.target.value))} />
           <div className="calmer-estimate-total" aria-live="polite"><span>Estimated labor</span><strong>{estimate === null ? "Unavailable" : money(estimate)}</strong></div>
-          <p>Materials and other agreed expenses are separate. This is an estimate, not a guaranteed completion time or final bill.</p>
+          <p>A rough estimate is fine. If you want more time and we both agree, we can keep going if the schedule allows. Materials and agreed expenses are separate.</p>
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>3. Preferred visit</legend>

@@ -30,14 +30,15 @@ export const CALMER_OUTCOMES = [
 
 export const CALMER_STEPS = [
   { title: "Tell us what matters", detail: "Describe your goals or tasks. Choose categories if useful, or simply tell us what you need." },
-  { title: "Choose your time", detail: "Estimate one to eight hours and request a preferred date and time." },
+  { title: "Pick a starting amount of time", detail: "Choose how much time you’d like to start with, from one to eight hours. A rough estimate is fine." },
   { title: "Agree on the details", detail: "We review scope, eligibility, availability, expenses and price before confirming." },
-  { title: "Let's get it done", detail: "Work together or delegate agreed tasks. Review the results and actual time before checkout." },
+  { title: "Let's get it done", detail: "Work together or let us handle it. If you want more time, we’ll agree to it before we keep going, if the schedule allows." },
 ] as const;
 
 export const CALMER_FAQ = [
   { question: "Can I combine different tasks?", answer: "Yes. Bring a list of eligible tasks and we will agree on priorities and what fits the visit." },
   { question: "What does a visit cost?", answer: "$100 includes the first 60 minutes. Every additional completed minute is $1. Agreed expenses are separate." },
+  { question: "What if I want more time during the visit?", answer: "Ask while we’re there. If we both agree and the schedule allows, we can keep going. The rate stays $1 per extra minute after the first hour." },
   { question: "Can I request a full day?", answer: "Yes, you can estimate up to eight hours. An eight-hour visit is $520 for labor, subject to scope and availability." },
   { question: "Can we work together?", answer: "Yes. We can discuss working alongside you or completing an agreed task independently." },
   { question: "What if my request is not listed?", answer: "Just ask. We review requests individually and exclude work requiring specialized licensing, permits or provider registration." },

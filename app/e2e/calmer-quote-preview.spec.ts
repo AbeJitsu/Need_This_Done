@@ -21,6 +21,9 @@ for (const entry of ['/', '/booking']) {
     const heading = page.getByRole('heading', { name: '5. Review your draft' });
 
     await expect(page.getByText('Booking is not open yet.')).toBeVisible();
+    await expect(form.getByText('2. How much time would you like to start with?', { exact: true })).toBeVisible();
+    await expect(form.getByRole('slider')).toHaveAttribute('aria-valuetext', '1h 0m');
+    await expect(form.getByText(/If you want more time and we both agree/)).toBeVisible();
     await reviewButton.click();
     await expect(heading).toBeHidden();
     await expect(goals).toBeFocused();
