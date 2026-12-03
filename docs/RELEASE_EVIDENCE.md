@@ -2,6 +2,12 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER daylight and drive-time guardrails — 2026-12-03 UTC
+
+Eight focused tests, app type-check and touched-file lint passed locally. A minimal PostgreSQL smoke check applied migrations 118–120 and rejected a missing/stale neighbor plan and a gap shorter than a 25-minute drive plus a 30-minute break. It accepted an exact 55-minute gap, preserved the old window after a rejected move, and reused a canceled slot. The exact browser, Supabase and full CI result remains pending. Daylight is calculated locally for a central Citrus County reference using [NOAA's published solar equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF), with margin at both ends. Drive time in test mode is entered by the owner; no live map traffic, GPS, address transfer, messaging or billing was verified.
+
+[Build Verification 47038096402](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47038096402) passed four real disposable visit API/persistence cases, including competing reservations and both capacity limits, plus the public browser matrix, code, bridge and audit. The guest-link browser test opened no status response when revisiting a cold route; the exact schema trigger inventory also omitted the new daily-capacity trigger. The next candidate verifies the original receipt's link, opens it as a full navigation, and updates the exact trigger and private-role assertions without relaxing the manifest.
+
 ## CALMER rescheduling, cancellation and daily capacity — 2026-12-03 UTC
 
 Locally, five focused lifecycle/time tests, type-check and touched-file lint passed. A standalone PostgreSQL smoke check applied migrations 118 and 119 to a minimal projects table and proved backfill, separation from customer roles, the Eastern midnight boundary, both limits, failed-move rollback, cross-day moves and capacity reuse after cancellation. Exact disposable Supabase CI must still run the independent concurrent owner requests, and the mobile walkthrough must prove the rescheduled start is reflected for the linked customer after the visit. Guest tracking exposes only the canceled or current status. Nothing here verifies a live notice, cancellation fee, refund or calendar event.

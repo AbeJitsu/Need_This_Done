@@ -25,6 +25,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
   });
   const email = `calmer-browser-${randomUUID()}@example.invalid`;
   const goals = 'Organize a fictional closet and set up a printer';
+  const address = '123 Fictional Example Lane';
 
   const localUrl = 'http://127.0.0.1:54321';
   const users: string[] = [];
@@ -68,6 +69,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await form.getByLabel('Your goals or tasks').fill(goals);
     await form.getByRole('button', { name: '2 hours', exact: true }).click();
     await form.getByLabel('Service ZIP code').fill('34442');
+    await form.getByLabel('Fictional service address (optional)').fill(address);
     await form.getByLabel('Name', { exact: true }).fill('Fictional Browser Customer');
     await form.getByLabel('Email', { exact: true }).fill(email);
     await form.getByRole('button', { name: 'Review quote request' }).click();
@@ -80,6 +82,9 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     expect(response.status()).toBe(201);
     const receipt = await response.json();
     expect(receipt).toMatchObject({ status: 'received', estimatedLaborCents: 16000, testMode: true, notificationTest: 'disabled' });
+    const trackingPath = await page.getByRole('link', { name: 'Open private test status link' }).getAttribute('href');
+    expect(trackingPath).toBe(receipt.trackingPath);
+    expect(trackingPath).toMatch(/^\/visit#[a-f0-9-]+\.[A-Za-z0-9_-]+$/);
     expect(receipt.reference).toMatch(/^[0-9a-f-]{36}$/);
     await expect(page.getByText('Test request saved.', { exact: true })).toBeVisible();
     await expect(page.getByText('Server estimate: $160.00. Not confirmed.')).toBeVisible();
@@ -88,7 +93,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     expect(record.error).toBeNull();
     expect(record.data).toMatchObject({
       id: receipt.reference, email, service: 'visit-request', status: 'submitted',
-      intake_context: { kind: 'visit_request', estimatedMinutes: 120, estimatedLaborCents: 16000, workflow: { state: 'received' } },
+      intake_context: { kind: 'visit_request', serviceAddress: address, estimatedMinutes: 120, estimatedLaborCents: 16000, workflow: { state: 'received' } },
     });
 
     const anonymousPortal = await page.context().newPage();
@@ -155,19 +160,23 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     const panel = operatorPage.getByRole('article').filter({ has: operatorPage.getByRole('heading', { name: 'Fictional Browser Customer', exact: true }) });
     await expect(panel.getByText(goals, { exact: true })).toBeVisible();
 
+    await expect(panel.getByText(address, { exact: false })).toBeVisible();
+
     // Navigate to private tracking after the sign-in and owner routes have
     // loaded. The local Next dev server can reload open tabs on cold route
     // compilation, and a full reload intentionally discards the capability.
-    const statusResponse = page.waitForResponse(response =>
-      new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST');
-    await page.getByRole('link', { name: 'Open private test status link' }).click();
-    const tracking = await statusResponse;
+    const [tracking] = await Promise.all([
+      page.waitForResponse(response =>
+        new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST', { timeout: 25_000 }),
+      page.goto(trackingPath!, { waitUntil: 'domcontentloaded' }),
+    ]);
     expect(tracking.status()).toBe(200);
     expect(await tracking.json()).toEqual({ status: 'received', testMode: true });
     await expect(page.getByRole('main').getByRole('status')).toHaveText('Request received');
     await expect(page).toHaveURL(/\/visit$/);
     await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
     await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(address, { exact: false })).toHaveCount(0);
     await expectNoDirectRecord(receipt.reference);
     expect((await page.request.get(ownerRoute)).status()).toBe(401);
 
@@ -231,6 +240,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await expect(page).toHaveURL(/\/visit$/);
     await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
     await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(address, { exact: false })).toHaveCount(0);
     await expect(page.getByText('11:00 AM', { exact: false })).toHaveCount(0);
   } finally {
     const closed = Promise.allSettled(contexts.map(context => context.close()));

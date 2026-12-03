@@ -4,14 +4,16 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
-import { buildVisitWindow } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
+const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum(visitActions), date: z.string().length(10).optional(), time: z.string().length(5).optional() }).strict()
-  .refine(({ action, date, time }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined);
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum(visitActions), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict()
+  .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined);
 
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
@@ -44,7 +46,7 @@ export async function GET() {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
-    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, actions: availableVisitActions(parsed.data.state) }];
+    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, actions: availableVisitActions(parsed.data.state) }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -57,7 +59,7 @@ export async function POST(request: NextRequest) {
     if (raw.length > 1024) return response({ error: 'Invalid request.' }, 400);
     const parsed = actionSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
-    const { reference, revision, action, date, time } = parsed.data;
+    const { reference, revision, action, date, time, driveMinutes } = parsed.data;
     const db = getSupabaseAdmin();
     const row = await db.from('projects').select('intake_context,email').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
@@ -70,16 +72,46 @@ export async function POST(request: NextRequest) {
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
     const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
     if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
+    let routeCheck: { neighborId: string; start: string; end: string; driveMinutes: number } | null = null;
+    if (window && date) {
+      const issue = bookingTimeIssue(date, window, now);
+      if (issue) return response({ error: issue }, 400);
+      const bounds = easternDayBounds(date);
+      if (!bounds) return response({ error: 'Could not verify the Eastern service day.' }, 400);
+      const neighbors = await db.from('projects').select('id,visit_scheduled_start,visit_scheduled_end')
+        .eq('service', 'visit-request').neq('id', reference)
+        .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end).limit(2);
+      if (neighbors.error) return response({ error: 'Could not verify the route. Retry before confirming.' }, 503);
+      if ((neighbors.data?.length ?? 0) > 1) return response({ error: fullDay }, 409);
+      const neighbor = neighbors.data?.[0];
+      if (neighbor) {
+        const start = Date.parse(window.start);
+        const end = Date.parse(window.end);
+        const previousEnd = Date.parse(neighbor.visit_scheduled_end);
+        const nextStart = Date.parse(neighbor.visit_scheduled_start);
+        if (start < previousEnd && end > nextStart) return response({ error: overlap }, 409);
+        if (driveMinutes === undefined) return response({ error: 'Check the drive to or from the other visit and enter its minutes before confirming.' }, 409);
+        const required = (driveMinutes + VISIT_BREAK_MINUTES) * 60_000;
+        if (Math.max(start - previousEnd, nextStart - end) < required) {
+          const alternative = start >= previousEnd ? ` Earliest start: ${formatVisitStart(new Date(previousEnd + required).toISOString())}.` : '';
+          return response({ error: `Leave ${driveMinutes} minutes of driving plus a separate ${VISIT_BREAK_MINUTES}-minute break.${alternative}` }, 409);
+        }
+        routeCheck = { neighborId: neighbor.id, start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end, driveMinutes };
+      }
+    }
     // Write appointment times and the revision in one statement; the database
     // constraint makes competing bookings atomic even across two owner tabs.
     const updated = await db.from('projects').update({
       intake_context: { ...context, workflow: next },
-      ...(window ? { visit_scheduled_start: window.start, visit_scheduled_end: window.end } : {}),
-      ...(action === 'cancel_test' ? { visit_scheduled_start: null, visit_scheduled_end: null } : {}),
+      ...(window ? { visit_scheduled_start: window.start, visit_scheduled_end: window.end, visit_route_check: routeCheck } : {}),
+      ...(action === 'cancel_test' ? { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null } : {}),
     }).eq('id', reference).eq('service', 'visit-request').eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
-    if (updated.error?.code === '23P01') return response({ error: 'That time overlaps another confirmed visit. Choose a different time.' }, 409);
+    if (updated.error?.code === '23P01') return response({ error: overlap }, 409);
     if (updated.error?.code === 'P0001' && updated.error.message === 'visit_daily_capacity_exceeded') {
-      return response({ error: 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.' }, 409);
+      return response({ error: fullDay }, 409);
+    }
+    if (updated.error?.code === 'P0001' && ['visit_route_check_stale', 'visit_travel_gap_too_short'].includes(updated.error.message)) {
+      return response({ error: 'The other visit or travel gap changed. Recheck drive time before confirming.' }, 409);
     }
     if (updated.error) return response({ error: 'Could not save test visit.' }, 503);
     if (!updated.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);

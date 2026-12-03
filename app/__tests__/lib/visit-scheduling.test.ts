@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildVisitWindow } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, buildVisitWindow, citrusDaylightWindow, easternDayBounds } from '@/lib/visit-scheduling';
 
 describe('owner visit windows', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
@@ -20,5 +20,31 @@ describe('owner visit windows', () => {
     expect(buildVisitWindow('2025-12-30', '10:00', 60, now)).toBeNull();
     expect(buildVisitWindow('2026-07-02', '23:30', 60, now)).toBeNull();
     expect(buildVisitWindow('2026-07-02', '10:00', 481, now)).toBeNull();
+  });
+});
+
+describe('booking guardrails', () => {
+  it('blocks a within-day request even in daylight until 24 real hours have passed', () => {
+    const now = Date.parse('2026-07-02T14:15:00Z');
+    const sameHour = { start: '2026-07-03T14:00:00.000Z', end: '2026-07-03T15:00:00.000Z' };
+    expect(bookingTimeIssue('2026-07-03', sameHour, now)).toContain('24 hours');
+    expect(bookingTimeIssue('2026-07-03', sameHour, now - 15 * 60_000)).toBeNull();
+  });
+
+  it('uses seasonally different daylight and rejects a visit that ends after sunset', () => {
+    const winter = citrusDaylightWindow('2026-12-20')!;
+    const summer = citrusDaylightWindow('2026-06-20')!;
+    expect(winter.start.slice(11, 13)).toBe('12');
+    expect(summer.start.slice(11, 13)).toBe('10');
+    expect(Date.parse(summer.end) - Date.parse(summer.start))
+      .toBeGreaterThan(Date.parse(winter.end) - Date.parse(winter.start));
+    expect(bookingTimeIssue('2026-12-20', { start: '2026-12-20T21:00:00Z', end: '2026-12-20T23:00:00Z' }, Date.parse('2026-12-01'))).toContain('daylight window');
+  });
+
+  it('uses the actual 23-hour and 25-hour Eastern days on DST transitions', () => {
+    for (const [date, hours] of [['2026-03-08', 23], ['2026-11-01', 25]] as const) {
+      const bounds = easternDayBounds(date)!;
+      expect(Date.parse(bounds.end) - Date.parse(bounds.start)).toBe(hours * 3_600_000);
+    }
   });
 });

@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The full disposable database rehearsal passed on the prior candidate. The mobile owner UI and cross-browser matrix passed on the earlier responsive candidate, but its release metadata failed. Scheduling and the metadata correction need an exact green run; live booking remains disabled.
+Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The full disposable database rehearsal passed on the prior candidate. The mobile owner UI and cross-browser matrix passed on an earlier responsive candidate. Reschedule, cancellation and daily caps passed the prior disposable API tests. Exact green browser, schema inventory and release metadata for the new travel candidate are pending; hosted booking remains disabled.
 
 ## Build checklist
 
-**Open next:** Confirm the mobile owner controls and the public browser matrix in CI, then complete the real-device and launch-copy review in B. Build secure account claiming, scheduling, and consented notifications in C before sandbox billing in D. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
+**Open next:** Verify the daylight/drive-time candidate and the mobile walkthrough in disposable CI. Finish verified account claiming and consented notifications, then wire automatic route estimates and sandbox billing behind their separate approvals. Complete real-device and launch-copy review before release. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -47,7 +47,8 @@ Use one fictional visit as the main release proof: phone request → saved recor
 - [ ] Verify customer sign-in and secure, single-use claim of a guest request. Guests see status only; authenticated customers see only appointments linked to their verified account. Test expiration, revocation, logout and cross-account denial.
 - [ ] Verify the local owner confirmation slice on the exact candidate: signed-in owner chooses Eastern date/time, server uses the estimated duration, the agreed slot and workflow revision save together, two competing confirmations yield one winner, and the authorized linked customer sees the time without exposing it on the guest link.
 - [ ] Verify pre-arrival rescheduling and cancellation in the exact candidate. A move transfers the reserved capacity atomically; a cancellation releases it; a rejected move leaves the original visit intact. Enforce two visits and eight booked hours per Eastern day, in addition to overlap protection. Candidate implemented; exact disposable Supabase and browser evidence pending.
-- [ ] Review breaks, travel buffers and working-hour policies before opening availability. Customer self-booking, customer change requests, live notices and billing are not enabled by the test controls.
+- [ ] Verify local availability rules: at least 24 hours' notice, a seasonally calculated Citrus County daylight window, and the route estimate plus a separate 30-minute break before or after the other confirmed stop. Test mode uses the owner's entered drive minutes; a stale neighbor check cannot commit. The existing two-visit/eight-booked-hour cap stays. Card billing excludes travel and breaks and requires approval for extra time.
+- [ ] Configure a traffic-aware maps provider in a separately approved environment. Use minimum necessary verified service addresses for a future departure estimate between stops, check routes into and out of the candidate visit, and leave requests pending if routing is missing. Keep location and route data off the guest link. Day-of ETA recheck is opt-in from the owner's current location, not background tracking. No provider activation, same-day override or customer self-booking in the local slice.
 - [ ] Confirm a guest can check the latest status on the already-open private page without revealing details or persisting the link in browser storage. The local UI is implemented; exact browser evidence is pending.
 - [ ] Verify appointment email/SMS event, consent, failure/retry and duplicate behavior with test transport. A notification failure must not erase a saved request.
 
@@ -65,7 +66,7 @@ Use one fictional visit as the main release proof: phone request → saved recor
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. [Build Verification 47031948077, attempt 2](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47031948077/attempts/2) passed code/build, public Chromium, production audit, and the full database rehearsal. Its mobile owner Arrive click was blocked by the overlaying admin menu. The next candidate replaces that overlay with an in-flow menu initially closed on mobile and expands cross-browser coverage. An exact green run and physical-device checks are still pending. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
+**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. [Build Verification 47031948077, attempt 2](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47031948077/attempts/2) passed code/build, public Chromium, production audit, and the full database rehearsal. The original Arrive overlay was repaired and passed on a later candidate. [Build Verification 47038096402](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47038096402) passed scheduling API persistence and cap cases, code/public browsers, audit and bridge; the private-link browser step and the trigger inventory failed. The travel candidate updates both checks and is not green until exact CI passes. Physical-device checks are still pending. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
 
 ## 1. Direction and scope
 

@@ -34,3 +34,62 @@ export function buildVisitWindow(date: string, time: string, minutes: unknown, n
   if (start <= now || start > now + 365 * 86_400_000 || localParts(end - 1).date !== date) return null;
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
 }
+
+export const VISIT_NOTICE_HOURS = 24;
+export const VISIT_BREAK_MINUTES = 30;
+export const MAX_DRIVE_MINUTES = 180;
+
+// NOAA's fractional-year equations, at a fixed central Citrus County
+// reference point. Conservative edge rounding; this is not a weather forecast.
+// https://gml.noaa.gov/grad/solcalc/solareqns.PDF
+export function citrusDaylightWindow(date: string) {
+  const midnight = Date.parse(`${date}T00:00:00.000Z`);
+  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) return null;
+  const year = new Date(midnight).getUTCFullYear();
+  const yearStart = Date.UTC(year, 0, 1);
+  const days = (Date.UTC(year + 1, 0, 1) - yearStart) / 86_400_000;
+  const gamma = 2 * Math.PI * ((midnight - yearStart) / 86_400_000) / days;
+  const eqTime = 229.18 * (0.000075 + 0.001868 * Math.cos(gamma) - 0.032077 * Math.sin(gamma)
+    - 0.014615 * Math.cos(2 * gamma) - 0.040849 * Math.sin(2 * gamma));
+  const declination = 0.006918 - 0.399912 * Math.cos(gamma) + 0.070257 * Math.sin(gamma)
+    - 0.006758 * Math.cos(2 * gamma) + 0.000907 * Math.sin(2 * gamma)
+    - 0.002697 * Math.cos(3 * gamma) + 0.001480 * Math.sin(3 * gamma);
+  const rad = Math.PI / 180;
+  const lat = 28.85 * rad;
+  const longitude = -82.45;
+  const cosAngle = (Math.cos(90.833 * rad) - Math.sin(lat) * Math.sin(declination))
+    / (Math.cos(lat) * Math.cos(declination));
+  if (cosAngle < -1 || cosAngle > 1) return null;
+  const halfDayMinutes = 4 * Math.acos(cosAngle) / rad;
+  const noon = 720 - 4 * longitude - eqTime;
+  return {
+    start: new Date(midnight + Math.ceil(noon - halfDayMinutes + 5) * 60_000).toISOString(),
+    end: new Date(midnight + Math.floor(noon + halfDayMinutes - 5) * 60_000).toISOString(),
+  };
+}
+
+export function easternDayBounds(date: string) {
+  const midnight = Date.parse(`${date}T00:00:00.000Z`);
+  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== date) return null;
+  const localMidnight = (utc: number) => [4, 5]
+    .map(hours => utc + hours * 3_600_000)
+    .find(stamp => localParts(stamp).time === '00:00');
+  const start = localMidnight(midnight);
+  const end = localMidnight(midnight + 86_400_000);
+  return start === undefined || end === undefined ? null : {
+    start: new Date(start).toISOString(), end: new Date(end).toISOString(),
+  };
+}
+
+export function bookingTimeIssue(date: string, slot: { start: string; end: string }, now: number) {
+  if (Date.parse(slot.start) < now + VISIT_NOTICE_HOURS * 3_600_000) {
+    return 'Choose a start at least 24 hours from now.';
+  }
+  const daylight = citrusDaylightWindow(date);
+  if (!daylight || Date.parse(slot.start) < Date.parse(daylight.start) || Date.parse(slot.end) > Date.parse(daylight.end)) {
+    return daylight
+      ? `Choose a time entirely within the daylight window: ${formatVisitStart(daylight.start)} to ${formatVisitStart(daylight.end)}.`
+      : 'Daylight could not be verified. Choose another day.';
+  }
+  return null;
+}

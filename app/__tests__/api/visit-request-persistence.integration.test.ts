@@ -19,7 +19,7 @@ const fixture = { requestId: id, categories: ['home'], goals: 'Organize test she
 const submit = (payload: object) => POST(new NextRequest('http://localhost/api/visit-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }));
 
 const upcomingDate = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
-const act = (reference: string, action: string, revision: number, origin = 'http://localhost', slot?: { date: string; time: string }) =>
+const act = (reference: string, action: string, revision: number, origin = 'http://localhost', slot?: { date: string; time: string; driveMinutes?: number }) =>
   ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, action, revision, ...slot }) }));
 
 describe('disposable local visit request persistence', () => {
@@ -92,7 +92,7 @@ describe('disposable local visit request persistence', () => {
     expect(expired.error).toBeNull();
     expect((await track(token)).status).toBe(404);
   });
-  it('allows one of two competing confirmations and then allows an adjacent window', async () => {
+  it('allows one of two competing confirmations and requires drive plus break before another', async () => {
     verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
     const ids = [randomUUID(), randomUUID()];
     const db = getAdminClient();
@@ -104,7 +104,7 @@ describe('disposable local visit request persistence', () => {
         expect((await act(requestId, 'review', 0)).status).toBe(200);
       }
       const date = upcomingDate(7);
-      const attempt = (requestId: string, time: string) => act(requestId, 'accept_test', 1, 'http://localhost', { date, time });
+      const attempt = (requestId: string, time: string, driveMinutes?: number) => act(requestId, 'accept_test', 1, 'http://localhost', { date, time, driveMinutes });
       const results = await Promise.all(ids.map(requestId => attempt(requestId, '10:00')));
       expect(results.map(result => result.status).sort()).toEqual([200, 409]);
       const loser = results.findIndex(result => result.status === 409);
@@ -112,7 +112,15 @@ describe('disposable local visit request persistence', () => {
       const rejected = await db.from('projects').select('visit_scheduled_start,intake_context').eq('id', ids[loser]).single();
       expect(rejected.error).toBeNull();
       expect(rejected.data).toMatchObject({ visit_scheduled_start: null, intake_context: { workflow: { revision: 1, state: 'under_review' } } });
-      expect((await attempt(ids[loser], '12:00')).status).toBe(200);
+      expect((await attempt(ids[loser], '20:00', 15)).status).toBe(400);
+      expect((await attempt(ids[loser], '12:45')).status).toBe(409);
+      const rush = await attempt(ids[loser], '12:30', 15);
+      expect(rush.status).toBe(409);
+      expect((await rush.json()).error).toContain('15 minutes of driving plus a separate 30-minute break');
+      expect((await attempt(ids[loser], '12:45', 15)).status).toBe(200);
+      const route = await db.from('projects').select('visit_route_check').eq('id', ids[loser]).single();
+      expect(route.error).toBeNull();
+      expect(route.data?.visit_route_check).toMatchObject({ neighborId: ids[loser === 0 ? 1 : 0], driveMinutes: 15 });
     } finally {
       const cleanup = await db.from('projects').delete().in('id', ids);
       vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
@@ -134,7 +142,7 @@ describe('disposable local visit request persistence', () => {
       return { id: requestId, path: String(receipt.trackingPath) };
     }
     const save = (id: string, date: string, time: string, action = 'accept_test', revision = 1) =>
-      act(id, action, revision, 'http://localhost', { date, time });
+      act(id, action, revision, 'http://localhost', { date, time, driveMinutes: 15 });
     const assertFull = async (result: Response) => {
       expect(result.status).toBe(409);
       expect(await result.json()).toEqual({ error: 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.' });
@@ -150,13 +158,13 @@ describe('disposable local visit request persistence', () => {
       expect(attempts.map(result => result.status).sort()).toEqual([200, 409]);
       const loser = attempts.findIndex(result => result.status === 409);
       await assertFull(attempts[loser]);
-      expect((await save(a.id, secondDay, '08:00', 'reschedule_test', 2)).status).toBe(200);
+      expect((await save(a.id, secondDay, '16:00', 'reschedule_test', 2)).status).toBe(200);
       expect((await save([b, c][loser].id, firstDay, loser === 0 ? '11:00' : '13:00')).status).toBe(200);
 
-      const long = await request(480);
-      await assertFull(await save(long.id, secondDay, '10:00'));
+      const long = await request(450);
+      await assertFull(await save(long.id, secondDay, '07:45'));
       expect((await act(a.id, 'cancel_test', 3)).status).toBe(200);
-      expect((await save(long.id, secondDay, '10:00')).status).toBe(200);
+      expect((await save(long.id, secondDay, '07:45')).status).toBe(200);
 
       const canceled = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end,intake_context').eq('id', a.id).single();
       expect(canceled.error).toBeNull();

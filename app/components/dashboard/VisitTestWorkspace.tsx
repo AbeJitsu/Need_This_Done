@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { VisitAction, VisitWorkflow } from '@/lib/visit-workflow';
-import { formatVisitStart } from '@/lib/visit-scheduling';
+import { citrusDaylightWindow, formatVisitStart, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 
 const labels: Record<Exclude<VisitAction, 'accept_test' | 'reschedule_test' | 'cancel_test'>, string> = {
   review: 'Review', decline: 'Decline', card_ready_test: 'Simulate saved card',
@@ -15,6 +15,8 @@ type Visit = {
   estimatedLaborCents: number;
   preferredDate: string | null;
   preferredBlock: string;
+  serviceZip: string;
+  serviceAddress: string | null;
   scheduledStart: string | null;
   scheduledEnd: string | null;
   workflow: VisitWorkflow;
@@ -27,6 +29,7 @@ export default function VisitTestWorkspace() {
   const [error, setError] = useState('');
   const [visitError, setVisitError] = useState<{ reference: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dates, setDates] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
   const load = useCallback(async () => {
     const result = await fetch('/api/visit-requests/owner', { cache: 'no-store' });
@@ -40,7 +43,7 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction, slot?: { date: string; time: string }) {
+  async function action(visit: Visit, next: VisitAction, slot?: { date: string; time: string; driveMinutes?: number }) {
     setBusy(true);
     setVisitError(null);
     try {
@@ -67,25 +70,38 @@ export default function VisitTestWorkspace() {
   function saveTime(event: FormEvent<HTMLFormElement>, visit: Visit, reschedule: boolean) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
-    void action(visit, reschedule ? 'reschedule_test' : 'accept_test', { date: String(values.get('date') ?? ''), time: String(values.get('time') ?? '') });
+    const drive = values.get('drive');
+    void action(visit, reschedule ? 'reschedule_test' : 'accept_test', {
+      date: String(values.get('date') ?? ''), time: String(values.get('time') ?? ''),
+      driveMinutes: typeof drive === 'string' && drive !== '' ? Number(drive) : undefined,
+    });
   }
 
   function slotForm(visit: Visit, reschedule: boolean) {
+    const key = visit.reference + (reschedule ? ':move' : ':confirm');
+    const date = dates[key] ?? (reschedule ? '' : visit.preferredDate ?? '');
+    const daylight = date ? citrusDaylightWindow(date) : null;
     return (
       <form onSubmit={event => saveTime(event, visit, reschedule)} className="my-4">
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           <legend className="font-semibold">{reschedule ? 'Choose the new time (Eastern)' : 'Confirm the agreed time (Eastern)'}</legend>
-          <p>The visit window uses the estimated duration above. This does not send a real confirmation.</p>
+          <p>Choose a time at least 24 hours ahead. The estimated visit must finish in daylight. No real confirmation is sent.</p>
+          {daylight && <p>Estimated daylight booking window: {formatVisitStart(daylight.start)} to {formatVisitStart(daylight.end)}</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block min-w-0">
               Visit date
-              <input name="date" type="date" defaultValue={reschedule ? '' : visit.preferredDate ?? ''} required className="block min-h-11 w-full min-w-0 rounded border p-2" />
+              <input name="date" type="date" value={date} onChange={event => setDates(current => ({ ...current, [key]: event.target.value }))} required className="block min-h-11 w-full min-w-0 rounded border p-2" />
             </label>
             <label className="block min-w-0">
               Start time (Eastern)
               <input name="time" type="time" required className="block min-h-11 w-full min-w-0 rounded border p-2" />
             </label>
           </div>
+          <label className="block min-w-0">
+            Drive minutes (when another visit is booked)
+            <input name="drive" type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} inputMode="numeric" className="block min-h-11 w-full min-w-0 rounded border p-2" />
+          </label>
+          <p>Check the drive between this and the other stop. Add only the driving minutes; the scheduler adds 30 more minutes for your break.</p>
           <button type="submit" className="pf-button pf-button--green">{reschedule ? 'Save new time (test)' : 'Confirm visit (test)'}</button>
         </fieldset>
       </form>
@@ -103,6 +119,7 @@ export default function VisitTestWorkspace() {
         <article className="calmer-request-panel" key={visit.reference}>
           <h2>{visit.name}</h2>
           <p>{visit.goals}</p>
+          <p>Service location: {visit.serviceAddress ? visit.serviceAddress + ' · ' : ''}{visit.serviceZip}</p>
           <p>Requested: {visit.preferredDate || 'Flexible'} · {visit.preferredBlock}</p>
           <p>Estimate: {money(visit.estimatedLaborCents)} · {visit.workflow.state.replace(/_/g, ' ')}</p>
           {visit.scheduledStart && visit.scheduledEnd && (

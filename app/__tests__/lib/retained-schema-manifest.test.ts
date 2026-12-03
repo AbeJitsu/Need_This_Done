@@ -542,6 +542,8 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       'prevent_agent_run_command_mutation',
       'prevent_agent_run_event_mutation',
       'project_status_change_comment',
+      'projects_guard_visit_daily_capacity',
+      'projects_guard_visit_travel_gap',
       'prospect_dossiers_updated_at',
       'prospects_updated_at',
       'provider_operations_request_immutable',
@@ -560,6 +562,19 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
     ]);
     const views = await getPool().query(`select table_name from information_schema.views where table_schema = 'public'`);
     expect(views.rows).toEqual([]);
+  });
+
+  it('keeps visit capacity private from browser roles', async () => {
+    const grants = await getPool().query<{ role_name: string; can_use: boolean; can_read: boolean }>(`
+      select role_name, has_schema_privilege(role_name, 'visit_internal', 'USAGE') as can_use,
+             has_table_privilege(role_name, 'visit_internal.daily_capacity', 'SELECT') as can_read
+      from unnest(array['anon','authenticated','service_role']::text[]) as roles(role_name)
+      order by role_name`);
+    expect(grants.rows).toEqual([
+      { role_name: 'anon', can_use: false, can_read: false },
+      { role_name: 'authenticated', can_use: false, can_read: false },
+      { role_name: 'service_role', can_use: true, can_read: true },
+    ]);
   });
 
   it('keeps scheduler table privileges limited to authenticated reads', async () => {

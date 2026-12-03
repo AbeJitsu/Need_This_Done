@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
-const initial = { categories: [] as string[], goals: "", minutes: 240, date: "", block: "Flexible", participation: "Flexible", zip: "", name: "", email: "", phone: "", smsConsent: false };
+const initial = { categories: [] as string[], goals: "", minutes: 240, date: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
@@ -92,7 +92,8 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
             <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
             <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
           </div>
-          <p>We plan to serve Citrus County. Dates and time blocks are preferences only, not verified availability.</p>
+          {testSubmissionEnabled && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
+          <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>4. Example contact details</legend>
