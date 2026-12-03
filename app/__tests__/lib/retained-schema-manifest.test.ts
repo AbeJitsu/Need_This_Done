@@ -30,6 +30,8 @@ const retainedTables = [
   'google_calendar_tokens',
   'growth_profiles',
   'health_check',
+  'hermes_schedule_runs',
+  'hermes_schedules',
   'mcp_access_tokens',
   'media_usage_reservations',
   'model_benchmark_candidates',
@@ -554,9 +556,30 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       'update_projects_updated_at',
       'update_worker_heartbeats_updated_at',
       'update_workflow_runs_updated_at',
+      'validate_hermes_schedule_timezone_before_write',
     ]);
     const views = await getPool().query(`select table_name from information_schema.views where table_schema = 'public'`);
     expect(views.rows).toEqual([]);
+  });
+
+  it('keeps scheduler table privileges limited to authenticated reads', async () => {
+    const grants = await getPool().query<{ table_name: string; role_name: string; privilege: string }>(
+      `select table_name, role_name, privilege
+       from unnest($1::text[]) as tables(table_name)
+       cross join unnest($2::text[]) as roles(role_name)
+       cross join unnest($3::text[]) as privileges(privilege)
+       where has_table_privilege(role_name::name, format('public.%I', table_name), privilege)
+       order by table_name, role_name, privilege`,
+      [
+        ['hermes_schedule_runs', 'hermes_schedules'],
+        ['anon', 'authenticated'],
+        ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'],
+      ],
+    );
+    expect(grants.rows).toEqual([
+      { table_name: 'hermes_schedule_runs', role_name: 'authenticated', privilege: 'SELECT' },
+      { table_name: 'hermes_schedules', role_name: 'authenticated', privilege: 'SELECT' },
+    ]);
   });
 
   it('keeps retained RPC signatures and execution grants narrow', async () => {
@@ -566,6 +589,7 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       ['public.create_ai_employee_work_item(uuid,text,date,text,jsonb,text,text,text,integer,text,text,uuid)', true, true, false],
       ['public.complete_ai_employee_work_item(uuid,text,uuid)', true, true, false],
       ['public.record_ai_employee_outcome(uuid,uuid,text,numeric,bigint,text,text,text,timestamp with time zone,uuid)', true, true, false],
+      ['public.materialize_due_hermes_schedule_runs(uuid,integer)', true, false, false],
       ['public.store_google_calendar_tokens(uuid,text,text,text,timestamp with time zone,text,text)', true, false, false],
       ['public.get_calendar_access_token(uuid,text)', true, false, false],
       ['public.get_calendar_refresh_token(uuid,text)', true, false, false],

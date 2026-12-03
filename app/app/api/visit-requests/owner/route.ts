@@ -10,6 +10,27 @@ export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum(visitActions) }).strict();
 
+const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+function isSameLocalOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  const requestUrl = new URL(request.url);
+  if (origin === requestUrl.origin) return true;
+  // Next may use a loopback server hostname different from the browser's.
+  // Trust only the explicitly configured local app origin, never forwarded headers.
+  const localSite = process.env.NEXT_PUBLIC_SITE_URL;
+  if (!localSite || !loopbackHosts.has(requestUrl.hostname)) return false;
+  try {
+    const configured = new URL(localSite);
+    return loopbackHosts.has(configured.hostname) &&
+      (configured.protocol === 'http:' || configured.protocol === 'https:') &&
+      !configured.username && !configured.password && origin === configured.origin;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
   if (!visitRequestTestEnabled()) return response({ error: 'Test visits are unavailable.' }, 503);
   const auth = await verifyAdmin();
@@ -28,7 +49,7 @@ export async function POST(request: NextRequest) {
   const auth = await verifyAdmin();
   if (auth.error) return auth.error;
   try {
-    if (request.headers.get('origin') !== new URL(request.url).origin) return response({ error: 'Invalid request origin.' }, 403);
+    if (!isSameLocalOrigin(request)) return response({ error: 'Invalid request origin.' }, 403);
     const raw = await request.text();
     if (raw.length > 1024) return response({ error: 'Invalid request.' }, 400);
     const parsed = actionSchema.safeParse(JSON.parse(raw));

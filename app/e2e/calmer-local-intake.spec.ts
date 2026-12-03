@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 
+// Each case logs in with three real local accounts. Retries on the same
+// app server would compete with the ordinary five-attempt login limit.
+test.describe.configure({ retries: 0 });
+
 test('persists a fictional mobile booking and enforces guest, customer, and operator access', async ({ page, browser, baseURL }) => {
   test.setTimeout(150_000);
   const browserUrl = new URL(baseURL ?? '');
@@ -133,12 +137,18 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     expect((await ownerList.json()).visits).toEqual(expect.arrayContaining([
       expect.objectContaining({ reference: receipt.reference, goals, estimatedLaborCents: 16000 }),
     ]));
+    const operatorPage = await operator.context.newPage();
+    await operatorPage.goto('/my-visits');
     for (const [revision, action] of ['review', 'accept_test', 'card_ready_test', 'arrive_test', 'checkout_test'].entries()) {
-      const transition = await operator.context.request.post(ownerRoute, {
-        headers: { Origin: browserUrl.origin },
-        data: { reference: receipt.reference, revision, action },
-      });
-      expect(transition.status(), 'Fictional operator transition ' + action).toBe(200);
+      const transition = await operatorPage.evaluate(async ({ path, body }) => {
+        const result = await fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        return { status: result.status, error: result.ok ? null : (await result.json()).error };
+      }, { path: ownerRoute, body: { reference: receipt.reference, revision, action } });
+      expect(transition, 'Fictional operator transition ' + action).toEqual({ status: 200, error: null });
     }
     const completed = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
     expect(completed.error).toBeNull();

@@ -47,12 +47,14 @@ describe('disposable local visit request persistence', () => {
     expect((await track('A'.repeat(43))).status).toBe(404);
     verifyAdmin.mockResolvedValue({ error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) });
     expect((await ownerList()).status).toBe(403);
-    const act = (action: string, revision: number) => ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' }, body: JSON.stringify({ reference, action, revision }) }));
+    const act = (action: string, revision: number, origin = 'http://localhost') => ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, action, revision }) }));
     expect((await act('review', 0)).status).toBe(403);
     verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
     expect((await ownerList()).status).toBe(200);
     expect((await act('arrive_test', 0)).status).toBe(409);
-    expect((await act('review', 0)).status).toBe(200);
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://127.0.0.1:3100');
+    expect((await act('review', 0, 'http://localhost:3100')).status).toBe(403);
+    expect((await act('review', 0, 'http://127.0.0.1:3100')).status).toBe(200);
     expect((await act('review', 0)).status).toBe(409);
     expect(await (await track(token)).json()).toEqual({ status: 'under_review', testMode: true });
     const acceptance = await act('accept_test', 1);

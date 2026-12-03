@@ -119,6 +119,7 @@ jobs:
           source ../.env.local.profile
           set +a
           export VISIT_REQUEST_TEST_MODE=true
+          export NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3100
           npm run test:calmer-intake
 
       - name: Verify manifest and rehearsal controls
