@@ -23,12 +23,27 @@ export default function VisitTracking() {
   const capability = useRef<string | null>(null);
 
   useEffect(() => {
+    // Opening a second email link to the same path can change only the URL
+    // fragment. The router may keep this component mounted.
+    function readEmailLink() {
+      const fragment = window.location.hash.slice(1);
+      if (!fragment) return;
+      capability.current = fragment;
+      setElapsedMinutes(null);
+      setChecking(true);
+      setRefresh(previous => previous + 1);
+    }
+    window.addEventListener('hashchange', readEmailLink);
+    return () => window.removeEventListener('hashchange', readEmailLink);
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Keep the capability only in this tab's component memory, including
     // through Strict Mode's effect replay; a reload requires reopening the link.
     const fragment = window.location.hash.slice(1);
-    capability.current ??= fragment;
+    if (fragment || capability.current === null) capability.current = fragment;
     const [reference, token] = capability.current.split('.');
     if (fragment) {
       // Strip the capability without asking Next's patched history method
@@ -36,7 +51,9 @@ export default function VisitTracking() {
       History.prototype.replaceState.call(window.history, window.history.state, '', window.location.pathname);
     }
     if (!reference || !token) {
-      setMessage('Open the private link from your message to check your appointment status.');
+      setHasLink(false);
+      setElapsedMinutes(null);
+      setMessage('Open the private link from your email to check your appointment status.');
       setChecking(false);
       return;
     }

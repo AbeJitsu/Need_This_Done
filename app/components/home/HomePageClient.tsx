@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, CalendarDays, CheckCircle2, CreditCard, MessageCircle, Timer } from "lucide-react";
 import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
-import { CALMER_BRAND, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PRINCIPLES, CALMER_QUESTION_ACTION, CALMER_RATES, CALMER_RATE_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION, estimateCalmerVisit } from "@/lib/calmer-public";
+import { CALMER_BRAND, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PRINCIPLES, CALMER_QUESTION_ACTION, CALMER_RATES, CALMER_RATE_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_STATUS_HELP, CALMER_VISIT_ACTION, estimateCalmerVisit } from "@/lib/calmer-public";
 
 const STEP_ICONS = [MessageCircle, CalendarDays, Timer, CreditCard] as const;
 
@@ -20,7 +20,7 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
           <p className="pf-eyebrow"><span /> {CALMER_BRAND.serviceName} / {CALMER_BRAND.area}</p>
           <h1 id="home-heading">Make everyday life easier.<br /><em>Make more time for what matters.</em></h1>
           <p className="pf-lead">One dependable person to help with your home, technology and personal projects. Just tell us what you need in your own words.</p>
-          <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link><Link href="/services" className="pf-text-link">Explore services <ArrowRight size={17} aria-hidden="true" /></Link></div>
+          <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link><Link href={CALMER_STATUS_HELP.href} className="pf-text-link">Check your visit <ArrowRight size={17} aria-hidden="true" /></Link></div>
           <div className="pf-hero-context"><span>First hour: ${CALMER_RATES.firstHour}</span><span>Then ${CALMER_RATES.additionalMinute}/minute</span><span>Up to {CALMER_RATES.maxHours} hours</span></div>
         </div>
         <div className="pf-hero-workbench calmer-list-card">
@@ -28,6 +28,11 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
           <ul>{["Make a space easier to use", "Get technology working for you", "Make progress on a project", "Free up time for what matters"].map(task => <li key={task}><CheckCircle2 size={20} aria-hidden="true" /><span>{task}</span></li>)}</ul>
           <p>Tell us what would make your day better. We will agree on what is feasible before a visit.</p>
         </div>
+      </section>
+      <section id="services" className="pf-feature-section pf-wrap" aria-labelledby="services-heading">
+        <div className="pf-section-heading"><div><p className="pf-eyebrow">Four ways to help</p><h2 id="services-heading">A better<br /><em>everyday life.</em></h2></div><p>Mix different kinds of help in one visit. If you’re not sure where your request fits, just tell us what you need.</p></div>
+        <div className="calmer-outcome-grid">{CALMER_OUTCOMES.map((outcome, index) => <article className="pf-example-card" key={outcome.id}><div className="pf-card-copy"><span className="pf-eyebrow">0{index+1}</span><h3>{outcome.name}</h3><p>{outcome.detail}</p><ul className="calmer-service-list">{outcome.examples.map(example => <li key={example}><CheckCircle2 size={17} aria-hidden="true" /><span>{example}</span></li>)}</ul><Link className="pf-text-link" href={"/services#" + outcome.id}>Explore this area <ArrowRight size={17} aria-hidden="true" /></Link></div></article>)}</div>
+        <p className="calmer-invitation">{CALMER_BRAND.invitation}</p><div className="pf-actions"><Link href="/services" className="pf-text-link">View all services <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
       <section id="visit-steps" className="pf-feature-section pf-wrap" aria-labelledby="steps-heading">
         <div className="pf-section-heading">
@@ -50,11 +55,7 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
         </ol>
         <div className="pf-actions"><Link href="/how-it-works" className="pf-text-link">See the visit details <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
-      <section id="services" className="pf-feature-section pf-wrap" aria-labelledby="services-heading">
-        <div className="pf-section-heading"><div><p className="pf-eyebrow">Four ways to help</p><h2 id="services-heading">A better<br /><em>everyday life.</em></h2></div><p>Our capabilities are flexible. These are illustrative possibilities, not a promise to perform every requested task.</p></div>
-        <div className="calmer-outcome-grid">{CALMER_OUTCOMES.map((outcome, index) => <article className="pf-example-card" key={outcome.id}><div className="pf-card-copy"><span className="pf-eyebrow">0{index+1}</span><h3>{outcome.name}</h3><p>{outcome.detail}</p><ul className="calmer-service-list">{outcome.examples.map(example => <li key={example}><CheckCircle2 size={17} aria-hidden="true" /><span>{example}</span></li>)}</ul><Link className="pf-text-link" href={"/services#" + outcome.id}>Explore this area <ArrowRight size={17} aria-hidden="true" /></Link></div></article>)}</div>
-        <p className="calmer-invitation">{CALMER_BRAND.invitation}</p><div className="pf-actions"><Link href="/services" className="pf-text-link">View all services <ArrowRight size={17} aria-hidden="true" /></Link></div>
-      </section>
+      <section id="request-visit" className="pf-feature-section pf-wrap" aria-labelledby="request-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Let's get it done</p><h2 id="request-heading">What would make<br /><em>your life easier?</em></h2></div><p>{CALMER_BRAND.invitation} Try a sample quote below. You don’t have to know exactly how long the job will take.</p></div><CalmerQuoteRequest testSubmissionEnabled={testSubmissionEnabled} /><div className="pf-actions"><Link href="/booking" className="pf-text-link">Open the request form on its own</Link><Link href={CALMER_QUESTION_ACTION.href} className="pf-text-link">{CALMER_QUESTION_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
       <section className="pf-feature-section pf-wrap" aria-labelledby="examples-heading">
         <div className="pf-section-heading"><div><p className="pf-eyebrow">Imagine the possibilities</p><h2 id="examples-heading">Different priorities.<br /><em>One appointment.</em></h2></div><p>Illustrative visit ideas, not actual customer projects. We review each task before acceptance.</p></div>
         <div className="calmer-outcome-grid">{visits.map(visit => <article className="pf-example-card" key={visit.name}><div className="pf-card-copy"><h3>{visit.name}</h3><p>{visit.detail}</p></div></article>)}</div>
@@ -67,7 +68,6 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
       <section className="pf-feature-section pf-wrap" aria-labelledby="philosophy-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Our philosophy</p><h2 id="philosophy-heading">Live and work<br /><em>CALMER.</em></h2></div><p>How we treat people matters as much as what we accomplish.</p></div><div className="calmer-principles-grid">{CALMER_PRINCIPLES.map(principle => <article className="pf-example-card" key={principle.letter}><div className="pf-card-copy"><p className="calmer-principle-letter" aria-hidden="true">{principle.letter}</p><h3>{principle.name}</h3><p>{principle.spirit}</p></div></article>)}</div><div className="pf-actions"><Link href="/philosophy" className="pf-text-link">Explore our philosophy <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
       <section className="pf-about-preview pf-wrap" aria-labelledby="area-heading"><div><p className="pf-eyebrow">Service area & scope</p><h2 id="area-heading">Local help.<br /><em>Clear boundaries.</em></h2></div><div><p>Planned service area: {CALMER_BRAND.area}.</p><p>{CALMER_SCOPE_MESSAGE}</p><p>Service examples remain subject to eligibility and insurance review.</p><Link href="/services" className="pf-text-link">Service scope <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
       <section className="pf-feature-section pf-wrap" aria-labelledby="faq-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Common questions</p><h2 id="faq-heading">Good to know.</h2></div></div><div className="calmer-faq">{CALMER_FAQ.map(item => <details key={item.question}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div><div className="pf-actions"><Link href="/faq" className="pf-text-link">View all FAQs <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
-      <section id="request-visit" className="pf-feature-section pf-wrap" aria-labelledby="request-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Let's get it done</p><h2 id="request-heading">What would make<br /><em>your life easier?</em></h2></div><p>{CALMER_BRAND.invitation} Try a sample quote below. You don’t have to know exactly how long the job will take.</p></div><CalmerQuoteRequest testSubmissionEnabled={testSubmissionEnabled} /><div className="pf-actions"><Link href="/booking" className="pf-text-link">Open the request form on its own</Link><Link href={CALMER_QUESTION_ACTION.href} className="pf-text-link">{CALMER_QUESTION_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
     </main>
   );
 }

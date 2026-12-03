@@ -11,6 +11,14 @@ for (const entry of ['/', '/booking']) {
 
     await page.goto(entry);
     if (entry === '/') {
+      const main = page.getByRole('main');
+      const hero = main.getByRole('region', { name: /Make everyday life easier/ });
+      await expect(hero.getByRole('link', { name: 'Check your visit' })).toHaveAttribute('href', '/visit');
+      await hero.getByRole('link', { name: 'Check your visit' }).click();
+      await expect(page.getByRole('heading', { name: 'How to check a visit' })).toBeVisible();
+      await expect(page.getByText(/check your spam folder/)).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Find contact options' })).toHaveAttribute('href', '/contact');
+      await page.getByRole('link', { name: 'Return home', exact: true }).click();
       const steps = page.getByRole('list', { name: 'Visit steps' });
       await expect(steps.getByRole('heading')).toHaveText([
         'Tell us what you need', 'Agree on a time', 'Follow your visit', 'Review and pay',

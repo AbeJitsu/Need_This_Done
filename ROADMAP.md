@@ -33,6 +33,8 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 - [ ] Approve service area, advertised work, exclusions, insurance/readiness, hours, fees and cancellation/expense policies before publishing those claims.
 - [ ] On physical iPhone Safari and Android Chrome, check all four service outcomes, navigation, a mixed-task quote, quote editing, and request-versus-confirmation copy. Check portrait and landscape, keyboard/form behavior and no sideways scrolling. Spot-check current desktop Chrome, Edge, Firefox and Safari; verify owner Arrive and Check Out only in the isolated test environment. Confirm no real data or requests leave a preview.
 
+**Homepage entry points:** Lead with Request a Visit, which jumps to the shared preview quote, and a smaller Check your visit link to private-email instructions. Keep the four service cards, visual steps, and form ahead of background material. Tracking links themselves belong in the appointment email, not on the public homepage.
+
 **Homepage at a glance:** Show the four steps near the top using short headings and icons: ask, confirm, follow, and pay. Label these as the planned experience while booking and payments are disabled.
 
 **Plain-language booking:** Ask in your own words; pick an initial amount of time, with one hour as the preview default. The $100 first hour is the minimum charge. If both agree to continue and the schedule permits, the rate remains $1 per extra completed minute after that first hour. Do not imply instant booking, compulsory extensions or a guaranteed completion time. The quote is an estimate, not a payment authorization.

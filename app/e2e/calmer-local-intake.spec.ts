@@ -226,23 +226,34 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await linkedPage.reload();
     await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
     await expect(linkedPage.getByText(/Confirmed start \(test\):.*11:00 AM/)).toBeVisible();
-    // After checkout the customer can reopen the genuine request link from
-    // their email. A full dev-server reload intentionally clears the capability.
-    await page.goto(trackingPath!, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Completed (test)', { timeout: 15_000 });
-    const [updatedTracking] = await Promise.all([
-      page.waitForResponse(response =>
-        new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST'),
-      page.getByRole('button', { name: 'Check status again' }).click(),
-    ]);
-    expect(updatedTracking.status()).toBe(200);
-    expect(await updatedTracking.json()).toEqual({ status: 'completed', testMode: true });
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Completed (test)');
-    await expect(page).toHaveURL(/\/visit$/);
-    await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
-    await expect(page.getByText(email, { exact: true })).toHaveCount(0);
-    await expect(page.getByText(address, { exact: false })).toHaveCount(0);
-    await expect(page.getByText('11:00 AM', { exact: false })).toHaveCount(0);
+    // Open status help first, then the genuine email link in the same tab.
+    // Only the fragment changes, so this must work without a React remount.
+    const fromEmail = await page.context().newPage();
+    try {
+      await fromEmail.goto('/visit');
+      await expect(fromEmail.getByRole('status')).toContainText('private link from your email');
+      const [opened] = await Promise.all([
+        fromEmail.waitForResponse(response =>
+          new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST', { timeout: 15_000 }),
+        fromEmail.goto(trackingPath!),
+      ]);
+      expect(await opened.json()).toEqual({ status: 'completed', testMode: true });
+      await expect(fromEmail.getByRole('status')).toHaveText('Completed (test)');
+      const [updatedTracking] = await Promise.all([
+        fromEmail.waitForResponse(response =>
+          new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST', { timeout: 15_000 }),
+        fromEmail.getByRole('button', { name: 'Check status again' }).click(),
+      ]);
+      expect(updatedTracking.status()).toBe(200);
+      expect(await updatedTracking.json()).toEqual({ status: 'completed', testMode: true });
+      await expect(fromEmail.getByRole('status')).toHaveText('Completed (test)');
+      await expect(fromEmail).toHaveURL(/\/visit$/);
+      for (const value of [goals, email, address, '11:00 AM']) {
+        await expect(fromEmail.getByText(value, { exact: false })).toHaveCount(0);
+      }
+    } finally {
+      await fromEmail.close();
+    }
   } finally {
     const closed = Promise.allSettled(contexts.map(context => context.close()));
     const cleanup = await db.from('projects').delete().eq('service', 'visit-request').eq('email', email);

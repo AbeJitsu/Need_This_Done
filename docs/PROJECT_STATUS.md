@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: Wired the front page for Request a Visit and Check your visit. Four service cards, visual steps and the quote appear before background content; visit help explains how to find the email and where to ask for help. The tracking screen handles opening a different private email link in the same tab without leaving the capability in the URL. No new live intake, email or payment capability. Exact browser verification pending.
+
 - 2026-12-03 UTC: Switched launch notifications to email only; SMS/Twilio deferred. Added one lightweight branded React Email layout and ten message variants, rendered in HTML and plain text. Request, confirmation, rescheduling, cancellation, arrival, completion and decline use the existing fake Resend flow; the separate receipt template is not yet triggered. The quote and preview pages no longer offer texting. Live delivery, sender/configuration verification, approved test inbox and payment settlement remain open. No live provider or DB changes.
 
 - 2026-12-03 UTC: Moved four icon-led visit steps near the top of the homepage. Matching How It Works steps keep the language short and make asking, agreeing, following and paying distinct. The homepage clearly labels the flow as planned and connects to the non-submitting quote preview. Exact visual browser gate pending.

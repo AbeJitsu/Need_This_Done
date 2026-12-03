@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER homepage entry points and reopened email links — 2026-12-03 UTC
+
+[Build Verification 47041692619](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47041692619) passed the public browser matrix, required code, fake email integration, audit, bridge and full disposable migration/schema rehearsal. The full signed-in walkthrough still failed when reopening the private status link in the same tab after checkout; release metadata was skipped. The candidate adds handling for fragment-only link changes and checks both homepage routes on the public preview. The local same-tab request-to-arrival link test, type-check and touched-file lint passed. Exact candidate CI, physical-phone and live inbox tests remain pending.
+
 ## CALMER email-first visit updates — 2026-12-03 UTC
 
 App type-check, touched-file lint, 467 unit tests (four skipped), and 52 accessibility tests passed locally with the CI dummy configuration. The tests render ten React Email variants in HTML and plain text, keep the arrival link separate from the original status link, test the fake durable transport, check per-revision reschedule keys, and ensure fake mode rejects real addresses. Read-only Resend account check: needthisdone.com was verified for sending with open and click tracking off. This does not verify the deployed application credentials, exact From/reply-to address or end-to-end delivery. The receipt template is not a completion email or proof of payment. Exact CI and authorized real inbox proof are still pending. The earlier arrival API test passed, but the browser had discarded its in-memory token after a dev-server reload; the walkthrough now reopens the actual emailed-link equivalent after checkout and then checks refresh. It does not claim the link survives a full document reload.
