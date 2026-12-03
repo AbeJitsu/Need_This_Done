@@ -19,7 +19,7 @@ describe('CALMER inquiry and quote preview', () => {
 
   it('offers accessible next steps without collecting an inquiry in contact preview', async () => {
     const view = render(<ContactPage />);
-    expect(view.getByRole('heading', { name: /what.s on.*your mind/i })).toBeVisible();
+    expect(view.getByRole('heading', { level: 1, name: /find the right\s*next step/i })).toBeVisible();
     expect(view.getByText(/This page doesn’t send a message/)).toBeVisible();
     expect(view.getByRole('link', { name: 'Try the quote preview' })).toHaveAttribute('href', '/#request-visit');
     expect(view.getByRole('link', { name: 'Common questions' })).toHaveAttribute('href', '/faq');

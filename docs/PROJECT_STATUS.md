@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: Search visibility is now a distinct roadmap gate, with no changes to indexing. The candidate passed the cross-browser and disposable database checks but failed the accessibility suite because a Contact test still expected the old heading. Both old heading checks are aligned with the Find help page; all 52 local accessibility tests passed. Exact rerun pending. Rollback: reviewed feature-branch revert.
+
 - 2026-12-03 UTC: The exact core-page candidate passed all GitHub checks. Contact now offers actionable help without a messaging promise. Visit Ideas keeps useful customer examples prominent and preserves the older technical case behind an optional disclosure. Existing paths, the shared quote and the visit-status permission boundary are unchanged. Rollback: reviewed feature-branch revert.
 
 - 2026-12-03 UTC: Aligned Home, Services, Pricing, How It Works and Booking around one visit request, one clear labor price, and email-based tracking after launch. The preview and confirmed-appointment messages are shared, the quote form is unchanged, and customer status stays separate. Support pages are next. No hosted services changed. Rollback: reviewed feature-branch revert.

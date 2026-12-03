@@ -16,7 +16,7 @@ test.describe('Retained core smoke checks', () => {
 
     expect(response?.ok()).toBe(true);
     const main = page.getByRole('main');
-    await expect(main.getByRole('heading', { name: /what.s on.*your mind/i })).toBeVisible();
+    await expect(main.getByRole('heading', { level: 1, name: /find the right\s*next step/i })).toBeVisible();
     await expect(main.getByText(/This page doesn’t send a message/)).toBeVisible();
     await expect(main.getByRole('textbox')).toHaveCount(0);
     await expect(main.getByRole('link', { name: 'Try the quote preview' })).toHaveAttribute('href', '/#request-visit');
