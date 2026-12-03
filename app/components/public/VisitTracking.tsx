@@ -11,6 +11,7 @@ const labels: Record<string, string> = {
   card_ready: 'Ready for visit (test)',
   in_progress: 'In progress (test)',
   completed: 'Completed (test)',
+  canceled: 'Canceled (test)',
 };
 
 export default function VisitTracking() {

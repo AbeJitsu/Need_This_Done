@@ -9,8 +9,9 @@ import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-no
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test';
 const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum(visitActions), date: z.string().length(10).optional(), time: z.string().length(5).optional() }).strict()
-  .refine(({ action, date, time }) => action === 'accept_test' ? Boolean(date && time) : date === undefined && time === undefined);
+  .refine(({ action, date, time }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined);
 
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
@@ -65,8 +66,8 @@ export async function POST(request: NextRequest) {
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
     const now = Date.now();
-    const window = action === 'accept_test' ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
-    if (action === 'accept_test' && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
+    const window = needsSlot(action) ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
+    if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
     const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
     if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
     // Write appointment times and the revision in one statement; the database
@@ -74,12 +75,16 @@ export async function POST(request: NextRequest) {
     const updated = await db.from('projects').update({
       intake_context: { ...context, workflow: next },
       ...(window ? { visit_scheduled_start: window.start, visit_scheduled_end: window.end } : {}),
+      ...(action === 'cancel_test' ? { visit_scheduled_start: null, visit_scheduled_end: null } : {}),
     }).eq('id', reference).eq('service', 'visit-request').eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
     if (updated.error?.code === '23P01') return response({ error: 'That time overlaps another confirmed visit. Choose a different time.' }, 409);
+    if (updated.error?.code === 'P0001' && updated.error.message === 'visit_daily_capacity_exceeded') {
+      return response({ error: 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.' }, 409);
+    }
     if (updated.error) return response({ error: 'Could not save test visit.' }, 503);
     if (!updated.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
     const notifyStates: readonly VisitTestNotice[] = ['accepted', 'card_ready', 'completed', 'declined'];
-    const notificationTest = notifyStates.includes(next.state as VisitTestNotice) && typeof row.data?.email === 'string'
+    const notificationTest = next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice) && typeof row.data?.email === 'string'
       ? await sendVisitTestNotifications({ reference, email: row.data.email, event: next.state as VisitTestNotice }) : 'disabled';
     return response({ state: next.state, revision: next.revision, testMode: true, notificationTest });
   } catch { return response({ error: 'Invalid or unavailable test action.' }, 400); }

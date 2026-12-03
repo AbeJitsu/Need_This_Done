@@ -175,15 +175,17 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     const ownerSteps = [
       ['Review', 'review'],
       ['Confirm visit (test)', 'accept_test'],
+      ['Save new time (test)', 'reschedule_test'],
       ['Simulate saved card', 'card_ready_test'],
       ['Arrive (test)', 'arrive_test'],
       ['Check out (test)', 'checkout_test'],
     ];
     for (const [label, action] of ownerSteps) {
       await test.step('Use the owner screen: ' + label, async () => {
-        if (action === 'accept_test') {
+        if (action === 'accept_test' || action === 'reschedule_test') {
+          if (action === 'reschedule_test') await panel.getByText('Reschedule visit', { exact: true }).click();
           await panel.getByLabel('Visit date').fill(scheduledDate);
-          await panel.getByLabel('Start time (Eastern)').fill('10:00');
+          await panel.getByLabel('Start time (Eastern)').fill(action === 'accept_test' ? '10:00' : '11:00');
         }
         const button = panel.getByRole('button', { name: label, exact: true });
         await expect(button).toBeVisible({ timeout: 15_000 });
@@ -197,6 +199,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
         expect(transition.request().postDataJSON()).toMatchObject({ action, reference: receipt.reference });
         expect(transition.status()).toBe(200);
         if (action === 'accept_test') await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
+        if (action === 'reschedule_test') await expect(panel.getByText(/Confirmed window .*11:00 AM/)).toBeVisible();
         if (action === 'arrive_test') {
           await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
           await expect(panel.getByText(/^Elapsed:/)).toBeVisible();
@@ -206,14 +209,14 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     const completed = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', receipt.reference).single();
     expect(completed.error).toBeNull();
     expect(completed.data?.intake_context?.workflow).toMatchObject({
-      state: 'completed', revision: 5, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
+      state: 'completed', revision: 6, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
     });
 
     expect(completed.data?.visit_scheduled_start?.slice(0, 10)).toBe(scheduledDate);
     expect(Date.parse(completed.data?.visit_scheduled_end ?? '') - Date.parse(completed.data?.visit_scheduled_start ?? '')).toBe(120 * 60_000);
     await linkedPage.reload();
     await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
-    await expect(linkedPage.getByText(/Confirmed start \(test\):.*10:00 AM/)).toBeVisible();
+    await expect(linkedPage.getByText(/Confirmed start \(test\):.*11:00 AM/)).toBeVisible();
     // The customer is still on the original private status screen. Refresh
     // it using the real control, rather than seeding state or reopening the link.
     await expect(page.getByRole('main').getByRole('status')).toHaveText('Request received');
@@ -228,7 +231,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await expect(page).toHaveURL(/\/visit$/);
     await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
     await expect(page.getByText(email, { exact: true })).toHaveCount(0);
-    await expect(page.getByText('10:00 AM', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('11:00 AM', { exact: false })).toHaveCount(0);
   } finally {
     const closed = Promise.allSettled(contexts.map(context => context.close()));
     const cleanup = await db.from('projects').delete().eq('service', 'visit-request').eq('email', email);

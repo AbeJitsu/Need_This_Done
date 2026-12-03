@@ -1,18 +1,20 @@
 import { calculateCalmerLaborCents } from '@/lib/calmer-public';
 import { z } from 'zod';
 
-export const visitStates = ['received', 'under_review', 'declined', 'accepted', 'card_ready', 'in_progress', 'completed'] as const;
+export const visitStates = ['received', 'under_review', 'declined', 'accepted', 'card_ready', 'in_progress', 'completed', 'canceled'] as const;
 export type VisitState = typeof visitStates[number];
-export const visitActions = ['review', 'decline', 'accept_test', 'card_ready_test', 'arrive_test', 'checkout_test'] as const;
+export const visitActions = ['review', 'decline', 'accept_test', 'card_ready_test', 'arrive_test', 'checkout_test', 'reschedule_test', 'cancel_test'] as const;
 export type VisitAction = typeof visitActions[number];
 
-const transitions: Record<VisitAction, { from: readonly VisitState[]; to: VisitState }> = {
+const transitions: Record<VisitAction, { from: readonly VisitState[]; to: VisitState | 'unchanged' }> = {
   review: { from: ['received'], to: 'under_review' },
   decline: { from: ['received', 'under_review'], to: 'declined' },
   accept_test: { from: ['under_review'], to: 'accepted' },
   card_ready_test: { from: ['accepted'], to: 'card_ready' },
   arrive_test: { from: ['card_ready'], to: 'in_progress' },
   checkout_test: { from: ['in_progress'], to: 'completed' },
+  reschedule_test: { from: ['accepted', 'card_ready'], to: 'unchanged' },
+  cancel_test: { from: ['accepted', 'card_ready'], to: 'canceled' },
 };
 export function availableVisitActions(state: VisitState): VisitAction[] {
   return visitActions.filter(action => transitions[action].from.includes(state));
@@ -21,7 +23,7 @@ export function availableVisitActions(state: VisitState): VisitAction[] {
 export const workflowSchema = z.object({
   revision: z.number().int().nonnegative(),
   state: z.enum(visitStates),
-  events: z.array(z.object({ state: z.enum(visitStates), at: z.string(), actor: z.string() })),
+  events: z.array(z.object({ state: z.enum(visitStates), at: z.string(), actor: z.string(), action: z.enum(visitActions).optional() })),
   startedAt: z.string().optional(),
   endedAt: z.string().optional(),
   simulatedArrivalCents: z.literal(10000).optional(),
@@ -45,7 +47,8 @@ export function calculateVisitSettlement(startedAt: string, endedAt: string) {
 export function advanceTestVisit(workflow: VisitWorkflow, action: VisitAction, now: string, actor: string): VisitWorkflow | null {
   const transition = transitions[action];
   if (!transition.from.includes(workflow.state) || !Number.isFinite(Date.parse(now))) return null;
-  const next: VisitWorkflow = { ...workflow, revision: workflow.revision + 1, state: transition.to, events: [...workflow.events, { state: transition.to, at: now, actor }] };
+  const state = transition.to === 'unchanged' ? workflow.state : transition.to;
+  const next: VisitWorkflow = { ...workflow, revision: workflow.revision + 1, state, events: [...workflow.events, { state, at: now, actor, action }] };
   if (action === 'arrive_test') {
     next.startedAt = now;
     next.simulatedArrivalCents = 10000;

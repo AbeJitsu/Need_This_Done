@@ -13,6 +13,20 @@ describe('test visit lifecycle and settlement', () => {
     expect(completed).toMatchObject({ state: 'completed', simulatedFinalCents: 9700, revision: 5 });
     expect(advanceTestVisit(completed, 'checkout_test', at, 'owner')).toBeNull();
   });
+  it('only moves or cancels pre-arrival visits without changing card readiness or billing', () => {
+    let w = initialVisitWorkflow(at);
+    expect(advanceTestVisit(w, 'cancel_test', at, 'owner')).toBeNull();
+    for (const action of ['review', 'accept_test', 'card_ready_test', 'reschedule_test'] as const) w = advanceTestVisit(w, action, at, 'owner')!;
+    expect(w).toMatchObject({ state: 'card_ready', revision: 4 });
+    expect(w.simulatedArrivalCents).toBeUndefined();
+    const canceled = advanceTestVisit(w, 'cancel_test', at, 'owner')!;
+    expect(canceled).toMatchObject({ state: 'canceled', revision: 5 });
+    expect(advanceTestVisit(canceled, 'arrive_test', at, 'owner')).toBeNull();
+    expect(advanceTestVisit(canceled, 'reschedule_test', at, 'owner')).toBeNull();
+    const arrived = advanceTestVisit(w, 'arrive_test', at, 'owner')!;
+    expect(advanceTestVisit(arrived, 'cancel_test', at, 'owner')).toBeNull();
+    expect(advanceTestVisit(arrived, 'reschedule_test', at, 'owner')).toBeNull();
+  });
   it('credits first hour and rejects invalid time', () => {
     expect(calculateVisitSettlement(at, '2026-12-02T12:30:00Z')?.finalCents).toBe(0);
     expect(calculateVisitSettlement(at, '2026-12-02T13:00:59Z')?.finalCents).toBe(0);

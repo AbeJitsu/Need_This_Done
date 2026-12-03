@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER rescheduling, cancellation and daily capacity — 2026-12-03 UTC
+
+Locally, five focused lifecycle/time tests, type-check and touched-file lint passed. A standalone PostgreSQL smoke check applied migrations 118 and 119 to a minimal projects table and proved backfill, separation from customer roles, the Eastern midnight boundary, both limits, failed-move rollback, cross-day moves and capacity reuse after cancellation. Exact disposable Supabase CI must still run the independent concurrent owner requests, and the mobile walkthrough must prove the rescheduled start is reflected for the linked customer after the visit. Guest tracking exposes only the canceled or current status. Nothing here verifies a live notice, cancellation fee, refund or calendar event.
+
 ## CALMER owner-confirmed visit time — 2026-12-03 UTC
 
 Local verification: four focused Vitest cases passed (date/time window and existing visit state/settlement), app type-check and touched-file lint passed, and a standalone PostgreSQL smoke check applied migration 118 to a minimal projects table. The smoke check rejected an overlapping reservation, accepted an adjacent one, and rejected non-visit and partial windows. This is not the complete Supabase rehearsal. Exact CI must still prove that two concurrent owner confirmations against disposable Supabase leave just one saved reservation, the losing revision can retry an adjacent time, and the signed-in browser confirms the window and finishes the visit without exposing the time on the guest status screen. No hosted writes, messages or charges.

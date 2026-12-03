@@ -119,6 +119,65 @@ describe('disposable local visit request persistence', () => {
       expect(cleanup.error).toBeNull();
     }
   });
+  it('enforces both Eastern daily caps and releases capacity on a move or cancellation', async () => {
+    verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    const db = getAdminClient();
+    const ids: string[] = [];
+    async function request(minutes: number) {
+      const requestId = randomUUID();
+      ids.push(requestId);
+      const created = await submit({ ...fixture, requestId, minutes });
+      expect(created.status).toBe(201);
+      const receipt = await created.json();
+      expect((await act(requestId, 'review', 0)).status).toBe(200);
+      return { id: requestId, path: String(receipt.trackingPath) };
+    }
+    const save = (id: string, date: string, time: string, action = 'accept_test', revision = 1) =>
+      act(id, action, revision, 'http://localhost', { date, time });
+    const assertFull = async (result: Response) => {
+      expect(result.status).toBe(409);
+      expect(await result.json()).toEqual({ error: 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.' });
+    };
+    try {
+      const firstDay = upcomingDate(8);
+      const secondDay = upcomingDate(9);
+      const a = await request(60);
+      const b = await request(60);
+      const c = await request(60);
+      expect((await save(a.id, firstDay, '09:00')).status).toBe(200);
+      const attempts = await Promise.all([save(b.id, firstDay, '11:00'), save(c.id, firstDay, '13:00')]);
+      expect(attempts.map(result => result.status).sort()).toEqual([200, 409]);
+      const loser = attempts.findIndex(result => result.status === 409);
+      await assertFull(attempts[loser]);
+      expect((await save(a.id, secondDay, '08:00', 'reschedule_test', 2)).status).toBe(200);
+      expect((await save([b, c][loser].id, firstDay, loser === 0 ? '11:00' : '13:00')).status).toBe(200);
+
+      const long = await request(480);
+      await assertFull(await save(long.id, secondDay, '10:00'));
+      expect((await act(a.id, 'cancel_test', 3)).status).toBe(200);
+      expect((await save(long.id, secondDay, '10:00')).status).toBe(200);
+
+      const canceled = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end,intake_context').eq('id', a.id).single();
+      expect(canceled.error).toBeNull();
+      expect(canceled.data).toMatchObject({
+        visit_scheduled_start: null, visit_scheduled_end: null,
+        intake_context: { workflow: { state: 'canceled', revision: 4, events: expect.arrayContaining([
+          expect.objectContaining({ action: 'reschedule_test', state: 'accepted' }),
+          expect.objectContaining({ action: 'cancel_test', state: 'canceled' }),
+        ]) } },
+      });
+      const [reference, token] = a.path.split('#')[1].split('.');
+      const tracked = await status(new NextRequest('http://localhost/api/visit-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token }) }));
+      expect(await tracked.json()).toEqual({ status: 'canceled', testMode: true });
+    } finally {
+      if (ids.length) {
+        const cleanup = await db.from('projects').delete().in('id', ids);
+        expect(cleanup.error).toBeNull();
+      }
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
+    }
+  });
   it('fails closed outside local test mode', async () => {
     vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'false');
     expect((await submit(fixture)).status).toBe(503);
