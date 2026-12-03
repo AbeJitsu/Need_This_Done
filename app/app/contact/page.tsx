@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CALMER_BRAND, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
+import { CALMER_BRAND, CALMER_HELP_ACTION, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
 export const metadata: Metadata = {
-  title: "Ask a Question",
+  title: CALMER_HELP_ACTION.label,
   description: "Find the right next step: plan a visit, find an answer, or learn how visit tracking will work.",
   alternates: { canonical: "/contact" },
 };
@@ -13,9 +13,9 @@ export default function ContactPage() {
     <main id="main-content" className="pf-page">
       <section className="pf-page-intro pf-wrap">
         <p className="pf-eyebrow">Start here / {CALMER_BRAND.area}</p>
-        <h1>What&apos;s on<br /><em>your mind?</em></h1>
-        <p className="pf-lead">Tell us what would make your day easier. You do not have to fit the work into a category.</p>
-        <p>Messaging is not open in this preview. No inquiry will be transmitted.</p>
+        <h1>Find the right<br /><em>next step.</em></h1>
+        <p className="pf-lead">Get an estimate, see what kind of help fits, or find out how to check a visit.</p>
+        <p>Messaging is not open in this preview. This page doesn’t send a message.</p>
       </section>
       <section className="pf-feature-section pf-wrap" aria-labelledby="contact-options">
         <h2 id="contact-options">Choose your next step</h2>
@@ -23,7 +23,7 @@ export default function ContactPage() {
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>Get an estimate</h3>
             <p>Try describing what you need and see the labor estimate before committing to anything. Please use fictional details.</p>
-            <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Try a quote request</Link>
+            <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Try the quote preview</Link>
           </div></article>
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>See what fits</h3>

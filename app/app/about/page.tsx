@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { CALMER_BRAND, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
+import { CALMER_BRAND, CALMER_VISIT_ACTION, CALMER_VISIT_IDEAS } from "@/lib/calmer-public";
 
 export const metadata: Metadata = {
   title: "About CALMER Home Services",
@@ -17,7 +17,7 @@ export default function AboutPage() {
           <p className="pf-eyebrow"><span /> The person behind {CALMER_BRAND.name}</p>
           <h1>Meet Abe Reyes.<br /><em>Practical help, real care.</em></h1>
           <p className="pf-lead">CALMER Home Services brings together practical homeownership experience, customer service, computer troubleshooting and software development.</p>
-          <div className="pf-actions"><Link href="/philosophy" className="pf-button pf-button--green">Our philosophy <ArrowRight size={17} aria-hidden="true" /></Link><Link href="/work" className="pf-text-link">See work examples <ArrowRight size={17} aria-hidden="true" /></Link></div>
+          <div className="pf-actions"><Link href="/philosophy" className="pf-button pf-button--green">Our philosophy <ArrowRight size={17} aria-hidden="true" /></Link><Link href={CALMER_VISIT_IDEAS.href} className="pf-text-link">See visit ideas <ArrowRight size={17} aria-hidden="true" /></Link></div>
         </div>
         <div className="pf-person-card"><span className="pf-mono">HOME SERVICES SPECIALIST</span><span className="pf-monogram" aria-hidden="true">ar.</span><p>Listen first.<br />Agree on the work.<br />Review the result.</p><span className="pf-mono">{CALMER_BRAND.area}</span></div>
       </section>

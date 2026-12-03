@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER customer help and visit ideas — 2026-12-03 UTC
+
+Contact remains at `/contact` but is labeled Find help. It routes to the shared fictional quote, services, FAQ and visit-status guidance; it cannot send a message. Visit status help no longer implies an expired link can be renewed from preview. Visit Ideas stays at `/work`; the earlier technical case remains available in the optional portfolio at `/work#case-studies`. A browser test checks the visit examples, pricing link, initially closed archive and the preserved technical case. Type-check, touched-file lint and 523 required unit tests passed (four skipped). All 12 desktop and mobile Chromium checks also passed locally. Exact cross-browser and disposable database verification are pending. No provider or hosted data changes.
+
 ## CALMER core public journey copy — 2026-12-03 UTC
 
-Home, Services, Pricing, How It Works and Booking distinguish a preview from a real visit. One shared quote still serves both entry points. Updated browser coverage goes from Services to the $160 two-hour labor estimate, then to the homepage quote and standalone form, without sending or booking. Type-check, touched-file lint and 523 required unit tests passed (four skipped). The full browser matrix and simulated booking-to-receipt check are pending on the exact candidate. The [prior roadmap commit verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47185807218) passed at `84b8fa3` (release artifact 15764254457). No actual email, charges, hosted database changes or production promotion.
+Home, Services, Pricing, How It Works and Booking distinguish a preview from a real visit. One shared quote still serves both entry points. Updated browser coverage goes from Services to the $160 two-hour labor estimate, then to the homepage quote and standalone form, without sending or booking. Type-check, touched-file lint and 523 required unit tests passed (four skipped). The [exact GitHub run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47197557976) passed the desktop/mobile browser matrix, simulated booking-to-receipt, and all five jobs at `5bcfb07` (release artifact 15769189644). The [prior roadmap commit verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47185807218) passed at `84b8fa3` (release artifact 15764254457). No actual email, charges, hosted database changes or production promotion.
 
 ## CALMER Stripe sandbox setup adapter — 2026-12-03 UTC
 

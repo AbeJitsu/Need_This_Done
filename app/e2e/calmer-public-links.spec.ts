@@ -51,7 +51,8 @@ test('public CALMER pages and their internal links resolve without dead fragment
 test('public next steps keep customer quote, status help, and owner sign-in separate', async ({ page }) => {
   await page.goto('/contact');
   const main = page.getByRole('main');
-  await expect(main.getByText(/No inquiry will be transmitted/)).toBeVisible();
+  await expect(main.getByRole('heading', { name: /Find the right next step/ })).toBeVisible();
+  await expect(main.getByText(/This page doesn’t send a message/)).toBeVisible();
   await main.getByRole('link', { name: 'Visit status help', exact: true }).click();
   await expect(page).toHaveURL(/\/visit$/);
   await expect(page.getByRole('heading', { name: 'How to check a visit' })).toBeVisible();
@@ -90,4 +91,23 @@ test('a new customer can move from services to a clear price and the shared quot
   await expect(page).toHaveURL(/\/booking$/);
   await expect(main.getByText(/A request is not a confirmed appointment/)).toBeVisible();
   await expect(form).toBeVisible();
+});
+
+test('Visit Ideas gives customers examples without opening the historical portfolio', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Footer navigation' }).getByRole('link', { name: 'Visit Ideas', exact: true }).click();
+  await expect(page).toHaveURL(/\/work$/);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: /Visit ideas/ })).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'Get a home office working' })).toBeVisible();
+  await expect(main.getByText(/They are not completed customer projects/)).toBeVisible();
+  await expect(main.getByRole('heading', { name: 'NeedThisDone', exact: true })).toBeHidden();
+  await expect(main.getByRole('link', { name: 'Estimate visit time and cost' })).toHaveAttribute('href', '/pricing');
+
+  // Old links still land at the now-optional technical portfolio.
+  await page.goto('/work#case-studies');
+  const archive = main.locator('details#case-studies');
+  await archive.getByText('Earlier technical portfolio (optional)', { exact: true }).click();
+  await expect(archive.getByRole('heading', { name: 'NeedThisDone', exact: true })).toBeVisible();
+  await expect(archive.getByRole('link', { name: 'Open the code', exact: true })).toBeVisible();
 });

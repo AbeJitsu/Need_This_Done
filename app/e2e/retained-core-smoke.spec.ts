@@ -17,9 +17,9 @@ test.describe('Retained core smoke checks', () => {
     expect(response?.ok()).toBe(true);
     const main = page.getByRole('main');
     await expect(main.getByRole('heading', { name: /what.s on.*your mind/i })).toBeVisible();
-    await expect(main.getByText(/No inquiry will be transmitted/)).toBeVisible();
+    await expect(main.getByText(/This page doesn’t send a message/)).toBeVisible();
     await expect(main.getByRole('textbox')).toHaveCount(0);
-    await expect(main.getByRole('link', { name: 'Try a quote request' })).toHaveAttribute('href', '/#request-visit');
+    await expect(main.getByRole('link', { name: 'Try the quote preview' })).toHaveAttribute('href', '/#request-visit');
   });
 
   test('project dashboard requires an authenticated session', async ({ page }) => {
@@ -166,7 +166,7 @@ test('FAQ closing action stays readable without wrapping at public widths', asyn
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/faq');
-    const action = page.getByRole('main').getByRole('link', { name: 'Ask a Question', exact: true });
+    const action = page.getByRole('main').getByRole('link', { name: 'Find help', exact: true });
     await expect(action).toHaveAttribute('href', '/contact');
     await action.scrollIntoViewIfNeeded();
     await expect(action).toBeVisible();

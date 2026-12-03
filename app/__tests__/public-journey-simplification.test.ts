@@ -75,7 +75,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     const contact = source('app/contact/page.tsx');
     const quote = source('components/public/CalmerQuoteRequest.tsx');
     expect(contact).toContain('Messaging is not open in this preview.');
-    expect(contact).toContain('No inquiry will be transmitted.');
+    expect(contact).toContain('This page doesn’t send a message.');
     expect(contact).not.toContain('/api/projects');
     expect(quote).toContain('Nothing is sent, saved or charged.');
     expect(quote).toContain('Review quote request');
@@ -86,7 +86,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(source('lib/visit-request-test-mode.ts')).toContain('http://127.0.0.1:54321');
     expect(source('app/booking/page.tsx')).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
     expect(source('components/home/HomePageClient.tsx')).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
-    expect(source('components/public/PublicChrome.tsx')).toContain('CALMER_QUESTION_ACTION');
+    expect(source('components/public/PublicChrome.tsx')).toContain('CALMER_HELP_ACTION');
   });
 
   it('distinguishes working examples from one inspectable independent project', () => {

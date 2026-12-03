@@ -236,7 +236,7 @@ describe('public language contract', () => {
 
   it('keeps the contact preview honest and does not collect inquiries yet', () => {
     const contact = readApp('app/contact/page.tsx');
-    expect(contact).toContain('No inquiry will be transmitted.');
+    expect(contact).toContain('This page doesn’t send a message.');
     expect(contact).toContain('href={CALMER_VISIT_ACTION.href}');
     expect(contact).toContain('href="/services"');
     expect(contact).toContain('href="/faq"');

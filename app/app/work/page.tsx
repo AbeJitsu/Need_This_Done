@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import WorkPageClient from '@/components/work/WorkPageClient';
 
-const title = 'Visit Ideas and Technical Work | CALMER Home Services';
-const description = 'See how one visit can combine household tasks and tech help. Explore sample visit ideas and Abe Reyes’s working technical examples.';
+const title = 'Visit Ideas | CALMER Home Services';
+const description = 'See sample ways to combine household tasks, tech help and personal projects in one CALMER visit.';
 
 export const metadata: Metadata = {
   title,

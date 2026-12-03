@@ -22,12 +22,12 @@ export default function VisitStatusPage() {
         <ol className="list-decimal space-y-2 pl-6">
           <li>Look for an email from CALMER Home Services. If it isn’t in your inbox, check your spam folder.</li>
           <li>Open the private link in your email. Your arrival email has a separate link to see the time so far.</li>
-          <li>If you can’t find the email or the link has expired, use the contact options below.</li>
+          <li>If the link has expired, you’ll need a new one. This preview can’t look up a visit or send another link.</li>
         </ol>
         <p>Tracking is not open in this preview. A sample quote does not create an appointment or a tracking link.</p>
         <div className="pf-actions">
           <Link href="/how-it-works" className="pf-button pf-button--green">See how visits work</Link>
-          <Link href="/contact" className="pf-text-link">Find contact options</Link>
+          <Link href="/faq" className="pf-text-link">Common questions</Link>
           <Link href="/" className="pf-text-link">Return home</Link>
         </div>
       </section>

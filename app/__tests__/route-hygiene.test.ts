@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { CALMER_NAVIGATION, CALMER_QUESTION_ACTION, CALMER_VISIT_ACTION } from '@/lib/calmer-public';
+import { CALMER_NAVIGATION, CALMER_HELP_ACTION, CALMER_VISIT_ACTION } from '@/lib/calmer-public';
 import { PUBLIC_OFFERS } from '@/lib/public-offers';
 import { getBlogPost, listBlogPosts } from '@/lib/blog-content';
 import { seoConfig } from '@/lib/seo-config';
@@ -15,7 +15,7 @@ describe('public route hygiene', () => {
   it('keeps the public navigation on the intended page progression', () => {
     expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/services', '/pricing', '/how-it-works', '/about', '/faq']);
     expect(CALMER_VISIT_ACTION).toEqual({ href: '/#request-visit', label: 'Request a Visit' });
-    expect(CALMER_QUESTION_ACTION).toEqual({ href: '/contact', label: 'Ask a Question' });
+    expect(CALMER_HELP_ACTION).toEqual({ href: '/contact', label: 'Find help' });
     const header = readFileSync(resolve(appRoot, 'components/public/PublicHeader.tsx'), 'utf8');
     expect(header).toContain('const links = CALMER_NAVIGATION;');
     expect(header).toContain('href={CALMER_VISIT_ACTION.href}');

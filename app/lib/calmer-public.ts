@@ -17,7 +17,8 @@ export const CALMER_NAVIGATION = [
 
 // Until secure intake is implemented, these lead to local-only preview interfaces.
 export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Request a Visit" } as const;
-export const CALMER_QUESTION_ACTION = { href: "/contact", label: "Ask a Question" } as const;
+export const CALMER_HELP_ACTION = { href: "/contact", label: "Find help" } as const;
+export const CALMER_VISIT_IDEAS = { href: "/work", label: "Visit Ideas" } as const;
 export const CALMER_CHECK_VISIT = { href: "/visit", label: "Check your visit" } as const;
 export const CALMER_STATUS_HELP = { href: "/visit", label: "Visit status help" } as const;
 export const CALMER_OWNER_ACCESS = { href: "/login?next=/admin/operations", label: "Owner sign-in" } as const;
