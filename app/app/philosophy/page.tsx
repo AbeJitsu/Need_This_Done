@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { CALMER_PRINCIPLES, CALMER_RATE_MESSAGE, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
+import { CALMER_PRINCIPLES, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
 export const metadata: Metadata = {
   title: "Our CALMER Philosophy",
@@ -16,7 +16,7 @@ export default function PhilosophyPage() {
       <section className="pf-feature-section pf-wrap" aria-label="The six CALMER principles">
         <div className="pf-example-cards">{CALMER_PRINCIPLES.map(principle => <article key={principle.letter} className="pf-example-card"><div className="pf-card-copy"><p className="calmer-principle-letter" aria-hidden="true">{principle.letter}</p><h2 className="calmer-principle-name">{principle.name}</h2><p><strong>{principle.spirit}</strong></p><p>{principle.example}</p></div></article>)}</div>
       </section>
-      <section className="pf-bottom-cta pf-wrap"><h2>Less stress. More done.</h2><p>Good service starts with understanding what matters to you and agreeing on a clear, realistic plan. {CALMER_RATE_MESSAGE} Simple pricing is part of making it clear.</p><div className="pf-actions"><Link href="/pricing" className="pf-text-link">See our pricing <ArrowRight size={17} aria-hidden="true" /></Link><Link href="/about" className="pf-text-link">Meet Abe <ArrowRight size={17} aria-hidden="true" /></Link><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label}</Link></div></section>
+      <section className="pf-bottom-cta pf-wrap"><h2>What that looks like on a visit</h2><p>If one job takes longer than planned, we’ll talk through what fits in the remaining time. We won’t change the work or the cost without agreeing first.</p><div className="pf-actions"><Link href="/how-it-works" className="pf-text-link">See how a visit works <ArrowRight size={17} aria-hidden="true" /></Link><Link href="/about" className="pf-text-link">Meet Abe <ArrowRight size={17} aria-hidden="true" /></Link><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label}</Link></div></section>
     </main>
   );
 }

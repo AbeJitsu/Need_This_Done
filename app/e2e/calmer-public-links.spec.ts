@@ -111,3 +111,35 @@ test('Visit Ideas gives customers examples without opening the historical portfo
   await expect(archive.getByRole('heading', { name: 'NeedThisDone', exact: true })).toBeVisible();
   await expect(archive.getByRole('link', { name: 'Open the code', exact: true })).toBeVisible();
 });
+
+test('support pages distinguish trust, visit questions and draft policies', async ({ page }) => {
+  await page.goto('/about');
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { level: 1, name: /Meet Abe Reyes/ })).toBeVisible();
+  await expect(main.getByRole('link', { name: 'See what I can help with' })).toHaveAttribute('href', '/services');
+  await main.getByRole('link', { name: 'How I work: the CALMER principles' }).click();
+  await expect(main.getByRole('heading', { name: 'What that looks like on a visit' })).toBeVisible();
+
+  await page.goto('/faq');
+  const cost = main.locator('details').filter({ hasText: 'What does a visit cost?' });
+  await cost.getByText('What does a visit cost?', { exact: true }).click();
+  await expect(cost.getByText(/\$100 for the first hour.*\$1 for every additional completed minute/)).toBeVisible();
+  await expect(cost.getByRole('link', { name: 'See the labor estimate' })).toHaveAttribute('href', '/pricing');
+  const account = main.locator('details').filter({ hasText: 'Do I need an account to check a visit?' });
+  await account.getByText('Do I need an account to check a visit?', { exact: true }).click();
+  await expect(account.getByText(/Sample quotes don’t create a link/)).toBeVisible();
+  await account.getByRole('link', { name: 'Visit status help' }).click();
+  await expect(page).toHaveURL(/\/visit$/);
+  await main.getByRole('link', { name: 'Return home', exact: true }).click();
+  await expect(page).toHaveURL('/');
+
+  for (const [label, route, draftCopy] of [
+    ['Privacy', '/privacy', /not a final policy for live bookings/],
+    ['Terms', '/terms', /draft visit terms/],
+  ] as const) {
+    await page.getByRole('contentinfo').getByRole('link', { name: label, exact: true }).click();
+    await expect(page).toHaveURL(route);
+    await expect(main.getByText(draftCopy)).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /\bnoindex\b/);
+  }
+});

@@ -2,14 +2,15 @@ import type { Metadata } from 'next';
 import type { PrivacyPageContent } from '@/lib/page-content-types';
 import PrivacyPageClient from '@/components/privacy/PrivacyPageClient';
 
+const title = 'Privacy Policy | CALMER Home Services';
 const description = 'What the CALMER Home Services preview does with your information and what is planned for booking.';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy - NeedThisDone',
+  title: { absolute: title },
   description,
   alternates: { canonical: '/privacy' },
   robots: { index: false, follow: true },
-  openGraph: { title: 'Privacy Policy - NeedThisDone', description, type: 'website' },
+  openGraph: { title, description, type: 'website' },
 };
 
 const privacyPreview: PrivacyPageContent = {
@@ -37,7 +38,7 @@ const privacyPreview: PrivacyPageContent = {
     },
     {
       title: 'Who could see appointment details',
-      content: 'The planned private link would show the status of one request, not contact information, pricing or work details. Keep that link private. We plan to require sign-in and verified account access for full appointment details.',
+      content: 'The planned private link would show the status of one request, not contact information, pricing or work details. A separate arrival link would show elapsed work time. Keep both links private. Full appointment details would require sign-in to a verified account linked to the visit.',
     },
     {
       title: 'Email and payments',

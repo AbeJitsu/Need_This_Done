@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: The Find help and Visit Ideas rerun passed every GitHub job, including the corrected accessibility suite. The next candidate gives About, Philosophy and FAQ distinct next steps and keeps Privacy and Terms plainly labeled drafts. No provider, database, sitemap or production change. Rollback: reviewed feature-branch revert.
+
 - 2026-12-03 UTC: Search visibility is now a distinct roadmap gate, with no changes to indexing. The candidate passed the cross-browser and disposable database checks but failed the accessibility suite because a Contact test still expected the old heading. Both old heading checks are aligned with the Find help page; all 52 local accessibility tests passed. Exact rerun pending. Rollback: reviewed feature-branch revert.
 
 - 2026-12-03 UTC: The exact core-page candidate passed all GitHub checks. Contact now offers actionable help without a messaging promise. Visit Ideas keeps useful customer examples prominent and preserves the older technical case behind an optional disclosure. Existing paths, the shared quote and the visit-status permission boundary are unchanged. Rollback: reviewed feature-branch revert.

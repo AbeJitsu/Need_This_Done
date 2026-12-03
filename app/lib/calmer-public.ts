@@ -40,17 +40,19 @@ export const CALMER_STEPS = [
   { title: "Review and pay", detail: "The first hour is paid at arrival. At checkout, see the work time, any approved balance and your receipt." },
 ] as const;
 
+export const CALMER_RATES = { firstHour: 100, includedMinutes: 60, additionalMinute: 1, maxHours: 8 } as const;
+export const CALMER_RATE_MESSAGE = `$${CALMER_RATES.firstHour} for the first hour. $${CALMER_RATES.additionalMinute} for every additional completed minute.`;
+
 export const CALMER_FAQ = [
   { question: "Can I combine different tasks?", answer: "Yes. Bring a list of eligible tasks and we will agree on priorities and what fits the visit." },
-  { question: "What does a visit cost?", answer: "$100 includes the first 60 minutes. Every additional completed minute is $1. Agreed expenses are separate." },
-  { question: "What if I want more time during the visit?", answer: "Ask while we’re there. If we both agree and the schedule allows, we can keep going. The rate stays $1 per extra minute after the first hour." },
-  { question: "Can I request a full day?", answer: "Yes, you can estimate up to eight hours. An eight-hour visit is $520 for labor, subject to scope and availability." },
+  { question: "What does a visit cost?", answer: `${CALMER_RATE_MESSAGE} Agreed expenses are separate.`, link: { href: "/pricing", label: "See the labor estimate" } },
+  { question: "What if I want more time during the visit?", answer: CALMER_EXTRA_TIME_MESSAGE, link: { href: "/pricing", label: "See how extra time is priced" } },
+  { question: "Can I request a full day?", answer: `You can estimate up to ${CALMER_RATES.maxHours} hours. That’s $${estimateCalmerVisit(CALMER_RATES.maxHours)} for labor. We still need to agree on the tasks and confirm availability.` },
   { question: "Can we work together?", answer: "Yes. We can discuss working alongside you or completing an agreed task independently." },
   { question: "What if my request is not listed?", answer: "Just ask. We review requests individually and exclude work requiring specialized licensing, permits or provider registration." },
-  { question: "Is my request a confirmed booking?", answer: `No. ${CALMER_REQUEST_MESSAGE} We agree on the work, time and price first. ${CALMER_PREVIEW_MESSAGE}` },
+  { question: "Is my request a confirmed booking?", answer: `No. ${CALMER_REQUEST_MESSAGE} We agree on the work, time and price first. ${CALMER_PREVIEW_MESSAGE}`, link: { href: "/how-it-works", label: "See how a visit is confirmed" } },
+  { question: "Do I need an account to check a visit?", answer: "When booking opens, a private link in your email will show your visit status without a sign-in. Full visit details will require a verified account. Sample quotes don’t create a link.", link: CALMER_STATUS_HELP },
 ] as const;
-
-export const CALMER_RATES = { firstHour: 100, includedMinutes: 60, additionalMinute: 1, maxHours: 8 } as const;
 
 // The first hour is the minimum; only completed billable minutes count.
 // This pure calculation is not payment authorization or a charge.
@@ -65,8 +67,6 @@ export function estimateCalmerVisit(hours: number): number | null {
   const cents = calculateCalmerLaborCents(hours * 3600);
   return cents === null ? null : cents / 100;
 }
-
-export const CALMER_RATE_MESSAGE = `$${CALMER_RATES.firstHour} for the first hour. $${CALMER_RATES.additionalMinute} for every additional completed minute.`;
 
 // Retain technical service group names for detailed discovery. Examples are candidates only.
 export const CALMER_SERVICE_GROUPS = [

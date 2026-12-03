@@ -2,14 +2,15 @@ import type { Metadata } from 'next';
 import type { TermsPageContent } from '@/lib/page-content-types';
 import TermsPageClient from '@/components/terms/TermsPageClient';
 
+const title = 'Terms of Service | CALMER Home Services';
 const description = 'The difference between a CALMER visit request and a confirmed appointment, with a preview of visit terms.';
 
 export const metadata: Metadata = {
-  title: 'Terms of Service - NeedThisDone',
+  title: { absolute: title },
   description,
   alternates: { canonical: '/terms' },
   robots: { index: false, follow: true },
-  openGraph: { title: 'Terms of Service - NeedThisDone', description, type: 'website' },
+  openGraph: { title, description, type: 'website' },
 };
 
 const termsPreview: TermsPageContent = {
@@ -49,7 +50,7 @@ const termsPreview: TermsPageContent = {
     },
     {
       title: 'How payment would work',
-      content: 'No charge would be taken at request or card setup. After approval and separate payment authorization, we plan to charge the first-hour minimum on arrival. At checkout, only an authorized remaining balance would be charged. Payments are off in the preview.',
+      content: 'No charge would be taken at request or card setup. After approval and separate payment authorization, we plan to charge the first-hour minimum on arrival. The first payment counts toward the total labor charge. At checkout, only an authorized remaining balance would be charged. Payments are off in the preview.',
     },
     {
       title: 'What is still open',
