@@ -1,9 +1,11 @@
 # NeedThisDone — Project Status
 
 **Branch:** `feature/calmer-home-services-2026-12-02` (based on production at `f21e02987dba116a357534cf766d3e10d67e8543`)
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-03 UTC
 
 ## Latest change
+
+- 2026-12-03 UTC: Added the phase-by-phase build and production checklists. Build Verification 47021905445 on `4867fe5` passed desktop/phone-sized quote preview, browser → real server → disposable Supabase booking and guest status, and isolated simulated owner/API coverage. Existing code tests, migration/RLS rehearsal and production dependency audit failed. Preview GO; production NO-GO. Next: restore the release baseline without weakening checks. Documentation only; rollback by reviewed forward revert.
 
 - 2026-12-03 UTC: Reconciled the roadmap against exact feature commit `6a84b08` and GitHub Actions run 47019217353. Added a real browser → API → disposable-Supabase booking and guest-status check; pinned the browser test runners to Ubuntu 24.04. Code-only until fresh CI evidence; no production change. Browser quote preview passed locally on the prior commit; CI skipped it when Chromium setup failed. The API suite passed; the migration/RLS rehearsal, legacy assertions and production dependency audit did not pass. Launch remains blocked. Rollback: reviewed forward revert on the feature branch.
 

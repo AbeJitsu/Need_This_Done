@@ -1,6 +1,12 @@
 # NeedThisDone — Release Evidence
 
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-03 UTC
+
+## CALMER browser-to-database proof — 2026-12-03 UTC
+
+[Build Verification 47021905445](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47021905445) at `4867fe5` passed the desktop and iPhone-sized public quote suite, isolated API persistence and simulated owner tests, and the phone-sized browser flow through the real HTTP server into disposable Supabase. The latter verified the authoritative $160 estimate, durable fictional request, and status-only tracking response. The [Vercel preview](https://vercel.com/vision2virtual/app/ANxCpEbECUKa9YyVzuzebd64wjXc) deployed. Browser setup on Ubuntu 24.04 is no longer a blocker.
+
+The full code gate, migration/RLS rehearsal (stopped before access-policy checks) and production dependency audit failed. Release metadata was not emitted. This is not physical iPhone Safari, hosted intake, real account/owner sign-in, live notification delivery or payment proof. Keep production unchanged. Acceptance steps are in [the build checklist](../ROADMAP.md#build-checklist).
 
 ## CALMER release review — 2026-12-03 UTC
 

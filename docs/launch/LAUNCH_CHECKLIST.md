@@ -3,7 +3,7 @@
 Use this only after a separate owner approval for the specific promotion. No
 item authorizes a later item.
 
-1. Freeze and review the exact `dev` commit and local evidence.
+1. Freeze and review the exact approved release commit and local evidence (the dated CALMER feature branch for CALMER work).
 2. Create and verify a recoverable hosted backup.
 3. Review the intended forward migrations and run a dry run using
    `scripts/hosted-migration-stages.json`.
@@ -17,6 +17,17 @@ item authorizes a later item.
 
 Never reset hosted Supabase, expose the Mac mini publicly, or treat local tests
 as hosted, provider, or customer proof.
+
+## CALMER release gate
+
+The [build checklist](../../ROADMAP.md#build-checklist) is the active work queue. This section is the go/no-go checkpoint for the exact CALMER release candidate, not permission to publish.
+
+- [ ] Record the Git commit and preview URL, rollout scope, decision date, owner approval and rollback owner.
+- [ ] Confirm required checks passed at that commit: full code/build, desktop and mobile browser, migration and row-level access rehearsal, production dependency audit, and a disposable booking journey appropriate to the release scope.
+- [ ] Verify on a physical iPhone. If the approved scope is informational only, keep booking, customer claims, notifications and payments inaccessible; use honest public copy and an approved contact path. If operational, require real test-account ownership and the sandbox booking-to-receipt evidence from the roadmap.
+- [ ] Verify service scope, privacy, terms, access controls, and recovery plan. Capture the prior known-good deployment. No production access shortcuts or check bypasses.
+- [ ] For any database change, record the reviewed migration stage, protected backup and dry-run evidence, and obtain approval before application. Confirm afterward with bounded checks; hosted database rollback is forward-only.
+- [ ] Obtain separate approval for production promotion and each provider activation. After promotion, verify the expected build, public routes and scoped smoke checks; stop and follow the approved rollback plan if results differ.
 
 Current promotion record (2026-09-04): the disposable-local `106 → 110 → 111`
 rehearsal and database gate passed, with `107`–`109` absent. Hosted has not

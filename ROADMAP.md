@@ -1,16 +1,58 @@
 # CALMER Home Services — Master Roadmap
 
 Updated: 2026-12-03 UTC
-Working branch: `feature/calmer-home-services-2026-12-02`  
-Status: **Preview GO; production NO-GO.** The public quote preview deploys and its four local browser checks passed. The isolated API/database suite passed the simulated workflow. Hosted intake is explicitly disabled; live account ownership, scheduling, notifications, payments, and release gates are not verified.
+Working branch: `feature/calmer-home-services-2026-12-02`
+Status: **Preview GO; production NO-GO.** Disposable browser-to-database intake passed; launch gates and live booking remain open.
 
-## Current release decision — 2026-12-03 UTC
+## Build checklist
 
-- **Preview only:** The [feature-branch preview](https://vercel.com/vision2virtual/app/5yHw6SKMnogvmP8ah29obSuTwPK4) deployed at `6a84b08`. The homepage and /booking passed four local Chromium checks (desktop and iPhone-sized). These verify entry, review, editing, pricing, and no submission in preview mode, not physical Safari-device verification or hosted database writes.
-- **Isolated API and database:** [Build Verification 47019217353](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47019217353) passed visit persistence and simulated owner workflow checks against disposable Supabase. That proves local save/retry, guest status, simulated state changes and fake notifications exercised by the suite, with mocked operator auth. It does not prove real Google sign-in, owner access in a browser, a hosted migration, or live providers.
-- **Browser-to-database verification:** A separate disposable-only browser check now drives /booking, checks the actual server receipt and saved Supabase record, then opens the private status link. The locked Playwright runner is pinned to Ubuntu 24.04 for these checks because Chromium could not install on the previous Ubuntu 26.04 runner. **Fresh CI evidence required on the new commit.** No hosted customer data or provider calls are part of this check.
-- **Before any production promotion:** All required checks must pass for the exact release commit. Prior CI still failed old portfolio/route assertions, the migration/RLS rehearsal stopped before policy checks, and the dependency audit reported two critical advisories. Review the public service scope, contact path, privacy and terms. Operational launch additionally requires approved hosted schema/intake, verified customer and operator access, scheduling, notification and payment behavior, and the separate hosted-promotion approvals. Do not switch the local-only flag into a hosted bypass to meet a date.
-- **Release order:** 1) clear the runner and existing CI blockers while preserving access checks; 2) verify one complete fictional visit across customer and owner views; 3) review the exact preview, business boundaries and rollback; 4) seek approval for specific hosted steps. A preview deployment never substitutes for a release gate.
+**Open next:** Fix the failing release checks in A. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
+
+Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
+
+### Already proven in test
+
+- [x] Deploy the non-submitting Vercel preview and exercise quote review on the homepage and /booking in desktop and iPhone-sized Chromium.
+- [x] Submit one fictional request from the phone-sized browser through the real server, read the saved record in disposable Supabase, and see status only through the private link.
+- [x] Verify duplicate-safe intake and simulated owner status, arrival and checkout in the isolated API/database suite. The owner role is mocked in that suite.
+
+Evidence: [Build Verification 47021905445](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47021905445) and [Vercel preview](https://vercel.com/vision2virtual/app/ANxCpEbECUKa9YyVzuzebd64wjXc) for `4867fe5`. Neither hosted writes nor physical-iPhone Safari behavior was verified.
+
+### A. Restore the release baseline (maintainer)
+
+- [ ] Repair the disposable migration rehearsal so it runs the reviewed migrations and completes schema, grant and row-level access checks. Keep the existing safety checks and local-only scope.
+- [ ] Reconcile the old portfolio, route inventory and copy tests with the CALMER rebrand. Update obsolete expectations without removing security coverage or re-exposing private or retired routes.
+- [ ] Resolve the production dependency audit, starting with critical advisories; rerun the audit and affected application tests.
+- [ ] Record a green required code, browser, database and dependency run on the exact candidate commit. Record or resolve any skipped checks; don't count a skip as a pass.
+
+### B. Finish the public experience (maintainer + Abe)
+
+- [ ] Complete or intentionally defer Work examples; finish an accessible contact path, Privacy and Terms. Review redirects, canonical URLs, search indexing and public links.
+- [ ] Approve service area, advertised work, exclusions, insurance/readiness, hours, fees and cancellation/expense policies before publishing those claims.
+- [ ] On a physical iPhone, check all four service outcomes, navigation, an unlisted or mixed-task request, quote editing, and clear request-versus-confirmation copy. Confirm no real data or requests leave a preview.
+
+### C. Finish secure booking and scheduling (maintainer)
+
+- [ ] Implement the reviewed non-production intake path with bounded validation, service-area and abuse controls, server pricing, duplicate handling, safe retry and a durable receipt. Inspect hosted schema parity read-only before proposing migrations. Do not reuse the local-only test switch for hosted intake.
+- [ ] Verify customer sign-in and secure, single-use claim of a guest request. Guests see status only; authenticated customers see only appointments linked to their verified account. Test expiration, revocation, logout and cross-account denial.
+- [ ] Verify owner sign-in and review, confirmation, changes and cancellation against a disposable database. Enforce capacity and overlap rules and test two requests competing for one time slot.
+- [ ] Verify appointment email/SMS event, consent, failure/retry and duplicate behavior with test transport. A notification failure must not erase a saved request.
+
+### D. Finish timekeeping and payments (maintainer + Abe)
+
+- [ ] In a sandbox, prove card setup collects no money; Arrive charges the $100 minimum once and starts billing only after verified success; Check Out bills only the authorized remainder at $1 per additional completed minute plus approved expenses.
+- [ ] Verify authorization, cancellation/refund rules, zero balance, failed payment recovery, duplicate charge prevention, and receipts. Keep card details with the payment provider.
+- [ ] Run a full fictional visit with real test customer and owner sessions: request → owner acceptance → tracking/sign-in → card setup → arrive → check out → receipt. Record each outcome and any residual unverified behavior before considering provider activation.
+
+### E. Release approval and rollout (Abe + maintainer)
+
+- [ ] Review the exact candidate commit, preview, test evidence, customer copy, and named rollback owner. Decide explicitly whether the target is an informational launch or operational booking; a preview is neither.
+- [ ] Follow the [hosted-promotion checklist](docs/launch/LAUNCH_CHECKLIST.md#calmer-release-gate) for an approved target, protected backup, dry run, separately approved rollout steps, and post-deploy checks.
+- [ ] Stop on any blocked gate; keep booking, notifications and payments disabled until separately authorized and verified. Record the go/no-go decision and recovery plan.
+
+## Current release decision
+
+**Preview GO; production NO-GO.** The verified browser flow is disposable, not a live booking. The existing code gate, migration and row-level access rehearsal, and dependency audit are not green. Hosted intake is deliberately disabled. Real account ownership and owner sessions, scheduling, live delivery and paid checkout remain unverified.
 
 ## 1. Direction and scope
 
@@ -56,12 +98,12 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 
 - [x] Implement outcome-led homepage and shared service data; rebuild Services, Pricing, How It Works and FAQ; replace legacy Contact UI with a clearly non-submitting preview page. Add shared Request a Visit / Ask a Question CTAs and links. Source implementation only; final consistency, accessibility, scope and content review pending.
 - [x] Implement the reusable quote-request preview on the homepage and /booking: optional categories, free-text goals, collaborative/delegated preference, minute-adjustable 1–8 hour estimate, preferred date/time, ZIP, fictional contact details and editable review. No submissions, saved requests, email or charges.
-- [x] Implement shared deterministic pricing calculation and estimate UI. $100 minimum includes 60 minutes; $1 per additional completed minute; discard leftover seconds. Whole-hour estimates $100/$160/$220/$280/$340/$400/$460/$520. Focused assertions exist; execution of the actual test suite remains pending.
+- [x] Implement shared deterministic pricing calculation and estimate UI. $100 minimum includes 60 minutes; $1 per additional completed minute; discard leftover seconds. Whole-hour estimates $100/$160/$220/$280/$340/$400/$460/$520. The verified browser checks cover pricing and review at the tested durations; keep the full release suite open until green.
 - [ ] Finish About/Philosophy consistency review, Work and genuine project evidence, accessible general-inquiry UI, Privacy and Terms. Confirm photography and final wording; do not invent completed projects or imply unverified services.
 - [ ] Review legacy redirects, metadata, sitemap, robots, canonical domain, structured data and exposed legacy APIs; resolve affected tests and complete mobile/keyboard/quote-flow review. Keep preview noindex and non-submitting until approved intake.
 - Acceptance: a coherent end-to-end customer journey in a non-live preview, no false confirmations, no charges and no live data writes until M3 is approved and implemented.
 
-### M3 — Secure appointment intake and customer access [initial local persistence tested; operational implementation incomplete]
+### M3 — Secure appointment intake and customer access [disposable browser-to-database intake tested; operational implementation incomplete]
 
 - [ ] M3.1 — Inspect existing Supabase schema, RLS, session/auth, server validation, rate-limit/idempotency and notification patterns. Design minimal appointment/customer records, requested and agreed scope/time, immutable pricing snapshot, unique non-sensitive reference, status-event history, transactional delivery state, consented mobile contact and revocable guest tracking access. Confirm data retention, customer-owned read access and distinct operator permissions. Inspect legacy retired appointment/payment tables without reopening their grants. Use brand-neutral domain names. Inspect existing customer_accounts, projects, auth/roles, provider operations, transactional messages and calendar references first. Record reuse/extend/new decisions with evidence and preserve private boundaries. Create an additive object only if a necessary capability cannot be safely represented by an existing one; no brand-prefixed tables or redundant generic notification/provider ledgers. Prepare additive migration and local tests only; no hosted changes. Never reuse legacy offer/agent/checkout submission paths for household requests.
 - [ ] M3.2 — Implement a dedicated server-side request endpoint with schema validation, authoritative price recalculation, submission idempotency, service-area and abuse controls, and durable persistence before returning a reference. Connect the shared UI in an isolated test environment; preserve draft on failure and distinguish receipt from confirmation. Source implemented using existing projects and versioned intake_context; two server-to-local-DB tests passed on a25c8fc. Browser round-trip, full code gate, production service-area/abuse controls, secure ownership and deployment still open. Type fix in current checkpoint requires rerun.
@@ -93,7 +135,9 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 - [ ] Evaluate improvements against real customer feedback, utilization and revenue; require separate approval for provider activation, external messaging and spending.
 - Acceptance: each improvement solves a demonstrated business problem and is tested; no speculative infrastructure expansion.
 
-### Current implementation snapshot — 2026-12-02
+### Historical implementation snapshot — 2026-12-02
+
+This snapshot preserves what was known at the time. Use the build checklist and Release Evidence above for later results.
 
 - Application checkpoint: [802a1a5](https://github.com/AbeJitsu/Need_This_Done/commit/802a1a5e865cc93ea95c4a0f68d8e96790a5650b). GitHub Vercel status reported success at 2026-12-02 21:51:02 UTC (4:51 PM EST); [deployment dashboard](https://vercel.com/vision2virtual/app/7jewieHXhGtGWFk7VnPChmxC9zPA). This confirms deployment status, not rendered browser behavior, test suite completion or launch readiness.
 - Implemented source: shared brand/navigation/CTAs, homepage, Services, Pricing, About, Philosophy, How It Works, FAQ, dedicated Booking route and shared quote preview. Contact is a placeholder preview, not functional inquiry intake. Quote review is local-only and does not create a reference, database row, email or charge.
