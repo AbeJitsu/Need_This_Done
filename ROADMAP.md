@@ -57,6 +57,21 @@ Use one fictional visit as the main release proof: phone request → saved recor
 - [ ] Verify Arrive sends one customer notice after the timer starts. Its separate short-lived link shows whole elapsed minutes without sign-in and freezes at checkout. The request link stays status-only; no customer details or payment amounts are exposed. A local fake delivery and timer projection are implemented; live SMS and actual payment verification remain open.
 - [ ] Verify appointment email/SMS event, consent, failure/retry and duplicate behavior with test transport. A notification failure must not erase a saved request.
 
+### C1. Appointment text and email plan
+
+**Recommendation:** Keep [Resend transactional email](https://resend.com/products/transactional-emails) for email and receipts. Use one dedicated business sender with Twilio Programmable Messaging for appointment texts. Prefer a local number once the correct business registration path is clear; a local US business sender needs [A2P 10DLC registration](https://www.twilio.com/docs/messaging/compliance/a2p-10dlc). A toll-free sender is an alternative and has its own verification requirement. Do not buy, register, configure live credentials or send to a real phone until separately approved.
+
+| Visit event | First release behavior |
+| --- | --- |
+| Request saved | Acknowledge receipt, not booking; include the private status link. |
+| Confirmed, changed or canceled | Give the current appointment update; no card details or street address in the text. Use email for a safe fallback. |
+| Arrive | Notify only after the visit's start is recorded; include the separate expiring no-sign-in timer link. In operational mode, this follows verified arrival payment if required. |
+| Checkout | Email the receipt and keep the portal available. Defer extra texts and reminders until these essentials work. |
+
+1. **Consent and channel.** Keep appointment SMS optional with a separate, unchecked checkbox. Save the consent time, number, and wording version. Disclose sender, purpose, frequency, message/data rates, STOP and HELP, and link reviewed Privacy and Terms. No ads. With no SMS consent, an opt-out, or a final SMS delivery failure, send the appropriate update by email; don't send both channels by default. Suppress future SMS on STOP and recheck suppression at send time.
+2. **Durable delivery.** Save the visit first; emit events once with a visit/event/revision/channel key, reusing the provider ledger where it fits. Track queued, sent, delivered and failed separately using [delivery callbacks](https://www.twilio.com/docs/messaging/guides/track-outbound-message-status). Verify signatures and deduplicate callbacks. Reconcile uncertain sends before retrying; no duplicate arrival texts or erased visits. Keep private links short-lived, no raw link tokens or message bodies in normal logs, and no card or address details in texts. Send a fresh authorized link when needed instead of making the initial link perpetual.
+3. **Into production in stages.** First run synthetic opt-in, opt-out, link, duplicate, provider-failure and email-fallback cases with a fake transport. Then use [Twilio test credentials](https://www.twilio.com/docs/iam/test-credentials) for API success/failure simulation and exercise signed callback fixtures separately. Last, after sender approval and authorization, run one complete visit to Abe's designated test phone and inbox before enabling any customer route. A simulated API response is not carrier delivery.
+
 ### D. Finish timekeeping and payments (maintainer + Abe)
 
 - [ ] In a sandbox, prove card setup collects no money; Arrive charges the $100 minimum once and starts billing only after verified success; Check Out bills only the authorized remainder at $1 per additional completed minute plus approved expenses.
