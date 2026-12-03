@@ -139,11 +139,11 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const operator = await createFixtureLogin('operator');
     const unrelatedPage = await unrelated.context.newPage();
     await attemptClaim(unrelatedPage, 404);
-    await expect(unrelatedPage.getByRole('status')).toContainText('This invitation isn’t available');
+    await expect(unrelatedPage.getByRole('main').getByRole('status')).toContainText('This invitation isn’t available');
     const linkedPage = await linked.context.newPage();
     await linkedPage.setViewportSize({ width: 390, height: 844 });
     await attemptClaim(linkedPage, 200);
-    await expect(linkedPage.getByRole('status')).toHaveText('Your visit is linked.');
+    await expect(linkedPage.getByRole('main').getByRole('status')).toHaveText('Your visit is linked.');
     await linkedPage.getByRole('link', { name: 'See my appointments' }).click();
 
     const bound = await db.from('projects').select('id,user_id,visit_claim_digest,visit_claim_expires_at').eq('id', receipt.reference).single();
@@ -318,14 +318,14 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const fromEmail = await page.context().newPage();
     try {
       await fromEmail.goto('/visit');
-      await expect(fromEmail.getByRole('status')).toContainText('private link from your email');
+      await expect(fromEmail.getByRole('main').getByRole('status')).toContainText('private link from your email');
       const [opened] = await Promise.all([
         fromEmail.waitForResponse(response =>
           new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST', { timeout: 15_000 }),
         fromEmail.goto(trackingPath!),
       ]);
       expect(await opened.json()).toEqual({ status: 'completed', testMode: true });
-      await expect(fromEmail.getByRole('status')).toHaveText('Completed (test)');
+      await expect(fromEmail.getByRole('main').getByRole('status')).toHaveText('Completed (test)');
       const [updatedTracking] = await Promise.all([
         fromEmail.waitForResponse(response =>
           new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST', { timeout: 15_000 }),
@@ -333,7 +333,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
       ]);
       expect(updatedTracking.status()).toBe(200);
       expect(await updatedTracking.json()).toEqual({ status: 'completed', testMode: true });
-      await expect(fromEmail.getByRole('status')).toHaveText('Completed (test)');
+      await expect(fromEmail.getByRole('main').getByRole('status')).toHaveText('Completed (test)');
       await expect(fromEmail).toHaveURL(/\/visit$/);
       for (const value of [goals, email, address, '11:00 AM', 'Test payment consent']) {
         await expect(fromEmail.getByText(value, { exact: false })).toHaveCount(0);

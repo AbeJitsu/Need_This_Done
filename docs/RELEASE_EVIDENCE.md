@@ -4,7 +4,7 @@
 
 ## CALMER test payment consent — 2026-12-03 UTC
 
-483 local unit tests passed (four skipped), including consent shape, server-derived labor cap, and binding to the current scope, window and user. App type-check and touched-file lint passed. The revised disposable mobile walkthrough exercises the terms checkbox, rejection for anonymous and unrelated accounts (including the operator), idempotent repeat, required fresh consent after reschedule, release of the simulated card gate, and two stored consent records. Exact browser and Supabase CI is pending. No real card setup, captured payment, Stripe receipt or live application behavior was exercised.
+483 local unit tests passed (four skipped), including consent shape, server-derived labor cap, and binding to the current scope, window and user. App type-check and touched-file lint passed. The revised disposable mobile walkthrough exercises the terms checkbox, rejection for anonymous and unrelated accounts (including the operator), idempotent repeat, required fresh consent after reschedule, release of the simulated card gate, and two stored consent records. [Build Verification 47074192388](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47074192388) passed the code/browser matrix, audit, bridge and database rehearsal but its full mobile flow stopped before consent because a Next development indicator also has a status role. The corrected selector inspects only application content; it does not weaken authentication or payment assertions. Full mobile retest pending. No real card setup, captured payment, Stripe receipt or live application behavior was exercised.
 
 ## CALMER visit payment rules — 2026-12-03 UTC
 
