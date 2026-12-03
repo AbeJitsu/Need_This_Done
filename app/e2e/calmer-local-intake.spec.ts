@@ -223,6 +223,12 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const consentBody = (revision: number) => ({
       reference: receipt.reference, approvalRevision: revision, termsVersion: 'visit-labor-v1', accepted: true,
     });
+    async function readStoredWorkflow() {
+      const savedVisit = await db.from('projects').select('intake_context')
+        .eq('id', receipt.reference).abortSignal(AbortSignal.timeout(10_000)).single();
+      expect(savedVisit.error).toBeNull();
+      return savedVisit.data?.intake_context;
+    }
     async function approveTestTerms(revision: number) {
       await test.step('Block card readiness until consent and reject other accounts', async () => {
         const paymentNotReady = await operator.context.request.post(ownerRoute, {
@@ -253,25 +259,31 @@ test('persists a fictional mobile booking, links the verified account, and prote
           saveButton.click({ timeout: 12_000 }),
         ]);
         expect(consented.status()).toBe(200);
-        expect(await consented.json()).toEqual({ recorded: true });
         expect(consented.request().postDataJSON()).toEqual(consentBody(revision));
         await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
         const repeat = await linked.context.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(revision) });
         expect(repeat.status()).toBe(200);
+        expect(await repeat.json()).toEqual({ recorded: true });
+        const stored = await readStoredWorkflow();
+        expect(stored?.workflow).toMatchObject({ state: 'accepted', revision: revision + 1 });
+        const approvals = firstApprovalRevision === undefined ? [revision] : [firstApprovalRevision, revision];
+        expect(stored?.billingConsentHistory).toMatchObject(approvals.map(approvalRevision => ({
+          userId: linked.id, approvalRevision, maximumLaborCents: 16000,
+        })));
         if (firstApprovalRevision === undefined) firstApprovalRevision = revision;
         await operatorPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
         await expect(panel).toBeVisible();
       });
     }
     const ownerSteps = [
-      ['Review', 'review'],
-      ['Confirm visit (test)', 'accept_test'],
-      ['Save new time (test)', 'reschedule_test'],
-      ['Simulate saved card', 'card_ready_test'],
-      ['Arrive (test)', 'arrive_test'],
-      ['Check out (test)', 'checkout_test'],
-    ];
-    for (const [label, action] of ownerSteps) {
+      ['Review', 'review', 'under_review', 1],
+      ['Confirm visit (test)', 'accept_test', 'accepted', 2],
+      ['Save new time (test)', 'reschedule_test', 'accepted', 4],
+      ['Simulate saved card', 'card_ready_test', 'card_ready', 6],
+      ['Arrive (test)', 'arrive_test', 'in_progress', 7],
+      ['Check out (test)', 'checkout_test', 'completed', 8],
+    ] as const;
+    for (const [label, action, state, revision] of ownerSteps) {
       await test.step('Use the owner screen: ' + label, async () => {
         if (action === 'accept_test' || action === 'reschedule_test') {
           await test.step('Enter and verify the agreed slot', async () => {
@@ -292,7 +304,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
             await expect(time).toHaveValue(start);
           }, { timeout: 40_000 });
         }
-        const transition = await test.step('Submit and verify the owner transition', async () => {
+        await test.step('Submit and verify the persisted owner transition', async () => {
           const button = panel.getByRole('button', { name: label, exact: true });
           await expect(button).toBeVisible({ timeout: 10_000 });
           await expect(button).toBeEnabled({ timeout: 10_000 });
@@ -304,13 +316,13 @@ test('persists a fictional mobile booking, links the verified account, and prote
           ]);
           expect(result.request().postDataJSON()).toMatchObject({ action, reference: receipt.reference });
           expect(result.status()).toBe(200);
-          const body = await result.json();
-          expect(body.revision).toEqual(expect.any(Number));
+          // The UI does not need the POST body on success. Check exactly what
+          // Supabase persisted and the operator UI refreshed instead of retaining a browser response.
+          expect((await readStoredWorkflow())?.workflow).toMatchObject({ state, revision });
           if (action === 'accept_test') await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
           if (action === 'reschedule_test') await expect(panel.getByText(/Confirmed window .*11:00 AM/)).toBeVisible();
-          return body;
         }, { timeout: 45_000 });
-        if (action === 'accept_test' || action === 'reschedule_test') await approveTestTerms(transition.revision);
+        if (action === 'accept_test' || action === 'reschedule_test') await approveTestTerms(revision);
         if (action === 'arrive_test') {
           await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
           await expect(panel.getByText(/^Elapsed:/)).toBeVisible();

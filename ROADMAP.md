@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The full disposable database rehearsal passed on the prior candidate. The mobile owner UI and cross-browser matrix passed on an earlier responsive candidate. Reschedule, cancellation and daily caps passed the prior disposable API tests. Exact green browser, schema inventory and release metadata for the new travel candidate are pending; hosted booking remains disabled.
+Status: **Preview GO; production NO-GO.** Fictional booking, private tracking, verified account linking, and simulated owner checkout passed before payment consent was added. Code, public browsers, and the disposable schema rehearsal passed on the latest checked candidate; the full mobile consent walkthrough still needs an exact green run. Hosted booking remains disabled.
 
 ## Build checklist
 
-**Open next:** Verify the daylight/drive-time candidate and the mobile walkthrough in disposable CI. Finish verified account claiming and transactional email, then wire automatic route estimates and sandbox billing behind their separate approvals. Complete real-device and launch-copy review before release. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
+**Open next:** Prove the mobile consent walkthrough, including fresh consent after a reschedule. Then connect verified test card setup and payment to the existing provider ledger. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
