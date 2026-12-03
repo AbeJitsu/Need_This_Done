@@ -3,14 +3,16 @@
 # Rebuild the disposable local database through the verified hosted head 106,
 # then apply the reviewed 110 and 111 stages. Versions 107–109 are deliberately
 # absent retired local-only history, so this rehearsal proves both the intended
-# omission and the exact 106 → 110 → 111 boundary. The default mode is a
-# read-only preflight; execution requires an exact local-reset acknowledgement.
+# omission and the exact 106 → 110 → 111 boundary. Then rehearse the remaining
+# local candidate migrations and run the current schema/access test suite.
+# The default mode is read-only; execution requires an exact local-reset acknowledgement.
 
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REQUIRED_ACKNOWLEDGEMENT="I_UNDERSTAND_THIS_RESETS_LOCAL_SUPABASE"
-LOCAL_DB_CONTAINER="supabase_db_$(basename "$PROJECT_ROOT")"
+LOCAL_PROJECT_ID="Need_This_Done"
+LOCAL_DB_CONTAINER="supabase_db_$LOCAL_PROJECT_ID"
 mode="preflight"
 
 if [ "${1:-}" = "--execute" ] && [ "$#" -eq 1 ]; then
@@ -55,7 +57,14 @@ else
   exit 1
 fi
 
-if ! "$DOCKER_BIN" inspect "$LOCAL_DB_CONTAINER" >/dev/null 2>&1; then
+config_project_id="$(awk -F '"' '/^project_id[[:space:]]*=/ { print $2; exit }' supabase/config.toml)"
+if [ "$config_project_id" != "$LOCAL_PROJECT_ID" ]; then
+  echo "Refusing rehearsal: unexpected local Supabase project ID." >&2
+  exit 1
+fi
+
+if ! container_state="$("$DOCKER_BIN" inspect --format '{{.State.Running}}:{{index .Config.Labels "com.supabase.cli.project"}}' "$LOCAL_DB_CONTAINER" 2>/dev/null)" ||
+  [ "$container_state" != "true:$LOCAL_PROJECT_ID" ]; then
   echo "Expected disposable local database container is unavailable: $LOCAL_DB_CONTAINER" >&2
   exit 1
 fi
@@ -63,27 +72,58 @@ fi
 rehearsal_root="$(mktemp -d /tmp/needthisdone-hosted-106.XXXXXX)"
 cleanup_required=false
 restore_local_state() {
+  local restore_status=0
   if $cleanup_required; then
-    echo "Restoring the fixture-free disposable local Supabase state through migration 111."
-    supabase db reset --local --no-seed
+    echo "Restoring the fixture-free disposable local Supabase state at the repository head."
+    supabase db reset --local --no-seed || restore_status=$?
   fi
   if [[ "$rehearsal_root" == /tmp/needthisdone-hosted-106.* ]]; then
     rm -rf -- "$rehearsal_root"
   fi
+  return "$restore_status"
 }
 trap restore_local_state EXIT
 
 mkdir -p "$rehearsal_root/supabase/migrations" "$rehearsal_root/supabase/.temp"
 cp supabase/config.toml "$rehearsal_root/supabase/config.toml"
+# A fresh unlinked stack uses the pinned CLI's local defaults. Its linked image
+# version caches may be absent; only mirror existing regular files.
 for version_file in postgres-version rest-version storage-version gotrue-version; do
-  cp "supabase/.temp/$version_file" "$rehearsal_root/supabase/.temp/$version_file"
+  source_version="supabase/.temp/$version_file"
+  if [ -L "$source_version" ] || { [ -e "$source_version" ] && [ ! -f "$source_version" ]; }; then
+    echo "Refusing unexpected version cache file: $source_version" >&2
+    exit 1
+  fi
+  if [ -f "$source_version" ]; then
+    cp "$source_version" "$rehearsal_root/supabase/.temp/$version_file"
+  fi
 done
 
+candidate_versions=()
+post_111_migrations=()
 for migration in supabase/migrations/*.sql; do
   filename="$(basename "$migration")"
   version="${filename%%_*}"
+  if [ ! -f "$migration" ] || [ -L "$migration" ] ||
+    ! [[ "$version" =~ ^[0-9]{1,14}$ ]] || [ "$version" = "$filename" ]; then
+    echo "Unexpected migration file: $filename" >&2
+    exit 1
+  fi
+  if ! git ls-files --error-unmatch -- "$migration" >/dev/null 2>&1; then
+    echo "Refusing an untracked migration in the release rehearsal: $filename" >&2
+    exit 1
+  fi
+  case "$version" in
+    107|108|109)
+      echo "Retired local-only migration is present in the release candidate: $filename" >&2
+      exit 1
+      ;;
+  esac
+  candidate_versions+=("$version")
   if [ "$version" -le 106 ]; then
     cp "$migration" "$rehearsal_root/supabase/migrations/$filename"
+  elif [ "$version" -gt 111 ]; then
+    post_111_migrations+=("$migration")
   fi
 done
 
@@ -125,7 +165,24 @@ if [ "$retired_count" != "0" ] || [ "$applied_versions" != "110,111" ]; then
   exit 1
 fi
 
-echo "Running the real schema, RLS, grant, and provider-workflow database gate at 111."
+echo "Historical boundary verified: 106 → 110 → 111 (107–109 absent)."
+
+# The current database suite includes objects added after 111 (for example, MCP
+# access tokens at 113). Test the current candidate, not the historical schema.
+if [ "${#post_111_migrations[@]}" -gt 0 ]; then
+  cp "${post_111_migrations[@]}" "$rehearsal_root/supabase/migrations/"
+  echo "Applying the remaining repository migrations to the disposable local stack."
+  supabase migration up --local --workdir "$rehearsal_root"
+fi
+expected_history="$(printf '%s\n' "${candidate_versions[@]}" | LC_ALL=C sort)"
+actual_history="$(run_local_sql 'select version from supabase_migrations.schema_migrations order by version collate "C"')"
+if [ "$actual_history" != "$expected_history" ]; then
+  echo "Release rehearsal migration history did not match the repository candidate." >&2
+  diff -u <(printf '%s\n' "$expected_history") <(printf '%s\n' "$actual_history") || true
+  exit 1
+fi
+
+echo "Running the real schema, RLS, grant, and provider-workflow database gate at the repository head."
 npm run verify:database
 
-echo "Hosted-like disposable-local migration rehearsal passed: 106 → 110 → 111 (107–109 absent)."
+echo "Hosted-like disposable-local migration rehearsal passed: 106 → 110 → 111 (107–109 absent), then the current repository head."

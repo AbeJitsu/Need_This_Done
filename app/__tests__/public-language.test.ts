@@ -10,6 +10,7 @@ import {
   PUBLIC_CORE_PROMISE,
   PUBLIC_REPORT_FALLBACK,
 } from '@/lib/public-copy';
+import { CALMER_OUTCOMES } from '@/lib/calmer-public';
 import { PUBLIC_OFFERS } from '@/lib/public-offers';
 import { RETAINED_ARTICLE_COPY } from '@/lib/public-article-copy';
 import { defaultFAQContent, defaultPrivacyContent, defaultTermsContent } from '@/lib/default-page-content';
@@ -34,7 +35,7 @@ function textValues(value: unknown): string[] {
 describe('public language contract', () => {
   it('keeps the brand-led core promise centralized and within the sentence target', () => {
     expect(PUBLIC_CORE_PROMISE).toBe(
-      'Abe Reyes builds web applications with React and Next.js, connecting interfaces, APIs, and data. Explore working examples and his approach to troubleshooting and testing.',
+      'Make everyday life easier with practical home, technology and personal project assistance in Citrus County, Florida. One transparent rate.',
     );
     expect(isPublicCopyWithinLimit(PUBLIC_CORE_PROMISE)).toBe(true);
   });
@@ -56,17 +57,19 @@ describe('public language contract', () => {
     expect(activePublicSources).not.toContain(retiredPromise);
   });
 
-  it('uses a personal developer voice without inventing an agency or client work', () => {
+  it('presents one CALMER operator and keeps technology without inventing staff or client work', () => {
     const home = readApp('components/home/HomePageClient.tsx');
     const about = readApp('app/about/page.tsx');
     const work = readApp('components/work/WorkPageClient.tsx');
-    expect(home).toContain('I build web applications');
-    expect(about).toContain('I use AI-assisted development tools');
+    expect(home).toContain('One dependable person');
+    expect(home).toContain('Meet Abe Reyes');
+    expect(about).toContain('Abe Reyes');
+    expect(CALMER_OUTCOMES.find(({ id }) => id === 'technology')?.examples).toContain('Discuss website improvements');
     expect(work).toContain('NeedThisDone is my own project.');
     expect([home, about, work].join('\n')).not.toMatch(/Meet the team|Our clients|Trusted by|We are an agency/i);
   });
 
-  it('rejects trust-undermining disclaimer copy on public-facing surfaces', () => {
+  it('labels CALMER examples without implying completed customer projects', () => {
     const publicSurfacePaths = [
       'components/home/HomePageClient.tsx',
       'components/services/ServicesPageClient.tsx',
@@ -94,7 +97,17 @@ describe('public language contract', () => {
       'lib/public-capabilities.ts',
       'lib/public-offers.ts',
     ];
-    const publicCopy = publicSurfacePaths.map(readApp).join('\n');
+    const homePath = 'components/home/HomePageClient.tsx';
+    const approvedHomeLabels = [
+      'Illustrative visit ideas, not actual customer projects.',
+      'These are illustrative possibilities, not a promise to perform every requested task.',
+    ];
+    const home = readApp(homePath);
+    for (const label of approvedHomeLabels) expect(home).toContain(label);
+    const publicCopy = publicSurfacePaths.map(path => {
+      const source = readApp(path);
+      return path === homePath ? approvedHomeLabels.reduce((copy, label) => copy.replace(label, ''), source) : source;
+    }).join('\n');
     const trustRiskPatterns = [
       /\billustrative\b/i,
       /\bhypothetical\b/i,
@@ -221,13 +234,13 @@ describe('public language contract', () => {
     expect(publicSources).not.toContain('100-point');
   });
 
-  it('keeps the contact form focused and avoids duplicate invitation copy', () => {
+  it('keeps the contact preview honest and does not collect inquiries yet', () => {
     const contact = readApp('app/contact/page.tsx');
-    const invitation = 'the next step.';
-    expect(contact.split(invitation).length - 1).toBe(1);
-    expect(contact).toContain('Is there a useful starting point?');
-    expect(contact).toContain('Your name');
-    expect(contact).toContain('Your email');
+    expect(contact).toContain('No inquiry will be transmitted.');
+    expect(contact).toContain('href={CALMER_VISIT_ACTION.href}');
+    expect(contact).toContain('href="/services"');
+    expect(contact).toContain('href="/faq"');
+    expect(contact).not.toMatch(/<form\b|<input\b|<textarea\b|fetch\(/);
   });
 
   it('keeps internal system terms out of the public explanation', () => {

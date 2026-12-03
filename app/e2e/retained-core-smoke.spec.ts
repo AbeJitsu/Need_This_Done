@@ -11,15 +11,15 @@ test.describe('Retained core smoke checks', () => {
     );
   });
 
-  test('contact keeps offer aliases while using the concise conversation form', async ({ page }) => {
+  test('legacy offer links land on an honest, non-submitting contact preview', async ({ page }) => {
     const response = await page.goto('/contact?offer=website-fix');
 
     expect(response?.ok()).toBe(true);
-    await expect(page.getByRole('heading', { name: /let.s talk about the next step/i })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Website work', exact: true })).toBeChecked();
-    await page.getByRole('radio', { name: 'Automation', exact: true }).check();
-    await expect(page.getByRole('radio', { name: 'Automation', exact: true })).toBeChecked();
-    await expect(page.getByRole('textbox', { name: /^Your message/ })).toBeVisible();
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: /what.s on.*your mind/i })).toBeVisible();
+    await expect(main.getByText(/No inquiry will be transmitted/)).toBeVisible();
+    await expect(main.getByRole('textbox')).toHaveCount(0);
+    await expect(main.getByRole('link', { name: 'Try a quote request' })).toHaveAttribute('href', '/#request-visit');
   });
 
   test('project dashboard requires an authenticated session', async ({ page }) => {
@@ -166,10 +166,15 @@ test('FAQ closing action stays readable without wrapping at public widths', asyn
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/faq');
-    const action = page.getByRole('main').getByRole('link', { name: 'Contact Abe', exact: true }).last();
+    const action = page.getByRole('main').getByRole('link', { name: 'Ask a Question', exact: true });
+    await expect(action).toHaveAttribute('href', '/contact');
     await action.scrollIntoViewIfNeeded();
     await expect(action).toBeVisible();
-    expect(await action.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
+    expect(await action.evaluate(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getClientRects().length;
+    })).toBe(1);
     await page.screenshot({ path: `/tmp/public-review-${width}-_faq.png`, fullPage: true });
   }
 });

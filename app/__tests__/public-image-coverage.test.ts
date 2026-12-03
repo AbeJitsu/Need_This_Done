@@ -7,15 +7,17 @@ import { listBlogPosts } from '@/lib/blog-content';
 const appRoot = resolve(__dirname, '..');
 
 const publicPageCoverage = [
-  { route: '/', source: 'components/home/HomePageClient.tsx', marker: 'TaskBoard compact', image: null },
+  { route: '/', source: 'components/home/HomePageClient.tsx', marker: 'calmer-list-card', image: null },
   { route: '/examples', source: 'app/examples/page.tsx', marker: 'ImportInspector', image: null },
   { route: '/work', source: 'components/work/WorkPageClient.tsx', marker: '/images/work/portfolio-examples.webp', image: '/images/work/portfolio-examples.webp' },
-  { route: '/services', source: 'components/services/ServicesPageClient.tsx', marker: 'interface-craft', image: '/images/public/interface-craft.webp' },
+  { route: '/services', source: 'components/services/ServicesPageClient.tsx', marker: 'calmer-outcome-grid', image: null },
   { route: '/about', source: 'app/about/page.tsx', marker: 'pf-person-card', image: null },
   { route: '/website-fix', source: 'app/website-fix/page.tsx', marker: 'visualKind="website-fix"', image: '/images/public/website-fix.webp' },
   { route: '/managed-automation', source: 'app/managed-automation/page.tsx', marker: 'visualKind="managed-automation"', image: '/images/public/managed-automation.webp' },
-  { route: '/pricing', source: 'components/pricing/UnifiedPricingPage.tsx', marker: 'pricing-scope', image: '/images/public/pricing-scope.webp' },
-  { route: '/how-it-works', source: 'app/how-it-works/page.tsx', marker: 'pf-test-card', image: null },
+  { route: '/pricing', source: 'components/pricing/UnifiedPricingPage.tsx', marker: 'calmer-estimate-total', image: null },
+  { route: '/how-it-works', source: 'app/how-it-works/page.tsx', marker: 'calmer-steps', image: null },
+  { route: '/booking', source: 'app/booking/page.tsx', marker: 'CalmerQuoteRequest', image: null },
+  { route: '/philosophy', source: 'app/philosophy/page.tsx', marker: 'calmer-principle-letter', image: null },
   { route: '/system', source: 'app/system/page.tsx', marker: 'pf-approach', image: null },
   { route: '/contact', source: 'app/contact/page.tsx', marker: 'pf-page-intro', image: null },
   { route: '/ada-compliance', source: 'app/ada-compliance/page.tsx', marker: 'accessibility-craft', image: '/images/public/accessibility-craft.webp' },

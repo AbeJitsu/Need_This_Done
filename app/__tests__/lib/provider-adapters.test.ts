@@ -5,7 +5,7 @@ vi.mock('server-only', () => ({}));
 
 import { calendarAdapter, invoiceAdapter, sha256, transactionalEmailAdapter, verifyResendWebhook } from '@/lib/provider-adapters';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe('local provider adapter boundary', () => {
   it('requires complete native Svix headers and retains only a payload hash', () => {
@@ -57,6 +57,25 @@ describe('local provider adapter boundary', () => {
     expect(transactionalEmailAdapter()).toMatchObject({ mode: 'disabled', adapter: null });
     expect(calendarAdapter()).toMatchObject({ mode: 'disabled', adapter: null });
     expect(invoiceAdapter()).toMatchObject({ mode: 'disabled', adapter: null });
+  });
+
+  it('maps reply-to and sends the provider idempotency key as an HTTP header', async () => {
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
+    vi.stubEnv('RESEND_API_KEY', 're_fixture_only');
+    const fetchMock = vi.fn(async (_url: string, _request: RequestInit) =>
+      Response.json({ id: 'resend-fixture-message' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { adapter } = transactionalEmailAdapter();
+    if (!adapter) throw new Error('Missing configured fixture adapter');
+    await expect(adapter.send({
+      from: 'from@example.invalid', to: 'to@example.invalid', subject: 'Fixture',
+      text: 'Fixture only', replyTo: 'reply@example.invalid', idempotencyKey: 'fixture-key',
+    })).resolves.toEqual({ providerMessageId: 'resend-fixture-message' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, request] = fetchMock.mock.calls[0];
+    expect(new Headers(request.headers).get('Idempotency-Key')).toBe('fixture-key');
+    expect(JSON.parse(String(request.body))).toMatchObject({ reply_to: 'reply@example.invalid' });
+    expect(JSON.parse(String(request.body)).headers).toBeUndefined();
   });
 
   it('rejects a live-mode Stripe key even when the invoice adapter is explicitly enabled', () => {
