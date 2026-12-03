@@ -77,6 +77,7 @@ interface LegalPageClientProps {
   initialContent: LegalPageContent;
   document: LegalDocumentKind;
   visualKind: Extract<PublicPageVisualKind, 'privacy-boundary' | 'terms-agreement'>;
+  preview?: boolean;
 }
 
 function LegalParagraphs({ content }: { content: string }) {
@@ -95,10 +96,17 @@ function LegalParagraphs({ content }: { content: string }) {
   );
 }
 
-export default function LegalPageClient({ initialContent, document, visualKind }: LegalPageClientProps) {
+export default function LegalPageClient({ initialContent, document, visualKind, preview = false }: LegalPageClientProps) {
   const content = initialContent;
   const config = LEGAL_DOCUMENT_CONFIG[document];
   const PageIcon = config.icon;
+  const cta = preview ? {
+    eyebrow: 'CALMER preview',
+    title: 'Have a question?',
+    description: 'See what you can try now and how the planned visit process works.',
+    button: 'See contact options',
+    href: '/contact',
+  } : config.cta;
 
   return (
     <main id="main-content" className="min-h-screen bg-[var(--public-cream)] text-[var(--public-ink)]">
@@ -146,7 +154,7 @@ export default function LegalPageClient({ initialContent, document, visualKind }
           <ContentSection sectionKey="lastUpdated" label="Last Updated">
             <div className="public-button mt-9 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm text-emerald-50/80">
               <PageIcon className={`h-4 w-4 ${config.accent.heroIcon}`} aria-hidden="true" />
-              <span>Last updated: {content.lastUpdated}</span>
+              <span>{preview ? 'Preview updated' : 'Last updated'}: {content.lastUpdated}</span>
             </div>
           </ContentSection>
         </div>
@@ -215,15 +223,15 @@ export default function LegalPageClient({ initialContent, document, visualKind }
           <section data-legal-panel="cta" aria-labelledby="legal-cta-heading" className="mt-12 rounded-[2rem] border border-[var(--public-ink)]/10 bg-[var(--public-soft)] p-7 sm:p-9">
             <div className="flex flex-col gap-7 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-[.2em] text-[var(--public-green)]">{config.cta.eyebrow}</p>
-                <h2 id="legal-cta-heading" className="mt-3 font-playfair text-3xl font-black sm:text-4xl">{config.cta.title}</h2>
-                <p className="mt-3 max-w-[60ch] leading-7 text-[var(--public-muted)]">{config.cta.description}</p>
+                <p className="text-xs font-bold uppercase tracking-[.2em] text-[var(--public-green)]">{cta.eyebrow}</p>
+                <h2 id="legal-cta-heading" className="mt-3 font-playfair text-3xl font-black sm:text-4xl">{cta.title}</h2>
+                <p className="mt-3 max-w-[60ch] leading-7 text-[var(--public-muted)]">{cta.description}</p>
               </div>
               <Link
-                href={config.cta.href}
+                href={cta.href}
                 className="public-button inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--public-green)] px-7 py-3 font-bold text-white transition hover:bg-[#0c563e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-green)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--public-soft)]"
               >
-                {config.cta.button}
+                {cta.button}
                 <ArrowRight className={`h-4 w-4 ${config.accent.ctaIcon}`} aria-hidden="true" />
               </Link>
             </div>

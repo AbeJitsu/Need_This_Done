@@ -18,6 +18,8 @@ export const CALMER_NAVIGATION = [
 // Until secure intake is implemented, these lead to local-only preview interfaces.
 export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Request a Visit" } as const;
 export const CALMER_QUESTION_ACTION = { href: "/contact", label: "Ask a Question" } as const;
+export const CALMER_STATUS_HELP = { href: "/visit", label: "Visit status help" } as const;
+export const CALMER_OWNER_ACCESS = { href: "/login?next=/admin/operations", label: "Owner sign-in" } as const;
 export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
 export const CALMER_OUTCOMES = [
   { id: "everyday", name: "Make life easier", detail: "A little help with ordinary tasks and everyday projects.", examples: ["Organize a kitchen", "Sort household items", "Discuss other everyday tasks"] },

@@ -1,8 +1,43 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CALMER_BRAND, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
+import { CALMER_BRAND, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
-export const metadata: Metadata = { title: "Ask a Question", description: "Learn about CALMER Home Services and ask about your needs.", alternates: { canonical: "/contact" } };
+export const metadata: Metadata = {
+  title: "Ask a Question",
+  description: "Find the right next step: plan a visit, find an answer, or learn how visit tracking will work.",
+  alternates: { canonical: "/contact" },
+};
+
 export default function ContactPage() {
-  return <main id="main-content" className="pf-page"><section className="pf-page-intro pf-wrap"><p className="pf-eyebrow">{CALMER_BRAND.area}</p><h1>What's on<br /><em>your mind?</em></h1><p className="pf-lead">{CALMER_BRAND.invitation}</p><p>General question messaging is not open in this preview. To explore your options, review our services, FAQ or try a fictional quote request. No inquiry will be transmitted.</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Try a quote request</Link><Link href="/faq" className="pf-text-link">Common questions</Link><Link href="/services" className="pf-text-link">Explore services</Link></div></section></main>;
+  return (
+    <main id="main-content" className="pf-page">
+      <section className="pf-page-intro pf-wrap">
+        <p className="pf-eyebrow">Start here / {CALMER_BRAND.area}</p>
+        <h1>What&apos;s on<br /><em>your mind?</em></h1>
+        <p className="pf-lead">Tell us what would make your day easier. You do not have to fit the work into a category.</p>
+        <p>Messaging is not open in this preview. No inquiry will be transmitted.</p>
+      </section>
+      <section className="pf-feature-section pf-wrap" aria-labelledby="contact-options">
+        <h2 id="contact-options">Choose your next step</h2>
+        <div className="pf-example-cards">
+          <article className="pf-example-card"><div className="pf-card-copy">
+            <h3>Get an estimate</h3>
+            <p>Try describing what you need and see the labor estimate before committing to anything. Please use fictional details.</p>
+            <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Try a quote request</Link>
+          </div></article>
+          <article className="pf-example-card"><div className="pf-card-copy">
+            <h3>See what fits</h3>
+            <p>Find examples of work we can discuss, what the first hour costs, and how scope is agreed.</p>
+            <Link href="/services" className="pf-text-link">Explore services</Link>{" · "}
+            <Link href="/faq" className="pf-text-link">Common questions</Link>
+          </div></article>
+          <article className="pf-example-card"><div className="pf-card-copy">
+            <h3>Check a visit</h3>
+            <p>Once bookings open, use the private link from your text for a status update. A quote preview has no status to check.</p>
+            <Link href={CALMER_STATUS_HELP.href} className="pf-text-link">{CALMER_STATUS_HELP.label}</Link>
+          </div></article>
+        </div>
+      </section>
+    </main>
+  );
 }

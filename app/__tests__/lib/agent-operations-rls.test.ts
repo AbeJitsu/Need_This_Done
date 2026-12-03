@@ -153,23 +153,31 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
     `, [first.run.id, '10000000-4860-4000-8000-0000000000a4']);
   });
 
-  it('lets an authenticated account read its own durable run without exposing another owner', async () => {
-    const memberRunId = '40000000-4860-4000-8000-0000000000c1';
-    await asWorker(`
+  it('lets authenticated owners read only their own durable runs and denies member mutation', async () => {
+    const memberRunKey = '40000000-4860-4000-8000-0000000000c1';
+    const [memberRun] = await asWorker<{ id: string }>(`
       insert into public.agent_runs (
         owner_id, workflow_type, title, input, idempotency_key, request_hash, requested_by
       ) values ($1, 'research_outreach', 'Member workspace result', '{}', $2::uuid, 'member-workspace-proof', $1)
-    `, [member, memberRunId]);
+      returning id
+    `, [member, memberRunKey]);
+    const operatorRun = await createRun(operatorA, '40000000-4860-4000-8000-0000000000a1');
+    const ids = [memberRun.id, operatorRun.run.id];
+    const read = 'select id from public.agent_runs where id = any($1::uuid[])';
 
-    const ownRuns = await asAdmin<{ id: string }>(member, `
-      select id from public.agent_runs where owner_id = $1
-    `, [member]);
-    expect(ownRuns.map((run) => run.id)).toContain(memberRunId);
+    await expect(asRole('authenticated', member, read, [ids])).resolves.toEqual([{ id: memberRun.id }]);
+    await expect(asAdmin(operatorA, read, [ids])).resolves.toEqual([{ id: operatorRun.run.id }]);
+    await expect(asAdmin(operatorB, read, [ids])).resolves.toEqual([]);
+    await expect(asRole('anon', null, read, [ids])).rejects.toMatchObject({ code: '42501' });
 
-    const otherOwnerRuns = await asAdmin<{ id: string }>(member, `
-      select id from public.agent_runs where owner_id = $1
-    `, [operatorA]);
-    expect(otherOwnerRuns).toEqual([]);
+    await expect(asRole('authenticated', member, `
+      update public.agent_runs
+      set title = 'Unauthorized change'
+      where id = $1
+      returning id
+    `, [memberRun.id])).resolves.toEqual([]);
+    await expect(asWorker('select title from public.agent_runs where id = $1', [memberRun.id]))
+      .resolves.toEqual([{ title: 'Member workspace result' }]);
   });
 
   it('enforces worker-only leases, approval idempotency, and append-only history', async () => {

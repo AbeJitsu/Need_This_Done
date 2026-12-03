@@ -68,13 +68,13 @@ test.describe('Retained core smoke checks', () => {
         path: '/privacy',
         heading: 'Privacy Policy',
         sectionCount: 5,
-        boundary: /public request does not create a subscription/i,
+        boundary: /does not submit your appointment details/i,
       },
       {
         path: '/terms',
         heading: 'Terms of Service',
         sectionCount: 7,
-        boundary: /two manual invoices/i,
+        boundary: /A request is not a confirmed appointment/i,
       },
     ];
 
@@ -106,8 +106,8 @@ test.describe('Retained core smoke checks', () => {
           expect(response?.ok()).toBe(true);
           await expect(legalPage.getByRole('heading', { level: 1, name: route.heading, exact: true })).toBeVisible();
           await expect(legalPage.getByText('At a glance', { exact: true })).toBeVisible();
-          await expect(legalPage.getByText(route.boundary)).toBeVisible();
-          await expect(legalPage.getByRole('link', { name: 'Email us', exact: true })).toHaveAttribute('href', 'mailto:hello@needthisdone.com');
+          await expect(legalPage.getByText(route.boundary).first()).toBeVisible();
+          await expect(legalPage.getByRole('link', { name: 'See contact options', exact: true })).toHaveAttribute('href', '/contact');
 
           const sectionLinks = legalPage.locator('nav[aria-labelledby="on-this-page-heading"] a');
           await expect(sectionLinks).toHaveCount(route.sectionCount);

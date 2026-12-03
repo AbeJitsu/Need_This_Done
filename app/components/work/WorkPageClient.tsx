@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, ArrowUpRight, Github } from "lucide-react";
 import { EXAMPLE_SOURCE } from "@/lib/portfolio-examples";
+import { CALMER_QUESTION_ACTION, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
 const layers = [
   [
@@ -26,34 +27,65 @@ const layers = [
   ],
 ] as const;
 
+const visitIdeas = [
+  {
+    title: "Organize a space and make it easier to use",
+    detail: "Sort a closet or storage area, then set up a simple digital inventory you can keep updating.",
+  },
+  {
+    title: "Get a home office working",
+    detail: "Assemble a desk, organize the supplies, and get the computer and printer working together.",
+  },
+  {
+    title: "Make progress on a personal project",
+    detail: "Sort photos or files together, then discuss a simple website update or another useful next step.",
+  },
+] as const;
+
 export default function WorkPageClient() {
   return (
     <main id="main-content" className="pf-page">
       <section className="pf-page-intro pf-wrap">
         <p className="pf-eyebrow">
-          <span /> Selected work / Independent development
+          <span /> CALMER Home Services
         </p>
         <h1>
-          One substantial build.
+          Practical help and tech.
           <br />
-          <em>Plenty to explore.</em>
+          <em>One visit.</em>
         </h1>
         <p className="pf-lead">
-          NeedThisDone is my own project. The code, public application, and
-          working examples are available to inspect.
+          Bring the tasks that matter to you. Mix practical help and tech support,
+          or make progress on one project. We agree on what fits before confirming a visit.
         </p>
         <div className="pf-actions">
-          <Link href="/examples" className="pf-button pf-button--green">
-            Try the examples <ArrowUpRight size={17} aria-hidden="true" />
+          <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">
+            {CALMER_VISIT_ACTION.label} <ArrowRight size={17} aria-hidden="true" />
           </Link>
-          <a
-            href="https://github.com/AbeJitsu/Need_This_Done"
-            className="pf-text-link"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Github size={17} aria-hidden="true" /> Open the code
-          </a>
+          <Link href="/services" className="pf-text-link">See services</Link>
+        </div>
+      </section>
+      <section className="pf-feature-section pf-wrap" aria-labelledby="visit-ideas-title">
+        <div className="pf-section-heading">
+          <div>
+            <p className="pf-eyebrow">Sample visit ideas</p>
+            <h2 id="visit-ideas-title">What fits into one visit?</h2>
+          </div>
+          <p>These ideas show how tasks can fit together. They are not completed customer projects.</p>
+        </div>
+        <div className="pf-example-cards">
+          {visitIdeas.map(({ title, detail }) => (
+            <div className="pf-example-card" key={title}>
+              <div className="pf-card-copy">
+                <h3>{title}</h3>
+                <p>{detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="pf-actions">
+          <Link href="/pricing" className="pf-text-link">Estimate visit time and cost</Link>
+          <Link href="/how-it-works" className="pf-text-link">See how visits work</Link>
         </div>
       </section>
       <section
@@ -64,7 +96,7 @@ export default function WorkPageClient() {
         <article id="needthisdone">
           <div className="pf-case-identity">
             <div>
-              <p className="pf-mono">01 / NEXT.JS APPLICATION</p>
+              <p className="pf-mono">TECHNICAL WORK YOU CAN TRY</p>
               <h2 id="project-title">NeedThisDone</h2>
             </div>
             <div className="pf-case-tags">
@@ -95,9 +127,8 @@ export default function WorkPageClient() {
             <div>
               <h3>What I built</h3>
               <p>
-                A deployed web application connecting interfaces, server
-                endpoints, authentication, and database-backed records. The
-                portfolio examples make a few of those behaviors easy to try.
+                NeedThisDone is my own project. It connects a public website with
+                sign-in and saved records. Try the demos to see a few pieces in action.
               </p>
             </div>
             <div>
@@ -111,11 +142,22 @@ export default function WorkPageClient() {
             <div>
               <h3>Current scope</h3>
               <p>
-                The public site and examples are available to use. The separate
-                agent-execution experiment is paused; a complete live worker
-                workflow remains unproven.
+                The working demos are separate from CALMER bookings. The separate agent-execution experiment is paused; a complete live worker workflow remains unproven.
               </p>
             </div>
+          </div>
+          <div className="pf-actions">
+            <Link href="/examples" className="pf-text-link">
+              Try the technical examples <ArrowUpRight size={17} aria-hidden="true" />
+            </Link>
+            <a
+              href="https://github.com/AbeJitsu/Need_This_Done"
+              className="pf-text-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Github size={17} aria-hidden="true" /> Open the code
+            </a>
           </div>
           <div className="pf-case-stack">
             {[
@@ -184,8 +226,8 @@ export default function WorkPageClient() {
             migration tooling. That employer’s implementation belongs in my
             experience history; the inspectable project here is NeedThisDone.
           </p>
-          <Link href="/about#experience" className="pf-text-link">
-            Read the experience summary{" "}
+          <Link href="/about" className="pf-text-link">
+            Meet Abe{" "}
             <ArrowRight size={17} aria-hidden="true" />
           </Link>
           <Link href="/system" className="pf-quiet-link">
@@ -196,16 +238,16 @@ export default function WorkPageClient() {
       <section className="pf-bottom-cta pf-wrap">
         <p className="pf-eyebrow">Continue exploring</p>
         <h2>
-          See how I approach
+          What would make
           <br />
-          <em>the next problem.</em>
+          <em>your day easier?</em>
         </h2>
         <div className="pf-actions">
-          <Link href="/how-it-works" className="pf-button pf-button--green">
-            Read the approach
+          <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">
+            {CALMER_VISIT_ACTION.label} <ArrowRight size={17} aria-hidden="true" />
           </Link>
-          <Link href="/contact" className="pf-text-link">
-            Contact Abe <ArrowUpRight size={17} aria-hidden="true" />
+          <Link href={CALMER_QUESTION_ACTION.href} className="pf-text-link">
+            {CALMER_QUESTION_ACTION.label}
           </Link>
         </div>
       </section>

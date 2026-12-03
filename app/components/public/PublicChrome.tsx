@@ -40,7 +40,7 @@ export default function PublicChrome({
       <PublicEngagementTracker />
       <PublicHeader />
       {children}
-      {pathname !== "/" && pathname !== "/login" && <section className="calmer-shared-cta pf-wrap" aria-label="Next steps"><p>What would make your life easier?</p><div className="pf-actions"><Link className="pf-button pf-button--green" href={CALMER_VISIT_ACTION.href}>{CALMER_VISIT_ACTION.label}</Link><Link className="pf-text-link" href={CALMER_QUESTION_ACTION.href}>{CALMER_QUESTION_ACTION.label}</Link></div></section>}
+      {!["/", "/login", "/contact", "/booking", "/how-it-works"].includes(pathname) && <section className="calmer-shared-cta pf-wrap" aria-label="Next steps"><p>What would make your life easier?</p><div className="pf-actions"><Link className="pf-button pf-button--green" href={CALMER_VISIT_ACTION.href}>{CALMER_VISIT_ACTION.label}</Link><Link className="pf-text-link" href={CALMER_QUESTION_ACTION.href}>{CALMER_QUESTION_ACTION.label}</Link></div></section>}
       <PublicFooter />
     </div>
   );

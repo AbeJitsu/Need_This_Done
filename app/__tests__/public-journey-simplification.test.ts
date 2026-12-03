@@ -74,7 +74,8 @@ describe('CALMER preview and retained legacy contracts', () => {
   it('keeps appointment and contact previews separate from legacy submissions', () => {
     const contact = source('app/contact/page.tsx');
     const quote = source('components/public/CalmerQuoteRequest.tsx');
-    expect(contact).toContain('General question messaging is not open');
+    expect(contact).toContain('Messaging is not open in this preview.');
+    expect(contact).toContain('No inquiry will be transmitted.');
     expect(contact).not.toContain('/api/projects');
     expect(quote).toContain('Nothing is sent, saved or charged.');
     expect(quote).toContain('Review quote request');
@@ -126,7 +127,8 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(source('components/public/PublicChrome.tsx')).not.toContain('HomeJourneyProgress');
     expect(source('app/globals.css')).not.toContain('homepage-journey-progress');
     expect(source('components/public/PublicHeader.tsx')).not.toContain('href="/login"');
-    expect(source('components/public/PublicFooter.tsx')).toContain('href="/login"');
+    expect(source('components/public/PublicFooter.tsx')).toContain('href={CALMER_OWNER_ACCESS.href}');
+    expect(source('lib/calmer-public.ts')).toContain('href: "/login?next=/admin/operations"');
     expect(source('app/layout.tsx')).toContain('portfolio.css');
   });
 

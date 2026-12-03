@@ -23,6 +23,8 @@ export default function robots(): MetadataRoute.Robots {
           '/report/',     // Capability-linked audit reports are individually noindex
           '/auth/',       // Auth pages - private
           '/login',       // Login page - private
+          '/visit',       // Capability-linked status, never index
+          '/my-visits',   // Signed-in appointment details
         ],
       },
     ],

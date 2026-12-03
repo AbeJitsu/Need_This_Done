@@ -32,6 +32,10 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 - [ ] Approve service area, advertised work, exclusions, insurance/readiness, hours, fees and cancellation/expense policies before publishing those claims.
 - [ ] On a physical iPhone, check all four service outcomes, navigation, an unlisted or mixed-task request, quote editing, and clear request-versus-confirmation copy. Confirm no real data or requests leave a preview.
 
+**Customer paths in the current preview:** Home and Services help someone decide if the work fits; Pricing gives an estimate; How It Works explains the steps; About, Philosophy and Work build trust without presenting visit ideas as completed jobs; FAQ and Contact guide the next decision. Booking is the single quote flow; Visit Status Help explains where the private text link will come from. Privacy and Terms explain this preview and stay out of indexing pending owner review. No parallel contact form, live booking, or provider calls are enabled.
+
+**Keep the eventual flow simple:** Customer requests → confirmation of receipt and a consented text with one private status link → Abe reviews and confirms scope/time → customer authorizes the card separately → Abe signs in to Operations and taps Arrive → the first-hour payment is verified and then timekeeping begins → checkout charges only the approved remainder and sends a receipt. The guest link shows status only. A test Arrive action is not a live charge.
+
 ### C. Finish secure booking and scheduling (maintainer)
 
 - [ ] Implement the reviewed non-production intake path with bounded validation, service-area and abuse controls, server pricing, duplicate handling, safe retry and a durable receipt. Inspect hosted schema parity read-only before proposing migrations. Do not reuse the local-only test switch for hosted intake.
@@ -53,7 +57,7 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. The code/build, browser, production dependency audit, and exact schema/grant manifest passed at `fad39a0`. The full database rehearsal still fails SQL lint for the existing scheduler routine; the remaining database gates did not complete. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
+**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. The code/build, browser, production dependency audit, and exact schema/grant manifest passed at `fad39a0`. A later candidate passed SQL lint and the schema manifest, then stopped on an older run-access test fixture. The full database gate remains open. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
 
 ## 1. Direction and scope
 

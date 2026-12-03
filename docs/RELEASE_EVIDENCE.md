@@ -2,6 +2,12 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER public journey and links — 2026-12-03 UTC
+
+Eight Chromium checks passed locally across desktop and phone-sized viewports. They exercised 13 public preview pages, same-site link destinations and fragments, screen overflow, the quote flow, visit status help, and the dedicated owner sign-in link. The Work source links were retained and its broken About fragment was fixed. Privacy and Terms are preview explanations, not launch-approved policies. Physical iPhone review and arbitrary off-site delivery were not verified.
+
+The candidate adds a browser test of pressing the real local Operations Arrive and Check Out buttons and checking persisted results; GitHub Actions is the authority on that updated owner-control test. SMS and payments remain disabled or simulated. The older agent-run access fixture is corrected without changing its database policy.
+
 ## CALMER secure retrieval and simulated checkout — 2026-12-03 UTC
 
 [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47028044834) at `fad39a0` passed fictional booking intake, a status-only guest link, real local customer and operator sessions, linked customer read, cross-customer and direct database denial, and saved simulated operator checkout. The linked customer and guest could see the resulting state. The fixture linked the visit explicitly; hosted claim, real scheduling, provider delivery, charges, and receipts are not proven.

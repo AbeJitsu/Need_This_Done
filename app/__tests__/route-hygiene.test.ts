@@ -21,29 +21,22 @@ describe('public route hygiene', () => {
     expect(header).toContain('href={CALMER_VISIT_ACTION.href}');
   });
 
-  it('indexes every intended public route and keeps private surfaces out of indexing', async () => {
+  it('lists only current CALMER routes and keeps private and preview policy surfaces out of indexing', async () => {
     const urls = (await sitemap()).map((entry) => new URL(entry.url).pathname);
     const expectedPublicStaticRoutes = [
       '/',
-      '/work',
-      '/examples',
       '/services',
-      '/about',
-      '/website-fix',
-      '/managed-automation',
       '/pricing',
       '/how-it-works',
-      '/system',
-      '/contact',
-      '/ada-compliance',
+      '/about',
+      '/philosophy',
+      '/work',
       '/faq',
-      '/blog',
-      '/privacy',
-      '/terms',
+      '/contact',
+      '/booking',
     ];
-    const expectedBlogRoutes = listBlogPosts().map((post) => `/blog/${post.slug}`);
-    expect(urls).toEqual(expect.arrayContaining([...expectedPublicStaticRoutes, ...expectedBlogRoutes]));
-    for (const nonIndexable of ['/login', '/dashboard', '/account', '/report', '/resume', '/guide', '/build', '/visit', '/my-visits']) {
+    expect(urls).toEqual(expectedPublicStaticRoutes);
+    for (const nonIndexable of ['/login', '/dashboard', '/account', '/report', '/resume', '/guide', '/build', '/visit', '/my-visits', '/privacy', '/terms']) {
       expect(urls).not.toContain(nonIndexable);
     }
 
@@ -54,7 +47,7 @@ describe('public route hygiene', () => {
     const robotsConfig = robots();
     expect(robotsConfig.sitemap).toBe(`${seoConfig.baseUrl}/sitemap.xml`);
     const disallow = robotsConfig.rules?.[0]?.disallow || [];
-    expect(disallow).toEqual(expect.arrayContaining(['/dashboard/', '/employee/', '/prospecting/', '/admin/', '/report/', '/login']));
+    expect(disallow).toEqual(expect.arrayContaining(['/dashboard/', '/employee/', '/prospecting/', '/admin/', '/report/', '/login', '/visit', '/my-visits']));
   });
 
   it('keeps the refreshed notes short and visually distinct', () => {

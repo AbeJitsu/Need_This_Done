@@ -65,7 +65,7 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
       },
-      testMatch: /(retained-core-smoke|ai-employee-product|portfolio-examples|browser-harness|calmer-quote-preview)\.spec\.ts/,
+      testMatch: /(retained-core-smoke|ai-employee-product|portfolio-examples|browser-harness|calmer-quote-preview|calmer-public-links)\.spec\.ts/,
     },
 
     {
@@ -74,7 +74,7 @@ export default defineConfig({
         ...devices['iPhone 12'],
         browserName: 'chromium',
       },
-      testMatch: /(retained-core-smoke|ai-employee-product|portfolio-examples|calmer-quote-preview)\.spec\.ts/,
+      testMatch: /(retained-core-smoke|ai-employee-product|portfolio-examples|calmer-quote-preview|calmer-public-links)\.spec\.ts/,
     },
 
     {
