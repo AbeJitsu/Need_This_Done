@@ -22,16 +22,25 @@ describe('disposable local visit request persistence', () => {
   beforeAll(() => {
     getSupabaseAdmin.mockReturnValue(getAdminClient());
     vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'true');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
   });
   afterAll(async () => {
-    await getAdminClient().from('projects').delete().eq('id', id);
+    const db = getAdminClient();
+    const operations = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + id + ':%');
+    const operationIds = (operations.data || []).map(row => row.id);
+    if (operationIds.length) {
+      await db.from('resend_transactional_messages').delete().in('operation_id', operationIds);
+      await db.from('provider_operations').delete().in('id', operationIds);
+    }
+    await db.from('projects').delete().eq('id', id);
     vi.unstubAllEnvs();
   });
   it('stores once, returns authoritative estimate, rejects tampering and denies anonymous access', async () => {
     const created = await submit(fixture);
     expect(created.status).toBe(201);
     const receipt = await created.json();
-    expect(receipt).toMatchObject({ reference: id, status: 'received', estimatedLaborCents: 19700, testMode: true });
+    expect(receipt).toMatchObject({ reference: id, status: 'received', estimatedLaborCents: 19700, testMode: true, notificationTest: 'simulated' });
     const [reference, token] = receipt.trackingPath.split('#')[1].split('.');
     const track = (candidate: string) => status(new NextRequest('http://localhost/api/visit-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token: candidate }) }));
     expect(await (await track(token)).json()).toEqual({ status: 'received', testMode: true });
@@ -46,7 +55,9 @@ describe('disposable local visit request persistence', () => {
     expect((await act('review', 0)).status).toBe(200);
     expect((await act('review', 0)).status).toBe(409);
     expect(await (await track(token)).json()).toEqual({ status: 'under_review', testMode: true });
-    expect((await act('accept_test', 1)).status).toBe(200);
+    const acceptance = await act('accept_test', 1);
+    expect(acceptance.status).toBe(200);
+    expect((await acceptance.json()).notificationTest).toBe('simulated');
     expect((await act('card_ready_test', 2)).status).toBe(200);
     expect((await act('arrive_test', 3)).status).toBe(200);
     expect((await act('checkout_test', 4)).status).toBe(200);
@@ -62,8 +73,18 @@ describe('disposable local visit request persistence', () => {
     expect(stored.error).toBeNull();
     expect(stored.data).toMatchObject({ status: 'submitted', intake_context: { kind: 'visit_request', estimatedMinutes: 157, estimatedLaborCents: 19700, workflow: { state: 'completed', simulatedArrivalCents: 10000, simulatedFinalCents: 0 } } });
     expect(JSON.stringify(stored.data)).not.toContain(token);
+    const notices = await getAdminClient().from('provider_operations').select('idempotency_key,status,provider_reference,request_metadata').like('idempotency_key', 'visit-test:' + id + ':%');
+    expect(notices.error).toBeNull();
+    expect(notices.data).toHaveLength(5);
+    expect(notices.data?.every(notice => notice.status === 'succeeded' && notice.provider_reference?.startsWith('fake-resend-'))).toBe(true);
+    expect(JSON.stringify(notices.data)).not.toContain(token);
+    const anonymousNotices = await getAnonClient().from('provider_operations').select('id').limit(1);
+    expect(anonymousNotices.error || anonymousNotices.data?.length === 0).toBeTruthy();
     const anonymous = await getAnonClient().from('projects').select('id').eq('id', id);
     expect(anonymous.error || anonymous.data?.length === 0).toBeTruthy();
+    const expired = await getAdminClient().from('projects').update({ intake_context: { ...stored.data?.intake_context, tracking: { ...stored.data?.intake_context.tracking, expiresAt: '2000-01-01T00:00:00Z' } } }).eq('id', id);
+    expect(expired.error).toBeNull();
+    expect((await track(token)).status).toBe(404);
   });
   it('fails closed outside local test mode', async () => {
     vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'false');

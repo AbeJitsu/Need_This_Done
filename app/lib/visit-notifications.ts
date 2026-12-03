@@ -1,0 +1,38 @@
+import 'server-only';
+import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+
+export type VisitTestNotice = 'request_received' | 'accepted' | 'card_ready' | 'completed' | 'declined';
+
+// Reuse the durable transactional provider ledger. The only executable
+// transport in this slice is the existing deterministic fake adapter.
+export async function sendVisitTestNotifications(input: { reference: string; email: string; event: VisitTestNotice; trackingPath?: string }): Promise<'simulated' | 'disabled' | 'failed'> {
+  if (!visitRequestTestEnabled() || process.env.TRANSACTIONAL_RESEND_PROVIDER !== 'fake' || process.env.OFFLINE_ASSEMBLY_PROOF !== 'true' || !input.email.endsWith('.invalid')) return 'disabled';
+  const owner = 'owner@example.invalid';
+  const messages: { audience: string; to: string; subject: string; text: string }[] = [];
+  switch (input.event) {
+    case 'request_received':
+      messages.push({ audience: 'owner', to: owner, subject: 'Test visit request received', text: 'A fictional visit request is ready for review.' });
+      messages.push({ audience: 'customer', to: input.email, subject: 'Test visit request received', text: 'Your fictional request has been received, not confirmed.' + (input.trackingPath ? ' Private local test status: http://localhost:3000' + input.trackingPath : '') });
+      break;
+    case 'accepted':
+      messages.push({ audience: 'customer', to: input.email, subject: 'Test visit accepted', text: 'Your fictional appointment was accepted in the simulation. No real schedule or card setup link has been created.' });
+      break;
+    case 'card_ready':
+      messages.push({ audience: 'owner', to: owner, subject: 'Test card readiness', text: 'Simulated card readiness recorded. No card was saved or charged.' });
+      break;
+    case 'completed':
+      messages.push({ audience: 'customer', to: input.email, subject: 'Test visit completed', text: 'The fictional visit is complete. No actual payment was collected.' });
+      break;
+    case 'declined':
+      messages.push({ audience: 'customer', to: input.email, subject: 'Test visit declined', text: 'The fictional request was declined.' });
+      break;
+  }
+  try {
+    const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');
+    const outcomes = await Promise.allSettled(messages.map(message => {
+      const key = 'visit-test:' + input.reference + ':' + input.event + ':' + message.audience;
+      return sendDurableTransactionalEmail({ to: message.to, subject: message.subject, text: message.text, projectId: input.reference, operationKey: key, domainReference: key });
+    }));
+    return outcomes.every(outcome => outcome.status === 'fulfilled' && Boolean(outcome.value)) ? 'simulated' : 'failed';
+  } catch { return 'failed'; }
+}

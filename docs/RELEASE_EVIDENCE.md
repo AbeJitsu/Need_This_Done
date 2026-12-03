@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## Fake notification integration source — 2026-12-02 EST
+
+Existing durable transactional email service reused for local fake notifications only; synthetic addresses and explicit fake mode, event keys, no actual messages. Added database assertions for five provider ledger records, token secrecy, expiry and anonymous denial. No test result yet, no SMS/provider live delivery or recovery guarantee. Fixed client effect replay for status link. All release gates remain open.
+
 ## Local workflow simulation source — 2026-12-02 EST
 
 Source only: status-only token with digest, owner state simulation with server timestamps, fixed customer login return, explicitly linked customer read, pure settlement and expanded integration tests. No new run result yet; no claim of actual payment, notification, Google sign-in, scheduling, customer claim or full security verification. Local gate prevents hosted submissions. No hosted writes or live provider actions.

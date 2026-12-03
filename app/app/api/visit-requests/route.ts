@@ -7,6 +7,7 @@ import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { issueTestTracking } from '@/lib/visit-tracking';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status: number) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -58,7 +59,9 @@ export async function POST(request: NextRequest) {
       return response({ reference: previous.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true }, 200);
     }
     if (!saved.data?.id) return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
-    return response({ reference: saved.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true, trackingPath: '/visit#' + saved.data.id + '.' + tracking.token }, 201);
+    const trackingPath = '/visit#' + saved.data.id + '.' + tracking.token;
+    const notificationTest = await sendVisitTestNotifications({ reference: saved.data.id, email: value.email, event: 'request_received', trackingPath });
+    return response({ reference: saved.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true, trackingPath, notificationTest }, 201);
   } catch {
     return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
   }

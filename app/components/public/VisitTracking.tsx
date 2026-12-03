@@ -1,14 +1,18 @@
 "use client";
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 const labels: Record<string, string> = { received: 'Request received', under_review: 'Under review', declined: 'Declined', accepted: 'Accepted (test)', card_ready: 'Ready for visit (test)', in_progress: 'In progress (test)', completed: 'Completed (test)' };
 export default function VisitTracking() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const capability = useRef<string | null>(null);
   useEffect(() => {
     let active = true;
-    const [reference, token] = window.location.hash.slice(1).split('.');
-    window.history.replaceState(null, '', window.location.pathname);
+    // Preserve the capability in component memory through Strict Mode's
+    // effect replay, while removing it from the address bar immediately.
+    capability.current ??= window.location.hash.slice(1);
+    const [reference, token] = capability.current.split('.');
+    window.history.replaceState(window.history.state, '', window.location.pathname);
     if (!reference || !token) { setError('This tracking link is unavailable.'); return; }
     fetch('/api/visit-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token }), cache: 'no-store' })
       .then(async result => {

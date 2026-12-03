@@ -4,6 +4,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
+import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
     const { reference, revision, action } = parsed.data;
     const db = getSupabaseAdmin();
-    const row = await db.from('projects').select('intake_context').eq('id', reference).eq('service', 'visit-request').maybeSingle();
+    const row = await db.from('projects').select('intake_context,email').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
     const context = row.data?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
@@ -45,6 +46,9 @@ export async function POST(request: NextRequest) {
     const updated = await db.from('projects').update({ intake_context: { ...context, workflow: next } }).eq('id', reference).eq('service', 'visit-request').eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
     if (updated.error) return response({ error: 'Could not save test visit.' }, 503);
     if (!updated.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
-    return response({ state: next.state, revision: next.revision, testMode: true });
+    const notifyStates: readonly VisitTestNotice[] = ['accepted', 'card_ready', 'completed', 'declined'];
+    const notificationTest = notifyStates.includes(next.state as VisitTestNotice) && typeof row.data?.email === 'string'
+      ? await sendVisitTestNotifications({ reference, email: row.data.email, event: next.state as VisitTestNotice }) : 'disabled';
+    return response({ state: next.state, revision: next.revision, testMode: true, notificationTest });
   } catch { return response({ error: 'Invalid or unavailable test action.' }, 400); }
 }
