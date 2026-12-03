@@ -23,6 +23,7 @@ export default function PublicChrome({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  if (pathname === '/visit' || pathname === '/my-visits') return <>{children}</>;
   const isPrivate = privatePrefixes.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );

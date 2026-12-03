@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-02
 
+## Local workflow simulation source — 2026-12-02 EST
+
+Source only: status-only token with digest, owner state simulation with server timestamps, fixed customer login return, explicitly linked customer read, pure settlement and expanded integration tests. No new run result yet; no claim of actual payment, notification, Google sign-in, scheduling, customer claim or full security verification. Local gate prevents hosted submissions. No hosted writes or live provider actions.
+
 ## M3 local persistence proof and release blockers — 2026-12-02 EST
 
 GitHub Actions https://github.com/AbeJitsu/Need_This_Done/actions/runs/46999743829 on a25c8fc: database job's isolated visit intake persistence step passed 2/2 tests; migration manifest verified 38 mappings/22 gates; historical rehearsal failed missing local CLI postgres-version file. Code failed TS2345/TS18046 on PostgREST builders; current source wraps with Promise.resolve, rerun pending. Audit failed, bridge passed, release metadata skipped. Vercel status failure: https://vercel.com/vision2virtual/app/pXrQ547W85Nv6xTsrqh4ht4QKbud . Production ref f21e02987dba116a357534cf766d3e10d67e8543 unchanged. No browser proof, hosted application test, schema changes, provider calls or full acceptance claimed. Status-only guest access documented; implementation pending. Release NO-GO.

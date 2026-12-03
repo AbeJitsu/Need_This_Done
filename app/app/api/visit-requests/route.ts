@@ -5,6 +5,8 @@ import { visitRequestSchema, buildVisitRequestContext } from '@/lib/visit-reques
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { issueTestTracking } from '@/lib/visit-tracking';
+import { initialVisitWorkflow } from '@/lib/visit-workflow';
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status: number) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -41,10 +43,12 @@ export async function POST(request: NextRequest) {
     const context = buildVisitRequestContext(value);
     const fingerprint = createHash('sha256').update(JSON.stringify({ name: value.name, email: value.email, context })).digest('hex');
     const admin = getSupabaseAdmin();
+    const tracking = issueTestTracking();
+    const workflow = initialVisitWorkflow(new Date().toISOString());
     const saved = await withTimeout(Promise.resolve(admin.from('projects').insert({
       id: value.requestId, name: value.name, email: value.email, message: value.goals,
       service: 'visit-request', status: 'submitted', user_id: null, customer_id: null,
-      intake_context: { ...context, submissionFingerprint: fingerprint },
+      intake_context: { ...context, submissionFingerprint: fingerprint, tracking: tracking.record, workflow },
     }).select('id').single()), TIMEOUT_LIMITS.DATABASE, 'Save test visit request');
     if (saved.error) {
       if (saved.error.code !== '23505') return response({ error: 'Could not save request. Retry the same draft.' }, 503);
@@ -54,7 +58,7 @@ export async function POST(request: NextRequest) {
       return response({ reference: previous.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true }, 200);
     }
     if (!saved.data?.id) return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
-    return response({ reference: saved.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true }, 201);
+    return response({ reference: saved.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true, trackingPath: '/visit#' + saved.data.id + '.' + tracking.token }, 201);
   } catch {
     return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
   }

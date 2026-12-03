@@ -100,6 +100,7 @@ jobs:
           set +a
           export VISIT_REQUEST_TEST_MODE=true
           npx vitest run --config vitest.integration.config.ts __tests__/api/visit-request-persistence.integration.test.ts
+          npx vitest run --config vitest.unit.config.ts __tests__/lib/visit-workflow.test.ts
 
       - name: Verify manifest and rehearsal controls
         run: |

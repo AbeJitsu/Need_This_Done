@@ -67,6 +67,7 @@ export default function PublicHeader() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
+          <Link href="/login?next=/my-visits" className="hidden text-sm font-semibold sm:inline-flex">Sign in</Link>
           <Link
             href={CALMER_VISIT_ACTION.href}
             className="hidden items-center rounded-full bg-[var(--public-green)] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#0c563e] focus-visible:ring-[#d0a94f] sm:inline-flex"
@@ -105,6 +106,7 @@ export default function PublicHeader() {
               {link.label}
             </Link>
           ))}
+          <Link href="/login?next=/my-visits" className="block rounded-lg px-3 py-3 font-semibold" onClick={() => setOpen(false)}>Sign in</Link>
           <Link
             href={CALMER_VISIT_ACTION.href}
             onClick={() => setOpen(false)}
