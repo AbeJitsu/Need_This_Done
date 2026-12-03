@@ -342,6 +342,14 @@ test('persists a fictional mobile booking, links the verified account, and prote
           });
           expect(repeated.status()).toBe(409);
         }
+        if (action === 'checkout_test') {
+          await expect(panel.getByText('Simulated final balance: $0.00', { exact: true })).toBeVisible();
+          const repeated = await operator.context.request.post(ownerRoute, {
+            timeout: 12_000, headers: { Origin: origin },
+            data: { action, reference: receipt.reference, revision: revision - 1 },
+          });
+          expect(repeated.status()).toBe(409);
+        }
       });
     }
     const completed = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', receipt.reference).single();
@@ -368,6 +376,14 @@ test('persists a fictional mobile booking, links the verified account, and prote
     });
     expect(Date.parse(completed.data?.intake_context?.workflow?.startedAt))
       .toBeGreaterThanOrEqual(Date.parse(fakeArrival.data?.completed_at));
+    expect(Date.parse(completed.data?.intake_context?.workflow?.endedAt))
+      .toBeGreaterThanOrEqual(Date.parse(completed.data?.intake_context?.workflow?.startedAt));
+    const finalCharge = await db.from('provider_operations').select('id')
+      .eq('provider', 'stripe').eq('operation_type', 'visit_checkout_charge_test')
+      .eq('idempotency_key', 'visit-billing:test:' + receipt.reference + ':checkout').maybeSingle();
+    expect(finalCharge.error).toBeNull();
+    expect(finalCharge.data).toBeNull();
+
 
     expect(await readFakeSetupOperations()).toEqual([
       {
@@ -416,7 +432,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(fixtures.error).toBeNull();
     for (const fixture of fixtures.data ?? []) {
       const fakeSetup = await db.from('provider_operations').delete()
-        .eq('provider', 'stripe').in('operation_type', ['visit_card_setup_test', 'visit_arrival_charge_test'])
+        .eq('provider', 'stripe').in('operation_type', ['visit_card_setup_test', 'visit_arrival_charge_test', 'visit_checkout_charge_test'])
         .like('idempotency_key', 'visit-billing:test:' + fixture.id + ':%');
       expect(fakeSetup.error).toBeNull();
       const ops = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + fixture.id + ':%');

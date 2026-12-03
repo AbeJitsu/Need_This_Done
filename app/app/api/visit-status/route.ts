@@ -30,7 +30,8 @@ export async function POST(request: NextRequest) {
     // minutes. No exact timestamps, amounts, customer details or token.
     const { state, startedAt, endedAt } = workflow.data;
     const start = startedAt ? Date.parse(startedAt) : NaN;
-    const end = state === 'completed' && endedAt ? Date.parse(endedAt) : state === 'in_progress' ? now : NaN;
+    const end = endedAt && (state === 'in_progress' || state === 'completed')
+      ? Date.parse(endedAt) : state === 'in_progress' ? now : NaN;
     const showElapsed = timerLink && Number.isFinite(start) && Number.isFinite(end) && end >= start;
     return response({ status: state, testMode: true, ...(showElapsed ? { elapsedMinutes: Math.floor((end - start) / 60_000) } : {}) }, 200);
   } catch { return unavailable(); }

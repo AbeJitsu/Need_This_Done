@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all release checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) on `b6061f5`. [Zero-charge fake card setup passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47135636768) on `34628b1`. The candidate for verified fake arrival is pending its exact run. Hosted booking remains disabled.
+Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all release checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) on `b6061f5`. [Zero-charge fake card setup passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47135636768) on `34628b1`. [Verified fake arrival passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47151014478) on `7242bf4`. The exact checkout retest is pending. Hosted booking remains disabled.
 
 ## Build checklist
 
-**Open next:** Prove the recorded fake arrival before starting the timer, then freeze and verify checkout against the authorized remaining balance. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
+**Open next:** Prove checkout freezes the timer, credits the recorded arrival and never records a zero-balance payment. Next, wire a simulated receipt and prepare approved real-inbox and Stripe sandbox checks. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 

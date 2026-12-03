@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER frozen simulated checkout — 2026-12-03 UTC
+
+Check Out saves a single end time before validating setup and arrival from the existing private ledger. Retries retain that time. Zero skips a payment record; a positive authorized remainder uses a distinct idempotent fake payment. Missing evidence or a balance above the approved ceiling leaves the timer stopped without marking completion. Focused checks cover a $15 remainder, a zero balance, no verified arrival, repeated requests and the approval ceiling. The mobile flow exercises the zero-balance case only and is pending. No actual receipt, Stripe call, hosted write or charge.
+
 ## CALMER simulated arrival payment — 2026-12-03 UTC
 
-The owner’s Arrive action now reserves the approved agreement before writing a distinct synthetic $100 arrival operation. It starts the timer only once the current simulated card setup and matching arrival ledger entry are verified. Retries use the same visit key; an in-progress claim blocks racing schedule edits. The mobile retest checks the exact operation, one amount, stale retry rejection, cleared claim and that the timer starts after the ledger entry. Real payment processing and verified final balance remain open.
+The owner’s Arrive action now reserves the approved agreement before writing a distinct synthetic $100 arrival operation. It starts the timer only once the current simulated card setup and matching arrival ledger entry are verified. Retries use the same visit key; an in-progress claim blocks racing schedule edits. The mobile retest checks the exact operation, one amount, stale retry rejection, cleared claim and that the timer starts after the ledger entry. [Build Verification 47151014478](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47151014478) passed all jobs on `7242bf4` with release artifact 15747994688. Real payment processing remains open.
 
 ## CALMER fake card setup ledger — 2026-12-03 UTC
 

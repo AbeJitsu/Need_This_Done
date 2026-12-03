@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { rpc, from, lookup } = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), lookup: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ rpc, from }) }));
-import { recordFakeVisitArrival, recordFakeVisitCardSetup } from '@/lib/visit-fake-card-setup';
+import { recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import type { TestVisitConsent } from '@/lib/visit-billing-consent';
 
 const visitId = '00000000-0000-4000-8000-000000000001';
@@ -92,5 +92,53 @@ describe('fake arrival proof', () => {
       target_idempotency_key: 'visit-billing:test:' + visitId + ':arrival',
       target_response_metadata: { simulated: true, mode: 'payment', amount_cents: 10000, currency: 'usd' },
     });
+  });
+});
+
+
+describe('fake checkout with frozen time', () => {
+  const startedAt = '2026-12-04T13:00:00.000Z';
+  const finish = (minutes: number) => new Date(Date.parse(startedAt) + minutes * 60_000).toISOString();
+  async function primeProofs() {
+    expect(await recordFakeVisitCardSetup(visitId, consent)).toBe(true);
+    const setup = echo(rpc.mock.calls[0][1]);
+    lookup.mockResolvedValueOnce({ data: setup, error: null });
+    expect(await recordFakeVisitArrival(visitId, consent)).toBe(true);
+    const arrival = echo(rpc.mock.calls[1][1]);
+    return () => lookup.mockResolvedValueOnce({ data: setup, error: null }).mockResolvedValueOnce({ data: arrival, error: null });
+  }
+
+  it('credits the $100 arrival and does not create a second payment at zero', async () => {
+    const queueStoredProofs = await primeProofs();
+    queueStoredProofs();
+    expect(await recordFakeVisitCheckout(visitId, consent, startedAt, finish(45))).toMatchObject({
+      outcome: 'no-balance', settlement: { laborCents: 10000, finalCents: 0 },
+    });
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('records the authorized $15 remainder under one checkout key on retries', async () => {
+    const queueStoredProofs = await primeProofs();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      queueStoredProofs();
+      expect(await recordFakeVisitCheckout(visitId, consent, startedAt, finish(75))).toMatchObject({
+        outcome: 'paid', settlement: { laborCents: 11500, finalCents: 1500 },
+      });
+    }
+    expect(rpc.mock.calls[2]).toEqual(rpc.mock.calls[3]);
+    expect(rpc.mock.calls[2][1]).toMatchObject({
+      target_operation_type: 'visit_checkout_charge_test',
+      target_idempotency_key: 'visit-billing:test:' + visitId + ':checkout',
+      target_request_metadata: { billing_started_at: startedAt, billing_ended_at: finish(75) },
+      target_response_metadata: { simulated: true, mode: 'payment', amount_cents: 1500, currency: 'usd' },
+    });
+  });
+
+  it('will not finish without matching arrival or with a total above the approved amount', async () => {
+    const queueStoredProofs = await primeProofs();
+    expect(await recordFakeVisitCheckout(visitId, consent, startedAt, finish(75))).toEqual({ outcome: 'unverified' });
+    queueStoredProofs();
+    expect(await recordFakeVisitCheckout(visitId, consent, startedAt, finish(121))).toMatchObject({ outcome: 'needs-consent' });
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 });

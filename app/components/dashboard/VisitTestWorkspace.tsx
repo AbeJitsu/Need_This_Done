@@ -126,6 +126,7 @@ export default function VisitTestWorkspace() {
             <p>Confirmed window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
           )}
           {visit.workflow.startedAt && <p>Elapsed: {Math.max(0, Math.floor(((visit.workflow.endedAt ? Date.parse(visit.workflow.endedAt) : now) - Date.parse(visit.workflow.startedAt)) / 1000))} seconds</p>}
+          {visit.workflow.state === 'in_progress' && visit.workflow.endedAt && <p>Timer stopped. Checkout is awaiting verification (test).</p>}
           {visit.workflow.simulatedArrivalCents !== undefined && <p>Simulated arrival: {money(visit.workflow.simulatedArrivalCents)}</p>}
           {visit.workflow.simulatedFinalCents !== undefined && <p>Simulated final balance: {money(visit.workflow.simulatedFinalCents)}</p>}
           {visitError?.reference === visit.reference && <p role="alert">{visitError.message}</p>}
