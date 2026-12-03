@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** Disposable browser-to-database intake passed; launch gates and live booking remain open.
+Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The complete database release gate and live booking remain open.
 
 ## Build checklist
 
-**Open next:** Fix the failing release checks in A. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
+**Open next:** Clear the database SQL lint and finish the full rehearsal in A, then start B. Keep customer-facing changes on the feature branch, with real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -15,14 +15,15 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Deploy the non-submitting Vercel preview and exercise quote review on the homepage and /booking in desktop and iPhone-sized Chromium.
 - [x] Submit one fictional request from the phone-sized browser through the real server, read the saved record in disposable Supabase, and see status only through the private link.
 - [x] Verify duplicate-safe intake and simulated owner status, arrival and checkout in the isolated API/database suite. The owner role is mocked in that suite.
+- [x] Prove linked customer access, cross-customer and direct-table denial, guest status-only tracking, and signed-in operator checkout persisted in disposable Supabase. Ownership is seeded for the test; hosted claiming and provider settlement were not tested.
 
-Evidence: [Build Verification 47021905445](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47021905445) and [Vercel preview](https://vercel.com/vision2virtual/app/ANxCpEbECUKa9YyVzuzebd64wjXc) for `4867fe5`. Neither hosted writes nor physical-iPhone Safari behavior was verified.
+Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47028044834) and [Vercel preview](https://vercel.com/vision2virtual/app/CyJLdWSEEX7KfK9eBV5CGENFZf8A) for `fad39a0`. Neither hosted writes nor physical-iPhone Safari behavior was verified.
 
 ### A. Restore the release baseline (maintainer)
 
 - [ ] Repair the disposable migration rehearsal so it runs the reviewed migrations and completes schema, grant and row-level access checks. Keep the existing safety checks and local-only scope.
-- [ ] Reconcile the old portfolio, route inventory and copy tests with the CALMER rebrand. Update obsolete expectations without removing security coverage or re-exposing private or retired routes.
-- [ ] Resolve the production dependency audit, starting with critical advisories; rerun the audit and affected application tests.
+- [x] Reconcile the old portfolio, route inventory and copy tests with the CALMER rebrand. Update obsolete expectations without removing security coverage or re-exposing private or retired routes.
+- [x] Resolve the production dependency audit, starting with critical advisories; rerun the audit and affected application tests.
 - [ ] Record a green required code, browser, database and dependency run on the exact candidate commit. Record or resolve any skipped checks; don't count a skip as a pass.
 
 ### B. Finish the public experience (maintainer + Abe)
@@ -52,7 +53,7 @@ Evidence: [Build Verification 47021905445](https://github.com/AbeJitsu/Need_This
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** The verified browser flow is disposable, not a live booking. The existing code gate, migration and row-level access rehearsal, and dependency audit are not green. Hosted intake is deliberately disabled. Real account ownership and owner sessions, scheduling, live delivery and paid checkout remain unverified.
+**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. The code/build, browser, production dependency audit, and exact schema/grant manifest passed at `fad39a0`. The full database rehearsal still fails SQL lint for the existing scheduler routine; the remaining database gates did not complete. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
 
 ## 1. Direction and scope
 

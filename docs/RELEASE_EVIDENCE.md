@@ -2,6 +2,12 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER secure retrieval and simulated checkout — 2026-12-03 UTC
+
+[Build Verification 47028044834](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47028044834) at `fad39a0` passed fictional booking intake, a status-only guest link, real local customer and operator sessions, linked customer read, cross-customer and direct database denial, and saved simulated operator checkout. The linked customer and guest could see the resulting state. The fixture linked the visit explicitly; hosted claim, real scheduling, provider delivery, charges, and receipts are not proven.
+
+Required code/build, quote browser tests, dependency audit, and ten retained schema/grant manifest tests passed. The rehearsal verified the historical 106 → 110 → 111 path (107–109 absent) and reached its full current-schema gate, but SQL lint failed on the existing scheduler function's ambiguous `schedule_id` reference. Section A and production release remain blocked. [Vercel preview](https://vercel.com/vision2virtual/app/CyJLdWSEEX7KfK9eBV5CGENFZf8A) is for non-submitting public review only.
+
 ## CALMER browser-to-database proof — 2026-12-03 UTC
 
 [Build Verification 47021905445](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47021905445) at `4867fe5` passed the desktop and iPhone-sized public quote suite, isolated API persistence and simulated owner tests, and the phone-sized browser flow through the real HTTP server into disposable Supabase. The latter verified the authoritative $160 estimate, durable fictional request, and status-only tracking response. The [Vercel preview](https://vercel.com/vision2virtual/app/ANxCpEbECUKa9YyVzuzebd64wjXc) deployed. Browser setup on Ubuntu 24.04 is no longer a blocker.
