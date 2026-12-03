@@ -2,7 +2,7 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The full disposable database rehearsal passed on the prior candidate. The latest owner UI fix and cross-browser checks need an exact green run; live booking remains disabled.
+Status: **Preview GO; production NO-GO.** Disposable booking, linked customer reads and signed-in simulated checkout passed. The full disposable database rehearsal passed on the prior candidate. The mobile owner UI and cross-browser matrix passed on the earlier responsive candidate, but its release metadata failed. Scheduling and the metadata correction need an exact green run; live booking remains disabled.
 
 ## Build checklist
 
@@ -45,7 +45,8 @@ Use one fictional visit as the main release proof: phone request → saved recor
 
 - [ ] Implement the reviewed non-production intake path with bounded validation, service-area and abuse controls, server pricing, duplicate handling, safe retry and a durable receipt. Inspect hosted schema parity read-only before proposing migrations. Do not reuse the local-only test switch for hosted intake.
 - [ ] Verify customer sign-in and secure, single-use claim of a guest request. Guests see status only; authenticated customers see only appointments linked to their verified account. Test expiration, revocation, logout and cross-account denial.
-- [ ] Verify owner sign-in and review, confirmation, changes and cancellation against a disposable database. Enforce capacity and overlap rules and test two requests competing for one time slot.
+- [ ] Verify the local owner confirmation slice on the exact candidate: signed-in owner chooses Eastern date/time, server uses the estimated duration, the agreed slot and workflow revision save together, two competing confirmations yield one winner, and the authorized linked customer sees the time without exposing it on the guest link.
+- [ ] Add rescheduling/cancellation and release the slot atomically. Enforce the daily cap of two visits/eight service hours separately from overlap; review breaks/travel and working-hour policies before opening availability. No customer self-booking.
 - [ ] Confirm a guest can check the latest status on the already-open private page without revealing details or persisting the link in browser storage. The local UI is implemented; exact browser evidence is pending.
 - [ ] Verify appointment email/SMS event, consent, failure/retry and duplicate behavior with test transport. A notification failure must not erase a saved request.
 

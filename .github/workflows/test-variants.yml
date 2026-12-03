@@ -36,6 +36,9 @@ jobs:
   database:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      verified_baseline: ${{ steps.rehearse-candidate.outputs.verified_baseline }}
+      verified_head: ${{ steps.rehearse-candidate.outputs.verified_head }}
 
     steps:
       - name: Checkout code
@@ -129,7 +132,8 @@ jobs:
           bash -n scripts/use-env.sh scripts/rehearse-local-data-migration.sh scripts/rehearse-hosted-095-to-106.sh
           npm run verify:pre-key-ci
 
-      - name: Rehearse hosted-like 095 to 106 and run schema/RLS gate
+      - name: Rehearse historical baseline and run schema/RLS at the candidate head
+        id: rehearse-candidate
         if: ${{ !cancelled() && steps.rehearsal-controls.outcome == 'success' }}
         env:
           ALLOW_HOSTED_LIKE_REHEARSAL: I_UNDERSTAND_THIS_RESETS_LOCAL_SUPABASE
@@ -224,6 +228,8 @@ jobs:
         env:
           GATE_DEPENDENCY_AUDIT: ${{ needs.audit.result }}
           GATE_DATABASE: ${{ needs.database.result }}
+          VERIFIED_DATABASE_BASELINE: ${{ needs.database.outputs.verified_baseline }}
+          VERIFIED_DATABASE_HEAD: ${{ needs.database.outputs.verified_head }}
           GATE_BRIDGE: ${{ needs.bridge.result }}
           GATE_CODE: ${{ needs.code.result }}
         run: node scripts/generate-release-metadata.mjs

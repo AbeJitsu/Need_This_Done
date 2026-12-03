@@ -40,7 +40,7 @@ export function calculateVisitSettlement(startedAt: string, endedAt: string) {
   return { billableMinutes: Math.floor(seconds / 60), laborCents, arrivalCents: 10000, finalCents: laborCents - 10000 };
 }
 
-// Explicit local simulation only. Real confirmation needs atomic scheduling;
+// Explicit local simulation only. Hosted confirmation needs reviewed availability and provider behavior;
 // real arrival and checkout need independently verified provider outcomes.
 export function advanceTestVisit(workflow: VisitWorkflow, action: VisitAction, now: string, actor: string): VisitWorkflow | null {
   const transition = transitions[action];

@@ -18,6 +18,10 @@ const id = randomUUID();
 const fixture = { requestId: id, categories: ['home'], goals: 'Organize test shelf', minutes: 157, date: '', block: 'Flexible', participation: 'Flexible', zip: '34442', name: 'Fictional fixture', email: 'visit@example.invalid', phone: '', smsConsent: false };
 const submit = (payload: object) => POST(new NextRequest('http://localhost/api/visit-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }));
 
+const upcomingDate = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const act = (reference: string, action: string, revision: number, origin = 'http://localhost', slot?: { date: string; time: string }) =>
+  ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, action, revision, ...slot }) }));
+
 describe('disposable local visit request persistence', () => {
   beforeAll(() => {
     getSupabaseAdmin.mockReturnValue(getAdminClient());
@@ -47,22 +51,22 @@ describe('disposable local visit request persistence', () => {
     expect((await track('A'.repeat(43))).status).toBe(404);
     verifyAdmin.mockResolvedValue({ error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) });
     expect((await ownerList()).status).toBe(403);
-    const act = (action: string, revision: number, origin = 'http://localhost') => ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, action, revision }) }));
-    expect((await act('review', 0)).status).toBe(403);
+    expect((await act(reference, 'review', 0)).status).toBe(403);
     verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
     expect((await ownerList()).status).toBe(200);
-    expect((await act('arrive_test', 0)).status).toBe(409);
+    expect((await act(reference, 'arrive_test', 0)).status).toBe(409);
     vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://127.0.0.1:3100');
-    expect((await act('review', 0, 'http://localhost:3100')).status).toBe(403);
-    expect((await act('review', 0, 'http://127.0.0.1:3100')).status).toBe(200);
-    expect((await act('review', 0)).status).toBe(409);
+    expect((await act(reference, 'review', 0, 'http://localhost:3100')).status).toBe(403);
+    expect((await act(reference, 'review', 0, 'http://127.0.0.1:3100')).status).toBe(200);
+    expect((await act(reference, 'review', 0)).status).toBe(409);
     expect(await (await track(token)).json()).toEqual({ status: 'under_review', testMode: true });
-    const acceptance = await act('accept_test', 1);
+    expect((await act(reference, 'accept_test', 1)).status).toBe(400);
+    const acceptance = await act(reference, 'accept_test', 1, 'http://localhost', { date: upcomingDate(3), time: '10:00' });
     expect(acceptance.status).toBe(200);
     expect((await acceptance.json()).notificationTest).toBe('simulated');
-    expect((await act('card_ready_test', 2)).status).toBe(200);
-    expect((await act('arrive_test', 3)).status).toBe(200);
-    expect((await act('checkout_test', 4)).status).toBe(200);
+    expect((await act(reference, 'card_ready_test', 2)).status).toBe(200);
+    expect((await act(reference, 'arrive_test', 3)).status).toBe(200);
+    expect((await act(reference, 'checkout_test', 4)).status).toBe(200);
     expect(await (await track(token)).json()).toEqual({ status: 'completed', testMode: true });
     const retry = await submit(fixture);
     expect(retry.status).toBe(200);
@@ -87,6 +91,33 @@ describe('disposable local visit request persistence', () => {
     const expired = await getAdminClient().from('projects').update({ intake_context: { ...stored.data?.intake_context, tracking: { ...stored.data?.intake_context.tracking, expiresAt: '2000-01-01T00:00:00Z' } } }).eq('id', id);
     expect(expired.error).toBeNull();
     expect((await track(token)).status).toBe(404);
+  });
+  it('allows one of two competing confirmations and then allows an adjacent window', async () => {
+    verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
+    const ids = [randomUUID(), randomUUID()];
+    const db = getAdminClient();
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    try {
+      for (const requestId of ids) {
+        const created = await submit({ ...fixture, requestId, minutes: 120 });
+        expect(created.status).toBe(201);
+        expect((await act(requestId, 'review', 0)).status).toBe(200);
+      }
+      const date = upcomingDate(7);
+      const attempt = (requestId: string, time: string) => act(requestId, 'accept_test', 1, 'http://localhost', { date, time });
+      const results = await Promise.all(ids.map(requestId => attempt(requestId, '10:00')));
+      expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+      const loser = results.findIndex(result => result.status === 409);
+      expect(await results[loser].json()).toEqual({ error: 'That time overlaps another confirmed visit. Choose a different time.' });
+      const rejected = await db.from('projects').select('visit_scheduled_start,intake_context').eq('id', ids[loser]).single();
+      expect(rejected.error).toBeNull();
+      expect(rejected.data).toMatchObject({ visit_scheduled_start: null, intake_context: { workflow: { revision: 1, state: 'under_review' } } });
+      expect((await attempt(ids[loser], '12:00')).status).toBe(200);
+    } finally {
+      const cleanup = await db.from('projects').delete().in('id', ids);
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
+      expect(cleanup.error).toBeNull();
+    }
   });
   it('fails closed outside local test mode', async () => {
     vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'false');

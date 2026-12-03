@@ -241,4 +241,13 @@ verify_history "$expected_history"
 echo "Running the real schema, RLS, grant, and provider-workflow database gate at the repository head."
 npm run verify:database
 
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  verified_head="$(run_local_sql "select max(version) from supabase_migrations.schema_migrations")"
+  if ! [[ "$verified_head" =~ ^[0-9]+$ ]]; then
+    echo "Rehearsal did not produce a valid database head." >&2
+    exit 1
+  fi
+  printf 'verified_baseline=%s\nverified_head=%s\n' "$baseline_head" "$verified_head" >> "$GITHUB_OUTPUT"
+fi
+
 echo "Hosted-like disposable-local migration rehearsal passed: 106 → 110 → 111 (107–109 absent), then the current repository head."

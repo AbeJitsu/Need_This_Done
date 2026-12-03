@@ -91,18 +91,6 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
       intake_context: { kind: 'visit_request', estimatedMinutes: 120, estimatedLaborCents: 16000, workflow: { state: 'received' } },
     });
 
-    const statusResponse = page.waitForResponse(response =>
-      new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST');
-    await page.getByRole('link', { name: 'Open private test status link' }).click();
-    const tracking = await statusResponse;
-    expect(tracking.status()).toBe(200);
-    expect(await tracking.json()).toEqual({ status: 'received', testMode: true });
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('Request received');
-    await expect(page).toHaveURL(/\/visit$/);
-    await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
-    await expect(page.getByText(email, { exact: true })).toHaveCount(0);
-    await expectNoDirectRecord(receipt.reference);
-    expect((await page.request.get(ownerRoute)).status()).toBe(401);
     const anonymousPortal = await page.context().newPage();
     try {
       await anonymousPortal.goto('/my-visits');
@@ -167,27 +155,36 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     const panel = operatorPage.getByRole('article').filter({ has: operatorPage.getByRole('heading', { name: 'Fictional Browser Customer', exact: true }) });
     await expect(panel.getByText(goals, { exact: true })).toBeVisible();
 
-    // The backend state/authorization checks are exercised with ordinary
-    // signed-in browser requests. Check the two operational buttons separately.
-    for (const [revision, action] of ['review', 'accept_test', 'card_ready_test'].entries()) {
-      await test.step('Prepare fictional visit: ' + action, async () => {
-        const transition = await operatorPage.evaluate(async ({ path, body }) => {
-          const result = await fetch(path, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
-          return { status: result.status, error: result.ok ? null : (await result.json()).error };
-        }, { path: ownerRoute, body: { reference: receipt.reference, revision, action } });
-        expect(transition).toEqual({ status: 200, error: null });
-      });
-    }
-    // Refresh the UI after preparing the fixture through the real endpoint.
-    await operatorPage.reload();
-    await expect(openMenu).toHaveAttribute('aria-expanded', 'false');
-    await expect(nav).toBeHidden();
-    for (const [label, action] of [['Arrive (test)', 'arrive_test'], ['Check out (test)', 'checkout_test']]) {
+    // Navigate to private tracking after the sign-in and owner routes have
+    // loaded. The local Next dev server can reload open tabs on cold route
+    // compilation, and a full reload intentionally discards the capability.
+    const statusResponse = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/visit-status' && response.request().method() === 'POST');
+    await page.getByRole('link', { name: 'Open private test status link' }).click();
+    const tracking = await statusResponse;
+    expect(tracking.status()).toBe(200);
+    expect(await tracking.json()).toEqual({ status: 'received', testMode: true });
+    await expect(page.getByRole('main').getByRole('status')).toHaveText('Request received');
+    await expect(page).toHaveURL(/\/visit$/);
+    await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+    await expectNoDirectRecord(receipt.reference);
+    expect((await page.request.get(ownerRoute)).status()).toBe(401);
+
+    const scheduledDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const ownerSteps = [
+      ['Review', 'review'],
+      ['Confirm visit (test)', 'accept_test'],
+      ['Simulate saved card', 'card_ready_test'],
+      ['Arrive (test)', 'arrive_test'],
+      ['Check out (test)', 'checkout_test'],
+    ];
+    for (const [label, action] of ownerSteps) {
       await test.step('Use the owner screen: ' + label, async () => {
+        if (action === 'accept_test') {
+          await panel.getByLabel('Visit date').fill(scheduledDate);
+          await panel.getByLabel('Start time (Eastern)').fill('10:00');
+        }
         const button = panel.getByRole('button', { name: label, exact: true });
         await expect(button).toBeVisible({ timeout: 15_000 });
         await expect(button).toBeEnabled({ timeout: 15_000 });
@@ -199,20 +196,24 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
         ]);
         expect(transition.request().postDataJSON()).toMatchObject({ action, reference: receipt.reference });
         expect(transition.status()).toBe(200);
+        if (action === 'accept_test') await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
         if (action === 'arrive_test') {
           await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
           await expect(panel.getByText(/^Elapsed:/)).toBeVisible();
         }
       });
     }
-    const completed = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
+    const completed = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', receipt.reference).single();
     expect(completed.error).toBeNull();
     expect(completed.data?.intake_context?.workflow).toMatchObject({
       state: 'completed', revision: 5, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
     });
 
+    expect(completed.data?.visit_scheduled_start?.slice(0, 10)).toBe(scheduledDate);
+    expect(Date.parse(completed.data?.visit_scheduled_end ?? '') - Date.parse(completed.data?.visit_scheduled_start ?? '')).toBe(120 * 60_000);
     await linkedPage.reload();
     await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
+    await expect(linkedPage.getByText(/Confirmed start \(test\):.*10:00 AM/)).toBeVisible();
     // The customer is still on the original private status screen. Refresh
     // it using the real control, rather than seeding state or reopening the link.
     await expect(page.getByRole('main').getByRole('status')).toHaveText('Request received');
@@ -227,6 +228,7 @@ test('persists a fictional mobile booking and enforces guest, customer, and oper
     await expect(page).toHaveURL(/\/visit$/);
     await expect(page.getByText(goals, { exact: true })).toHaveCount(0);
     await expect(page.getByText(email, { exact: true })).toHaveCount(0);
+    await expect(page.getByText('10:00 AM', { exact: false })).toHaveCount(0);
   } finally {
     const closed = Promise.allSettled(contexts.map(context => context.close()));
     const cleanup = await db.from('projects').delete().eq('service', 'visit-request').eq('email', email);
