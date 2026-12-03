@@ -64,10 +64,14 @@ export async function POST(request: NextRequest) {
     const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
     if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
     if (consent) {
-      const ready = action === 'card_ready_test'
-        ? await recordFakeVisitCardSetup(reference, consent)
-        : await hasFakeVisitCardSetup(reference, consent);
-      if (!ready) return response({ error: 'Verified simulated card setup is required for the current agreement.' }, 409);
+      try {
+        const ready = action === 'card_ready_test'
+          ? await recordFakeVisitCardSetup(reference, consent)
+          : await hasFakeVisitCardSetup(reference, consent);
+        if (!ready) return response({ error: 'Verified simulated card setup is required for the current agreement.' }, 409);
+      } catch {
+        return response({ error: 'Could not access the test payment record. Refresh before retrying.' }, 503);
+      }
     }
     let routeCheck: { neighborId: string; start: string; end: string; driveMinutes: number } | null = null;
     if (window && date) {

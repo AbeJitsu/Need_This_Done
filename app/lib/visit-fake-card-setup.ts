@@ -7,8 +7,10 @@ import { prepareVisitArrivalPayment, prepareVisitCardSetup } from '@/lib/visit-b
 import type { TestVisitConsent } from '@/lib/visit-billing-consent';
 import { visitBillingConsentTestEnabled } from '@/lib/visit-request-test-mode';
 
-const provider = 'stripe_visit_test';
-const operation = 'visit_card_setup';
+// The existing ledger allowlists providers. Keep the fake operation inside
+// the Stripe family but unreachable by legacy invoice operation keys and types.
+const provider = 'stripe';
+const operation = 'visit_card_setup_test';
 const resultMetadata = { simulated: true, mode: 'setup', amount_cents: 0, currency: 'usd' } as const;
 const resultSchema = z.object({
   simulated: z.literal(true), mode: z.literal('setup'), amount_cents: z.literal(0), currency: z.literal('usd'),
@@ -55,7 +57,7 @@ function matchesFixture(value: unknown, fixture: NonNullable<ReturnType<typeof b
 async function readFixture(fixture: NonNullable<ReturnType<typeof buildFixture>>) {
   const stored = await withTimeout(Promise.resolve(getSupabaseAdmin().from('provider_operations')
     .select('provider,operation_type,idempotency_key,status,provider_reference,request_metadata,response_metadata')
-    .eq('provider', provider).eq('idempotency_key', fixture.idempotencyKey).maybeSingle()),
+    .eq('provider', provider).eq('operation_type', operation).eq('idempotency_key', fixture.idempotencyKey).maybeSingle()),
   TIMEOUT_LIMITS.DATABASE, 'Read simulated visit setup');
   if (stored.error) throw new Error('The simulated card setup could not be checked.');
   return matchesFixture(stored.data, fixture);

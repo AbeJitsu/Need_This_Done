@@ -223,7 +223,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
     async function readFakeSetupOperations() {
       const result = await db.from('provider_operations')
         .select('operation_type,status,provider_reference,request_metadata,response_metadata')
-        .eq('provider', 'stripe_visit_test').like('idempotency_key', 'visit-billing:test:' + receipt.reference + ':%')
+        .eq('provider', 'stripe').eq('operation_type', 'visit_card_setup_test').like('idempotency_key', 'visit-billing:test:' + receipt.reference + ':%')
         .abortSignal(AbortSignal.timeout(10_000));
       expect(result.error).toBeNull();
       return result.data;
@@ -352,7 +352,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(history[0].startsAt).not.toBe(history[1].startsAt);
     expect(await readFakeSetupOperations()).toEqual([
       {
-        operation_type: 'visit_card_setup', status: 'succeeded',
+        operation_type: 'visit_card_setup_test', status: 'succeeded',
         provider_reference: expect.stringMatching(/^seti_Fake/),
         request_metadata: { visit_id: receipt.reference, agreement_id: history[1].agreementId, approval_revision: 4 },
         response_metadata: { simulated: true, mode: 'setup', amount_cents: 0, currency: 'usd' },
@@ -397,7 +397,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(fixtures.error).toBeNull();
     for (const fixture of fixtures.data ?? []) {
       const fakeSetup = await db.from('provider_operations').delete()
-        .eq('provider', 'stripe_visit_test').like('idempotency_key', 'visit-billing:test:' + fixture.id + ':%');
+        .eq('provider', 'stripe').eq('operation_type', 'visit_card_setup_test').like('idempotency_key', 'visit-billing:test:' + fixture.id + ':%');
       expect(fakeSetup.error).toBeNull();
       const ops = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + fixture.id + ':%');
       expect(ops.error).toBeNull();

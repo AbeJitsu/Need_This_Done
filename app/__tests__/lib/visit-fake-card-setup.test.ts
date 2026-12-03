@@ -37,7 +37,7 @@ describe('fake card setup ledger', () => {
     expect(await recordFakeVisitCardSetup(visitId, consent)).toBe(true);
     expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
     expect(rpc.mock.calls[0]).toEqual(['upsert_provider_operation', {
-      target_provider: 'stripe_visit_test', target_operation_type: 'visit_card_setup', target_status: 'succeeded',
+      target_provider: 'stripe', target_operation_type: 'visit_card_setup_test', target_status: 'succeeded',
       target_idempotency_key: 'visit-billing:test:' + visitId + ':setup:' + consent.agreementId,
       target_provider_reference: expect.stringMatching(/^seti_Fake/),
       target_request_metadata: { visit_id: visitId, agreement_id: consent.agreementId, approval_revision: 4 },
@@ -57,8 +57,10 @@ describe('fake card setup ledger', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('rejects evidence returned for a different agreement or a nonzero amount', async () => {
+  it('rejects mismatched agreement, legacy invoice, or nonzero amount', async () => {
     rpc.mockImplementationOnce(async (_, args) => ({ error: null, data: { ...echo(args), provider_reference: 'seti_FakeOther' } }));
+    expect(await recordFakeVisitCardSetup(visitId, consent)).toBe(false);
+    rpc.mockImplementationOnce(async (_, args) => ({ error: null, data: { ...echo(args), operation_type: 'website_improvement_start_invoice' } }));
     expect(await recordFakeVisitCardSetup(visitId, consent)).toBe(false);
     rpc.mockImplementationOnce(async (_, args) => ({ error: null, data: {
       ...echo(args), response_metadata: { ...args.target_response_metadata, amount_cents: 10000 },
