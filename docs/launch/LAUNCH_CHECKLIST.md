@@ -49,3 +49,10 @@ recoverable backup and dry run, obtain separate approval for migration 113 and
 secrets/deployment, and record a reviewed forward-revert owner. Do not mark
 hosted migration 113, deployment, worker activation, vector runtime, durable
 Hermes dispatch, or any hosted checklist control complete from local tests.
+
+
+### Bounded email inbox proof (requires separate approval)
+
+- [ ] Before sending anything, approve one diagnostic inbox, the sender/reply-to, exact message scope, and the isolated test origin. Keep production intake, billing and other recipients disabled. Use fictional visit data only.
+- [ ] Follow the private status and separate claim links from the actual inbox on a phone. Check that an email preview alone does not consume the claim, sign-in never sees the invitation token, and only the matching account can link.
+- [ ] Record provider acceptance and actual receipt as separate observations. Save only timestamps, message/event IDs and pass/fail evidence; omit private links, inbox contents and credentials. Close the test gate and clean up fictional records afterward.

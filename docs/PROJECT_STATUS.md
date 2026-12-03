@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-03 UTC: The simulated account invitation passed the full disposable browser/database run on `df5a2fd`. Built the next test-only payment contract: saving a card creates no payment, arrival requires a matching confirmed setup, and checkout credits a verified $100 before planning only the authorized extra labor. No route or provider calls this contract yet. Next: use the existing ledger to persist the visit consent, verified intent and charge attempts; then prove the isolated sandbox behavior before any hosted action. Rollback: reviewed feature-branch revert.
+
 - 2026-12-03 UTC: Wired a separate simulated account invitation after the fictional request saves. The existing React Email and fake transactional ledger draw the link from the same private capability the claim page verifies. The customer deliberately clicks to link a matching signed-in account. The browser suite no longer grants access by editing ownership directly. Exact browser proof, authorized inbox proof, Google sign-in, invitation renewal and live activation remain open. Revert the feature-branch change if needed; no new database migration or hosted change.
 
 - 2026-12-03 UTC: Prepared the local-only appointment claim backend and migration 121. With a seeded 30-minute invitation and a confirmed matching Supabase session, the same database update attaches the existing account and clears the invitation. No guest status link, unverified email, expired invite, or ordinary database role can claim it. No customer link delivery or UI is enabled yet; this needs the next disposable browser walkthrough. No hosted changes. Rollback before application: reviewed feature-branch revert; hosted corrections are forward-only.

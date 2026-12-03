@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-03 UTC
 
+## CALMER visit payment rules — 2026-12-03 UTC
+
+Local tests cover setup with no payment, sandbox-only evidence, the matching setup and payment intents, rejected pending/failed/wrong customer/wrong amount/wrong currency evidence, stable separate retry keys, the $100 arrival credit, per-completed-minute rounding, no second charge on a zero balance, and stopping above the authorized labor ceiling. The focused suite passed 20 tests, including the unchanged legacy checkout/webhook tests. All 480 required unit tests, type-check and touched-file lint passed locally (four unit tests skipped). No provider connected, charges executed, webhook signatures verified for the new path, or visit/payment state persisted by this contract. Use [Stripe's Setup Intent guidance](https://docs.stripe.com/payments/setup-intents) and [idempotency contract](https://docs.stripe.com/api/idempotent_requests) for the next adapter slice.
+
 ## CALMER simulated email invitation and account link — 2026-12-03 UTC
 
-The feature branch now issues a separate 30-minute invitation in the fake email path only. The disposable browser walkthrough opens a copy of the simulated email's link, checks fake acceptance without raw capability storage, rejects anonymous and unrelated sessions, links the verified account, and checks replay and customer isolation. The customer page strips the fragment, keeps it in memory only, and does not claim on page load. The invitation path is unavailable outside fictional local tests. Local type-check, changed-file lint and the unit suite passed (471 tests, four skipped), including no auto-claim and retry after sign-in. Exact browser/database CI is pending. This is not actual Resend or Google delivery evidence, nor permission for production.
+The feature branch now issues a separate 30-minute invitation in the fake email path only. The disposable browser walkthrough opens a copy of the simulated email's link, checks fake acceptance without raw capability storage, rejects anonymous and unrelated sessions, links the verified account, and checks replay and customer isolation. The customer page strips the fragment, keeps it in memory only, and does not claim on page load. The invitation path is unavailable outside fictional local tests. Local type-check, changed-file lint and the unit suite passed (471 tests, four skipped), including no auto-claim and retry after sign-in. The full [Build Verification 47053464514](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47053464514) on `df5a2fd` passed the browser and disposable database checks and produced release metadata. This is not actual Resend or Google delivery evidence, nor permission for production.
 
 ## CALMER appointment account claim backend — 2026-12-03 UTC
 
