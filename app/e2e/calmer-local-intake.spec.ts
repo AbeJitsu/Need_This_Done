@@ -220,6 +220,15 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const consentRoute = '/api/visit-billing/consent';
     const origin = browserUrl.origin;
     let firstApprovalRevision: number | undefined;
+    async function readFakeSetupOperations() {
+      const result = await db.from('provider_operations')
+        .select('operation_type,status,provider_reference,request_metadata,response_metadata')
+        .eq('provider', 'stripe_visit_test').like('idempotency_key', 'visit-billing:test:' + receipt.reference + ':%')
+        .abortSignal(AbortSignal.timeout(10_000));
+      expect(result.error).toBeNull();
+      return result.data;
+    }
+
     const consentBody = (revision: number) => ({
       reference: receipt.reference, approvalRevision: revision, termsVersion: 'visit-labor-v1', accepted: true,
     });
@@ -246,6 +255,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
           const stale = await linked.context.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(firstApprovalRevision) });
           expect(stale.status()).toBe(409);
         }
+        expect(await readFakeSetupOperations()).toEqual([]);
       });
       await test.step('Record current consent in My Appointments and refresh owner view', async () => {
         await linkedPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
@@ -340,6 +350,14 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(history).toMatchObject([2, 4].map(approvalRevision => ({ userId: linked.id, scope: goals, approvalRevision, maximumLaborCents: 16000, termsVersion: 'visit-labor-v1' })));
     expect(history[0].agreementId).not.toBe(history[1].agreementId);
     expect(history[0].startsAt).not.toBe(history[1].startsAt);
+    expect(await readFakeSetupOperations()).toEqual([
+      {
+        operation_type: 'visit_card_setup', status: 'succeeded',
+        provider_reference: expect.stringMatching(/^seti_Fake/),
+        request_metadata: { visit_id: receipt.reference, agreement_id: history[1].agreementId, approval_revision: 4 },
+        response_metadata: { simulated: true, mode: 'setup', amount_cents: 0, currency: 'usd' },
+      },
+    ]);
     expect(completed.data?.visit_scheduled_start?.slice(0, 10)).toBe(scheduledDate);
     expect(Date.parse(completed.data?.visit_scheduled_end ?? '') - Date.parse(completed.data?.visit_scheduled_start ?? '')).toBe(120 * 60_000);
     await linkedPage.reload();
@@ -378,6 +396,9 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const fixtures = await db.from('projects').select('id').eq('service', 'visit-request').eq('email', email);
     expect(fixtures.error).toBeNull();
     for (const fixture of fixtures.data ?? []) {
+      const fakeSetup = await db.from('provider_operations').delete()
+        .eq('provider', 'stripe_visit_test').like('idempotency_key', 'visit-billing:test:' + fixture.id + ':%');
+      expect(fakeSetup.error).toBeNull();
       const ops = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + fixture.id + ':%');
       expect(ops.error).toBeNull();
       const ids = (ops.data ?? []).map(row => row.id);

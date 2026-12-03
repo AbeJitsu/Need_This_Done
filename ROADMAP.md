@@ -2,11 +2,11 @@
 
 Updated: 2026-12-03 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Preview GO; production NO-GO.** Fictional booking, private tracking, verified account linking, and simulated owner checkout passed before payment consent was added. Code, public browsers, and the disposable schema rehearsal passed on the latest checked candidate; the full mobile consent walkthrough still needs an exact green run. Hosted booking remains disabled.
+Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all release checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) on `b6061f5`. The next candidate adds zero-charge fake card setup in the private ledger; its exact rerun is pending. Hosted booking remains disabled.
 
 ## Build checklist
 
-**Open next:** Prove the mobile consent walkthrough, including fresh consent after a reschedule. Then connect verified test card setup and payment to the existing provider ledger. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
+**Open next:** Prove zero-charge fake card setup in the same mobile journey, then bind separate verified test arrival and checkout attempts to the existing provider ledger. Actual inbox delivery, Google sign-in, automatic route estimates, physical-device checks and launch review remain open. Keep real bookings, messages and charges disabled while testing.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -89,7 +89,7 @@ Use one fictional visit as the main release proof: phone request → saved recor
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** The operational browser test is disposable, not a live booking. [Build Verification 47031948077, attempt 2](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47031948077/attempts/2) passed code/build, public Chromium, production audit, and the full database rehearsal. The original Arrive overlay was repaired and passed on a later candidate. [Build Verification 47038096402](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47038096402) passed scheduling API persistence and cap cases, code/public browsers, audit and bridge; the private-link browser step and the trigger inventory failed. The travel candidate updates both checks and is not green until exact CI passes. Physical-device checks are still pending. Hosted intake is deliberately disabled. Production account claiming, live scheduling and delivery, and payment settlement remain unverified.
+**Preview GO; production NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) exercised a fictional booking, verified account linking, consent after rescheduling, and simulated arrival and checkout. It also passed the public browser matrix and disposable Supabase rehearsal. The new test-only card setup candidate still needs its own green run. No current evidence permits hosted booking, live provider activation, or production promotion.
 
 ## 1. Direction and scope
 

@@ -5,7 +5,8 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
-import { matchingTestVisitConsent, testVisitBillingOffer } from '@/lib/visit-billing-consent';
+import { matchingTestVisitConsent, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
+import { hasFakeVisitCardSetup, recordFakeVisitCardSetup } from '@/lib/visit-fake-card-setup';
 import { issueTestTracking } from '@/lib/visit-tracking';
 import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
@@ -49,9 +50,11 @@ export async function POST(request: NextRequest) {
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
     const consentEnabled = visitBillingConsentTestEnabled();
+    let consent: TestVisitConsent | undefined;
     if (consentEnabled && (action === 'card_ready_test' || action === 'arrive_test')) {
       const offer = testVisitBillingOffer(context, row.data?.visit_scheduled_start, row.data?.visit_scheduled_end);
-      if (!offer || !matchingTestVisitConsent(context.billingConsentHistory, row.data?.user_id, offer)) {
+      consent = offer ? matchingTestVisitConsent(context.billingConsentHistory, row.data?.user_id, offer) : undefined;
+      if (!consent) {
         return response({ error: 'The customer must accept the current test payment terms first.' }, 409);
       }
     }
@@ -60,6 +63,12 @@ export async function POST(request: NextRequest) {
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
     const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
     if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
+    if (consent) {
+      const ready = action === 'card_ready_test'
+        ? await recordFakeVisitCardSetup(reference, consent)
+        : await hasFakeVisitCardSetup(reference, consent);
+      if (!ready) return response({ error: 'Verified simulated card setup is required for the current agreement.' }, 409);
+    }
     let routeCheck: { neighborId: string; start: string; end: string; driveMinutes: number } | null = null;
     if (window && date) {
       const issue = bookingTimeIssue(date, window, now);
