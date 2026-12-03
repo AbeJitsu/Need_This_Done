@@ -4,7 +4,7 @@
 
 ## CALMER homepage entry points and reopened email links — 2026-12-03 UTC
 
-[Build Verification 47041692619](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47041692619) passed the public browser matrix, required code, fake email integration, audit, bridge and full disposable migration/schema rehearsal. The full signed-in walkthrough still failed when reopening the private status link in the same tab after checkout; release metadata was skipped. The candidate adds handling for fragment-only link changes and checks both homepage routes on the public preview. The local same-tab request-to-arrival link test, type-check and touched-file lint passed. Exact candidate CI, physical-phone and live inbox tests remain pending.
+[Build Verification 47043460936](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47043460936) at `88b17fb` passed the six-profile public browser matrix, disposable Supabase migration and access rehearsal, and the mobile lifecycle through checkout and reopening the original private link. Fake email, audit and bridge passed. The required code gate caught an exact-copy assertion for an older disclosure that the homepage no longer uses; the release artifact did not run. The follow-up aligns the assertion to the existing example and scope disclosures without changing customer copy or relaxing access tests. The fresh all-gates result, physical phone and real inbox checks remain pending.
 
 ## CALMER email-first visit updates — 2026-12-03 UTC
 

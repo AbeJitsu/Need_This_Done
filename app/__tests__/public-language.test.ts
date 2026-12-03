@@ -100,10 +100,10 @@ describe('public language contract', () => {
     const homePath = 'components/home/HomePageClient.tsx';
     const approvedHomeLabels = [
       'Illustrative visit ideas, not actual customer projects.',
-      'These are illustrative possibilities, not a promise to perform every requested task.',
     ];
     const home = readApp(homePath);
     for (const label of approvedHomeLabels) expect(home).toContain(label);
+    expect(home).toContain("We review each task before acceptance.");
     const publicCopy = publicSurfacePaths.map(path => {
       const source = readApp(path);
       return path === homePath ? approvedHomeLabels.reduce((copy, label) => copy.replace(label, ''), source) : source;
