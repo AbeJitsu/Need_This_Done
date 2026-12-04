@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER owner revocation of guest tracking links — 2026-12-04 UTC
+
+The local owner workspace can revoke the existing request-status and timer links for a fictional visit without canceling it, changing account access or discarding the receipt. The private write shares the existing owner check and rejects stale revisions, a pending arrival, or a changed frozen checkout time. No message is sent, no new link is automatically issued, and expired/revoked guest responses remain generic. The existing disposable walkthrough now checks stale and wrong-origin rejection, revoked links, and a preserved claim and visit. Hosted behavior and link renewal remain out of scope.
+
 ## CALMER guarded billing walkthrough — 2026-12-04 UTC
 
-Added one disposable integration case that uses the real request, consent, card setup and owner routes and the real Supabase ledger, with an in-process Stripe SDK double and no email. It submits and accepts a fictional visit, seeds the linked test user, records current consent, verifies no-charge setup, loses the arrival confirmation response, then proves the timer starts only after retrieving the identical intent without a second confirmation. After freezing a 75-minute visit it checks the one $15 remainder and $115 private test receipt in the database. It is not a browser test of Stripe Checkout, provider acceptance or live payment. The exact disposable CI result is pending.
+Added one disposable integration case that uses the real request, consent, card setup and owner routes and the real Supabase ledger, with an in-process Stripe SDK double and no email. It submits and accepts a fictional visit, seeds the linked test user, records current consent, verifies no-charge setup, loses the arrival confirmation response, then proves the timer starts only after retrieving the identical intent without a second confirmation. After freezing a 75-minute visit it checks the one $15 remainder and $115 private test receipt in the database. It is not a browser test of Stripe Checkout, provider acceptance or live payment. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47267893437) passed all five jobs at `367dd27` (release artifact 15809433680), including the consolidated integration case and the full offline mobile walkthrough.
 
 ## CALMER wired sandbox arrival, checkout and recovery — 2026-12-04 UTC
 

@@ -5,7 +5,9 @@
 
 ## Latest change
 
-- 2026-12-04 UTC: The exact wired candidate `b3a2d0a` passed the full offline mobile booking-to-receipt check. Added a single consolidated integration case for the distinct sandbox owner lane: disposable database, Stripe SDK double, uncertain arrival recovery, one remainder and private receipt. Exact CI pending. No external call or hosted change. Rollback: reviewed feature-branch revert.
+- 2026-12-04 UTC: The guarded provider-double visit passed exact CI. Added local owner revocation of existing guest status and timer links, without canceling the visit or changing account access. The exact disposable check is pending; link renewal and hosted authorization remain open. No service or schema change. Rollback: reviewed feature-branch revert.
+
+- 2026-12-04 UTC: The exact wired candidate `b3a2d0a` passed the full offline mobile booking-to-receipt check. Added a single consolidated integration case for the distinct sandbox owner lane: disposable database, Stripe SDK double, uncertain arrival recovery, one remainder and private receipt. All five GitHub jobs passed at `367dd27` (release artifact 15809433680). No external call or hosted change. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: The local owner flow now wires card verification, Arrive and Check Out to the gated sandbox adapter for one fictional agreement. It reuses the existing revision claims, timer freeze and private receipt. The adapter records an unconfirmed intent before confirming, safely recovers that same intent, and handles one arrival and one final balance separately. No provider activated and no email sent. Next: one disposable booking-to-receipt walkthrough; sandbox credentials and actual provider checks still require separate approval. Rollback: reviewed feature-branch revert.
 

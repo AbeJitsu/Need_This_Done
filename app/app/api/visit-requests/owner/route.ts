@@ -18,7 +18,7 @@ const response = (body: object, status = 200) => NextResponse.json(body, { statu
 const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum(visitActions), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict()
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict()
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined);
 
 export async function GET() {
@@ -26,13 +26,13 @@ export async function GET() {
   const auth = await verifyAdmin();
   if (auth.error) return auth.error;
   const fixtureId = process.env.VISIT_STRIPE_SANDBOX_VISIT_ID;
-  const rows = await getSupabaseAdmin().from('projects').select('id,name,created_at,intake_context,visit_scheduled_start,visit_scheduled_end').eq('service', 'visit-request').order('created_at', { ascending: false }).limit(100);
+  const rows = await getSupabaseAdmin().from('projects').select('id,name,email,created_at,intake_context,visit_scheduled_start,visit_scheduled_end').eq('service', 'visit-request').order('created_at', { ascending: false }).limit(100);
   if (rows.error) return response({ error: 'Could not load test visits.' }, 503);
   return response({ visits: (rows.data || []).flatMap(row => {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
-    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
+    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -53,6 +53,30 @@ export async function POST(request: NextRequest) {
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
+    if (action === 'revoke_tracking_test') {
+      if (!row.data?.email?.endsWith('.invalid')) return response({ error: 'Visit unavailable.' }, 404);
+      if (context.billingArrivalClaim !== undefined) return response({ error: 'Finish checking arrival before revoking links.' }, 409);
+      if (context.tracking == null && context.arrivalTracking == null) {
+        return response({ error: 'There are no tracking links to revoke.' }, 409);
+      }
+      const nextContext = { ...context, workflow: { ...workflow.data, revision: revision + 1 },
+        trackingRevokedAt: new Date().toISOString() };
+      delete nextContext.tracking;
+      delete nextContext.arrivalTracking;
+      // The revision closes races with scheduling and checkout. Do not remove
+      // account-claim credentials, consent, receipt or the actual visit.
+      const pending = db.from('projects').update({ intake_context: nextContext })
+        .eq('id', reference).eq('service', 'visit-request')
+        .eq('intake_context->workflow->>revision', String(revision))
+        .is('intake_context->>billingArrivalClaim', null);
+      // Checkout can freeze its timestamp before it advances the revision.
+      const revoked = await (workflow.data.endedAt
+        ? pending.eq('intake_context->workflow->>endedAt', workflow.data.endedAt)
+        : pending.is('intake_context->workflow->>endedAt', null)).select('id').maybeSingle();
+      if (revoked.error) return response({ error: 'Could not revoke the tracking links.' }, 503);
+      if (!revoked.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
+      return response({ state: workflow.data.state, revision: revision + 1, testMode: true, trackingRevoked: true });
+    }
     const consentEnabled = visitBillingConsentTestEnabled();
     const isPayment = action === 'card_ready_test' || action === 'arrive_test' || action === 'checkout_test';
     const fixture = readVisitSandboxFixture();

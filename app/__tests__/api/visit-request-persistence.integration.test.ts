@@ -139,6 +139,18 @@ describe('disposable local visit request persistence', () => {
     const expired = await getAdminClient().from('projects').update({ intake_context: { ...stored.data?.intake_context, tracking: { ...stored.data?.intake_context.tracking, expiresAt: '2000-01-01T00:00:00Z' } } }).eq('id', id);
     expect(expired.error).toBeNull();
     expect((await track(token)).status).toBe(404);
+    expect((await track(timerToken)).status).toBe(200);
+    expect((await act(reference, 'revoke_tracking_test', 4)).status).toBe(409);
+    expect((await act(reference, 'revoke_tracking_test', 5, 'https://wrong.example.invalid')).status).toBe(403);
+    const revoked = await act(reference, 'revoke_tracking_test', 5);
+    expect(await revoked.json()).toEqual({ state: 'completed', revision: 6, testMode: true, trackingRevoked: true });
+    expect((await track(token)).status).toBe(404);
+    expect((await track(timerToken)).status).toBe(404);
+    expect((await act(reference, 'revoke_tracking_test', 6)).status).toBe(409);
+    const afterRevocation = await getAdminClient().from('projects')
+      .select('intake_context,visit_claim_digest').eq('id', id).single();
+    expect(afterRevocation.data?.visit_claim_digest).toBeTruthy();
+    expect(afterRevocation.data?.intake_context.workflow).toMatchObject({ state: 'completed', simulatedArrivalCents: 10000 });
   });
   it('allows one of two competing confirmations and requires drive plus break before another', async () => {
     verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });

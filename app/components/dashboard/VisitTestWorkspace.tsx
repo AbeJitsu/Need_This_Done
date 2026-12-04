@@ -21,6 +21,7 @@ type Visit = {
   scheduledEnd: string | null;
   workflow: VisitWorkflow;
   sandboxPayment?: boolean;
+  canRevokeTracking?: boolean;
   actions: VisitAction[];
 };
 const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -44,7 +45,7 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction, slot?: { date: string; time: string; driveMinutes?: number }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test', slot?: { date: string; time: string; driveMinutes?: number }) {
     setBusy(true);
     setVisitError(null);
     try {
@@ -144,6 +145,15 @@ export default function VisitTestWorkspace() {
               <p>This releases the reserved time. No real message or payment is sent.</p>
               <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={() => { void action(visit, 'cancel_test'); }}>
                 Confirm cancellation (test)
+              </button>
+            </details>
+          )}
+          {visit.canRevokeTracking && (
+            <details className="my-3">
+              <summary className="cursor-pointer font-semibold">Manage tracking links</summary>
+              <p>Disable the status and timer links already issued. This does not cancel the visit or change account access.</p>
+              <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={() => { void action(visit, 'revoke_tracking_test'); }}>
+                Revoke existing links (test)
               </button>
             </details>
           )}
