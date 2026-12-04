@@ -4,7 +4,7 @@
 
 ## CALMER simulated owner and suggested-time email links — 2026-12-04 UTC
 
-Feature candidate only: the existing fake owner alert opens the matching private Operations panel; a saved proposal sends a separate fake email to the linked fictional customer. Both use first-party fragments without capabilities. The same role/account checks apply, and following either link never changes the visit. If prompted to sign in, reopen the link. The existing mobile scenario checks fake ledger entries, no confirmation before agreement, stale proposal rejection, and the booking-to-receipt journey. Exact disposable verification pending. No activation, live messages, or hosted changes.
+Feature candidate only: the existing fake owner alert opens the matching private Operations panel; a saved proposal sends a separate fake email to the linked fictional customer. Both use first-party fragments without capabilities. The same role/account checks apply, and following either link never changes the visit. If prompted to sign in, reopen the link. The existing mobile scenario checks fake ledger entries, no confirmation before agreement, stale proposal rejection, and the booking-to-receipt journey. In [the first exact run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47396629166), public browser checks, isolated database persistence and schema/RLS passed. The mobile test verified the owner link, fake suggestion and unreserved state before timing out on the reply control. Adding only the fragment to the already-open customer tab kept its old data. The retest uses a fresh tab with the same verified account session to model opening the email. Retest pending. No activation, live messages, or hosted changes.
 
 ## CALMER suggested appointment time — 2026-12-04 UTC
 

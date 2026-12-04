@@ -375,11 +375,22 @@ test('persists a fictional mobile booking, links the verified account, and prote
               'visit-test:' + receipt.reference + ':accepted:customer').maybeSingle();
             expect(premature.error).toBeNull();
             expect(premature.data).toBeNull();
-            await linkedPage.goto(customerReplyPath, { waitUntil: 'domcontentloaded', timeout: 15_000 });
-            await expect(linkedPage).toHaveURL(new URL(customerReplyPath, browserUrl).href);
-            expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
-            await linkedPage.locator(visitAnchor).getByRole('button', { name: 'This time works', exact: true }).click({ timeout: 8_000 });
-            await expect(linkedPage.getByText('You said this time works. Wait for confirmation.')).toBeVisible();
+            // Open from an inbox into a fresh tab sharing the customer's
+            // session. Adding only a fragment to the earlier portal tab is
+            // same-document navigation and would keep its pre-suggestion data.
+            const replyFromEmail = await linked.context.newPage();
+            try {
+              await replyFromEmail.setViewportSize({ width: 390, height: 844 });
+              await replyFromEmail.goto(customerReplyPath, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+              await expect(replyFromEmail).toHaveURL(new URL(customerReplyPath, browserUrl).href);
+              expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
+              const reply = replyFromEmail.locator(visitAnchor).getByRole('button', { name: 'This time works', exact: true });
+              await expect(reply).toBeVisible();
+              await reply.click({ timeout: 8_000 });
+              await expect(replyFromEmail.getByText('You said this time works. Wait for confirmation.')).toBeVisible();
+            } finally {
+              await replyFromEmail.close();
+            }
             await operatorPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
             await expect(panel.getByText(/Customer says this works/)).toBeVisible();
           }, { timeout: 65_000 });

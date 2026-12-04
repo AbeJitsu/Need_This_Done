@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-04 UTC: Wired the existing fake owner alert to the selected request in Operations. A saved suggestion now simulates one separate notification per revision for the linked fictional customer. Both email links require normal sign-in and only navigate; guests retain status and account-claim access separately. No new endpoint, schema, live email or hosted writes. Exact browser run pending. Revert on the feature branch if necessary.
+- 2026-12-04 UTC: Wired the existing fake owner alert to the selected request in Operations. A saved suggestion now simulates one separate notification per revision for the linked fictional customer. Both email links require normal sign-in and only navigate; guests retain status and account-claim access separately. No new endpoint, schema, live email or hosted writes. The [first exact run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47396629166) verified the public pages and isolated database persistence, but the mobile reply test added a fragment to an already-open portal tab without refreshing its data. The corrected test opens the link in a fresh tab with the same verified session. Retest pending. Revert on the feature branch if necessary.
 
 - 2026-12-04 UTC: Added an owner-suggested time and verified customer reply to the existing offline appointment flow. A proposed window is not reserved; confirmation rechecks capacity, daylight, drive and the separate break. Travel never changes the first paid hour. No new schema, notifications, hosted or billing changes in that checkpoint. [Exact walkthrough passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47391026824). Rollback: reviewed feature-branch revert.
 
