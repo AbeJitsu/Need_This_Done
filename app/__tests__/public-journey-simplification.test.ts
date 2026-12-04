@@ -44,8 +44,8 @@ describe('CALMER preview and retained legacy contracts', () => {
     for (const [seconds, cents] of [[0, 10000], [2700, 10000], [3659, 10000], [3660, 10100], [4500, 11500], [7800, 17000], [14400, 28000], [28800, 52000]]) expect(calculateCalmerLaborCents(seconds)).toBe(cents);
     for (const seconds of [-1, 0.5, 28801, NaN, Infinity]) expect(calculateCalmerLaborCents(seconds)).toBeNull();
     const pricing = source('components/pricing/UnifiedPricingPage.tsx');
-    expect(pricing).toContain('calculateCalmerLaborCents(minutes * 60)');
-    expect(pricing).toContain('aria-live="polite"');
+    expect(pricing).toContain('MeteredVisitEstimate');
+    expect(source('components/public/MeteredVisitEstimate.tsx')).toContain('aria-live="polite"');
     expect(pricing).not.toContain('OfferComparison');
     const home = source('components/home/HomePageClient.tsx');
     for (const id of ['services', 'pricing', 'request-visit']) expect(home).toContain('id="' + id + '"');

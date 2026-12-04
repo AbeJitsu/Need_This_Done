@@ -45,17 +45,18 @@ for (const entry of ['/', '/booking']) {
 
     await expect(page.getByText('Booking is not open yet.')).toBeVisible();
     await expect(form.getByText('2. How much time would you like to start with?', { exact: true })).toBeVisible();
-    await expect(form.getByRole('slider')).toHaveAttribute('aria-valuetext', '1h 0m');
+    await expect(form.getByRole('slider')).toHaveAttribute('aria-valuetext', '30 minutes');
     await expect(form.getByText(/If you want more time and we both agree/)).toBeVisible();
     await reviewButton.click();
     await expect(heading).toBeHidden();
     await expect(goals).toBeFocused();
 
     await goals.fill('Organize a closet and set up a printer');
-    await form.getByRole('button', { name: '2 hours', exact: true }).click();
+    await form.getByLabel('Example drive time').fill('15');
+    await form.getByRole('button', { name: '45 min work', exact: true }).click();
     const duration = form.getByRole('slider');
     await duration.press('ArrowRight');
-    await expect(duration).toHaveAttribute('aria-valuetext', '2h 1m');
+    await expect(duration).toHaveAttribute('aria-valuetext', '46 minutes');
     await form.getByLabel('Service ZIP code').fill('34442');
     await form.getByLabel('Name', { exact: true }).fill('Fictional Customer');
     const email = form.getByLabel('Email', { exact: true });
@@ -64,16 +65,18 @@ for (const entry of ['/', '/booking']) {
 
     await expect(heading).toBeFocused();
     await expect(page.getByText('No category selected', { exact: true })).toBeVisible();
-    await expect(page.getByText('2h 1m · $161.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('15 min · $15.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('46 min · $46.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('$61.00', { exact: true })).toBeVisible();
     await expect(page.getByText(/This request has not been submitted/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save fictional test request' })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Edit request' }).click();
     await expect(goals).toBeFocused();
     await expect(goals).toHaveValue('Organize a closet and set up a printer');
-    await form.getByRole('button', { name: '1 hour', exact: true }).click();
+    await form.getByRole('button', { name: '20 min work', exact: true }).click();
     await reviewButton.click();
-    await expect(page.getByText('1h 0m · $100.00', { exact: true })).toBeVisible();
+    await expect(page.getByText('$35.00', { exact: true })).toBeVisible();
     await form.getByRole('button', { name: 'Clear draft' }).click();
     await expect(goals).toHaveValue('');
     await expect(heading).toBeHidden();

@@ -6,7 +6,7 @@ Status: **Non-submitting preview ready for review; production NO-GO.** Latest te
 
 ## Build checklist
 
-**Open next:** Plan the approved move to per-minute travel and work without the $100 minimum. [Section D](#d-finish-timekeeping-and-payments-maintainer--abe) is the active pricing migration and replaces the former billing launch gate. The current preview and Stripe SDK-double proof use the older rate; do not promote them as evidence of the new pricing. Keep Resend checks, real inbox delivery, provider activation and hosted changes separately gated.
+**Open next:** Plan the approved move to per-minute travel and work without the $100 minimum. [Section D](#d-finish-timekeeping-and-payments-maintainer--abe) is the active pricing migration and replaces the former billing launch gate. The non-submitting public calculator shows the new rate. The existing booking and Stripe SDK-double proof use the historical rate, and are not evidence of new booking or payment behavior. Keep Resend checks, real inbox delivery, provider activation and hosted changes separately gated.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -39,7 +39,7 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 
 **Homepage at a glance:** Show the four steps near the top using short headings and icons: ask, confirm, follow, and pay. Label these as the planned experience while booking and payments are disabled.
 
-**Plain-language booking target:** Ask in your own words and choose how long you think the work will take, including quick visits. Show estimated travel and work separately at $1 per completed minute, the travel cap, and the total; no $100 minimum. Until the full candidate is verified, old preview estimates are historical, not a quote under the new model.
+**Plain-language booking target:** Ask in your own words and choose how long you think the work will take, including quick visits. Show estimated travel and work separately at $1 per completed minute, the travel cap, and the total; no $100 minimum. The public calculator is illustrative only, not a quote or payment authorization. Booking stays off.
 
 **Customer paths in the current preview:** Home and Services help someone decide if the work fits; Pricing gives an estimate; How It Works explains the steps; About, Philosophy and Work build trust without presenting visit ideas as completed jobs; FAQ and Contact guide the next decision. Booking is the single quote flow; Visit Status Help explains where the private email link will come from. Privacy and Terms explain this preview and stay out of indexing pending owner review. No parallel contact form, live booking, or provider calls are enabled.
 

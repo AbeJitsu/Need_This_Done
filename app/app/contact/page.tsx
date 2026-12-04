@@ -26,7 +26,7 @@ export default function ContactPage() {
           </div></article>
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>See what fits</h3>
-            <p>Find examples of work we can discuss, what the first hour costs, and how scope is agreed.</p>
+            <p>Find examples of work we can discuss, how travel and work are estimated, and how scope is agreed.</p>
             <Link href="/services" className="pf-text-link">Explore services</Link>{" · "}
             <Link href="/faq" className="pf-text-link">Common questions</Link>
           </div></article>

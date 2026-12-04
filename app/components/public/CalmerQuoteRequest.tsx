@@ -1,15 +1,19 @@
 "use client";
 
 import { isVisitClaimPath } from '@/lib/visit-link';
+import MeteredVisitEstimate from "@/components/public/MeteredVisitEstimate";
+import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
 import { useEffect, useRef, useState } from "react";
-import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
+import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, LEGACY_CALMER_RATE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
 const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_RATES.includedMinutes), date: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
 export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { testSubmissionEnabled?: boolean }) {
-  const [draft, setDraft] = useState<Draft>(initial);
+  const previewDraft = { ...initial, minutes: testSubmissionEnabled ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
+  const [draft, setDraft] = useState<Draft>(previewDraft);
+  const [travel, setTravel] = useState<number>(visitEstimateSettings.defaultTravelMinutes);
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -19,7 +23,8 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
   const form = useRef<HTMLFormElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
-  const estimate = calculateCalmerLaborCents(draft.minutes * 60);
+  const metered = testSubmissionEnabled ? null : estimateMeteredVisit(visitMeteredRates, { travel, work: draft.minutes });
+  const estimate = testSubmissionEnabled ? calculateCalmerLaborCents(draft.minutes * 60) : metered?.totalCents ?? null;
   const duration = Math.floor(draft.minutes / 60) + "h " + draft.minutes % 60 + "m";
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -77,13 +82,16 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>2. How much time would you like to start with?</legend>
-          <p>{CALMER_RATE_MESSAGE}</p>
+          <p>{testSubmissionEnabled ? LEGACY_CALMER_RATE_MESSAGE : CALMER_RATE_MESSAGE}</p>
+          {testSubmissionEnabled ? <>
           <div className="calmer-quick-times">
             {[60, 120, 240, 480].map(minutes => <button className="calmer-duration-option" key={minutes} type="button" aria-pressed={draft.minutes === minutes} onClick={() => change("minutes", minutes)}>{minutes / 60} {minutes === 60 ? "hour" : "hours"}</button>)}
           </div>
           <label htmlFor="quote-duration">Adjust your starting time: {duration}</label>
           <input id="quote-duration" type="range" min={60} max={CALMER_RATES.maxHours * 60} step={1} value={draft.minutes} aria-valuetext={duration} onChange={event => change("minutes", Number(event.target.value))} />
           <div className="calmer-estimate-total" aria-live="polite"><span>Estimated labor</span><strong>{estimate === null ? "Unavailable" : money(estimate)}</strong></div>
+          </> : <MeteredVisitEstimate id="quote-estimate" work={draft.minutes} travel={travel}
+            onWork={minutes => change("minutes", minutes)} onTravel={minutes => { setTravel(minutes); setReview(false); }} />}
           <p>A rough estimate is fine. If you want more time and we both agree, we can keep going if the schedule allows. Materials and agreed expenses are separate.</p>
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
@@ -105,7 +113,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
           </div>
         </fieldset>
         <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
-        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(initial); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
+        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(previewDraft); setTravel(visitEstimateSettings.defaultTravelMinutes); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
       </form>
       <section className="calmer-request-review" aria-labelledby="quote-review-heading" hidden={!review}>
         <h3 id="quote-review-heading" ref={reviewHeading} tabIndex={-1}>5. Review your draft</h3>
@@ -113,7 +121,11 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
           <dt>Categories</dt><dd>{CALMER_OUTCOMES.filter(outcome => draft.categories.includes(outcome.id)).map(outcome => outcome.name).join(", ") || "No category selected"}</dd>
           <dt>Goals</dt><dd className="whitespace-pre-wrap break-words">{draft.goals}</dd>
           <dt>Participation</dt><dd>{draft.participation}</dd>
-          <dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd>
+          {metered ? <>
+            <dt>Example travel</dt><dd>{travel} min · {money(metered.travelCents)}</dd>
+            <dt>Estimated work</dt><dd>{draft.minutes} min · {money(metered.workCents)}</dd>
+            <dt>Estimated total</dt><dd>{money(metered.totalCents)}</dd>
+          </> : <><dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd></>}
           <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
           <dt>Example contact</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
         </dl>

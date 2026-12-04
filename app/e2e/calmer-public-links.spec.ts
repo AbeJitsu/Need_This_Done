@@ -106,10 +106,11 @@ test('a new customer can move from services to a clear price and the shared quot
   await main.getByRole('link', { name: 'See pricing', exact: true }).click();
   await expect(page).toHaveURL(/\/pricing$/);
 
-  await main.getByRole('button', { name: '2 hours', exact: true }).click();
-  const estimate = main.getByText('Estimated labor for 2h 0m', { exact: true });
-  await expect(estimate).toBeVisible();
-  await expect(main.getByText('$160', { exact: true })).toBeVisible();
+  await expect(main.getByText('$50', { exact: true })).toBeVisible();
+  await main.getByRole('button', { name: '45 min work', exact: true }).click();
+  await expect(main.getByText('Estimated work (45 min)', { exact: true })).toBeVisible();
+  await expect(main.getByText('$65', { exact: true })).toBeVisible();
+  await expect(main.getByText(/first.hour minimum/i)).toHaveCount(0);
   await expect(main.getByText(/only if we both agree and the schedule allows/)).toBeVisible();
 
   await main.getByRole('link', { name: 'Request a Visit', exact: true }).first().click();
@@ -154,7 +155,7 @@ test('support pages distinguish trust, visit questions and draft policies', asyn
   await page.goto('/faq');
   const cost = main.locator('details').filter({ hasText: 'What does a visit cost?' });
   await cost.getByText('What does a visit cost?', { exact: true }).click();
-  await expect(cost.getByText(/\$100 for the first hour.*\$1 for every additional completed minute/)).toBeVisible();
+  await expect(cost.getByText(/\$1 per minute of travel and \$1 per minute of work.*no minimum/)).toBeVisible();
   await expect(cost.getByRole('link', { name: 'See the labor estimate' })).toHaveAttribute('href', '/pricing');
   const account = main.locator('details').filter({ hasText: 'Do I need an account to check a visit?' });
   await account.getByText('Do I need an account to check a visit?', { exact: true }).click();

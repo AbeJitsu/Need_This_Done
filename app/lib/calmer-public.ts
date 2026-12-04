@@ -1,4 +1,5 @@
 /** Public presentation data for the CALMER feature branch. No intake or provider actions. */
+import { visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
 import { completedVisitMinutes } from "@/lib/visit-pricing";
 
 export const CALMER_BRAND = {
@@ -39,17 +40,18 @@ export const CALMER_STEPS = [
   { title: "Tell us what you need", detail: "Use your own words. Pick how much time you’d like to start with. A rough estimate is fine." },
   { title: "Agree on a time", detail: "Agree with us on the work, time and cost before you have an appointment." },
   { title: "Follow your visit", detail: "Check your status from a private email link. At arrival, a separate email link shows elapsed work time. No sign-in needed for either." },
-  { title: "Review and pay", detail: "The first hour is paid at arrival. At checkout, see the work time, any approved balance and your receipt." },
+  { title: "Review and pay", detail: "See travel and work separately. The plan is one itemized payment at checkout, not a charge when we arrive." },
 ] as const;
 
 export const CALMER_RATES = { firstHour: 100, includedMinutes: 60, additionalMinute: 1, maxHours: 8 } as const;
-export const CALMER_RATE_MESSAGE = `$${CALMER_RATES.firstHour} for the first hour. $${CALMER_RATES.additionalMinute} for every additional completed minute.`;
+export const LEGACY_CALMER_RATE_MESSAGE = `$${CALMER_RATES.firstHour} for the first hour. $${CALMER_RATES.additionalMinute} for every additional completed minute.`;
 
+export const CALMER_RATE_MESSAGE = visitTravelRateLabel + " and " + visitWorkRateLabel + ". Count only completed minutes, with no minimum.";
 export const CALMER_FAQ = [
   { question: "Can I combine different tasks?", answer: "Yes. Bring a list of eligible tasks and we will agree on priorities and what fits the visit." },
   { question: "What does a visit cost?", answer: `${CALMER_RATE_MESSAGE} Agreed expenses are separate.`, link: { href: "/pricing", label: "See the labor estimate" } },
   { question: "What if I want more time during the visit?", answer: CALMER_EXTRA_TIME_MESSAGE, link: { href: "/pricing", label: "See how extra time is priced" } },
-  { question: "Can I request a full day?", answer: `You can estimate up to ${CALMER_RATES.maxHours} hours. That’s $${estimateCalmerVisit(CALMER_RATES.maxHours)} for labor. We still need to agree on the tasks and confirm availability.` },
+  { question: "Can I request a full day?", answer: `You can estimate up to ${CALMER_RATES.maxHours} hours. Your work and travel estimates are separate. We still need to agree on the tasks and confirm availability.` },
   { question: "Can we work together?", answer: "Yes. We can discuss working alongside you or completing an agreed task independently." },
   { question: "What if my request is not listed?", answer: "Just ask. We review requests individually and exclude work requiring specialized licensing, permits or provider registration." },
   { question: "Is my request a confirmed booking?", answer: `No. ${CALMER_REQUEST_MESSAGE} We agree on the work, time and price first. ${CALMER_PREVIEW_MESSAGE}`, link: { href: "/how-it-works", label: "See how a visit is confirmed" } },
@@ -84,7 +86,7 @@ export const CALMER_PRINCIPLES = [
   { letter: "C", name: "Cooperate First", spirit: "Work together.", example: "Listen to your needs, ask questions and agree on priorities instead of making assumptions." },
   { letter: "A", name: "Assert Boundaries", spirit: "Respect limits.", example: "Be clear about safety, legal scope, available time and everyone's right to decline." },
   { letter: "L", name: "Let It Go", spirit: "Forgive without ignoring patterns.", example: "Handle honest mistakes with patience. Address repeated problems rather than dismissing them." },
-  { letter: "M", name: "Make It Clear", spirit: "Communicate clearly.", example: "Agree on priorities and price. Charge only completed minutes beyond the first-hour minimum, with agreed expenses separate." },
+  { letter: "M", name: "Make It Clear", spirit: "Communicate clearly.", example: "Agree on priorities and price. Show travel and work separately, with the travel cap and agreed expenses up front." },
   { letter: "E", name: "Exit Respectfully", spirit: "Maintain respect.", example: "If work cannot continue safely or constructively, explain why and step away professionally." },
   { letter: "R", name: "Return & Repair", spirit: "Take accountability.", example: "When appropriate, reconnect, acknowledge concerns and agree on a reasonable next step." },
 ] as const;

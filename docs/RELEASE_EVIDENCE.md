@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER metered informational preview
+
+Public copy and the shared non-submitting calculator use version 2 rates from one policy. A visitor can preview short work plus estimated travel; an illustrative quote never creates a booking or charge. The separate loopback-only legacy workflow remains on version 1 for regression evidence. Version 2 persisted consent, timing and settlement remain unproven. Exact informational candidate verification pending.
+
 ## CALMER four shared service tiles
 
 Feature candidate only: Home and Services share one decorative four-tile illustration asset; Home, Services and the booking form share the four approved labels and the original links and category IDs. The quote preview checks the exact titles, a Fun & Recreation anchor and the priority prompt. No transportation offering, booking, pricing, payment or deployment change. Exact browser verification pending.

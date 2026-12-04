@@ -34,7 +34,7 @@ export default function HowItWorksPage() {
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>Review the price before the visit</h3>
             <p>{CALMER_RATE_MESSAGE} Under the planned payment flow, requesting a visit or saving a card does not charge you.</p>
-            <p>The first-hour payment is planned for arrival. At checkout, any approved remaining balance is separate and the first payment counts toward your total.</p>
+            <p>We’ll agree on the travel cap up front. When we head your way, we’ll send an update. The plan is one payment at checkout, with travel and work shown separately.</p>
             <Link href="/pricing" className="pf-text-link">Pricing details</Link>
           </div></article>
         </div>

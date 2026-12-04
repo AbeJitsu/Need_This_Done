@@ -5,13 +5,13 @@ import CalmerQuoteRequest from '@/components/public/CalmerQuoteRequest';
 
 expect.extend(toHaveNoViolations);
 
-function fillFictionalDraft(form: HTMLElement) {
+function fillFictionalDraft(form: HTMLElement, time = '2 hours') {
   const fields = within(form);
   fireEvent.change(fields.getByLabelText('Your goals or tasks'), { target: { value: 'Organize a fictional shelf.' } });
   fireEvent.change(fields.getByLabelText('Service ZIP code'), { target: { value: '34442' } });
   fireEvent.change(fields.getByLabelText('Name', { exact: true }), { target: { value: 'Fictional Customer' } });
   fireEvent.change(fields.getByLabelText('Email', { exact: true }), { target: { value: 'fictional@example.invalid' } });
-  fireEvent.click(fields.getByRole('button', { name: '2 hours', exact: true }));
+  fireEvent.click(fields.getByRole('button', { name: time, exact: true }));
 }
 
 describe('CALMER inquiry and quote preview', () => {
@@ -33,11 +33,12 @@ describe('CALMER inquiry and quote preview', () => {
     const form = view.getByRole('form', { name: 'Preview visit request' });
     expect(within(form).getByLabelText('Your goals or tasks')).toBeRequired();
     expect(within(form).getByLabelText('Email', { exact: true })).toBeRequired();
-    fillFictionalDraft(form);
+    fillFictionalDraft(form, '45 min work');
     fireEvent.submit(form);
     expect(view.getByRole('heading', { name: '5. Review your draft' })).toHaveFocus();
     expect(view.getByText('No category selected')).toBeVisible();
-    expect(view.getByText('2h 0m · $160.00')).toBeVisible();
+    expect(view.getByText('45 min · $45.00')).toBeVisible();
+    expect(view.getByText('$65.00')).toBeVisible();
     expect(view.queryByRole('button', { name: 'Save fictional test request' })).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(await axe(view.container)).toHaveNoViolations();

@@ -50,7 +50,7 @@ const termsPreview: TermsPageContent = {
     },
     {
       title: 'How payment would work',
-      content: 'No charge would be taken at request or card setup. After approval and separate payment authorization, we plan to charge the first-hour minimum on arrival. The first payment counts toward the total labor charge. At checkout, only an authorized remaining balance would be charged. Payments are off in the preview.',
+      content: 'No charge would be taken at request or card setup. After approval and separate payment authorization, the plan is one itemized checkout payment for eligible travel and work within the agreed limits. No separate charge at departure or arrival. Payments are off in the preview.',
     },
     {
       title: 'What is still open',

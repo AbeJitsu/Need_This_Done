@@ -33,3 +33,17 @@ export function calculateMeteredVisit(rates: Rates, approved: Minutes, eligibleS
   if (!price) return null;
   return { ...price, minutes, travelOverCap: actualTravel > approved.travel, workOverCap: actualWork > approved.work };
 }
+
+// Preview inputs are illustrative, not an ETA, availability check or approval.
+export const visitEstimateSettings = Object.freeze({
+  defaultWorkMinutes: 30,
+  defaultTravelMinutes: 20,
+  maxWorkMinutes: 480,
+  maxTravelMinutes: 180,
+  quickWorkMinutes: [20, 30, 45, 60] as readonly number[],
+});
+export const formatVisitPrice = (cents: number) => new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2,
+}).format(cents / 100);
+export const visitTravelRateLabel = formatVisitPrice(visitMeteredRates.travelRateCentsPerMinute) + ' per minute of travel';
+export const visitWorkRateLabel = formatVisitPrice(visitMeteredRates.workRateCentsPerMinute) + ' per minute of work';
