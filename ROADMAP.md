@@ -121,6 +121,11 @@ Use one fictional visit as the main release proof: phone request → saved recor
 2. **Verify sender and links.** Reuse the existing sending setup after confirming the exact sender/domain, reply-to, and provider configuration. Keep [Resend click/open tracking](https://resend.com/blog/introducing-custom-tracking-domain) off on the sender domain for private links. Check real inbox rendering and that the fragment-based links arrive intact. No live sender changes in this phase.
 3. **Release evidence.** Render every React template to HTML and plain text. Exercise fake sends, request/arrival link isolation, failed and repeated delivery and template content in disposable CI. After approval, send one fictional visit sequence to Abe’s designated test inbox and check it on his phone before any customer mail. A fake provider success is not real inbox delivery.
 
+### C2. Post-visit feedback and optional gratuity
+
+- [ ] **Fictional feedback and tip preview.** Reuse the receipt email after completed checkout; one private link, no second email. In the verified customer’s portal, show 🙂 Happy, 😐 Meh, or 🙁 Unhappy as labeled buttons. Record one durable private rating and make it available to the owner; skip without consequences. Display a no-payment tip preview using the settled labor total. Exact disposable walkthrough pending.
+- [ ] **Separate customer-confirmed tip payment.** Offer No tip (default), 5%, 10%, or 20%; show exact amounts in dollars, based on settled labor only. No tip is required to rate, and no rating is required to tip. Reuse the existing payment provider with a separate operation, explicit confirmation, duplicate protection, and a separate receipt; never add a gratuity to the authorized visit charges. Keep collection disabled until a separately approved no-live-money test passes and launch approval is recorded.
+
 ### D. Finish timekeeping and payments (maintainer + Abe)
 
 - [ ] In a sandbox, prove card setup collects no money; Arrive charges the $100 minimum once and starts billing only after verified success; Check Out bills only the authorized remainder at $1 per additional completed minute plus approved expenses.

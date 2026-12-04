@@ -17,6 +17,8 @@ import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import RequestVisitChange from '@/components/public/RequestVisitChange';
 import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
 import { visitPanelId } from '@/lib/visit-link';
+import VisitFeedback from '@/components/public/VisitFeedback';
+import { readVisitRating } from '@/lib/visit-feedback';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 export const dynamic = 'force-dynamic';
@@ -51,6 +53,8 @@ export default async function MyVisitsPage() {
       sandboxSetup: sandboxFixture ? Boolean(matchVisitSandboxConsent(sandboxFixture, user, row)) : false,
       canRenewStatus: renewalEmail !== null && row.email === renewalEmail
         && c.billingArrivalClaim === undefined && !activeVisitTracking(c.tracking),
+      feedbackAllowed: showTestBilling && verifiedEmail !== null && verifiedEmail === row.email,
+      feedback: readVisitRating(c.visitFeedback),
       receipt: showTestBilling || (verifiedEmail !== null && verifiedEmail === row.email && typeof c.billingSandboxAgreement === 'string')
         ? readTestVisitReceipt(c.testReceipt, w.data) : null,
       consent: offer ? { approvalRevision: offer.approvalRevision, maximumLaborCents: offer.maximumLaborCents,
@@ -76,6 +80,7 @@ export default async function MyVisitsPage() {
           <div><dt>Arrival payment credited</dt><dd>{usd.format(v.receipt.arrivalCents / 100)}</dd></div>
           <div><dt>Checkout payment</dt><dd>{usd.format(v.receipt.finalCents / 100)}</dd></div>
         </dl>
+      {v.feedbackAllowed && <VisitFeedback reference={v.id} initialRating={v.feedback} laborCents={v.receipt.laborCents} />}
       </section>
     )}
     </article>) : <p>No visits have been linked to this account.</p>}<Link href="/booking">Request another visit</Link></main>;

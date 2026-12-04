@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER private simulated feedback and no-payment tip preview
+
+Feature candidate only. The existing simulated receipt email offers optional feedback in the verified customer portal. The mobile walkthrough now tests completed-only private ratings, no-tip default, private owner review, unauthorized access, duplicate protection and immutable receipt amounts. Tip percentages are illustrative; no charges or hosted writes. Exact disposable verification pending.
+
 ## CALMER manual travel planning preview — 2026-12-04 UTC
 
 Feature candidate only. Operations uses the already-authorized local visit list to show finish-by and start-after times around an existing booking. The server shares the drive-plus-break calculation and still applies the fresh schedule, capacity, daylight and notice checks before saving. The database constraints remain unchanged. No Maps, location transfer, billed travel or schema changes. Exact verification pending.

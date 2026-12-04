@@ -172,6 +172,10 @@ test('persists a fictional mobile booking, links the verified account, and prote
     await expect(linkedPage.getByText('Status: received. Estimated labor: $160.00', { exact: true })).toBeVisible();
     await expect(linkedPage.getByText(email, { exact: true })).toHaveCount(0);
     expect((await linked.context.request.get(ownerRoute)).status()).toBe(403);
+    expect((await linked.context.request.post('/api/visit-requests/feedback', {
+      data: { reference: receipt.reference, rating: 'happy' },
+      headers: { Origin: browserUrl.origin }, timeout: 8_000,
+    })).status()).toBe(404);
     await expectNoDirectRecord(receipt.reference, linked.token);
 
     await unrelatedPage.goto(customerReplyPath);
@@ -503,6 +507,14 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(completed.data?.visit_scheduled_start?.slice(0, 10)).toBe(scheduledDate);
     expect(Date.parse(completed.data?.visit_scheduled_end ?? '') - Date.parse(completed.data?.visit_scheduled_start ?? '')).toBe(120 * 60_000);
     const receiptPath = '/my-visits#receipt-' + receipt.reference;
+    const feedbackRoute = '/api/visit-requests/feedback';
+    const feedback = { reference: receipt.reference, rating: 'happy' };
+    const feedbackOptions = { data: feedback, headers: { Origin: origin }, timeout: 8_000 };
+    expect((await page.request.post(feedbackRoute, feedbackOptions)).status()).toBe(401);
+    expect((await unrelated.context.request.post(feedbackRoute, feedbackOptions)).status()).toBe(404);
+    expect((await linked.context.request.post(feedbackRoute, {
+      ...feedbackOptions, headers: { Origin: 'https://example.invalid' },
+    })).status()).toBe(403);
     await linkedPage.goto(receiptPath);
     await linkedPage.reload();
     await expect(linkedPage.getByText(/Status: completed/)).toBeVisible();
@@ -511,6 +523,29 @@ test('persists a fictional mobile booking, links the verified account, and prote
     await expect(privateReceipt).toContainText('Simulation only. No real payment was made.');
     await expect(privateReceipt.getByText('$100.00', { exact: true })).toHaveCount(2);
     await expect(privateReceipt.getByText('$0.00', { exact: true })).toBeVisible();
+    await test.step('Rate the completed visit without leaving a tip or changing the receipt', async () => {
+      const ratings = privateReceipt.getByRole('group', { name: 'Rate your visit' });
+      for (const label of ['Happy', 'Meh', 'Unhappy']) {
+        await expect(ratings.getByRole('button', { name: label, exact: true })).toBeVisible();
+      }
+      await privateReceipt.getByText('Optional tip preview (test only)', { exact: true }).click({ timeout: 8_000 });
+      await expect(privateReceipt.getByRole('radio', { name: 'No tip' })).toBeChecked();
+      await expect(privateReceipt.getByRole('radio', { name: '5% ($5.00)' })).toBeVisible();
+      await expect(privateReceipt.getByRole('radio', { name: '10% ($10.00)' })).toBeVisible();
+      await expect(privateReceipt.getByRole('radio', { name: '20% ($20.00)' })).toBeVisible();
+      await ratings.getByRole('button', { name: 'Happy', exact: true }).click({ timeout: 8_000 });
+      await expect(privateReceipt.getByRole('status')).toHaveText('Thanks for your feedback: Happy.');
+      expect((await linked.context.request.post(feedbackRoute, feedbackOptions)).status()).toBe(200);
+      expect((await linked.context.request.post(feedbackRoute, { ...feedbackOptions, data: { ...feedback, rating: 'okay' } })).status()).toBe(409);
+      const saved = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
+      expect(saved.error).toBeNull();
+      expect(saved.data?.intake_context?.visitFeedback).toMatchObject({ rating: 'happy' });
+      expect(saved.data?.intake_context?.testReceipt).toEqual(completed.data?.intake_context?.testReceipt);
+      const ownerVisits = await operator.context.request.get(ownerRoute, { timeout: 8_000 });
+      expect((await ownerVisits.json()).visits).toEqual(expect.arrayContaining([
+        expect.objectContaining({ reference: receipt.reference, feedback: 'happy' }),
+      ]));
+    }, { timeout: 40_000 });
     await unrelatedPage.goto(receiptPath);
     await expect(unrelatedPage.getByRole('heading', { name: 'Test receipt', exact: true })).toHaveCount(0);
     const anonymousReceipt = await page.context().newPage();

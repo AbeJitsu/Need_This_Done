@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { visitRatingLabels, type VisitRating } from '@/lib/visit-feedback';
 import { visitPanelId, visitReference } from '@/lib/visit-link';
 import type { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import type { VisitChangeKind } from '@/lib/visit-change-request';
@@ -23,6 +24,7 @@ type Visit = {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   workflow: VisitWorkflow;
+  feedback?: VisitRating | null;
   sandboxPayment?: boolean;
   canRevokeTracking?: boolean;
   canReissueClaim?: boolean;
@@ -221,6 +223,7 @@ export default function VisitTestWorkspace() {
           {visit.workflow.simulatedArrivalCents !== undefined && <p>Simulated arrival: {money(visit.workflow.simulatedArrivalCents)}</p>}
           {visit.workflow.simulatedFinalCents !== undefined && <p>Simulated final balance: {money(visit.workflow.simulatedFinalCents)}</p>}
           {visitError?.reference === visit.reference && <p role="alert">{visitError.message}</p>}
+          {visit.feedback && <p>Test visit feedback: {visitRatingLabels[visit.feedback]}.</p>}
           {visit.pendingChange && (
             <div className="my-4 rounded border p-3">
               <p><strong>Customer requested {visit.pendingChange.kind === 'cancel' ? 'cancellation' : 'a new time'} (test).</strong> The visit has not changed.</p>

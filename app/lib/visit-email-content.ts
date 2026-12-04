@@ -57,7 +57,7 @@ const messages = {
   },
   customer_receipt: {
     title: 'Your receipt is ready',
-    body: 'Sign in to see your receipt and the payment details for your completed visit.',
+    body: 'Sign in to see your receipt and share optional feedback about your visit.',
     action: { label: 'View my receipt', target: 'portal' },
   },
   owner_request: {
