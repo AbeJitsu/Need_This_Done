@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { z } from 'zod';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { prepareVisitArrivalPayment, prepareVisitCardSetup, visitBillingAgreementSchema } from '@/lib/visit-billing';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
@@ -56,17 +57,6 @@ function verifySession(value: unknown, plan: SetupPlan, expectedId?: string) {
     ? session : null;
 }
 
-function hostedCheckoutUrl(value: string | null) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    if (url.origin !== 'https://checkout.stripe.com' || url.username || url.password
-      || !/^\/(?:c\/)?pay\//.test(url.pathname)) return null;
-    return url.href;
-  } catch {
-    return null;
-  }
-}
 
 export async function createVisitSandboxSetup(agreement: unknown) {
   const plan = prepareVisitCardSetup(agreement, process.env.NEXT_PUBLIC_SITE_URL ?? '');
@@ -76,7 +66,7 @@ export async function createVisitSandboxSetup(agreement: unknown) {
   try {
     const result = await stripe.checkout.sessions.create(plan.parameters, { idempotencyKey: plan.idempotencyKey.replace('visit-billing:test:', 'visit-billing:sandbox:') });
     const session = verifySession(result, plan);
-    const url = session?.status === 'open' ? hostedCheckoutUrl(session.url) : null;
+    const url = session?.status === 'open' ? visitSandboxCheckoutUrl(session.url) : null;
     return session && url ? { sessionId: session.id, checkoutUrl: url } : null;
   } catch {
     // A retry must use the same saved agreement and logical key. Do not
@@ -186,7 +176,7 @@ export async function startRecordedVisitSandboxSetup(agreement: unknown) {
     if (!stripe || !plan) return null;
     try {
       const known = verifySession(await stripe.checkout.sessions.retrieve(previous.provider_reference), plan, previous.provider_reference);
-      return known?.status === 'open' ? hostedCheckoutUrl(known.url) : null;
+      return known?.status === 'open' ? visitSandboxCheckoutUrl(known.url) : null;
     } catch {
       throw new Error('Sandbox card setup could not be reopened.');
     }

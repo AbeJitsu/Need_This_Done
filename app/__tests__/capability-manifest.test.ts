@@ -69,8 +69,9 @@ describe('HTTP capability manifest', () => {
         expect(source).toMatch(/if\s*\(!visitBillingConsentTestEnabled\(\)\)\s*return/);
       }
       if (entry.route === '/api/visit-billing/sandbox-setup') {
-        expect(source).toMatch(/if\s*\(!visitStripeSandboxEnabled\(\)/);
-        expect(source).toContain('isCanaryOrigin(request)');
+        expect(source).toContain('readVisitSandboxFixture()');
+        expect(source).toContain('if (!fixture) return unavailable()');
+        expect(source).toContain('isVisitSandboxOrigin(request)');
         expect(source).toContain("eq('user_id', user.id)");
       }
       if (entry.exposure === 'operator') {

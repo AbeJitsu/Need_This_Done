@@ -271,6 +271,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
         expect(consented.status()).toBe(200);
         expect(consented.request().postDataJSON()).toEqual(consentBody(revision));
         await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
+        await expect(linkedPage.getByRole('heading', { name: 'Stripe card setup (sandbox only)' })).toHaveCount(0);
         // The real sandbox path cannot run under the offline walkthrough,
         // even for the correctly linked fictional customer after consent.
         expect((await linkedPage.request.post('/api/visit-billing/sandbox-setup?action=start', {

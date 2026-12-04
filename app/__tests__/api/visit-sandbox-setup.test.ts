@@ -32,7 +32,7 @@ const consent = {
   consentedAt: '2026-12-04T01:00:00.000Z',
 };
 const row = {
-  email: user.email, visit_scheduled_start: consent.startsAt, visit_scheduled_end: consent.endsAt,
+  id: visitId, email: user.email, visit_scheduled_start: consent.startsAt, visit_scheduled_end: consent.endsAt,
   intake_context: {
     kind: 'visit_request', goals: consent.scope, billingApprovalRevision: 3,
     workflow: { state: 'accepted', revision: 4, events: [] },

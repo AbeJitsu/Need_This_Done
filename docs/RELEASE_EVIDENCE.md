@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER customer sandbox setup screen — 2026-12-04 UTC
+
+My Appointments displays an opt-in Stripe setup panel only for the pinned fictional visit owned by the verified signed-in customer and the current accepted consent. It uses the same fixture checks as the server route and only links to the approved Stripe Checkout origin; it does not send IDs, collect card data, use browser storage or treat the return as proof. Verification is a separate explicit action. Local type-check and touched-file lint passed; 540 unit tests (four skipped) and all 59 accessibility tests passed. The offline walkthrough checks that the control is hidden and the endpoint is inactive. Exact candidate GitHub run is pending. No provider setup, sandbox credentials, card charges, hosted changes or email.
+
 ## CALMER verified customer sandbox setup entry — 2026-12-04 UTC
 
-A default-off loopback POST entry accepts only a start or verify action. It pins one fictional visit, accepted agreement and test Stripe customer through server config, verifies the linked email-confirmed customer, and rechecks the agreement after the adapter returns. It accepts no browser-provided visit, Stripe or card identifiers and never starts billing or marks a visit card-ready. Unit coverage includes disabled environments, wrong origin, unrelated or stale appointments, changed state and rate limits. The offline booking walkthrough also checks the actual endpoint returns 404 after fictional consent. Full GitHub verification of this candidate is pending. No live/inbox tests, sandbox key provisioning, actual Stripe call or hosted database writes.
+A default-off loopback POST entry accepts only a start or verify action. It pins one fictional visit, accepted agreement and test Stripe customer through server config, verifies the linked email-confirmed customer, and rechecks the agreement after the adapter returns. It accepts no browser-provided visit, Stripe or card identifiers and never starts billing or marks a visit card-ready. Unit coverage includes disabled environments, wrong origin, unrelated or stale appointments, changed state and rate limits. The offline booking walkthrough also checks the actual endpoint returns 404 after fictional consent. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47240837163) passed all jobs at `c0ae813` (release artifact 15792470661). No live/inbox tests, sandbox key provisioning, actual Stripe call or hosted database writes.
 
 ## CALMER private sandbox setup ledger — 2026-12-04 UTC
 
