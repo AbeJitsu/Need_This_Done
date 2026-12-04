@@ -5,7 +5,7 @@ import { visitPanelId, visitReference } from '@/lib/visit-link';
 import type { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import type { VisitChangeKind } from '@/lib/visit-change-request';
 import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
-import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
+import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 
 const labels: Record<Exclude<VisitAction, 'accept_test' | 'reschedule_test' | 'cancel_test'>, string> = {
   review: 'Review', decline: 'Decline', card_ready_test: 'Simulate saved card',
@@ -42,6 +42,7 @@ export default function VisitTestWorkspace() {
   const [reissued, setReissued] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dates, setDates] = useState<Record<string, string>>({});
+  const [drives, setDrives] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
   const openedVisit = useRef<string | null>(null);
   const load = useCallback(async () => {
@@ -121,6 +122,11 @@ export default function VisitTestWorkspace() {
     const key = visit.reference + ':' + slotAction;
     const date = dates[key] ?? (reschedule ? '' : visit.preferredDate ?? '');
     const daylight = date ? citrusDaylightWindow(date) : null;
+    const neighbors = date ? visits.flatMap(other => other.reference !== visit.reference && other.scheduledStart
+      && other.scheduledEnd && easternVisitDate(other.scheduledStart) === date
+      ? [{ start: other.scheduledStart, end: other.scheduledEnd }] : []) : [];
+    const drive = drives[key] ?? '';
+    const travel = neighbors.length === 1 && drive !== '' ? visitTravelWindow(neighbors[0], Number(drive)) : null;
     return (
       <form onSubmit={event => saveTime(event, visit, slotAction)} className="my-4">
         <fieldset disabled={busy} className="min-w-0 space-y-3">
@@ -130,7 +136,10 @@ export default function VisitTestWorkspace() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block min-w-0">
               Visit date
-              <input name="date" type="date" value={date} onChange={event => setDates(current => ({ ...current, [key]: event.target.value }))} required className="block min-h-11 w-full min-w-0 rounded border p-2" />
+              <input name="date" type="date" value={date} onChange={event => {
+                setDates(current => ({ ...current, [key]: event.target.value }));
+                setDrives(current => ({ ...current, [key]: '' }));
+              }} required className="block min-h-11 w-full min-w-0 rounded border p-2" />
             </label>
             <label className="block min-w-0">
               Start time (Eastern)
@@ -139,9 +148,21 @@ export default function VisitTestWorkspace() {
           </div>
           <label className="block min-w-0">
             Drive minutes (when another visit is booked)
-            <input name="drive" type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} inputMode="numeric" className="block min-h-11 w-full min-w-0 rounded border p-2" />
+            <input name="drive" type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} inputMode="numeric" value={drive}
+              onChange={event => setDrives(current => ({ ...current, [key]: event.target.value }))}
+              className="block min-h-11 w-full min-w-0 rounded border p-2" />
           </label>
-          <p>Check the drive between this and the other stop. Add only the driving minutes; the scheduler adds 30 more minutes for your break.</p>
+          <p>Enter just the estimated drive between stops. The scheduler adds a separate {VISIT_BREAK_MINUTES}-minute break. Neither adds to the customer’s bill.</p>
+          {neighbors.length > 1 && <p>The loaded calendar already has two visits on this date. Choose another day.</p>}
+          {neighbors.length === 1 && <div className="rounded border p-3">
+            <p>Already booked: {formatVisitStart(neighbors[0].start)} to {formatVisitStart(neighbors[0].end)}.</p>
+            {travel ? <>
+              <p>{drive} min driving + {VISIT_BREAK_MINUTES} min break = {travel.totalMinutes} min between visits.</p>
+              <p>If booking before: finish by {formatVisitStart(travel.latestFinishBefore)}.</p>
+              <p>If booking after: start from {formatVisitStart(travel.earliestStartAfter)}.</p>
+              <p>These times only account for the gap. The server rechecks the calendar, daylight and notice before saving.</p>
+            </> : <p>Enter a drive estimate to see the time needed around this visit.</p>}
+          </div>}
           <button type="submit" className="pf-button pf-button--green">{suggesting ? 'Save suggestion (test)' : reschedule ? 'Save new time (test)' : 'Confirm visit (test)'}</button>
         </fieldset>
       </form>
@@ -215,7 +236,7 @@ export default function VisitTestWorkspace() {
           )}
           {visit.canSuggestTime && <details className="my-3">
             <summary className="cursor-pointer font-semibold">Suggest a different time</summary>
-            <p>The customer can respond in My Appointments. This does not reserve the time or send an email.</p>
+            <p>The linked customer can respond in My Appointments. This does not reserve the time or send a real email.</p>
             {slotForm(visit, 'suggest_time_test')}
           </details>}
           {visit.actions.includes('accept_test') && !visit.suggestedTime && slotForm(visit, 'accept_test')}

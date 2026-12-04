@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER manual travel planning preview — 2026-12-04 UTC
+
+Feature candidate only. Operations uses the already-authorized local visit list to show finish-by and start-after times around an existing booking. The server shares the drive-plus-break calculation and still applies the fresh schedule, capacity, daylight and notice checks before saving. The database constraints remain unchanged. No Maps, location transfer, billed travel or schema changes. Exact verification pending.
+
 ## CALMER simulated owner and suggested-time email links — 2026-12-04 UTC
 
-Feature candidate only: the existing fake owner alert opens the matching private Operations panel; a saved proposal sends a separate fake email to the linked fictional customer. Both use first-party fragments without capabilities. The same role/account checks apply, and following either link never changes the visit. If prompted to sign in, reopen the link. The existing mobile scenario checks fake ledger entries, no confirmation before agreement, stale proposal rejection, and the booking-to-receipt journey. In [the first exact run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47396629166), public browser checks, isolated database persistence and schema/RLS passed. The mobile test verified the owner link, fake suggestion and unreserved state before timing out on the reply control. Adding only the fragment to the already-open customer tab kept its old data. The retest uses a fresh tab with the same verified account session to model opening the email. Retest pending. No activation, live messages, or hosted changes.
+Feature candidate only: the existing fake owner alert opens the matching private Operations panel; a saved proposal sends a separate fake email to the linked fictional customer. Both use first-party fragments without capabilities. The same role/account checks apply, and following either link never changes the visit. If prompted to sign in, reopen the link. The existing mobile scenario checks fake ledger entries, no confirmation before agreement, stale proposal rejection, and the booking-to-receipt journey. In [the first exact run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47396629166), public browser checks, isolated database persistence and schema/RLS passed. The mobile test verified the owner link, fake suggestion and unreserved state before timing out on the reply control. Adding only the fragment to the already-open customer tab kept its old data. The retest uses a fresh tab with the same verified account session to model opening the email. [All five exact checks passed on the retest](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47401859133) at `27a2811`, including mobile booking through receipt, database controls and public browsers. No activation, live messages, or hosted changes.
 
 ## CALMER suggested appointment time — 2026-12-04 UTC
 

@@ -5,7 +5,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
-import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 import { matchingTestVisitConsent, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
@@ -306,9 +306,10 @@ export async function POST(request: NextRequest) {
         if (suggesting && end - start + previousEnd - nextStart > 8 * 60 * 60_000) return response({ error: fullDay }, 409);
         if (start < previousEnd && end > nextStart) return response({ error: overlap }, 409);
         if (driveMinutes === undefined) return response({ error: 'Check the drive to or from the other visit and enter its minutes before confirming.' }, 409);
-        const required = (driveMinutes + VISIT_BREAK_MINUTES) * 60_000;
-        if (Math.max(start - previousEnd, nextStart - end) < required) {
-          const alternative = start >= previousEnd ? ` Earliest start: ${formatVisitStart(new Date(previousEnd + required).toISOString())}.` : '';
+        const travel = visitTravelWindow({ start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end }, driveMinutes);
+        if (!travel) return response({ error: 'Could not verify the route. Retry before confirming.' }, 503);
+        if (start < Date.parse(travel.earliestStartAfter) && end > Date.parse(travel.latestFinishBefore)) {
+          const alternative = start >= previousEnd ? ` Earliest start: ${formatVisitStart(travel.earliestStartAfter)}.` : '';
           return response({ error: `Leave ${driveMinutes} minutes of driving plus a separate ${VISIT_BREAK_MINUTES}-minute break.${alternative}` }, 409);
         }
         routeCheck = { neighborId: neighbor.id, start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end, driveMinutes };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingTimeIssue, buildVisitWindow, citrusDaylightWindow, easternDayBounds, easternVisitDate } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, buildVisitWindow, citrusDaylightWindow, easternDayBounds, easternVisitDate, visitTravelWindow } from '@/lib/visit-scheduling';
 
 describe('owner visit windows', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
@@ -53,5 +53,22 @@ describe('booking guardrails', () => {
       const bounds = easternDayBounds(date)!;
       expect(Date.parse(bounds.end) - Date.parse(bounds.start)).toBe(hours * 3_600_000);
     }
+  });
+});
+
+describe('manual drive-and-break spacing', () => {
+  const existing = { start: '2026-07-02T14:00:00Z', end: '2026-07-02T15:00:00Z' };
+  it('shows both sides of a booked visit with the estimated drive plus the separate break', () => {
+    expect(visitTravelWindow(existing, 25)).toEqual({
+      totalMinutes: 55,
+      latestFinishBefore: '2026-07-02T13:05:00.000Z',
+      earliestStartAfter: '2026-07-02T15:55:00.000Z',
+    });
+    expect(visitTravelWindow(existing, 0)?.totalMinutes).toBe(30);
+  });
+  it('does not show a window for missing, out-of-range, fractional, or invalid estimates', () => {
+    for (const minutes of [NaN, -1, 7.25, 181]) expect(visitTravelWindow(existing, minutes)).toBeNull();
+    expect(visitTravelWindow({ start: existing.end, end: existing.start }, 20)).toBeNull();
+    expect(visitTravelWindow({ start: 'invalid', end: existing.end }, 20)).toBeNull();
   });
 });

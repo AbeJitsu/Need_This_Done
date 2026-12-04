@@ -44,6 +44,22 @@ export const VISIT_NOTICE_HOURS = 24;
 export const VISIT_BREAK_MINUTES = 30;
 export const MAX_DRIVE_MINUTES = 180;
 
+// This is only the spacing around one adjacent appointment. The schedule
+// still has to pass daylight, notice, capacity, and a fresh database check.
+export function visitTravelWindow(neighbor: { start: string; end: string }, driveMinutes: number) {
+  const start = Date.parse(neighbor.start);
+  const end = Date.parse(neighbor.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start
+    || !Number.isInteger(driveMinutes) || driveMinutes < 0 || driveMinutes > MAX_DRIVE_MINUTES) return null;
+  const totalMinutes = driveMinutes + VISIT_BREAK_MINUTES;
+  const gap = totalMinutes * 60_000;
+  return {
+    totalMinutes,
+    latestFinishBefore: new Date(start - gap).toISOString(),
+    earliestStartAfter: new Date(end + gap).toISOString(),
+  };
+}
+
 // NOAA's fractional-year equations, at a fixed central Citrus County
 // reference point. Conservative edge rounding; this is not a weather forecast.
 // https://gml.noaa.gov/grad/solcalc/solareqns.PDF
