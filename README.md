@@ -1,6 +1,6 @@
 # CALMER Home Services (NeedThisDone)
 
-This repository is being repurposed from an independent developer portfolio and application experiment into CALMER Home Services. The dated feature branch contains the new direction; the current production website remains unchanged until an approved release.
+This repository supports CALMER Home Services. The informational website is live; operational booking and payments remain closed. Build and prove changes on the dated development branch before asking for production approval.
 
 ## Active direction — 2026-12-02
 
@@ -8,7 +8,7 @@ This repository is being repurposed from an independent developer portfolio and 
 
 **Vision:** Be the trusted person customers call when they need an extra pair of hands, practical or technical expertise, assistance with an everyday task or project, or help participating in an activity. Sell dependable time, availability and capabilities rather than a rigid menu of tasks. Help people improve how they use their homes, technology and everyday time, whether we work alongside them or independently on an agreed task. Preserve physical and digital skills while making ordinary household chores equally welcome. Keep the business simple, transparent and sustainable for one independent operator. The website exists to support this business.
 
-**Customer promise:** One dependable person. Your priorities. One transparent hourly visit model. Every appointment and activity is mutually agreed, subject to legal scope, safety, skill, insurance and availability.
+**Customer promise:** One dependable person. Your priorities. One transparent per-minute visit model. Every appointment and activity is mutually agreed, subject to legal scope, safety, skill, insurance and availability.
 
 ## Four customer outcomes
 
@@ -54,7 +54,9 @@ Supabase Cloud is the durable source of truth for customer identity, appointment
 
 ## Appointment timekeeping and payment
 
-The owner uses **Confirm → I’m on my way → Arrive → Check Out**. Before confirming, show estimated travel, estimated work and the agreed limits. Offer the first feasible time to the first customer who accepts it; do not auction slots. Reuse the existing verified account, card-setup readiness and consent. A saved card is not a charge. I’m on my way starts the travel clock only when actually departing for that job; Arrive stops travel, and work starts when on-site work begins. Exclude personal stops, waiting before work, and breaks. If approaching the agreed work cap, stop or get new explicit approval before continuing. Checkout freezes both clocks and reviews one itemized charge for authorized travel and labor, plus only previously approved items. No separate arrival fee or per-minute payment transactions. A retry never resets a clock or creates a second charge. Keep sensitive location and payment credentials out of customer links.
+The owner uses **Confirm → On my way → Arrived → With customer → Check out**. Show estimated travel, estimated visit time and agreed caps before acceptance. Use one billable clock starting when Abe actually departs and ending at checkout. Travel, waiting at the door and time with the customer count unless Abe taps Pause. Neither the 30-minute scheduling buffer nor a pause is billed. Arrived marks the start of a separate 20-minute contact window, not a second meter. With customer clears that deadline. If nobody answers, Abe can end the visit at the deadline; elapsed time stops accruing at that point even if he taps No answer later. Agree and disclose the no-show charge and rounding rules before enabling billing. Reuse verified account, consent and card-setup readiness; a saved card is not a charge. Freeze the time at checkout and use the agreed rates and limits for one private itemized settlement, not a charge at departure or arrival. Retries never restart the clock or duplicate a charge.
+
+A future opt-in availability hint may display **Abe is nearby** for a broad service area, with about five miles as a private eligibility threshold. Do not return an exact distance, a moving circle or pin, a current or previous customer address, or a precise timestamp for a location update. Do not let arbitrary repeated address queries reveal a moving origin. Keep the customer’s own estimate separate from the public hint. Use manual drive minutes until private routing is separately approved; no change to the 24-hour booking rule.
 
 Rates come from one validated, versioned pricing policy for new quotes. On agreement, save a server-validated copy of the applicable rates, caps and pricing version with the existing consent so defaults can change without altering an agreed visit or receipt. Retain the older `visit-labor-v1` test artifacts for regression, not for new launch quotes. See [pricing migration](ROADMAP.md#d-finish-timekeeping-and-payments-maintainer--abe) for build and proof steps. No provider activation or hosted changes without separate approval.
 

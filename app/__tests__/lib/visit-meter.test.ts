@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { readVisitMeter, VISIT_CONTACT_WAIT_MINUTES } from '@/lib/visit-meter';
+
+type Events = Parameters<typeof readVisitMeter>[0];
+const minute = 60_000;
+const timeline = (...entries: [Events[number]['action'], number][]): Events =>
+  entries.map(([action, minutes]) => ({ action, atMs: minutes * minute }));
+
+describe('offline visit meter', () => {
+  it('starts at departure and counts waiting before contact without restarting', () => {
+    const events = timeline(['depart', 30], ['arrive', 45], ['with_customer', 50]);
+    expect(readVisitMeter(events, 51 * minute)).toMatchObject({
+      stage: 'with_customer', contactByMs: null, travelSeconds: 900, onSiteSeconds: 360, elapsedSeconds: 1260,
+    });
+  });
+
+  it('does not bill paused time across arrival and freezes at checkout', () => {
+    const events = timeline(['depart', 30], ['pause', 40], ['arrive', 45], ['resume', 50], ['with_customer', 51], ['checkout', 68]);
+    const expected = { stage: 'checked_out', travelSeconds: 600, onSiteSeconds: 1080, elapsedSeconds: 1680, endedAtMs: 68 * minute };
+    expect(readVisitMeter(events, 68 * minute)).toMatchObject(expected);
+    expect(readVisitMeter(events, 80 * minute)).toMatchObject(expected);
+  });
+
+  it('uses a separate wall-clock deadline and cannot count extra waiting after it', () => {
+    const pending = timeline(['depart', 30], ['arrive', 45], ['pause', 50], ['resume', 54]);
+    const deadline = 45 + VISIT_CONTACT_WAIT_MINUTES;
+    expect(readVisitMeter(pending, (deadline - 1) * minute)?.contactExpired).toBe(false);
+    expect(readVisitMeter(pending, 80 * minute)).toMatchObject({
+      stage: 'waiting', contactExpired: true, endedAtMs: null, onSiteSeconds: 16 * 60,
+    });
+    expect(readVisitMeter([...pending, ...timeline(['no_answer', 80])], 90 * minute)).toMatchObject({
+      stage: 'no_answer', endedAtMs: deadline * minute, onSiteSeconds: 16 * 60, travelSeconds: 15 * 60,
+    });
+  });
+
+  it('rejects stale, future, duplicate, and out-of-order transitions', () => {
+    const waiting = timeline(['depart', 30], ['arrive', 45]);
+    const cases = [
+      timeline(['arrive', 30]), timeline(['depart', 30], ['depart', 30]), timeline(['depart', 31], ['arrive', 30]),
+      timeline(['depart', 90]), [...waiting, ...timeline(['no_answer', 64.99])],
+      [...waiting, ...timeline(['with_customer', 65])], [...waiting, ...timeline(['checkout', 55])],
+      [...waiting, ...timeline(['with_customer', 50], ['checkout', 55], ['pause', 56])],
+    ];
+    for (const invalid of cases) expect(readVisitMeter(invalid, 80 * minute)).toBeNull();
+  });
+});

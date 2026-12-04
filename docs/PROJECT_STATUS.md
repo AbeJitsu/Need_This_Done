@@ -1,9 +1,11 @@
 # NeedThisDone — Project Status
 
-**Branch:** `feature/calmer-home-services-2026-12-02` (based on production at `f21e02987dba116a357534cf766d3e10d67e8543`)
+**Branch:** `feature/calmer-home-services-2026-12-04` (informational production baseline `a17d6fd`; published logo commit must be retained before future promotion).
 **Last updated:** 2026-12-04 UTC
 
 ## Latest change
+
+- 2026-12-04 UTC: Added an isolated version 2 event clock with pause/resume and the 20-minute contact cutoff. Aligned the roadmap with the privacy and billing boundaries. The preceding travel estimate at `d65a3ac` passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47423812871). Next: persist simulated, owner-guarded lifecycle events using the existing revision contract and accepted rates. No new route, hosted change, notification or charge. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: The feature candidate separates travel costs from example arrival time. Home shows 1, 5 and 15 minutes as travel-only amounts; the quote preview adds the unpaid scheduling buffer to the example arrival, not the total. No live Maps, location tracking, notifications, pricing changes or production deployment in this slice.
 
