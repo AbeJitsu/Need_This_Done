@@ -28,6 +28,8 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 
 ### B. Finish the public experience (maintainer + Abe)
 
+- [ ] Verify four shared labels on Home, Services, and the request form: **Everyday Help**, **Home & Organization**, **Tech Help**, **Fun & Recreation**. Keep the existing layout, category IDs and service anchors. Ask customers to list the most important or time-sensitive work first, with no queue override. Keep passenger transportation out of the published scope until separately reviewed; agree expenses in advance. Pricing and billing are unchanged in this copy slice.
+
 - [x] Finish preview Work examples, the Contact path, Visit Status Help, and preview Privacy and Terms. Verify public internal links and fragments. Final launch policy approvals, redirects, canonical URLs and search-indexing review remain separate.
 - [x] Verify responsive public links, navigation, and quote editing in desktop Chromium (Chrome/Edge engine), Firefox and WebKit, Android-sized Chromium, and iPhone-sized WebKit. [The preview matrix passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47286759055); emulation is not a physical device or a certified branded-browser check.
 - [ ] Approve service area, advertised work, exclusions, insurance/readiness, hours, fees and cancellation/expense policies before publishing those claims.

@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: Renamed the four shared service tiles and added a plain-language prompt for must-do or time-sensitive work. Home, Services and Booking reuse the same labels and IDs. Fun & Recreation describes hobbies and activities without offering rides. No scheduling priority, billing or hosted change. Browser matrix pending. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47412512372) on `214e8de`. The isolated version 2 math is verified, not a new booking or settlement. Updated the release walkthrough to prove capped travel, unpaid breaks, and one settlement at checkout; kept the old arrival charge as regression only. Documentation only in this pass. Next: quote and accepted terms using the existing booking/consent flow.
 
 - 2026-12-04 UTC: [Manual drive verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407189180) on `95d565f` and [private rating and tip preview verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407564564) on `b7cae01`. Added one isolated pricing policy and calculator to exercise proposed v2 rates and frozen-cap examples. Booking, consent, timers, payment and email remain unwired to v2. No hosted/provider changes. Rollback: reviewed feature-branch revert.

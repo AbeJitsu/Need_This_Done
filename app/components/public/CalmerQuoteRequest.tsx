@@ -61,7 +61,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
       <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label="Preview visit request">
         <fieldset disabled={busy || receipt !== null}>
           <legend>1. What would you like to accomplish?</legend>
-          <p>Choose any categories, or leave them unselected.</p>
+          <p>Choose any categories, or leave them unselected. If there’s a deadline or a task you want done first, tell us below.</p>
           <div className="calmer-choice-grid">
             {CALMER_OUTCOMES.map(outcome => (
               <label key={outcome.id} className="calmer-duration-option">

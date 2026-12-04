@@ -29,10 +29,10 @@ export const CALMER_PREVIEW_MESSAGE = "This preview doesn’t send requests or t
 export const CALMER_EXTRA_TIME_MESSAGE = "We can keep going only if we both agree and the schedule allows.";
 export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
 export const CALMER_OUTCOMES = [
-  { id: "everyday", name: "Make life easier", detail: "A little help with ordinary tasks and everyday projects.", examples: ["Organize a kitchen", "Sort household items", "Discuss other everyday tasks"] },
-  { id: "home", name: "Make homes more functional", detail: "Make your space work better for you.", examples: ["Assemble furniture", "Organize storage", "Plan practical nonregulated improvements"] },
-  { id: "technology", name: "Make technology more useful", detail: "Get practical help with your devices, software and websites.", examples: ["Set up a computer or printer", "Troubleshoot Wi-Fi", "Discuss website improvements"] },
-  { id: "enjoy", name: "Make life more enjoyable", detail: "Make progress on a hobby or personal project, together or independently.", examples: ["Organize hobby supplies", "Plan a personal project", "Discuss an activity you have in mind"] },
+  { id: "everyday", name: "Everyday Help", detail: "Get a hand with the everyday tasks that are taking up your time.", examples: ["Organize a kitchen", "Sort household items", "Discuss other everyday tasks"] },
+  { id: "home", name: "Home & Organization", detail: "Make your space work better for you.", examples: ["Assemble furniture", "Organize storage", "Plan practical nonregulated improvements"] },
+  { id: "technology", name: "Tech Help", detail: "Get practical help with your devices, software and websites.", examples: ["Set up a computer or printer", "Troubleshoot Wi-Fi", "Discuss website improvements"] },
+  { id: "enjoy", name: "Fun & Recreation", detail: "Make time for a hobby or activity you’d enjoy, with a hand getting started.", examples: ["Set up a hobby space", "Start a creative project", "Get ready for a game night"] },
 ] as const;
 
 export const CALMER_STEPS = [

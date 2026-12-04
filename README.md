@@ -12,6 +12,8 @@ This repository is being repurposed from an independent developer portfolio and 
 
 ## Four customer outcomes
 
+Public tile labels: **Everyday Help**, **Home & Organization**, **Tech Help**, and **Fun & Recreation**. Customers can mix categories. Ask what is most important or time-sensitive and agree on what to do first; this does not jump the booking queue. Fun & Recreation covers agreed help with hobbies and activities, not advertised passenger transportation. Any passenger ride as part of paid work stays outside offered scope until coverage and applicable requirements are verified. Agree on materials, admission, and other expenses with the customer before spending.
+
 - Make life easier: ordinary household chores, laundry, meal preparation and errands.
 - Make homes more functional: organization, assembly and practical nonregulated improvements.
 - Make technology more useful: hardware, software, websites and technology coaching.

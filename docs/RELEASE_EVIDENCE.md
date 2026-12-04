@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER four shared service tiles
+
+Feature candidate only: Home, Services and the booking form share the four approved labels and the original links and category IDs. The quote preview checks the exact titles, a Fun & Recreation anchor and the priority prompt. No transportation offering, booking, pricing, payment or deployment change. Exact browser verification pending.
+
 ## CALMER per-minute pricing — isolated calculator only
 
 The eight focused calculation tests passed locally; [all five exact GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47412512372) on `214e8de`. The full run still exercises the historical booking and billing journey, not a version 2 booking. It is not connected to booking, stored consent, timers, payment or receipts. All prior $100 arrival, quote and receipt runs prove the distinct version 1 test lane only. No active rate was changed, deployed or charged. The new rate requires new exact disposable evidence before provider or launch review.
