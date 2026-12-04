@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { calculateCalmerLaborCents, CALMER_RATES } from '@/lib/calmer-public';
+import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRateVersion } from '@/lib/visit-pricing';
 
 export const visitBillingTermsVersion = 'visit-labor-v1';
 export const visitBillingAuthorization = 'arrival-and-final-labor';
@@ -56,4 +57,70 @@ export function matchingTestVisitConsent(history: unknown, userId: unknown, offe
     && entry.approvalRevision === offer.approvalRevision
     && entry.scope === offer.scope && entry.startsAt === offer.startsAt && entry.endsAt === offer.endsAt
     && entry.maximumLaborCents === offer.maximumLaborCents) : undefined;
+}
+
+// Offline contract only. Keep the separate historical v1 records and readers
+// intact. No browser supplies rates, minutes, customer identity or time here.
+const meteredMinutes = z.object({
+  travel: z.number().int().min(0).max(visitEstimateSettings.maxTravelMinutes),
+  work: z.number().int().positive().max(visitEstimateSettings.maxWorkMinutes),
+}).strict();
+const meteredOffer = z.object({
+  approvalRevision: z.number().int().positive(),
+  scope: z.string().min(3).max(1000),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime(),
+  rates: z.object({
+    version: z.literal(visitMeteredRateVersion),
+    travelRateCentsPerMinute: z.number().int().nonnegative(),
+    workRateCentsPerMinute: z.number().int().nonnegative(),
+  }).strict(),
+  estimateMinutes: meteredMinutes,
+  capMinutes: meteredMinutes,
+}).strict();
+const meteredTerms = meteredOffer.refine(offer =>
+  Date.parse(offer.endsAt) > Date.parse(offer.startsAt)
+  && offer.estimateMinutes.travel <= offer.capMinutes.travel
+  && offer.estimateMinutes.work <= offer.capMinutes.work
+  && estimateMeteredVisit(offer.rates, offer.capMinutes) !== null);
+const meteredConsent = meteredOffer.extend({
+  agreementId: z.string().uuid(),
+  userId: z.string().uuid(),
+  consentedAt: z.iso.datetime(),
+}).strict();
+const meteredHistory = z.array(meteredConsent).max(maxTestConsentRecords);
+export const testMeteredConsentInput = testVisitConsentInput.extend({
+  termsVersion: z.literal(visitMeteredRateVersion),
+}).strict();
+
+// Copy the full server-approved offer into the agreement; future config changes
+// cannot affect the saved rates. Validation performs no authorization or writes.
+export function snapshotTestMeteredConsent(offer: unknown, identity: {
+  agreementId: string; userId: string; consentedAt: string;
+}) {
+  const terms = meteredTerms.safeParse(offer);
+  if (!terms.success) return null;
+  const record = meteredConsent.safeParse({
+    ...terms.data, agreementId: identity.agreementId, userId: identity.userId, consentedAt: identity.consentedAt,
+  });
+  return record.success ? record.data : null;
+}
+
+export function matchingTestMeteredConsent(history: unknown, userId: string, offer: unknown) {
+  const parsed = meteredHistory.safeParse(history);
+  const current = meteredTerms.safeParse(offer);
+  if (!parsed.success || !current.success) return undefined;
+  const terms = current.data;
+  const compareCounts = (a: z.infer<typeof meteredMinutes>, b: z.infer<typeof meteredMinutes>) =>
+    a.travel === b.travel && a.work === b.work;
+  // One matching record only. A conflicting duplicate revision is not safe to use.
+  const candidates = parsed.data.filter(entry => entry.approvalRevision === terms.approvalRevision);
+  if (candidates.length !== 1) return undefined;
+  const entry = candidates[0];
+  if (entry.userId !== userId || entry.scope !== terms.scope || entry.startsAt !== terms.startsAt || entry.endsAt !== terms.endsAt
+    || entry.rates.version !== terms.rates.version
+    || entry.rates.travelRateCentsPerMinute !== terms.rates.travelRateCentsPerMinute
+    || entry.rates.workRateCentsPerMinute !== terms.rates.workRateCentsPerMinute
+    || !compareCounts(entry.estimateMinutes, terms.estimateMinutes) || !compareCounts(entry.capMinutes, terms.capMinutes)) return undefined;
+  return entry;
 }

@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER version 2 agreement boundaries
+
+The offline contract snapshots the server offer and tests rejection of stale offer revisions, a different customer, price or cap edits, invalid limits, ambiguous duplicate consent and a historical v1 record. It does not record consent in Supabase or start a timer, make a payment, or send a message. Local TypeScript, touched-file lint and 18 focused tests passed; exact feature CI pending.
+
 ## CALMER version 2 offline clock and private arrival estimate
 
 Added a pure, isolated event clock: departure, arrival, contact, pause/resume, checkout, and the separate 20-minute contact deadline. Replaying events cannot extend the wait after the deadline or restart the clock. This does not wire persistence, authorization, routing, availability, email, pricing for a missed visit, or settlement. Local lint, TypeScript and 12 focused clock and pricing tests passed; exact candidate CI pending. The separate illustrative arrival-and-price candidate at `d65a3ac` passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47423812871); only the version 1 operational flow is exercised by that run.
