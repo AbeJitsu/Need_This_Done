@@ -4,7 +4,7 @@
 
 ## CALMER per-minute pricing — isolated calculator only
 
-The isolated version 2 calculator has local unit proof only. It is not connected to booking, stored consent, timers, payment or receipts. All prior $100 arrival, quote and receipt runs prove the distinct version 1 test lane only. No active rate was changed, deployed or charged. The new rate requires new exact disposable evidence before provider or launch review.
+The eight focused calculation tests passed locally; [all five exact GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47412512372) on `214e8de`. The full run still exercises the historical booking and billing journey, not a version 2 booking. It is not connected to booking, stored consent, timers, payment or receipts. All prior $100 arrival, quote and receipt runs prove the distinct version 1 test lane only. No active rate was changed, deployed or charged. The new rate requires new exact disposable evidence before provider or launch review.
 
 ## CALMER private simulated feedback and no-payment tip preview
 

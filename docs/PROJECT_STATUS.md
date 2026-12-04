@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47412512372) on `214e8de`. The isolated version 2 math is verified, not a new booking or settlement. Updated the release walkthrough to prove capped travel, unpaid breaks, and one settlement at checkout; kept the old arrival charge as regression only. Documentation only in this pass. Next: quote and accepted terms using the existing booking/consent flow.
+
 - 2026-12-04 UTC: [Manual drive verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407189180) on `95d565f` and [private rating and tip preview verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407564564) on `b7cae01`. Added one isolated pricing policy and calculator to exercise proposed v2 rates and frozen-cap examples. Booking, consent, timers, payment and email remain unwired to v2. No hosted/provider changes. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Abe approved removing the $100 minimum and using separate $1-per-minute travel and work lines. Documented the reuse-first migration in README and Roadmap, including one pricing policy, frozen consent, manual capped travel, and no charge at departure or arrival. This is design only. Existing preview, production, checkout, database and providers were not changed. Next: reuse and version the shared calculator before updating the quote or consent. Rollback: reviewed feature-branch revert.
