@@ -11,15 +11,15 @@ test.describe('Retained core smoke checks', () => {
     );
   });
 
-  test('contact keeps offer aliases while using the concise conversation form', async ({ page }) => {
+  test('legacy offer links land on an honest, non-submitting contact preview', async ({ page }) => {
     const response = await page.goto('/contact?offer=website-fix');
 
     expect(response?.ok()).toBe(true);
-    await expect(page.getByRole('heading', { name: /let.s talk about the next step/i })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Website work', exact: true })).toBeChecked();
-    await page.getByRole('radio', { name: 'Automation', exact: true }).check();
-    await expect(page.getByRole('radio', { name: 'Automation', exact: true })).toBeChecked();
-    await expect(page.getByRole('textbox', { name: /^Your message/ })).toBeVisible();
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { level: 1, name: /find the right\s*next step/i })).toBeVisible();
+    await expect(main.getByText(/This page doesn’t send a message/)).toBeVisible();
+    await expect(main.getByRole('textbox')).toHaveCount(0);
+    await expect(main.getByRole('link', { name: 'Try the quote preview' })).toHaveAttribute('href', '/#request-visit');
   });
 
   test('project dashboard requires an authenticated session', async ({ page }) => {
@@ -68,13 +68,13 @@ test.describe('Retained core smoke checks', () => {
         path: '/privacy',
         heading: 'Privacy Policy',
         sectionCount: 5,
-        boundary: /public request does not create a subscription/i,
+        boundary: /does not submit your appointment details/i,
       },
       {
         path: '/terms',
         heading: 'Terms of Service',
         sectionCount: 7,
-        boundary: /two manual invoices/i,
+        boundary: /A request is not a confirmed appointment/i,
       },
     ];
 
@@ -106,8 +106,8 @@ test.describe('Retained core smoke checks', () => {
           expect(response?.ok()).toBe(true);
           await expect(legalPage.getByRole('heading', { level: 1, name: route.heading, exact: true })).toBeVisible();
           await expect(legalPage.getByText('At a glance', { exact: true })).toBeVisible();
-          await expect(legalPage.getByText(route.boundary)).toBeVisible();
-          await expect(legalPage.getByRole('link', { name: 'Email us', exact: true })).toHaveAttribute('href', 'mailto:hello@needthisdone.com');
+          await expect(legalPage.getByText(route.boundary).first()).toBeVisible();
+          await expect(legalPage.getByRole('link', { name: 'See contact options', exact: true })).toHaveAttribute('href', '/contact');
 
           const sectionLinks = legalPage.locator('nav[aria-labelledby="on-this-page-heading"] a');
           await expect(sectionLinks).toHaveCount(route.sectionCount);
@@ -166,10 +166,15 @@ test('FAQ closing action stays readable without wrapping at public widths', asyn
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/faq');
-    const action = page.getByRole('main').getByRole('link', { name: 'Contact Abe', exact: true }).last();
+    const action = page.getByRole('main').getByRole('link', { name: 'Find help', exact: true });
+    await expect(action).toHaveAttribute('href', '/contact');
     await action.scrollIntoViewIfNeeded();
     await expect(action).toBeVisible();
-    expect(await action.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
+    expect(await action.evaluate(element => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return text.getClientRects().length;
+    })).toBe(1);
     await page.screenshot({ path: `/tmp/public-review-${width}-_faq.png`, fullPage: true });
   }
 });

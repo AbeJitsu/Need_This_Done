@@ -5,10 +5,10 @@
  * summaries cannot quietly drift apart.
  */
 export const PUBLIC_CORE_PROMISE =
-  'Abe Reyes builds web applications with React and Next.js, connecting interfaces, APIs, and data. Explore working examples and his approach to troubleshooting and testing.';
+  'Make everyday life easier with practical home, technology and personal project assistance in Citrus County, Florida. One transparent rate.';
 
-export const PUBLIC_BRAND_PROMISE = 'The developer portfolio of Abe Reyes.';
-export const PUBLIC_BRAND_TITLE = 'Abe Reyes - Developer Portfolio';
+export const PUBLIC_BRAND_PROMISE = 'CALMER Home Services. Your priorities. Our time. A better everyday life.';
+export const PUBLIC_BRAND_TITLE = 'NeedThisDone.com | CALMER Home Services';
 
 export const PUBLIC_SITE_DESCRIPTION = `${PUBLIC_CORE_PROMISE} ${PUBLIC_BRAND_PROMISE}`;
 export const PUBLIC_REPORT_FALLBACK =

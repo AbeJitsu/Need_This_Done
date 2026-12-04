@@ -1,0 +1,38 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { trackingInputSchema, validTracking } from '@/lib/visit-tracking';
+import { workflowSchema } from '@/lib/visit-workflow';
+import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+
+export const dynamic = 'force-dynamic';
+const response = (body: object, status: number) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' } });
+const unavailable = () => response({ error: 'This tracking link is unavailable.' }, 404);
+
+export async function POST(request: NextRequest) {
+  if (!visitRequestTestEnabled()) return unavailable();
+  try {
+    const limit = await checkRateLimit('local-visit-status-test', RATE_LIMITS.API_GENERAL, 'local visit status');
+    if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
+    if (!request.headers.get('content-type')?.startsWith('application/json')) return unavailable();
+    const raw = await request.text();
+    if (raw.length > 1024) return unavailable();
+    const input = trackingInputSchema.safeParse(JSON.parse(raw));
+    if (!input.success) return unavailable();
+    const row = await getSupabaseAdmin().from('projects').select('intake_context').eq('id', input.data.reference).eq('service', 'visit-request').maybeSingle();
+    if (row.error || !row.data || row.data.intake_context?.kind !== 'visit_request') return unavailable();
+    const workflow = workflowSchema.safeParse(row.data.intake_context.workflow);
+    if (!workflow.success) return unavailable();
+    const now = Date.now();
+    const timerLink = validTracking(row.data.intake_context.arrivalTracking, input.data.token, now);
+    if (!timerLink && !validTracking(row.data.intake_context.tracking, input.data.token, now)) return unavailable();
+    // Fixed projection; a separate arrival link may also show whole elapsed
+    // minutes. No exact timestamps, amounts, customer details or token.
+    const { state, startedAt, endedAt } = workflow.data;
+    const start = startedAt ? Date.parse(startedAt) : NaN;
+    const end = endedAt && (state === 'in_progress' || state === 'completed')
+      ? Date.parse(endedAt) : state === 'in_progress' ? now : NaN;
+    const showElapsed = timerLink && Number.isFinite(start) && Number.isFinite(end) && end >= start;
+    return response({ status: state, testMode: true, ...(showElapsed ? { elapsedMinutes: Math.floor((end - start) / 60_000) } : {}) }, 200);
+  } catch { return unavailable(); }
+}

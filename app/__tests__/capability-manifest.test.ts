@@ -62,6 +62,36 @@ describe('HTTP capability manifest', () => {
       const source = readFileSync(file!, 'utf8');
       expect(entry.methods.slice().sort()).toEqual(methodsForSource(source));
 
+      if (['/api/visit-claims', '/api/visit-requests', '/api/visit-requests/owner', '/api/visit-status'].includes(entry.route)) {
+        expect(source).toMatch(/if\s*\(!visitRequestTestEnabled\(\)\)\s*return/);
+      }
+      if (entry.route === '/api/visit-status/renew') {
+        expect(entry.exposure).toBe('authenticated');
+        expect(source).toContain('if (!visitStatusRenewalTestEnabled()) return unavailable()');
+        expect(source).toContain("eq('user_id', user.id)");
+      }
+      if (entry.route === '/api/visit-requests/feedback') {
+        expect(entry.exposure).toBe('authenticated');
+        expect(source).toContain('if (!visitBillingConsentTestEnabled()) return unavailable()');
+        expect(source).toContain('isSameLocalVisitOrigin(request)');
+        expect(source).toContain('verifiedVisitTrackingEmail(auth.user)');
+        expect(source).toContain('readTestVisitReceipt(context.testReceipt, workflow.data)');
+      }
+      if (entry.route === '/api/visit-requests/change') {
+        expect(entry.exposure).toBe('authenticated');
+        expect(source).toContain('if (!visitChangeRequestTestEnabled()) return unavailable()');
+        expect(source).toContain('isSameLocalVisitOrigin(request)');
+        expect(source).toContain("eq('user_id', auth.user.id)");
+      }
+      if (entry.route === '/api/visit-billing/consent') {
+        expect(source).toMatch(/if\s*\(!visitBillingConsentTestEnabled\(\)\)\s*return/);
+      }
+      if (entry.route === '/api/visit-billing/sandbox-setup') {
+        expect(source).toContain('readVisitSandboxFixture()');
+        expect(source).toContain('if (!fixture) return unavailable()');
+        expect(source).toContain('isVisitSandboxOrigin(request)');
+        expect(source).toContain("eq('user_id', user.id)");
+      }
       if (entry.exposure === 'operator') {
         expect(source).toMatch(/verifyAdmin(?:Auth)?\s*\(/);
         expect(source).not.toMatch(/verifyProjectAccess\s*\(|verifyAuth\s*\(/);

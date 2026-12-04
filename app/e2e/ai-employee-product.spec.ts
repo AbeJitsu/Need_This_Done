@@ -141,6 +141,7 @@ test('capabilities and work show the technical range', async ({ page }) => {
 
   await page.goto('/work');
   const work = page.getByRole('main');
+  await work.getByText('Earlier technical portfolio (optional)', { exact: true }).click();
   await expect(work.getByRole('heading', { name: 'NeedThisDone', exact: true })).toBeVisible();
   await expect(work.locator('#case-studies article')).toHaveCount(1);
   await expect(work).toContainText('NeedThisDone is my own project.');

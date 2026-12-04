@@ -1,340 +1,42 @@
-"use client";
-
+import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
-import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
-import { ArrowRight, Check } from "lucide-react";
-import { normalizePublicOfferId } from "@/lib/public-offers";
-import { recordEngagement } from "@/lib/engagement";
-import { PUBLIC_PRIMARY_ACTION, PUBLIC_VARIANT } from "@/lib/public-journey";
-import { PROJECT_MESSAGE_MAX_LENGTH } from "@/lib/validation";
+import { CALMER_BRAND, CALMER_HELP_ACTION, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
-type StartingPoint = "" | "website-fix" | "managed-automation";
+const title = CALMER_HELP_ACTION.label;
+const description = "Find the right next step: plan a visit, find an answer, or learn how visit tracking will work.";
 
-type FormState = {
-  message: string;
-  name: string;
-  email: string;
-  company: string;
-  service: StartingPoint;
-};
-
-const initial: FormState = {
-  message: "",
-  name: "",
-  email: "",
-  company: "",
-  service: "",
-};
-
-function ContactForm() {
-  const params = useSearchParams();
-  const [data, setData] = useState<FormState>(initial);
-  const [status, setStatus] = useState<
-    "idle" | "sending" | "error" | "success"
-  >("idle");
-  const [errorMessage, setErrorMessage] = useState("");
-  const heading = useRef<HTMLHeadingElement>(null);
-  const error = useRef<HTMLParagraphElement>(null);
-
-  useEffect(() => {
-    const offer = normalizePublicOfferId(
-      params.get("offer") || params.get("offering"),
-    );
-    setData((current) => ({
-      ...current,
-      service:
-        offer === "website-improvement"
-          ? "website-fix"
-          : offer === "ai-operator"
-            ? "managed-automation"
-            : current.service,
-    }));
-  }, [params]);
-
-  useEffect(() => {
-    if (status === "error") error.current?.focus();
-    if (status === "success") heading.current?.focus();
-  }, [status]);
-
-  const set = (key: keyof FormState, value: string) => {
-    setData((current) => ({ ...current, [key]: value }));
-    if (status === "error") setStatus("idle");
-  };
-
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setStatus("sending");
-    setErrorMessage("");
-    recordEngagement({
-      event: "intake_submit",
-      route: "contact",
-      element: "conversation_form",
-      variant: PUBLIC_VARIANT,
-    });
-
-    const body = new FormData();
-    body.append("name", data.name);
-    body.append("email", data.email);
-    body.append("company", data.company);
-    body.append("message", data.message);
-    if (data.service) {
-      body.append(
-        "service",
-        data.service === "website-fix" ? "Website Fix" : "Managed Automation",
-      );
-    }
-
-    try {
-      const response = await fetch("/api/projects", { method: "POST", body });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(
-          payload?.error || "Your message could not be sent. Please try again.",
-        );
-      }
-      setStatus("success");
-      recordEngagement({
-        event: "intake_success",
-        route: "contact",
-        element: "conversation_form",
-        variant: PUBLIC_VARIANT,
-      });
-    } catch (submissionError) {
-      setErrorMessage(
-        submissionError instanceof Error
-          ? submissionError.message
-          : "Your message could not be sent. Please try again.",
-      );
-      setStatus("error");
-      recordEngagement({
-        event: "intake_error",
-        route: "contact",
-        element: "conversation_form",
-        variant: PUBLIC_VARIANT,
-      });
-    }
-  };
-
-  const input =
-    "mt-2 min-h-12 w-full rounded-xl border border-[var(--public-ink)]/20 bg-white px-4 py-3 outline-none focus:border-[var(--public-green)] focus:ring-2 focus:ring-[var(--public-green)]/20";
-
-  if (status === "success") {
-    return (
-      <main
-        id="main-content"
-        className="grid min-h-[72vh] place-items-center bg-[var(--public-cream)] px-5 text-[var(--public-ink)]"
-      >
-        <section className="max-w-xl text-center">
-          <Check
-            className="mx-auto h-12 w-12 text-[var(--public-green)]"
-            aria-hidden="true"
-          />
-          <h1
-            ref={heading}
-            tabIndex={-1}
-            className="mt-6 font-playfair text-4xl font-black outline-none"
-          >
-            Thanks for reaching out.
-          </h1>
-          <p className="mt-4 leading-7 text-[#50675e]">
-            I&apos;ll read your message and follow up. Thanks for taking a
-            look at the work.
-          </p>
-          <Link href="/work" className="public-explore mt-6">
-            See selected work
-          </Link>
-        </section>
-      </main>
-    );
-  }
-
-  return (
-    <main
-      id="main-content"
-      className="pf-page bg-[var(--public-cream)] text-[var(--public-ink)]"
-    >
-      <section className="pf-page-intro pf-wrap">
-        <p className="pf-eyebrow"><span /> {PUBLIC_PRIMARY_ACTION.label}</p>
-        <h1>Let&apos;s talk about<br /><em>the next step.</em></h1>
-        <p className="pf-lead">
-          Have a role, a team, or a project in mind? I&apos;d like to hear
-          about it. A few sentences is a good place to start.
-        </p>
-      </section>
-
-      <section className="studio-contact-body mx-auto max-w-6xl px-5 py-12 sm:px-8">
-        <div className="studio-contact-aside">
-          <p className="studio-kicker">A direct conversation</p>
-          <h2 className="studio-title">
-            Roles, projects,
-            <br />
-            and useful questions.
-          </h2>
-          <p>
-            Reach out about development, technical operations, or a problem that
-            needs a clearer path.
-          </p>
-          <a href="mailto:hello@needthisdone.com" className="studio-text-link">
-            hello@needthisdone.com
-          </a>
-          <div className="studio-contact-reference">
-            <span>A closer look first?</span>
-            <Link href="/work" className="studio-text-link">
-              Explore selected work
-            </Link>
-            <Link href="/about#experience" className="studio-text-link">
-              Read the experience summary
-            </Link>
-          </div>
-        </div>
-        <form
-          onSubmit={submit}
-          className="public-intake-form rounded-2xl border border-[var(--public-ink)]/10 bg-white/70 p-6 sm:p-8"
-        >
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            className="font-playfair text-3xl font-black leading-tight outline-none sm:text-4xl"
-          >
-            What would you like to discuss?
-          </h2>
-          <p className="mt-4 leading-7 text-[var(--public-muted)]">
-            A few sentences about a role, the situation, the desired result, or
-            the question you are trying to answer is enough to begin.
-          </p>
-
-          <div className="mt-8 grid gap-6">
-            <label className="font-semibold" htmlFor="message">
-              Your message
-              <textarea
-                id="message"
-                required
-                minLength={10}
-                maxLength={PROJECT_MESSAGE_MAX_LENGTH}
-                className={`${input} min-h-40`}
-                value={data.message}
-                onChange={(event) => set("message", event.target.value)}
-              />
-              <span className="mt-2 block text-sm font-normal text-[#50675e]">
-                No technical vocabulary required.
-              </span>
-            </label>
-
-            <fieldset>
-              <legend className="font-semibold">
-                Is there a useful starting point?
-                <span className="ml-1 font-normal text-[#50675e]">
-                  (optional)
-                </span>
-              </legend>
-              <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                {[
-                  ["", "A role or question"],
-                  ["website-fix", "Website work"],
-                  ["managed-automation", "Automation"],
-                ].map(([value, label]) => (
-                  <label
-                    key={label}
-                    className="rounded-xl border border-[var(--public-ink)]/15 bg-white p-4"
-                  >
-                    <input
-                      type="radio"
-                      name="service"
-                      value={value}
-                      className="mr-2"
-                      checked={data.service === value}
-                      onChange={() => set("service", value)}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <label className="font-semibold" htmlFor="name">
-                Your name
-                <input
-                  id="name"
-                  required
-                  autoComplete="name"
-                  className={input}
-                  value={data.name}
-                  onChange={(event) => set("name", event.target.value)}
-                />
-              </label>
-              <label className="font-semibold" htmlFor="email">
-                Your email
-                <input
-                  id="email"
-                  required
-                  type="email"
-                  autoComplete="email"
-                  className={input}
-                  value={data.email}
-                  onChange={(event) => set("email", event.target.value)}
-                />
-              </label>
-              <label className="font-semibold sm:col-span-2" htmlFor="company">
-                Company or project name{" "}
-                <span className="font-normal text-[#50675e]">(optional)</span>
-                <input
-                  id="company"
-                  autoComplete="organization"
-                  className={input}
-                  value={data.company}
-                  onChange={(event) => set("company", event.target.value)}
-                />
-              </label>
-            </div>
-          </div>
-
-          {status === "error" && (
-            <p
-              ref={error}
-              tabIndex={-1}
-              role="alert"
-              className="mt-8 rounded-xl bg-red-50 p-4 text-red-800"
-            >
-              {errorMessage}
-            </p>
-          )}
-
-          <div className="mt-10 flex items-center justify-between border-t border-[var(--public-ink)]/10 pt-7">
-            <Link href="/work" className="public-explore">
-              Review selected work
-            </Link>
-            <button
-              type="submit"
-              disabled={status === "sending"}
-              className="public-button inline-flex min-h-12 items-center gap-2 rounded-full bg-[var(--public-green)] px-7 py-3 font-bold text-white disabled:opacity-60"
-            >
-              {status === "sending" ? "Sending…" : PUBLIC_PRIMARY_ACTION.label}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </form>
-      </section>
-    </main>
-  );
-}
+export const metadata = calmerPageMetadata("/contact", title, description);
 
 export default function ContactPage() {
   return (
-    <Suspense
-      fallback={
-        <main
-          id="main-content"
-          className="grid min-h-[60vh] place-items-center bg-[var(--public-cream)]"
-        >
-          Loading…
-        </main>
-      }
-    >
-      <ContactForm />
-    </Suspense>
+    <main id="main-content" className="pf-page">
+      <section className="pf-page-intro pf-wrap">
+        <p className="pf-eyebrow">Start here / {CALMER_BRAND.area}</p>
+        <h1>Find the right<br /><em>next step.</em></h1>
+        <p className="pf-lead">Get an estimate, see what kind of help fits, or find out how to check a visit.</p>
+        <p>Messaging is not open in this preview. This page doesn’t send a message.</p>
+      </section>
+      <section className="pf-feature-section pf-wrap" aria-labelledby="contact-options">
+        <h2 id="contact-options">Choose your next step</h2>
+        <div className="pf-example-cards">
+          <article className="pf-example-card"><div className="pf-card-copy">
+            <h3>Get an estimate</h3>
+            <p>Try describing what you need and see the labor estimate before committing to anything. Please use fictional details.</p>
+            <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Try the quote preview</Link>
+          </div></article>
+          <article className="pf-example-card"><div className="pf-card-copy">
+            <h3>See what fits</h3>
+            <p>Find examples of work we can discuss, how travel and work are estimated, and how scope is agreed.</p>
+            <Link href="/services" className="pf-text-link">Explore services</Link>{" · "}
+            <Link href="/faq" className="pf-text-link">Common questions</Link>
+          </div></article>
+          <article className="pf-example-card"><div className="pf-card-copy">
+            <h3>Check a visit</h3>
+            <p>Once bookings open, use the private link from your email for a status update. A quote preview has no status to check.</p>
+            <Link href={CALMER_STATUS_HELP.href} className="pf-text-link">{CALMER_STATUS_HELP.label}</Link>
+          </div></article>
+        </div>
+      </section>
+    </main>
   );
 }

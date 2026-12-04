@@ -1,0 +1,137 @@
+"use client";
+
+import { isVisitClaimPath } from '@/lib/visit-link';
+import MeteredVisitEstimate from "@/components/public/MeteredVisitEstimate";
+import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
+import { useEffect, useRef, useState } from "react";
+import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, LEGACY_CALMER_RATE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
+
+const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_RATES.includedMinutes), date: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
+type Draft = typeof initial;
+const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+
+export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { testSubmissionEnabled?: boolean }) {
+  const previewDraft = { ...initial, minutes: testSubmissionEnabled ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
+  const [draft, setDraft] = useState<Draft>(previewDraft);
+  const [travel, setTravel] = useState<number>(visitEstimateSettings.defaultTravelMinutes);
+  const [review, setReview] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<{ reference: string; estimatedLaborCents: number; trackingPath?: string; simulatedClaimPath?: string } | null>(null);
+  const requestKey = useRef<string | null>(null);
+  const submitting = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
+  const metered = testSubmissionEnabled ? null : estimateMeteredVisit(visitMeteredRates, { travel, work: draft.minutes });
+  const estimate = testSubmissionEnabled ? calculateCalmerLaborCents(draft.minutes * 60) : metered?.totalCents ?? null;
+  const duration = Math.floor(draft.minutes / 60) + "h " + draft.minutes % 60 + "m";
+  function change<K extends keyof Draft>(key: K, value: Draft[K]) {
+    setDraft(previous => ({ ...previous, [key]: value }));
+    setReview(false);
+    setError("");
+  }
+  function toggle(id: string) {
+    change("categories", draft.categories.includes(id) ? draft.categories.filter(item => item !== id) : [...draft.categories, id]);
+  }
+  function showReview() {
+    if (busy || receipt || !draft.goals.trim() || estimate === null) return;
+    setReview(true);
+  }
+
+  async function submitTestRequest() {
+    if (!testSubmissionEnabled || !review || submitting.current || receipt) return;
+    submitting.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      requestKey.current ??= crypto.randomUUID();
+      const result = await fetch('/api/visit-requests', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...draft, requestId: requestKey.current }),
+      });
+      const body = await result.json();
+      if (!result.ok || body.testMode !== true || body.status !== 'received' || typeof body.reference !== 'string' || !Number.isInteger(body.estimatedLaborCents)) {
+        setError(typeof body.error === 'string' ? body.error : 'Could not verify receipt. Retry the same draft.');
+        return;
+      }
+      setReceipt({ reference: body.reference, estimatedLaborCents: body.estimatedLaborCents, trackingPath: typeof body.trackingPath === 'string' && /^\/visit#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(body.trackingPath) ? body.trackingPath : undefined, simulatedClaimPath: isVisitClaimPath(body.simulatedClaimPath) ? body.simulatedClaimPath : undefined });
+    } catch { setError('Could not verify receipt. Retry the same draft.'); }
+    finally { submitting.current = false; setBusy(false); }
+  }
+
+  return (
+    <div className="calmer-request-panel">
+      <p className="calmer-preview-notice">{testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>Booking is not open yet.</strong> Try this quote-request preview using fictional information only. Nothing is sent, saved or charged.</>}</p>
+      <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label="Preview visit request">
+        <fieldset disabled={busy || receipt !== null}>
+          <legend>1. What would you like to accomplish?</legend>
+          <p>Choose any categories, or leave them unselected. If there’s a deadline or a task you want done first, tell us below.</p>
+          <div className="calmer-choice-grid">
+            {CALMER_OUTCOMES.map(outcome => (
+              <label key={outcome.id} className="calmer-duration-option">
+                <input type="checkbox" checked={draft.categories.includes(outcome.id)} onChange={() => toggle(outcome.id)} />
+                <span>{outcome.name}</span>
+              </label>
+            ))}
+          </div>
+          <label htmlFor="quote-goals">Your goals or tasks</label>
+          <textarea id="quote-goals" rows={4} required minLength={3} maxLength={1000} value={draft.goals} onChange={event => change("goals", event.target.value)} placeholder="Example: organize a closet and set up my printer." />
+          <label htmlFor="quote-participation">How would you like to work?</label>
+          <select id="quote-participation" value={draft.participation} onChange={event => change("participation", event.target.value)}><option>Flexible</option><option>Work together</option><option>Delegate agreed tasks</option></select>
+        </fieldset>
+        <fieldset disabled={busy || receipt !== null}>
+          <legend>2. How much time would you like to start with?</legend>
+          <p>{testSubmissionEnabled ? LEGACY_CALMER_RATE_MESSAGE : CALMER_RATE_MESSAGE}</p>
+          {testSubmissionEnabled ? <>
+          <div className="calmer-quick-times">
+            {[60, 120, 240, 480].map(minutes => <button className="calmer-duration-option" key={minutes} type="button" aria-pressed={draft.minutes === minutes} onClick={() => change("minutes", minutes)}>{minutes / 60} {minutes === 60 ? "hour" : "hours"}</button>)}
+          </div>
+          <label htmlFor="quote-duration">Adjust your starting time: {duration}</label>
+          <input id="quote-duration" type="range" min={60} max={CALMER_RATES.maxHours * 60} step={1} value={draft.minutes} aria-valuetext={duration} onChange={event => change("minutes", Number(event.target.value))} />
+          <div className="calmer-estimate-total" aria-live="polite"><span>Estimated labor</span><strong>{estimate === null ? "Unavailable" : money(estimate)}</strong></div>
+          </> : <MeteredVisitEstimate id="quote-estimate" work={draft.minutes} travel={travel}
+            onWork={minutes => change("minutes", minutes)} onTravel={minutes => { setTravel(minutes); setReview(false); }} />}
+          <p>A rough estimate is fine. If you want more time and we both agree, we can keep going if the schedule allows. Materials and agreed expenses are separate.</p>
+        </fieldset>
+        <fieldset disabled={busy || receipt !== null}>
+          <legend>3. Preferred visit</legend>
+          <div className="calmer-choice-grid">
+            <div><label htmlFor="quote-date">Preferred date (optional)</label><input id="quote-date" type="date" value={draft.date} onChange={event => change("date", event.target.value)} /></div>
+            <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
+            <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
+          </div>
+          {testSubmissionEnabled && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
+          <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
+        </fieldset>
+        <fieldset disabled={busy || receipt !== null}>
+          <legend>4. Example contact details</legend>
+          <p>Appointment updates are planned by email. Use fictional contact details for this preview. Do not enter passwords, payment information or sensitive personal information.</p>
+          <div className="calmer-choice-grid">
+            <div><label htmlFor="quote-name">Name</label><input id="quote-name" required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} placeholder="Example Customer" /></div>
+            <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder={testSubmissionEnabled ? "example@example.invalid" : "example@example.com"} /></div>
+          </div>
+        </fieldset>
+        <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
+        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(previewDraft); setTravel(visitEstimateSettings.defaultTravelMinutes); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
+      </form>
+      <section className="calmer-request-review" aria-labelledby="quote-review-heading" hidden={!review}>
+        <h3 id="quote-review-heading" ref={reviewHeading} tabIndex={-1}>5. Review your draft</h3>
+        <dl>
+          <dt>Categories</dt><dd>{CALMER_OUTCOMES.filter(outcome => draft.categories.includes(outcome.id)).map(outcome => outcome.name).join(", ") || "No category selected"}</dd>
+          <dt>Goals</dt><dd className="whitespace-pre-wrap break-words">{draft.goals}</dd>
+          <dt>Participation</dt><dd>{draft.participation}</dd>
+          {metered ? <>
+            <dt>Example travel</dt><dd>{travel} min · {money(metered.travelCents)}</dd>
+            <dt>Estimated work</dt><dd>{draft.minutes} min · {money(metered.workCents)}</dd>
+            <dt>Estimated total</dt><dd>{money(metered.totalCents)}</dd>
+          </> : <><dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd></>}
+          <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
+          <dt>Example contact</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
+        </dl>
+        {testSubmissionEnabled ? <><p>Test request only. No real confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>Test request saved.</strong><p>Reference: {receipt.reference}</p><p>Server estimate: {money(receipt.estimatedLaborCents)}. Not confirmed.</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}{receipt.simulatedClaimPath && <p><a href={receipt.simulatedClaimPath}>Open link from simulated invitation</a></p>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitTestRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
+        <button type="button" className="pf-button pf-button--green" disabled={busy || receipt !== null} onClick={() => { setReview(false); form.current?.querySelector("textarea")?.focus(); }}>Edit request</button>
+      </section>
+    </div>
+  );
+}

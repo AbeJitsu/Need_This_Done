@@ -6,6 +6,7 @@ const localDescribe = process.env.RUN_LOCAL_SUPABASE_TESTS === 'true' ? describe
 const operatorA = '00000000-0000-4860-8000-0000000000a1';
 const operatorB = '00000000-0000-4860-8000-0000000000b1';
 const member = '00000000-0000-4860-8000-0000000000c1';
+const leaseOperator = '00000000-0000-4860-8000-0000000000d1';
 
 type DatabaseRole = 'anon' | 'authenticated' | 'service_role';
 
@@ -63,7 +64,7 @@ async function createRun(
 localDescribe.sequential('agent operations authenticated boundaries', () => {
   beforeAll(async () => {
     const pool = getPool();
-    const users = [operatorA, operatorB, member];
+    const users = [operatorA, operatorB, member, leaseOperator];
     await pool.query(`delete from public.user_roles where user_id = any($1::uuid[])`, [users]);
     await pool.query(`delete from auth.users where id = any($1::uuid[])`, [users]);
     await pool.query(`
@@ -73,18 +74,19 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
       ) values
         ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'agent-operator-a@example.test', '', now(), now(), now(), '', '{}', '{}'),
         ($2, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'agent-operator-b@example.test', '', now(), now(), now(), '', '{}', '{}'),
-        ($3, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'agent-member@example.test', '', now(), now(), now(), '', '{}', '{}')
+        ($3, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'agent-member@example.test', '', now(), now(), now(), '', '{}', '{}'),
+        ($4, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'agent-lease-operator@example.test', '', now(), now(), now(), '', '{}', '{}')
     `, users);
     await pool.query(`
       insert into public.user_roles (user_id, role)
-      values ($1, 'admin'), ($2, 'admin')
+      values ($1, 'admin'), ($2, 'admin'), ($3, 'admin')
       on conflict (user_id) do update set role = excluded.role
-    `, [operatorA, operatorB]);
+    `, [operatorA, operatorB, leaseOperator]);
   });
 
   afterAll(async () => {
     const pool = getPool();
-    const users = [operatorA, operatorB, member];
+    const users = [operatorA, operatorB, member, leaseOperator];
     await pool.query('begin');
     await pool.query(`set local session_replication_role = 'replica'`);
     await pool.query(`delete from public.agent_run_events where owner_id = any($1::uuid[])`, [users]);
@@ -153,41 +155,49 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
     `, [first.run.id, '10000000-4860-4000-8000-0000000000a4']);
   });
 
-  it('lets an authenticated account read its own durable run without exposing another owner', async () => {
-    const memberRunId = '40000000-4860-4000-8000-0000000000c1';
-    await asWorker(`
+  it('lets authenticated owners read only their own durable runs and denies member mutation', async () => {
+    const memberRunKey = '40000000-4860-4000-8000-0000000000c1';
+    const [memberRun] = await asWorker<{ id: string }>(`
       insert into public.agent_runs (
         owner_id, workflow_type, title, input, idempotency_key, request_hash, requested_by
       ) values ($1, 'research_outreach', 'Member workspace result', '{}', $2::uuid, 'member-workspace-proof', $1)
-    `, [member, memberRunId]);
+      returning id
+    `, [member, memberRunKey]);
+    const operatorRun = await createRun(operatorA, '40000000-4860-4000-8000-0000000000a1');
+    const ids = [memberRun.id, operatorRun.run.id];
+    const read = 'select id from public.agent_runs where id = any($1::uuid[])';
 
-    const ownRuns = await asAdmin<{ id: string }>(member, `
-      select id from public.agent_runs where owner_id = $1
-    `, [member]);
-    expect(ownRuns.map((run) => run.id)).toContain(memberRunId);
+    await expect(asRole('authenticated', member, read, [ids])).resolves.toEqual([{ id: memberRun.id }]);
+    await expect(asAdmin(operatorA, read, [ids])).resolves.toEqual([{ id: operatorRun.run.id }]);
+    await expect(asAdmin(operatorB, read, [ids])).resolves.toEqual([]);
+    await expect(asRole('anon', null, read, [ids])).rejects.toMatchObject({ code: '42501' });
 
-    const otherOwnerRuns = await asAdmin<{ id: string }>(member, `
-      select id from public.agent_runs where owner_id = $1
-    `, [operatorA]);
-    expect(otherOwnerRuns).toEqual([]);
+    await expect(asRole('authenticated', member, `
+      update public.agent_runs
+      set title = 'Unauthorized change'
+      where id = $1
+      returning id
+    `, [memberRun.id])).resolves.toEqual([]);
+    await expect(asWorker('select title from public.agent_runs where id = $1', [memberRun.id]))
+      .resolves.toEqual([{ title: 'Member workspace result' }]);
   });
 
   it('enforces worker-only leases, approval idempotency, and append-only history', async () => {
-    const run = await createRun(operatorA, '20000000-4860-4000-8000-0000000000a1');
+    const run = await createRun(leaseOperator, '20000000-4860-4000-8000-0000000000a1');
     const workerId = 'local-agent-worker-086';
 
-    await expect(asAdmin(operatorA, `
+    await expect(asAdmin(leaseOperator, `
       select public.claim_agent_orchestration_task($1::uuid, $2, 300)
-    `, [operatorA, workerId])).rejects.toThrow();
+    `, [leaseOperator, workerId])).rejects.toThrow();
 
-    const claimed = await asWorker<{ task: { id: string; task_key: string; status: string } }>(`
+    const claimed = await asWorker<{ task: { id: string; run_id: string; task_key: string; status: string } }>(`
       select public.claim_agent_orchestration_task($1::uuid, $2, 300) as task
-    `, [operatorA, workerId]);
-    expect(claimed[0].task).toMatchObject({ task_key: 'coordinator', status: 'leased' });
+    `, [leaseOperator, workerId]);
+    expect(claimed[0].task).toMatchObject({ run_id: run.run.id, task_key: 'coordinator', status: 'leased' });
 
     const blockedByDependency = await asWorker<{ task: unknown }>(`
       select public.claim_agent_orchestration_task($1::uuid, $2, 300) as task
-    `, [operatorA, workerId]);
+    `, [leaseOperator, workerId]);
     expect(blockedByDependency[0].task).toBeNull();
 
     await expect(asWorker(`
@@ -201,10 +211,10 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
       select public.complete_agent_orchestration_task($1::uuid, $2, 'succeeded', '{"stage":"coordinated"}'::jsonb, null, '[]'::jsonb)
     `, [claimed[0].task.id, workerId]);
 
-    const researchTask = await asWorker<{ task: { id: string; task_key: string } }>(`
+    const researchTask = await asWorker<{ task: { id: string; run_id: string; task_key: string } }>(`
       select public.claim_agent_orchestration_task($1::uuid, $2, 300) as task
-    `, [operatorA, workerId]);
-    expect(researchTask[0].task.task_key).toBe('public-web-researcher');
+    `, [leaseOperator, workerId]);
+    expect(researchTask[0].task).toMatchObject({ run_id: run.run.id, task_key: 'public-web-researcher' });
 
     await expect(asWorker(`
       select public.complete_agent_orchestration_task(
@@ -237,7 +247,7 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
       }]),
     ]);
 
-    const artifacts = await asAdmin<{ id: string; status: string; current_version_id: string }>(operatorA, `
+    const artifacts = await asAdmin<{ id: string; status: string; current_version_id: string }>(leaseOperator, `
       select id, status, current_version_id
       from public.agent_artifacts where task_id = $1
     `, [researchTask[0].task.id]);
@@ -245,19 +255,19 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
     expect(artifacts[0].status).toBe('pending_review');
 
     const decisionKey = '20000000-4860-4000-8000-0000000000a2';
-    const approved = await asAdmin<{ result: { artifact: { status: string }; duplicate: boolean } }>(operatorA, `
+    const approved = await asAdmin<{ result: { artifact: { status: string }; duplicate: boolean } }>(leaseOperator, `
       select public.record_agent_artifact_decision(
         $1::uuid, 'approve', $2::uuid, 'Reviewed locally', null, '{}'::jsonb
       ) as result
     `, [artifacts[0].id, decisionKey]);
-    const decisionReplay = await asAdmin<{ result: { artifact: { status: string }; duplicate: boolean } }>(operatorA, `
+    const decisionReplay = await asAdmin<{ result: { artifact: { status: string }; duplicate: boolean } }>(leaseOperator, `
       select public.record_agent_artifact_decision(
         $1::uuid, 'approve', $2::uuid, 'Reviewed locally', null, '{}'::jsonb
       ) as result
     `, [artifacts[0].id, decisionKey]);
     expect(approved[0].result).toMatchObject({ artifact: { status: 'approved' }, duplicate: false });
     expect(decisionReplay[0].result).toMatchObject({ artifact: { status: 'approved' }, duplicate: true });
-    await expect(asAdmin<{ result: unknown }>(operatorA, `
+    await expect(asAdmin<{ result: unknown }>(leaseOperator, `
       select public.record_agent_artifact_decision(
         $1::uuid, 'approve', $2::uuid, 'Changed replay', null, '{}'::jsonb
       ) as result
@@ -267,7 +277,7 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
       select id from public.agent_artifacts where id = $1
     `, [artifacts[0].id]);
     expect(foreignArtifact).toEqual([]);
-    const decisions = await asAdmin<{ id: string }>(operatorA, `
+    const decisions = await asAdmin<{ id: string }>(leaseOperator, `
       select id from public.agent_approval_decisions where artifact_id = $1
     `, [artifacts[0].id]);
     expect(decisions).toHaveLength(1);
@@ -277,7 +287,7 @@ localDescribe.sequential('agent operations authenticated boundaries', () => {
     await expect(asWorker(`
       update public.agent_artifact_versions set content_text = 'tampered' where id = $1
     `, [artifacts[0].current_version_id])).rejects.toThrow('agent_artifact_versions_are_immutable');
-    await asAdmin(operatorA, `
+    await asAdmin(leaseOperator, `
       select public.control_agent_run($1::uuid, 'cancel', $2::uuid, 'test cleanup')
     `, [run.run.id, '20000000-4860-4000-8000-0000000000a3']);
   });

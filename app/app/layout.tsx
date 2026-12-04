@@ -12,8 +12,8 @@ import { ServiceDetailModal } from '@/components/service-modal';
 import { Suspense } from 'react';
 import HeroPreviewDetector from '@/components/HeroPreviewDetector';
 import { PersonJsonLd, WebSiteJsonLd } from '@/components/seo/JsonLd';
-import { seoConfig } from '@/lib/seo-config';
-import { PUBLIC_BRAND_PROMISE, PUBLIC_BRAND_TITLE, PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
+import { calmerShareImage, seoConfig } from '@/lib/seo-config';
+import { PUBLIC_BRAND_TITLE, PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
 import { validateEnvironmentVariables } from '@/lib/env-validation';
 
 // Validate all required environment variables on startup
@@ -72,7 +72,7 @@ const playfair = Playfair_Display({
 export const metadata: Metadata = {
   // Basic metadata
   title: {
-    default: `${PUBLIC_BRAND_TITLE} | ${seoConfig.siteName}`,
+    default: PUBLIC_BRAND_TITLE,
     template: `%s | ${seoConfig.siteName}`,
   },
   description: seoConfig.description,
@@ -81,13 +81,13 @@ export const metadata: Metadata = {
   creator: 'Abe Reyes',
   publisher: seoConfig.siteName,
 
-  // Robots crawling configuration
+  // Feature preview: keep noindex until launch is explicitly approved.
   robots: {
-    index: true,
-    follow: true,
+    index: false,
+    follow: false,
     googleBot: {
-      index: true,
-      follow: true,
+      index: false,
+      follow: false,
       'max-video-preview': -1,
       'max-image-preview': 'large',
       'max-snippet': -1,
@@ -109,24 +109,17 @@ export const metadata: Metadata = {
     locale: 'en_US',
     url: seoConfig.baseUrl,
     siteName: seoConfig.siteName,
-    title: `${PUBLIC_BRAND_TITLE} | ${seoConfig.siteName}`,
+    title: PUBLIC_BRAND_TITLE,
     description: seoConfig.description,
-    images: [
-      {
-        url: `${seoConfig.baseUrl}/og-image.png`,
-        width: 1200,
-        height: 630,
-    alt: `${seoConfig.siteName} - ${PUBLIC_BRAND_PROMISE}`,
-      },
-    ],
+    images: [calmerShareImage],
   },
 
   // Twitter Card
   twitter: {
     card: 'summary_large_image',
-    title: `${PUBLIC_BRAND_TITLE} | ${seoConfig.siteName}`,
+    title: PUBLIC_BRAND_TITLE,
     description: PUBLIC_CORE_PROMISE,
-    images: [`${seoConfig.baseUrl}/og-image.png`],
+    images: [calmerShareImage],
   },
 
   // Base URL for resolving relative metadata URLs (used by child pages)

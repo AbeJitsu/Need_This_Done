@@ -1,264 +1,79 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  Code2,
-  Server,
-  Bug,
-  Github,
-} from "lucide-react";
-import TaskBoard from "@/components/examples/TaskBoard";
+import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings, visitMeteredRates, visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
+import CalmerServiceArt from "@/components/public/CalmerServiceArt";
+import { ArrowRight, CalendarDays, CheckCircle2, CreditCard, MessageCircle, Timer } from "lucide-react";
+import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
+import { CALMER_BRAND, CALMER_CHECK_VISIT, CALMER_EXTRA_TIME_MESSAGE, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PREVIEW_MESSAGE, CALMER_PRINCIPLES, CALMER_HELP_ACTION, CALMER_RATE_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
-const examples = [
-  {
-    number: "01",
-    icon: Code2,
-    title: "An interface you can use.",
-    description:
-      "Add tasks, change their status, and watch the progress update.",
-    detail: "React · TypeScript · Browser state",
-    href: "/examples#react",
-    className: "pf-preview--board",
-  },
-  {
-    number: "02",
-    icon: Server,
-    title: "A backend you can inspect.",
-    description:
-      "Send sample data to a real API. See validation, normalization, and errors.",
-    detail: "Next.js · API routes · Validation",
-    href: "/examples#import",
-    className: "pf-preview--api",
-  },
-  {
-    number: "03",
-    icon: Bug,
-    title: "A fix you can follow.",
-    description:
-      "Reproduce a duplicate-data bug. Compare the behavior before and after.",
-    detail: "Investigation · Regression tests",
-    href: "/examples#debugging",
-    className: "pf-preview--debug",
-  },
-] as const;
+const STEP_ICONS = [MessageCircle, CalendarDays, Timer, CreditCard] as const;
 
-export default function HomePageClient() {
+const visits = [
+  { name: "A productive morning", detail: "Organize storage, assemble furniture and troubleshoot a printer." },
+  { name: "A little breathing room", detail: "Sort household items and make a busy space easier to use." },
+  { name: "A technology project", detail: "Set up your devices, organize files and discuss a website update." },
+  { name: "Time for what matters", detail: "Work together on a hobby or personal project." },
+];
+
+export default function HomePageClient({ testSubmissionEnabled = false }: { testSubmissionEnabled?: boolean }) {
   return (
-    <main id="main-content" className="pf-page pf-home">
+    <main id="main-content" className="pf-page pf-home calmer-home">
       <section className="pf-home-hero pf-wrap" aria-labelledby="home-heading">
         <div className="pf-hero-copy">
-          <p className="pf-eyebrow">
-            <span /> Abe Reyes / Developer &amp; problem solver
-          </p>
-          <h1 id="home-heading">
-            Build the useful thing.
-            <br />
-            <em>
-              Understand why
-              <br />
-              it works.
-            </em>
-          </h1>
-          <p className="pf-lead">
-            I build web applications and work through the problems between
-            interfaces, APIs, and data. This is a place to explore what I can
-            build and how I think.
-          </p>
-          <div className="pf-actions">
-            <Link href="/examples" className="pf-button pf-button--green">
-              Try the working examples{" "}
-              <ArrowUpRight size={18} aria-hidden="true" />
-            </Link>
-            <Link href="/work" className="pf-text-link">
-              Explore the project <ArrowRight size={17} aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="pf-hero-context">
-            <span>Based in Orlando, Florida</span>
-            <span>Independent development + technical support</span>
-          </div>
+          <p className="pf-eyebrow"><span /> {CALMER_BRAND.serviceName} / {CALMER_BRAND.area}</p>
+          <h1 id="home-heading">Make everyday life easier.<br /><em>Make more time for what matters.</em></h1>
+          <p className="pf-lead">One dependable person for home projects, everyday tasks, tech and things you enjoy. Tell us what matters most, and we’ll start there.</p>
+          <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link><Link href={CALMER_CHECK_VISIT.href} className="pf-text-link">{CALMER_CHECK_VISIT.label} <ArrowRight size={17} aria-hidden="true" /></Link></div>
+          <div className="pf-hero-context"><span>{visitTravelRateLabel}</span><span>{visitWorkRateLabel}</span><span>No minimum</span></div>
         </div>
-        <div className="pf-hero-workbench">
-          <div className="pf-workbench-caption">
-            <span className="pf-mono">A SMALL PIECE OF THE WORK</span>
-            <span className="pf-live-label">
-              <span /> Try the controls
-            </span>
-          </div>
-          <TaskBoard compact />
-          <div className="pf-workbench-foot">
-            <span className="pf-mono">INPUT → STATE → INTERFACE</span>
-            <Link href="/examples#react">
-              Open the full example{" "}
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="pf-stack-strip">
-            <span>React</span>
-            <span>Next.js</span>
-            <span>TypeScript</span>
-            <span>Postgres</span>
-          </div>
+        <div className="pf-hero-workbench calmer-list-card">
+          <p className="pf-eyebrow">Your priorities. Our time.</p><h2>One visit.<br /><em>More possibilities.</em></h2>
+          <ul>{["Make a space easier to use", "Get technology working for you", "Make progress on a project", "Free up time for what matters"].map(task => <li key={task}><CheckCircle2 size={20} aria-hidden="true" /><span>{task}</span></li>)}</ul>
+          <p>Tell us what would make your day better. We will agree on what is feasible before a visit.</p>
         </div>
       </section>
-      <section
-        id="working-examples"
-        className="pf-feature-section pf-wrap"
-        aria-labelledby="examples-heading"
-      >
+      <section id="services" className="pf-feature-section pf-wrap" aria-labelledby="services-heading">
+        <div className="pf-section-heading"><div><p className="pf-eyebrow">Four ways to help</p><h2 id="services-heading">A better<br /><em>everyday life.</em></h2></div><p>Mix different kinds of help in one visit. Tell us what’s most important or time-sensitive so we can agree on what to tackle first.</p></div>
+        <div className="calmer-outcome-grid">{CALMER_OUTCOMES.map(outcome => <article className="pf-example-card" key={outcome.id}><div className="pf-card-copy"><div className="calmer-service-tile-heading"><CalmerServiceArt category={outcome.id} /><h3>{outcome.name}</h3></div><p>{outcome.detail}</p><ul className="calmer-service-list">{outcome.examples.map(example => <li key={example}><CheckCircle2 size={17} aria-hidden="true" /><span>{example}</span></li>)}</ul><Link className="pf-text-link" href={"/services#" + outcome.id} aria-label={"Explore " + outcome.name}>Explore this area <ArrowRight size={17} aria-hidden="true" /></Link></div></article>)}</div>
+        <p className="calmer-invitation">{CALMER_BRAND.invitation}</p><div className="pf-actions"><Link href="/services" className="pf-text-link">View all services <ArrowRight size={17} aria-hidden="true" /></Link></div>
+      </section>
+      <section id="visit-steps" className="pf-feature-section pf-wrap" aria-labelledby="steps-heading">
         <div className="pf-section-heading">
-          <div>
-            <p className="pf-eyebrow">Explore / 01</p>
-            <h2 id="examples-heading">
-              A few things
-              <br />
-              <em>you can actually try.</em>
-            </h2>
-          </div>
-          <p>
-            Start anywhere. Each example connects a visible behavior to the code
-            behind it.
-          </p>
+          <div><p className="pf-eyebrow">How it works</p><h2 id="steps-heading">A visit in four steps</h2></div>
+          <p>Here’s how a visit will work. {CALMER_PREVIEW_MESSAGE}</p>
         </div>
-        <div className="pf-example-cards">
-          {examples.map(({ icon: Icon, ...example }) => (
-            <Link
-              key={example.number}
-              href={example.href}
-              className="pf-example-card"
-            >
-              <div
-                className={"pf-card-preview " + example.className}
-                aria-hidden="true"
-              >
-                {example.number === "01" ? (
-                  <div className="pf-mini-board">
-                    <span />
-                    <span />
-                    <span />
-                    <i>3 tasks · 1 complete</i>
-                  </div>
-                ) : example.number === "02" ? (
-                  <div className="pf-mini-api">
-                    <span>POST /api/examples/import</span>
-                    <strong>
-                      200 <small>OK</small>
-                    </strong>
-                    <code>{'{ "ok": true }'}</code>
-                  </div>
-                ) : (
-                  <div className="pf-mini-debug">
-                    <span>reproduce</span>
-                    <span>normalize</span>
-                    <strong>✓ duplicate detected</strong>
-                  </div>
-                )}
-              </div>
-              <div className="pf-card-copy">
-                <div className="pf-card-top">
-                  <span className="pf-mono">
-                    {example.number} / <Icon size={15} />
-                  </span>
-                  <ArrowUpRight size={20} aria-hidden="true" />
+        <ol className="calmer-outcome-grid calmer-steps" aria-label="Visit steps">
+          {CALMER_STEPS.map((step, index) => {
+            const Icon = STEP_ICONS[index];
+            return (
+              <li className="pf-example-card" key={step.title}>
+                <div className="pf-card-copy">
+                  <Icon size={28} aria-hidden="true" />
+                  <span className="pf-eyebrow">Step {index + 1}</span>
+                  <h3>{step.title}</h3><p>{step.detail}</p>
                 </div>
-                <h3>{example.title}</h3>
-                <p>{example.description}</p>
-                <span className="pf-card-detail">{example.detail}</span>
-              </div>
-            </Link>
-          ))}
-        </div>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="pf-actions"><Link href="/how-it-works" className="pf-text-link">See the visit details <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
-      <section
-        id="featured-work"
-        className="pf-project-band"
-        aria-labelledby="project-heading"
-      >
-        <div className="pf-wrap pf-project-band-inner">
-          <div>
-            <p className="pf-eyebrow">The larger build / 02</p>
-            <h2 id="project-heading">
-              One project.
-              <br />
-              <em>Many connected layers.</em>
-            </h2>
-            <p>
-              NeedThisDone is my independent application: public interfaces,
-              server routes, authentication, database models, and tests. Explore
-              the source and the decisions behind it.
-            </p>
-            <div className="pf-actions">
-              <Link href="/work" className="pf-button pf-button--gold">
-                Explore selected work{" "}
-                <ArrowRight size={17} aria-hidden="true" />
-              </Link>
-              <a
-                href="https://github.com/AbeJitsu/Need_This_Done"
-                className="pf-text-link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Github size={17} aria-hidden="true" /> Browse the repository
-              </a>
-            </div>
-          </div>
-          <div className="pf-layer-map" aria-label="Application layers">
-            <div>
-              <span>01</span>
-              <strong>Interface</strong>
-              <p>React components · Responsive layouts</p>
-            </div>
-            <div>
-              <span>02</span>
-              <strong>Application</strong>
-              <p>Next.js routes · Validation · Error handling</p>
-            </div>
-            <div>
-              <span>03</span>
-              <strong>Data</strong>
-              <p>Postgres models · Authentication · Ownership</p>
-            </div>
-            <div>
-              <span>04</span>
-              <strong>Verification</strong>
-              <p>Unit tests · Accessibility · Browser checks</p>
-            </div>
-          </div>
-        </div>
+      <section id="request-visit" className="pf-feature-section pf-wrap" aria-labelledby="request-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Let's get it done</p><h2 id="request-heading">What would make<br /><em>your life easier?</em></h2></div><p>{CALMER_BRAND.invitation} Try a sample quote below. You don’t have to know exactly how long the job will take.</p></div><CalmerQuoteRequest testSubmissionEnabled={testSubmissionEnabled} /><div className="pf-actions"><Link href="/booking" className="pf-text-link">Open the request form on its own</Link><Link href={CALMER_HELP_ACTION.href} className="pf-text-link">{CALMER_HELP_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
+      <section className="pf-feature-section pf-wrap" aria-labelledby="examples-heading">
+        <div className="pf-section-heading"><div><p className="pf-eyebrow">Imagine the possibilities</p><h2 id="examples-heading">Different priorities.<br /><em>One appointment.</em></h2></div><p>Illustrative visit ideas, not actual customer projects. We review each task before acceptance.</p></div>
+        <div className="calmer-outcome-grid">{visits.map(visit => <article className="pf-example-card" key={visit.name}><div className="pf-card-copy"><h3>{visit.name}</h3><p>{visit.detail}</p></div></article>)}</div>
+        <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Plan your own visit <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
-      <section
-        className="pf-about-preview pf-wrap"
-        aria-labelledby="about-preview-heading"
-      >
-        <div>
-          <p className="pf-eyebrow">The person behind the work / 03</p>
-          <h2 id="about-preview-heading">
-            Technical work.
-            <br />
-            <em>A human perspective.</em>
-          </h2>
-        </div>
-        <div>
-          <p>
-            My background spans customer-facing work, onboarding, and technical
-            support. It shapes how I investigate problems and build interfaces
-            people can understand.
-          </p>
-          <div className="pf-actions">
-            <Link href="/about" className="pf-text-link">
-              Meet Abe <ArrowRight size={17} aria-hidden="true" />
-            </Link>
-            <Link href="/how-it-works" className="pf-text-link">
-              See the development approach{" "}
-              <ArrowRight size={17} aria-hidden="true" />
-            </Link>
-          </div>
-          <Link href="/contact" className="pf-contact-line">
-            Have a role or project in mind? Let’s talk.{" "}
-            <ArrowUpRight size={20} aria-hidden="true" />
-          </Link>
-        </div>
+      <section id="pricing" className="pf-project-band" aria-labelledby="pricing-heading">
+        <div className="pf-wrap pf-project-band-inner"><div><p className="pf-eyebrow">Make it clear</p><h2 id="pricing-heading">Simple pricing.<br /><em>Your time matters.</em></h2><p>{CALMER_RATE_MESSAGE} No rounding up to the next hour. Materials and agreed expenses are separate.</p><p>Choose how much time you’d like to start with. {CALMER_EXTRA_TIME_MESSAGE}</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--gold">Estimate and request a visit</Link><Link href="/pricing" className="pf-text-link">Pricing details <ArrowRight size={17} aria-hidden="true" /></Link></div></div><div className="pf-layer-map" aria-label="Example appointment estimates">{visitEstimateSettings.quickWorkMinutes.map(work => {
+          const travel = visitEstimateSettings.defaultTravelMinutes;
+          const estimate = estimateMeteredVisit(visitMeteredRates, { travel, work });
+          return estimate && <div key={work}><span>{travel} min travel + {work} min work</span><strong>{formatVisitPrice(estimate.totalCents)}</strong></div>;
+        })}</div></div>
       </section>
+      <section className="pf-about-preview pf-wrap" aria-labelledby="about-heading"><div><p className="pf-eyebrow">Meet your specialist</p><h2 id="about-heading">Practical skills.<br /><em>A personal approach.</em></h2></div><div><p>Meet Abe Reyes, the person behind CALMER Home Services. His background brings together customer service, practical projects and technology support.</p><div className="pf-actions"><Link href="/about" className="pf-text-link">Get to know Abe <ArrowRight size={17} aria-hidden="true" /></Link></div></div></section>
+      <section className="pf-feature-section pf-wrap" aria-labelledby="philosophy-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Our philosophy</p><h2 id="philosophy-heading">Live and work<br /><em>CALMER.</em></h2></div><p>How we treat people matters as much as what we accomplish.</p></div><div className="calmer-principles-grid">{CALMER_PRINCIPLES.map(principle => <article className="pf-example-card" key={principle.letter}><div className="pf-card-copy"><p className="calmer-principle-letter" aria-hidden="true">{principle.letter}</p><h3>{principle.name}</h3><p>{principle.spirit}</p></div></article>)}</div><div className="pf-actions"><Link href="/philosophy" className="pf-text-link">Explore our philosophy <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
+      <section className="pf-about-preview pf-wrap" aria-labelledby="area-heading"><div><p className="pf-eyebrow">Service area & scope</p><h2 id="area-heading">Local help.<br /><em>Clear boundaries.</em></h2></div><div><p>Planned service area: {CALMER_BRAND.area}.</p><p>{CALMER_SCOPE_MESSAGE}</p><p>Service examples remain subject to eligibility and insurance review.</p><Link href="/services" className="pf-text-link">Service scope <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
+      <section className="pf-feature-section pf-wrap" aria-labelledby="faq-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Common questions</p><h2 id="faq-heading">Good to know.</h2></div></div><div className="calmer-faq">{CALMER_FAQ.map(item => <details key={item.question}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div><div className="pf-actions"><Link href="/faq" className="pf-text-link">View all FAQs <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
     </main>
   );
 }

@@ -1,155 +1,27 @@
-import type { Metadata } from "next";
+import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { CALMER_BRAND, CALMER_VISIT_ACTION, CALMER_VISIT_IDEAS } from "@/lib/calmer-public";
 
-export const metadata: Metadata = {
-  title: "About Abe Reyes",
-  description:
-    "Abe Reyes is an independent developer with a background in onboarding, technical support, and customer-facing work.",
-  alternates: { canonical: "/about" },
-};
-
-const experience = [
-  [
-    "Independent development",
-    "NeedThisDone",
-    "Ongoing",
-    "Building this application across React interfaces, Next.js APIs, authentication, data models, and tests.",
-  ],
-  [
-    "Onboarding Specialist & Developer",
-    "Acadio",
-    "April–December 2025",
-    "Content conversion, validation, data migration, and tooling for repeatable onboarding workflows.",
-  ],
-  [
-    "Technical support",
-    "Asurion / Verizon Tech Coach",
-    "March 2026–present",
-    "Device troubleshooting, activation support, and helping customers work through technical problems.",
-  ],
-] as const;
+export const metadata = calmerPageMetadata("/about", "About CALMER Home Services", "Meet Abe Reyes, the person behind CALMER Home Services.");
 
 export default function AboutPage() {
   return (
     <main id="main-content" className="pf-page">
       <section className="pf-page-intro pf-wrap pf-about-intro">
         <div>
-          <p className="pf-eyebrow">
-            <span /> The person behind NeedThisDone
-          </p>
-          <h1>
-            Abe Reyes.
-            <br />
-            <em>Practical by nature.</em>
-          </h1>
-          <p className="pf-lead">
-            An independent developer with a background in technical support,
-            onboarding, and customer-facing work. Based in Orlando, Florida.
-          </p>
-          <div className="pf-actions">
-            <Link href="/work" className="pf-button pf-button--green">
-              Explore my work <ArrowRight size={17} aria-hidden="true" />
-            </Link>
-            <Link href="/contact" className="pf-text-link">
-              Contact Abe <ArrowUpRight size={17} aria-hidden="true" />
-            </Link>
-          </div>
+          <p className="pf-eyebrow"><span /> The person behind {CALMER_BRAND.name}</p>
+          <h1>Meet Abe Reyes.<br /><em>Know who’s coming.</em></h1>
+          <p className="pf-lead">I’m the person you’ll plan your visit with and the person who will show up. CALMER is an independent service I’m building for Citrus County.</p>
+          <div className="pf-actions"><Link href="/services" className="pf-button pf-button--green">See what I can help with <ArrowRight size={17} aria-hidden="true" /></Link><Link href={CALMER_VISIT_IDEAS.href} className="pf-text-link">See visit ideas <ArrowRight size={17} aria-hidden="true" /></Link></div>
         </div>
-        <div className="pf-person-card">
-          <span className="pf-mono">DEVELOPER / PROBLEM SOLVER</span>
-          <span className="pf-monogram" aria-hidden="true">
-            ar.
-          </span>
-          <p>
-            Understand the problem.
-            <br />
-            Connect the pieces.
-            <br />
-            Check the result.
-          </p>
-          <span className="pf-mono">ORLANDO, FLORIDA</span>
-        </div>
+        <div className="pf-person-card"><span className="pf-mono">HOME SERVICES SPECIALIST</span><span className="pf-monogram" aria-hidden="true">ar.</span><p>Listen first.<br />Agree on the work.<br />Review the result.</p><span className="pf-mono">{CALMER_BRAND.area}</span></div>
       </section>
       <section className="pf-wrap pf-about-story">
-        <div>
-          <p className="pf-eyebrow">The through line</p>
-          <h2>
-            Technology makes sense
-            <br />
-            <em>when people can use it.</em>
-          </h2>
-        </div>
-        <div>
-          <p>
-            I have spent much of my working life helping people navigate
-            decisions and technical problems. That experience carries into
-            development: understand the situation, make the next step clear, and
-            verify the result.
-          </p>
-          <p>
-            NeedThisDone is where I develop and demonstrate my own application
-            work. My current interests include web interfaces, APIs, data
-            workflows, and the investigation needed when those pieces fail to
-            connect.
-          </p>
-          <p>
-            I use AI-assisted development tools as part of the process. The
-            useful question is whether the resulting behavior can be explained,
-            tested, and inspected.
-          </p>
-          <Link href="/how-it-works" className="pf-text-link">
-            Explore the development approach{" "}
-            <ArrowRight size={17} aria-hidden="true" />
-          </Link>
-        </div>
+        <div><p className="pf-eyebrow">Why CALMER</p><h2>Useful skills.<br /><em>One dependable approach.</em></h2></div>
+        <div><p>My background is in customer service, technology support and web application development. As a homeowner, I also know what it’s like to have a list of small things that never seems to get shorter.</p><p>We’ll decide what matters most, what I can take on safely, and how you want to work together. You can work alongside me or hand off an agreed task.</p><Link href="/philosophy" className="pf-text-link">How I work: the CALMER principles <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
-      <section
-        id="experience"
-        className="pf-wrap pf-experience"
-        aria-labelledby="experience-heading"
-      >
-        <div>
-          <p className="pf-eyebrow">Experience</p>
-          <h2 id="experience-heading">
-            Building on
-            <br />
-            <em>real working context.</em>
-          </h2>
-        </div>
-        <ol>
-          {experience.map(([role, company, period, description]) => (
-            <li key={company}>
-              <div>
-                <p className="pf-mono">{period}</p>
-                <h3>{company}</h3>
-                <span>{role}</span>
-              </div>
-              <p>{description}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-      <section className="pf-bottom-cta pf-wrap">
-        <p className="pf-eyebrow">A starting point</p>
-        <h2>
-          Have a role or
-          <br />
-          <em>project in mind?</em>
-        </h2>
-        <p>
-          Explore the examples, ask about an implementation decision, or start a
-          conversation.
-        </p>
-        <div className="pf-actions">
-          <Link href="/contact" className="pf-button pf-button--green">
-            Contact Abe
-          </Link>
-          <Link href="/examples" className="pf-text-link">
-            Try the examples <ArrowUpRight size={17} aria-hidden="true" />
-          </Link>
-        </div>
-      </section>
+      <section className="pf-bottom-cta pf-wrap"><h2>Have something in mind?</h2><p>{CALMER_BRAND.invitation}</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label}</Link><Link href="/services" className="pf-text-link">See services <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
     </main>
   );
 }

@@ -1,6 +1,326 @@
 # NeedThisDone — Release Evidence
 
-**Last updated:** 2026-10-02
+**Last updated:** 2026-12-04 UTC
+
+## CALMER metered informational preview
+
+Public copy and the shared non-submitting calculator use version 2 rates from one policy. A visitor can preview short work plus estimated travel; an illustrative quote never creates a booking or charge. The separate loopback-only legacy workflow remains on version 1 for regression evidence. Version 2 persisted consent, timing and settlement remain unproven. Exact informational candidate verification pending.
+
+## CALMER four shared service tiles
+
+Feature candidate only: Home and Services share one decorative four-tile illustration asset; Home, Services and the booking form share the four approved labels and the original links and category IDs. The quote preview checks the exact titles, a Fun & Recreation anchor and the priority prompt. No transportation offering, booking, pricing, payment or deployment change. Exact browser verification pending.
+
+## CALMER per-minute pricing — isolated calculator only
+
+The eight focused calculation tests passed locally; [all five exact GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47412512372) on `214e8de`. The full run still exercises the historical booking and billing journey, not a version 2 booking. It is not connected to booking, stored consent, timers, payment or receipts. All prior $100 arrival, quote and receipt runs prove the distinct version 1 test lane only. No active rate was changed, deployed or charged. The new rate requires new exact disposable evidence before provider or launch review.
+
+## CALMER private simulated feedback and no-payment tip preview
+
+Feature candidate only. The existing simulated receipt email offers optional feedback in the verified customer portal. The mobile walkthrough now tests completed-only private ratings, no-tip default, private owner review, unauthorized access, duplicate protection and immutable receipt amounts. Tip percentages are illustrative; no charges or hosted writes. [All five exact checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407564564) on `b7cae01`, including the private rating and no-tip default in the mobile walkthrough.
+
+## CALMER manual travel planning preview — 2026-12-04 UTC
+
+Feature candidate only. Operations uses the already-authorized local visit list to show finish-by and start-after times around an existing booking. The server shares the drive-plus-break calculation and still applies the fresh schedule, capacity, daylight and notice checks before saving. The database constraints remain unchanged. No Maps, location transfer, billed travel or schema changes. [All five exact checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407189180) on `95d565f`.
+
+## CALMER simulated owner and suggested-time email links — 2026-12-04 UTC
+
+Feature candidate only: the existing fake owner alert opens the matching private Operations panel; a saved proposal sends a separate fake email to the linked fictional customer. Both use first-party fragments without capabilities. The same role/account checks apply, and following either link never changes the visit. If prompted to sign in, reopen the link. The existing mobile scenario checks fake ledger entries, no confirmation before agreement, stale proposal rejection, and the booking-to-receipt journey. In [the first exact run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47396629166), public browser checks, isolated database persistence and schema/RLS passed. The mobile test verified the owner link, fake suggestion and unreserved state before timing out on the reply control. Adding only the fragment to the already-open customer tab kept its old data. The retest uses a fresh tab with the same verified account session to model opening the email. [All five exact checks passed on the retest](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47401859133) at `27a2811`, including mobile booking through receipt, database controls and public browsers. No activation, live messages, or hosted changes.
+
+## CALMER suggested appointment time — 2026-12-04 UTC
+
+The local owner workspace can save a tentative Eastern start for a fictional request under review. The linked verified customer can reply that it works or ask for a different time. No reservation, email, charge or guest-visible schedule is created. The owner confirms the accepted suggestion through the existing availability and travel-gap checks (manual drive estimate plus the separate 30-minute break); concurrent confirmation remains database-enforced. The single fictional mobile walkthrough exercises suggestion, reply, confirmation, then the existing booking-to-receipt steps. [All five exact GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47391026824) on `d4a37c1`. No hosted actions.
+
+## CALMER local customer change requests — 2026-12-04 UTC
+
+The verified linked account may file one pending cancellation or rescheduling request for a future confirmed fictional visit. The separate column does not change the original start, capacity, consent, owner revision or payment; the owner sees the request and may dismiss it, move the visit or cancel through the existing controls. A completed owner move or cancellation clears the request. Anonymous, unrelated, stale-slot and wrong-origin requests are denied. The guest status contract is unchanged and no notification is sent. [Disposable verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47308380459) passed the migration, authorization, concurrency and mobile customer-to-owner tests on `ef107b1`. The independent code gate stopped because the new authenticated route was missing from the HTTP capability manifest. Registered its exact exposure and evidence without weakening the gate. [The exact rerun](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006) passed all five jobs on `3f93523` (release artifact 15830370669), including the one mobile booking-to-receipt scenario. GitHub also reported a [successful Vercel build](https://vercel.com/vision2virtual/app/AuWHx6DrdaBycaqrJJKVikHGjJXb) for that commit; this is a build result, not hosted runtime, physical phone, or production proof.
+
+## CALMER setup-only sandbox preflight — 2026-12-04 UTC
+
+The configuration-only command checks loopback origin/database, pinned fictional IDs, sandbox-shaped credentials, email/cache off, and every settlement switch disabled. It reports setting names, never values, and neither opens Checkout nor reads a database. Four focused tests passed, including exit status and redaction. The pre-key CI runs these synthetic checks. [Exact GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47303644910) passed all five jobs on `8ada450` (release artifact 15826840204). An actual named Stripe sandbox test is separate; provider approval is still pending.
+
+## CALMER private owner workspace filters — 2026-12-04 UTC
+
+The local owner workspace filters the already-loaded test visits by workflow status and confirmed Eastern date, and expands their existing timestamped status history. No additional database query, role grant or visit action was added. The existing mobile booking-to-receipt walkthrough now exercises hiding a mismatched status and finding a completed appointment by date with its history. [First check](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47295017231) passed its code and public browser jobs and disposable API persistence, but the mobile walkthrough reached its global timeout without reporting the action. The revised test uses separately labeled filter controls, moves their checks after checkout, and puts explicit time bounds around that named step. [Exact retest 47298857753](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47298857753) passed all five jobs on `f83837c` (release artifact 15824161947).
+
+## CALMER simulated account invitation replacement — 2026-12-04 UTC
+
+The owner workspace can request another fake email for an expired, unused invitation on an unlinked fictional visit. The conditional update matches the previous digest, expiry, email, visit and revision before replacing only the invitation fields. A failed fake delivery attempts to expire only its own replacement. Neither the owner response nor delivery metadata stores the raw link. The existing disposable integration checks owner and origin restrictions, real-email mode denial, failure recovery, concurrent replacement, old-link rejection and one-use verified-account linking. [Exact disposable proof](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47290819269) passed all five jobs on `f5057c8` (release artifact 15819967931). No live email, hosted database, schema, tracking or payment change.
+
+## CALMER share preview and search inventory — 2026-12-04 UTC
+
+Replaced the old developer-portfolio share image reference on current public pages with a CALMER-branded 1200×630 PNG generated at build time. Contact shares as Find help, not as an open messaging channel; the original static asset and historical URLs are untouched. The existing public browser walkthrough now checks the ten sitemap entries, public canonicals, preview noindex, and the share image. [Run 47278825316](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47278825316) passed the code/build, database, bridge and dependency checks but rejected the homepage canonical in every browser because the assertion required a trailing slash on an otherwise equivalent origin URL. The revised check compares the full normalized URL to its sitemap entry and still rejects an incorrect host, path, query or fragment. Each customer page now also uses its own social title, description and page URL with the shared image. [Run 47282675165](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47282675165) passed all 42 browser cases and the disposable database/booking jobs, but a route-hygiene unit test still searched source text for a literal About title. The revised unit check imports the actual About metadata and asserts its title, canonical and share URL; redirect assertions are unchanged. [Exact rerun 47286759055](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47286759055) passed all five jobs on `d6d7dbb` (release artifact 15817044416). No production indexing, Search Console, redirect or domain change.
+
+## CALMER offline status-link renewal and private sandbox receipt — 2026-12-04 UTC
+
+The verified fictional account can request a single replacement for an expired or revoked status link from My Appointments. The loopback POST requires exact linked account and email, checks origin and rate limit, and updates the existing digest using a versioned write. It does not replace a currently active link, change the separate timer or invitation, or send email. The response is no-store and the client only offers an explicit first-party link; the raw token is not persisted. The existing disposable integration checks account denial, one winner for concurrent renewal, old-link denial and the new status-only projection. The linked verified customer can also read a valid sandbox-lane test receipt from My Appointments without turning on the offline-only consent mode. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47275297299) passed all five jobs at `55d881c` (release artifact 15813800358), including the disposable renewal case. No external provider or hosted write.
+
+## CALMER owner revocation of guest tracking links — 2026-12-04 UTC
+
+The local owner workspace can revoke the existing request-status and timer links for a fictional visit without canceling it, changing account access or discarding the receipt. The private write shares the existing owner check and rejects stale revisions, a pending arrival, or a changed frozen checkout time. No message is sent, no new link is automatically issued, and expired/revoked guest responses remain generic. The existing disposable walkthrough now checks stale and wrong-origin rejection, revoked links, and a preserved claim and visit. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47271530341) passed all five jobs at `f94ca9a` (release artifact 15811564518). No hosted behavior was exercised.
+
+## CALMER guarded billing walkthrough — 2026-12-04 UTC
+
+Added one disposable integration case that uses the real request, consent, card setup and owner routes and the real Supabase ledger, with an in-process Stripe SDK double and no email. It submits and accepts a fictional visit, seeds the linked test user, records current consent, verifies no-charge setup, loses the arrival confirmation response, then proves the timer starts only after retrieving the identical intent without a second confirmation. After freezing a 75-minute visit it checks the one $15 remainder and $115 private test receipt in the database. It is not a browser test of Stripe Checkout, provider acceptance or live payment. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47267893437) passed all five jobs at `367dd27` (release artifact 15809433680), including the consolidated integration case and the full offline mobile walkthrough.
+
+## CALMER wired sandbox arrival, checkout and recovery — 2026-12-04 UTC
+
+The default-off server adapter creates an unconfirmed card-only intent in a separately enabled local sandbox, records its exact reference against the pending reservation, and rechecks operator authorization before confirming. A retry retrieves only that known intent; mismatched or incomplete evidence remains on hold and cannot trigger another create or confirmation. The success update requires the exact immutable request, intent ID, amount and received funds. The updated disposable database test exercises reference and success compare-and-set. Checkout reuses verified arrival and frozen time: the adapter charges only an authorized positive remainder; zero and balances above consent create no checkout payment. The existing owner route and buttons now use this lane only for the pinned fictional visit, with verified customer identity, current consent and revision, durable arrival claim and frozen checkout time. Test receipt handling is reused and sandbox-lane notifications remain off. The combined adapter suite passed 46 focused cases with Stripe/database doubles. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47263499362) passed all five jobs at `b3a2d0a` (release artifact 15808051377), including the established full offline mobile flow. That browser run uses the simulated payment path, not the guarded Stripe owner lane. No real intent, external email, customer data or hosted changes. See the official [Stripe create](https://docs.stripe.com/api/payment_intents/create) and [confirm](https://docs.stripe.com/api/payment_intents/confirm) contracts.
+
+## CALMER private sandbox arrival reservation — 2026-12-04 UTC
+
+One insert-only pending row reserves the sandbox arrival for the visit, with a hash of the full prepared request but no customer or card reference. Duplicate or uncertain attempts never get another plan from the reservation helper; an existing pending row must be inspected before any further provider action. Tests cover duplicate reservation and database failure with doubles; the disposable database candidate adds concurrent insertion, immutable request evidence and role denial. No schema changes, route calls, Stripe payment submissions, or timer moves. Local type-check, touched-file lint and 551 required unit tests passed (four skipped). GitHub verification pending.
+
+## CALMER read-only sandbox arrival plan — 2026-12-04 UTC
+
+A new server-only helper requires separate settlement mode, the pinned fictional agreement and both private setup records. It retrieves the exact recorded session and SetupIntent again instead of trusting the setup flag or a redirect. On a match it prepares the agreed $100 arrival with a sandbox-only, per-visit retry key. SDK and database doubles cover disabled mode, absent records, changed Stripe evidence and the successful plan without writes. The helper has no UI or route caller, creates no PaymentIntent and never starts the timer. Local type-check, touched-file lint and 549 required unit tests passed (four skipped). [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47258380149) passed all jobs at `a68f5bb` (release artifact 15805889219). No provider or hosted interaction.
+
+## CALMER customer sandbox setup screen — 2026-12-04 UTC
+
+My Appointments displays an opt-in Stripe setup panel only for the pinned fictional visit owned by the verified signed-in customer and the current accepted consent. It uses the same fixture checks as the server route and only links to the approved Stripe Checkout origin; it does not send IDs, collect card data, use browser storage or treat the return as proof. Verification is a separate explicit action. Local type-check and touched-file lint passed; 540 unit tests (four skipped) and all 59 accessibility tests passed. The offline walkthrough checks that the control is hidden and the endpoint is inactive. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47247539640) passed all jobs at `58b8683` (release artifact 15795112340). No provider setup, sandbox credentials, card charges, hosted changes or email.
+
+## CALMER verified customer sandbox setup entry — 2026-12-04 UTC
+
+A default-off loopback POST entry accepts only a start or verify action. It pins one fictional visit, accepted agreement and test Stripe customer through server config, verifies the linked email-confirmed customer, and rechecks the agreement after the adapter returns. It accepts no browser-provided visit, Stripe or card identifiers and never starts billing or marks a visit card-ready. Unit coverage includes disabled environments, wrong origin, unrelated or stale appointments, changed state and rate limits. The offline booking walkthrough also checks the actual endpoint returns 404 after fictional consent. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47240837163) passed all jobs at `c0ae813` (release artifact 15792470661). No live/inbox tests, sandbox key provisioning, actual Stripe call or hosted database writes.
+
+## CALMER private sandbox setup ledger — 2026-12-04 UTC
+
+The server-only adapter reuses `provider_operations` with distinct, insert-only sandbox session and verification records keyed to a hashed accepted agreement. The no-charge session must be recorded before its hosted link is returned; verification reads the exact stored session and binds the successful SetupIntent to it. The provider idempotency key is distinct from fake setup, retries cannot overwrite contradictory evidence, and the ledger stores no hosted link, card details or customer contact information. SDK and database doubles cover guarded mode, persistence before redirect, retrieval, duplicate writes and a changed agreement. The disposable database check exercises service-role insertion, uniqueness, and denial of customer and anonymous access. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47234091621) passed all jobs at `779fef5` (release artifact 15788866981). No route, key, provider call, charge or hosted write.
+
+## CALMER trust, FAQ and policy previews — 2026-12-03 UTC
+
+About introduces Abe, with Services as the customer next step. Philosophy shows how agreeing on changes works in practice. FAQ uses shared pricing and answers how the status link differs from a verified account; explicit links point to the detailed pages. Privacy separates the planned arrival link from the original status link. Terms explains that the first payment counts toward total labor. Both are still draft previews, noindex, awaiting owner review; there are no new contractual or retention rules. Added a public browser walkthrough for the page purposes, FAQ links and policy noindex. The local code gate and all 14 desktop and mobile Chromium checks against the local production build passed. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47227196379) passed every job including browser and simulated booking-to-receipt on `7f2f376` (release artifact 15785537113).
+
+## CALMER customer help and visit ideas — 2026-12-03 UTC
+
+Contact remains at `/contact` but is labeled Find help. It routes to the shared fictional quote, services, FAQ and visit-status guidance; it cannot send a message. Visit status help no longer implies an expired link can be renewed from preview. Visit Ideas stays at `/work`; the earlier technical case remains available in the optional portfolio at `/work#case-studies`. A browser test checks the visit examples, pricing link, initially closed archive and the preserved technical case. Type-check, touched-file lint and 523 required unit tests passed (four skipped). All 12 desktop and mobile Chromium checks also passed locally. The [GitHub check on the SEO roadmap commit](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47205546587) passed all 36 cross-browser cases and the disposable booking rehearsal on `6db6469`. Its code job failed on a stale Contact accessibility-test heading, so it did not emit release metadata. The corrected [GitHub run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47217971921) passed all five jobs on `4926ed2` (release artifact 15781805058). Its local production-mode build served ten sitemap URLs and noindex on eight sampled routes; none of those routes emitted the legacy Orlando or software-offer values in its JSON-LD. The inherited legacy schema helpers still need a release review. No provider or hosted data changes.
+
+## CALMER core public journey copy — 2026-12-03 UTC
+
+Home, Services, Pricing, How It Works and Booking distinguish a preview from a real visit. One shared quote still serves both entry points. Updated browser coverage goes from Services to the $160 two-hour labor estimate, then to the homepage quote and standalone form, without sending or booking. Type-check, touched-file lint and 523 required unit tests passed (four skipped). The [exact GitHub run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47197557976) passed the desktop/mobile browser matrix, simulated booking-to-receipt, and all five jobs at `5bcfb07` (release artifact 15769189644). The [prior roadmap commit verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47185807218) passed at `84b8fa3` (release artifact 15764254457). No actual email, charges, hosted database changes or production promotion.
+
+## CALMER Stripe sandbox setup adapter — 2026-12-03 UTC
+
+Prepared a server-only adapter for no-charge [Stripe-hosted Checkout setup](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted), followed by retrieval of the exact completed test session and its verified SetupIntent. Only the dedicated sandbox key and explicit loopback configuration are accepted, and the client is never initialized under offline CI, hosted database, live email, or legacy billing flags. Unit tests use an SDK double. No route is wired to this adapter, no key was provisioned and no Stripe request was made. The live-provider-free mobile walkthrough remains the current verified application behavior. See the [separately approved sandbox checklist](launch/LAUNCH_CHECKLIST.md#isolated-stripe-setup-and-settlement-proof-requires-separate-approval).
+
+## CALMER private simulated receipt — 2026-12-03 UTC
+
+After verified fake settlement, checkout saves an itemized **test receipt** with the completed visit and uses the existing fake email ledger to send only a sign-in link. No payment information appears in the email, guest projection or unrelated account view. The walkthrough now visits the receipt as the linked customer and checks the fake delivery record. [Build Verification 47166089876](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47166089876) passed every job at `770d7ea` (release artifact 15757640050). No real email, hosted write, Stripe call or charge.
+
+## CALMER frozen simulated checkout — 2026-12-03 UTC
+
+Check Out saves a single end time before validating setup and arrival from the existing private ledger. Retries retain that time. Zero skips a payment record; a positive authorized remainder uses a distinct idempotent fake payment. Missing evidence or a balance above the approved ceiling leaves the timer stopped without marking completion. Focused checks cover a $15 remainder, a zero balance, no verified arrival, repeated requests and the approval ceiling. [Build Verification 47153414832](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47153414832) passed all jobs on `98033b1` (artifact 15750348717); the mobile flow exercised the zero-balance case only. No actual receipt, Stripe call, hosted write or charge.
+
+## CALMER simulated arrival payment — 2026-12-03 UTC
+
+The owner’s Arrive action now reserves the approved agreement before writing a distinct synthetic $100 arrival operation. It starts the timer only once the current simulated card setup and matching arrival ledger entry are verified. Retries use the same visit key; an in-progress claim blocks racing schedule edits. The mobile retest checks the exact operation, one amount, stale retry rejection, cleared claim and that the timer starts after the ledger entry. [Build Verification 47151014478](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47151014478) passed all jobs on `7242bf4` with release artifact 15747994688. Real payment processing remains open.
+
+## CALMER fake card setup ledger — 2026-12-03 UTC
+
+The owner’s existing Simulate saved card action records one zero-charge setup in the private provider operation ledger for the current, explicitly approved agreement. Arrival tests now require matching local fixture evidence; real Stripe, hosted checkout links, funds, and receipt delivery remain disabled. The next mobile rerun checks no setup can be recorded before current consent and exactly one fake setup with a zero amount is retained after the visit. Local verification: type-check, touched-file lint and 490 required unit tests passed (four skipped). [Build Verification 47127348349](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47127348349) reached Simulate saved card, then failed because the new provider label did not fit the existing database allowlist. The fix uses the allowed Stripe provider family with a distinct test-only operation type, key and synthetic reference; the legacy invoice path still requires its exact operation type. Database access failures now return a retryable test error without moving the visit. [Build Verification 47135636768](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47135636768) passed the full mobile flow, database and release checks on `34628b1` (artifact 15739958321). No schema changes or new grants.
+
+## CALMER test payment consent — 2026-12-03 UTC
+
+483 local unit tests passed (four skipped), including consent shape, server-derived labor cap, and binding to the current scope, window and user. App type-check and touched-file lint passed. The revised disposable mobile walkthrough exercises the terms checkbox, rejection for anonymous and unrelated accounts (including the operator), idempotent repeat, required fresh consent after reschedule, release of the simulated card gate, and two stored consent records. [Build Verification 47074192388](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47074192388) passed the code/browser matrix, audit, bridge and database rehearsal but its full mobile flow stopped before consent because a Next development indicator also has a status role. The corrected selector inspects only application content; it does not weaken authentication or payment assertions. The locator fix advanced [47085785494](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47085785494) through invitation handling to owner confirmation, but that run timed out during the confirm/consent step and logged a full Fast Refresh reload; release metadata was skipped. The new candidate runs the full identical mobile flow against a local production build, keeps fake email and disabled Stripe, and bounds individual requests, navigation and consent clicks to identify any remaining fault. [Build Verification 47093422014](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47093422014) still timed out inside owner confirmation, before the named consent checks; localhost NextAuth reported a missing secret and the separate database rehearsal encountered a Storage gateway 502. The next run uses an ephemeral localhost auth secret and checks the editable date/time fields and owner response in bounded steps to identify where the flow stalls. [Build Verification 47097957510](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47097957510) passed the database rehearsal, code/public browsers, audit and bridge; the owner POST returned 200, but Playwright stalled reading its unused response body. The retest still clicks the owner UI and verifies the HTTP outcome, and now checks the exact stored state and revision after each transition and agreement. All five jobs for [Build Verification 47116948565](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47116948565) passed on `b6061f5`, including mobile consent, reschedule and fresh consent, persisted revisions, the full database rehearsal, and release metadata (artifact 15724528708). No real card setup, captured payment, Stripe receipt or live application behavior was exercised.
+
+## CALMER visit payment rules — 2026-12-03 UTC
+
+Local tests cover setup with no payment, sandbox-only evidence, the matching setup and payment intents, rejected pending/failed/wrong customer/wrong amount/wrong currency evidence, stable separate retry keys, the $100 arrival credit, per-completed-minute rounding, no second charge on a zero balance, and stopping above the authorized labor ceiling. The focused suite passed 20 tests, including the unchanged legacy checkout/webhook tests. All 480 required unit tests, type-check and touched-file lint passed locally (four unit tests skipped). Full [Build Verification 47059649043](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47059649043) on `e9c11b7` also passed and produced release metadata. No provider connected, charges executed, webhook signatures verified for the new path, or visit/payment state persisted by this contract. Use [Stripe's Setup Intent guidance](https://docs.stripe.com/payments/setup-intents) and [idempotency contract](https://docs.stripe.com/api/idempotent_requests) for the next adapter slice.
+
+## CALMER simulated email invitation and account link — 2026-12-03 UTC
+
+The feature branch now issues a separate 30-minute invitation in the fake email path only. The disposable browser walkthrough opens a copy of the simulated email's link, checks fake acceptance without raw capability storage, rejects anonymous and unrelated sessions, links the verified account, and checks replay and customer isolation. The customer page strips the fragment, keeps it in memory only, and does not claim on page load. The invitation path is unavailable outside fictional local tests. Local type-check, changed-file lint and the unit suite passed (471 tests, four skipped), including no auto-claim and retry after sign-in. The full [Build Verification 47053464514](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47053464514) on `df5a2fd` passed the browser and disposable database checks and produced release metadata. This is not actual Resend or Google delivery evidence, nor permission for production.
+
+## CALMER appointment account claim backend — 2026-12-03 UTC
+
+Required local unit gate passed (468 tests, four skipped), as did type-check and changed-file lint. A standalone disposable PostgreSQL smoke test applied migration 121 and checked role grants, wrong identity and digest, expiry, first use, replay denial, and cleared claim fields. A full disposable Supabase integration case is included for concurrent redemption, authenticated and anonymous database denials, origin, confirmed email and guest-token separation; it passed in [Build Verification 47048327647](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47048327647) on `c306652`, including the release metadata job. The browser walkthrough on that commit still seeded ownership. No end-to-end invite email, Google login, claims UI, hosted migration or production change was verified there.
+
+## CALMER homepage entry points and reopened email links — 2026-12-03 UTC
+
+[Build Verification 47043460936](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47043460936) at `88b17fb` passed the six-profile public browser matrix, disposable Supabase migration and access rehearsal, and the mobile lifecycle through checkout and reopening the original private link. Fake email, audit and bridge passed. The required code gate caught an exact-copy assertion for an older disclosure that the homepage no longer uses; the release artifact did not run. The follow-up aligns the assertion to the existing example and scope disclosures without changing customer copy or relaxing access tests. The fresh all-gates result, physical phone and real inbox checks remain pending.
+
+## CALMER email-first visit updates — 2026-12-03 UTC
+
+App type-check, touched-file lint, 467 unit tests (four skipped), and 52 accessibility tests passed locally with the CI dummy configuration. The tests render ten React Email variants in HTML and plain text, keep the arrival link separate from the original status link, test the fake durable transport, check per-revision reschedule keys, and ensure fake mode rejects real addresses. Read-only Resend account check: needthisdone.com was verified for sending with open and click tracking off. This does not verify the deployed application credentials, exact From/reply-to address or end-to-end delivery. The receipt template is not a completion email or proof of payment. Exact CI and authorized real inbox proof are still pending. The earlier arrival API test passed, but the browser had discarded its in-memory token after a dev-server reload; the walkthrough now reopens the actual emailed-link equivalent after checkout and then checks refresh. It does not claim the link survives a full document reload.
+
+## CALMER arrival notice and private timer — 2026-12-03 UTC
+
+[Build Verification 47039671821](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47039671821) passed the public, quality, travel API and schema rehearsal checks; the browser still fell back to status help after the successful private-link API response. This candidate strips the fragment without asking the application router to remount the page. The arrival candidate also adds a disposable integration check for one fake notice with a distinct hashed capability, two minutes of server-calculated elapsed time, frozen elapsed time after checkout, and status-only behavior with the original link. Verify the fake ledger does not record raw tokens. Local app type-check and changed-file lint passed, as did 31 focused public language, journey and visit-workflow tests. Timing display and test email are not proof of live SMS or payment verification. Exact disposable API and browser CI is pending.
+
+## CALMER daylight and drive-time guardrails — 2026-12-03 UTC
+
+Eight focused tests, app type-check and touched-file lint passed locally. A minimal PostgreSQL smoke check applied migrations 118–120 and rejected a missing/stale neighbor plan and a gap shorter than a 25-minute drive plus a 30-minute break. It accepted an exact 55-minute gap, preserved the old window after a rejected move, and reused a canceled slot. The exact browser, Supabase and full CI result remains pending. Daylight is calculated locally for a central Citrus County reference using [NOAA's published solar equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF), with margin at both ends. Drive time in test mode is entered by the owner; no live map traffic, GPS, address transfer, messaging or billing was verified.
+
+[Build Verification 47038096402](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47038096402) passed four real disposable visit API/persistence cases, including competing reservations and both capacity limits, plus the public browser matrix, code, bridge and audit. The guest-link browser test opened no status response when revisiting a cold route; the exact schema trigger inventory also omitted the new daily-capacity trigger. The next candidate verifies the original receipt's link, opens it as a full navigation, and updates the exact trigger and private-role assertions without relaxing the manifest.
+
+## CALMER rescheduling, cancellation and daily capacity — 2026-12-03 UTC
+
+Locally, five focused lifecycle/time tests, type-check and touched-file lint passed. A standalone PostgreSQL smoke check applied migrations 118 and 119 to a minimal projects table and proved backfill, separation from customer roles, the Eastern midnight boundary, both limits, failed-move rollback, cross-day moves and capacity reuse after cancellation. Exact disposable Supabase CI must still run the independent concurrent owner requests, and the mobile walkthrough must prove the rescheduled start is reflected for the linked customer after the visit. Guest tracking exposes only the canceled or current status. Nothing here verifies a live notice, cancellation fee, refund or calendar event.
+
+## CALMER owner-confirmed visit time — 2026-12-03 UTC
+
+Local verification: four focused Vitest cases passed (date/time window and existing visit state/settlement), app type-check and touched-file lint passed, and a standalone PostgreSQL smoke check applied migration 118 to a minimal projects table. The smoke check rejected an overlapping reservation, accepted an adjacent one, and rejected non-visit and partial windows. This is not the complete Supabase rehearsal. Exact CI must still prove that two concurrent owner confirmations against disposable Supabase leave just one saved reservation, the losing revision can retry an adjacent time, and the signed-in browser confirms the window and finishes the visit without exposing the time on the guest status screen. No hosted writes, messages or charges.
+
+[Build Verification 47036453358](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47036453358) passed the six-profile public browser gate, signed-in mobile owner controls, full database gate, audit and bridge. Its release artifact failed because the generator required the current database head to equal the historical rehearsal baseline 106. The corrected generator checks the historical baseline and the actual rehearsed candidate head separately, while still requiring all four jobs to pass before producing an artifact. No launch approval is represented by this artifact.
+
+[Build Verification 47036774253](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47036774253) passed the public matrix, code, audit, and bridge. The guest lost the in-memory capability while the test worked through other cold dev-server routes. The next walkthrough loads the other routes before opening private tracking, then uses the same status screen through the operator's clicks. A full reload intentionally requires reopening the private link; the candidate does not persist the capability in browser storage.
+
+## CALMER responsive release gate — 2026-12-03 UTC
+
+[Build Verification 47031948077, attempt 2](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47031948077/attempts/2) passed public links/quote, code/build, production audit, and the full disposable database migration and access rehearsal. The mobile owner UI failed because the open admin sidebar intercepted Arrive. The correction puts mobile navigation in the page flow, closed by default. The new test checks menu visibility, keyboard dismissal and desktop sidebar visibility, then clicks Arrive and Check Out without bypassing browser hit testing and verifies persisted completion. The expanded public gate runs 13-page navigation and mixed-task quotes across six browser/viewport profiles: desktop Chromium, iPhone-sized Chromium, Android-sized Chromium, iPhone-sized WebKit, desktop WebKit, and desktop Firefox. Exact candidate results and physical-device review are pending; this does not certify Safari or Edge as branded desktop browsers, or a physical iOS/Android device.
+
+## CALMER public journey and links — 2026-12-03 UTC
+
+Eight Chromium checks passed locally across desktop and phone-sized viewports. They exercised 13 public preview pages, same-site link destinations and fragments, screen overflow, the quote flow, visit status help, and the dedicated owner sign-in link. The Work source links were retained and its broken About fragment was fixed. Privacy and Terms are preview explanations, not launch-approved policies. Physical iPhone review and arbitrary off-site delivery were not verified.
+
+The candidate adds a browser test of pressing the real local Operations Arrive and Check Out buttons and checking persisted results; GitHub Actions is the authority on that updated owner-control test. SMS and payments remain disabled or simulated. The older agent-run access fixture is corrected without changing its database policy.
+
+## CALMER secure retrieval and simulated checkout — 2026-12-03 UTC
+
+[Build Verification 47028044834](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47028044834) at `fad39a0` passed fictional booking intake, a status-only guest link, real local customer and operator sessions, linked customer read, cross-customer and direct database denial, and saved simulated operator checkout. The linked customer and guest could see the resulting state. The fixture linked the visit explicitly; hosted claim, real scheduling, provider delivery, charges, and receipts are not proven.
+
+Required code/build, quote browser tests, dependency audit, and ten retained schema/grant manifest tests passed. The rehearsal verified the historical 106 → 110 → 111 path (107–109 absent) and reached its full current-schema gate, but SQL lint failed on the existing scheduler function's ambiguous `schedule_id` reference. Section A and production release remain blocked. [Vercel preview](https://vercel.com/vision2virtual/app/CyJLdWSEEX7KfK9eBV5CGENFZf8A) is for non-submitting public review only.
+
+## CALMER browser-to-database proof — 2026-12-03 UTC
+
+[Build Verification 47021905445](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47021905445) at `4867fe5` passed the desktop and iPhone-sized public quote suite, isolated API persistence and simulated owner tests, and the phone-sized browser flow through the real HTTP server into disposable Supabase. The latter verified the authoritative $160 estimate, durable fictional request, and status-only tracking response. The [Vercel preview](https://vercel.com/vision2virtual/app/ANxCpEbECUKa9YyVzuzebd64wjXc) deployed. Browser setup on Ubuntu 24.04 is no longer a blocker.
+
+The full code gate, migration/RLS rehearsal (stopped before access-policy checks) and production dependency audit failed. Release metadata was not emitted. This is not physical iPhone Safari, hosted intake, real account/owner sign-in, live notification delivery or payment proof. Keep production unchanged. Acceptance steps are in [the build checklist](../ROADMAP.md#build-checklist).
+
+## CALMER release review — 2026-12-03 UTC
+
+[Build Verification 47019217353](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47019217353) at `6a84b08`: isolated visit intake and simulated owner workflow passed; the hosted-like migration rehearsal stopped before its row-level access checks because the expected Postgres-version file was absent. The code gate failed legacy assertions. The production dependency audit reported 21 advisories, including two critical. The browser step was skipped after locked Playwright failed to install Chromium on Ubuntu 26.04. The [Vercel feature preview](https://vercel.com/vision2virtual/app/5yHw6SKMnogvmP8ah29obSuTwPK4) deployed; it is non-submitting by design.
+
+Added one phone-sized browser test that exercises real local HTTP and reads back the saved fictional row from disposable Supabase. It verifies the private tracking view without live notifications or payments. Browser jobs now use Ubuntu 24.04. Fresh GitHub Actions result required; implementation is not proof. No real customer sign-in, owner browser checkout, hosted intake, messages, charges, migration or production launch was verified.
+
+## CALMER non-submitting quote preview — 2026-12-03 UTC
+
+Browser coverage for both public entry points exercises keyboard submission, accurate estimates at 121 and 60 minutes, editing, clearing, and absence of any visit POST. Test command: `cd app && npm run test:calmer-preview` with a loopback app; CI runs Chromium in desktop and iPhone-sized profiles with test intake and providers disabled. This is not Safari-device, live intake, checkout, or release acceptance.
+
+Phone review: in the non-production preview, tap Request a Visit, use fictional details, and review a two-hour estimate ($160 labor). Change the duration and review again; no booking or payment should be created.
+
+## Workflow type compatibility correction — 2026-12-02 EST
+
+CI 47002981129 code gate reported TS2551 on replaceAll in customer and owner components; source corrected to regex replace. New verification required; no full pass or live deployment claimed.
+
+## Fake notification integration source — 2026-12-02 EST
+
+Existing durable transactional email service reused for local fake notifications only; synthetic addresses and explicit fake mode, event keys, no actual messages. Added database assertions for five provider ledger records, token secrecy, expiry and anonymous denial. No test result yet, no SMS/provider live delivery or recovery guarantee. Fixed client effect replay for status link. All release gates remain open.
+
+## Local workflow simulation source — 2026-12-02 EST
+
+Source only: status-only token with digest, owner state simulation with server timestamps, fixed customer login return, explicitly linked customer read, pure settlement and expanded integration tests. No new run result yet; no claim of actual payment, notification, Google sign-in, scheduling, customer claim or full security verification. Local gate prevents hosted submissions. No hosted writes or live provider actions.
+
+## M3 local persistence proof and release blockers — 2026-12-02 EST
+
+GitHub Actions https://github.com/AbeJitsu/Need_This_Done/actions/runs/46999743829 on a25c8fc: database job's isolated visit intake persistence step passed 2/2 tests; migration manifest verified 38 mappings/22 gates; historical rehearsal failed missing local CLI postgres-version file. Code failed TS2345/TS18046 on PostgREST builders; current source wraps with Promise.resolve, rerun pending. Audit failed, bridge passed, release metadata skipped. Vercel status failure: https://vercel.com/vision2virtual/app/pXrQ547W85Nv6xTsrqh4ht4QKbud . Production ref f21e02987dba116a357534cf766d3e10d67e8543 unchanged. No browser proof, hosted application test, schema changes, provider calls or full acceptance claimed. Status-only guest access documented; implementation pending. Release NO-GO.
+
+## Initial local visit intake source and CI findings — 2026-12-02
+
+Shared quote UI and local-only endpoint persist synthetic requests through existing projects with versioned context, deterministic server pricing, primary-key idempotency and no provider calls. Dedicated integration test and CI step added; full-history checkout addresses historical manifest lookup. Prior run 46998331655: code 431 passed/11 failed, audit 21 production vulnerabilities including 2 critical, migration verification failed before RLS rehearsal, bridge passed. New source/tests not yet executed; no hosted writes, schema changes or live notifications. All security gates remain mandatory.
+
+## Approval and card-setup event sequence — 2026-12-02
+
+Documentation only: request -> owner notification; approval -> customer acceptance and secure setup link; verified setup -> owner readiness alert; explicit Arrived -> $100 payment and billable time after verified success; checkout -> remaining authorized amount. Test idempotency, delivery failure, setup failure and payment failure before activation. No runtime verification or live changes.
+
+## Account-optional SMS tracking decision — 2026-12-02
+
+Documentation only: SMS receipt after durable persistence, scoped expiring tracking link, email fallback, optional separate authenticated account, revocation and security/integration tests. No provider selection, live message, token issuance, schema or application change; implementation and verification remain pending.
+
+## Feature-branch CI trigger — 2026-12-02
+
+Existing Build Verification workflow updated to include pushes to the dated feature branch. No runtime pass or hosted migration claimed; verify actual run results.
+
+## Brand-neutral reuse and database deployment design — 2026-12-02
+
+Read-only live catalog and migration source confirm existing customer/project/role and provider/email/calendar foundations; historical memberships retired and private boundaries preserved. Existing CI workflow, CLI version, local verification scripts and hosted migration stage manifest inspected. Reuse-first naming and migration/test gates documented; no schema changes, new migrations, test runs, hosted deployments or cloud branches claimed.
+
+## CALMER cloud schema inspection — 2026-12-02
+
+Connected read-only catalog queries on ACTIVE_HEALTHY project oxhjtmozsdstbokwtnwa verified postgres connection, public schema CREATE/USAGE, read_only off and bypass RLS. No new appointment-related relations found by catalog name search. Inspected legacy RLS flags, policy definitions and grants; migration count 110, max version 20260919021901. No customer data read, write or migration executed. Quote component remains local-only. Operational schema, app role access, actual writes, RLS integration and deployment parity unverified. Do not treat metadata/admin access as completed M3.
+
+## CALMER frontend/backend and customer access checkpoint — 2026-12-02
+
+Source inspection confirms login, conditional Google sign-in, Supabase session callback and existing authenticated workspace, plus separate operator checks. Actual Google sign-in, ownership, persistence, hosted schema/grants, RLS and customer portal are unverified. Cloud project restoration accepted; project COMING_UP at check. Legacy order-linked appointment and payment migrations have later retirement/lockdown history; live catalog reconciliation required. M3 now includes proposed /my-visits, verified guest claims, customer isolation and integration tests. Documentation only, no schema/app/provider changes. UI-only preview is not operational acceptance.
+
+## CALMER two-stage payment decision — 2026-12-02
+
+Documentation only: secure card setup after scope confirmation, $100 arrival payment credited toward labor, final balance at checkout, distinct payment attempts and verified receipts. Stripe SetupIntent documentation supports future-use setup; live configuration and tests remain pending. Supabase project metadata access confirmed, project inactive, database access unverified. No hosted restoration or mutations, code, messages or charges.
+
+## CALMER milestone reconciliation — 2026-12-02
+
+GitHub commit status for 802a1a5e865cc93ea95c4a0f68d8e96790a5650b returned Vercel success (Deployment has completed), updated 2026-12-02T21:51:02Z, dashboard https://vercel.com/vision2virtual/app/7jewieHXhGtGWFk7VnPChmxC9zPA. Production ref remained f21e02987dba116a357534cf766d3e10d67e8543. This is deployment-status evidence only; no rendered preview, local full test suite, RLS or end-to-end verification claimed. M1/M2 source progress recorded without marking acceptance complete; M3 next and not yet implemented. Documentation-only revision; no code, live data, notifications or payments.
+
+## CALMER quote preview source corrections — 2026-12-02
+
+Corrected cent-to-dollar formatting and post-render review focus; added a source assertion. No runtime or browser verification yet.
+
+## CALMER outcome homepage and quote preview — 2026-12-02
+
+Source changes: outcome-led homepage, shared local-only request preview and dedicated booking route, outcome catalog, supporting How It Works, FAQ and non-submitting contact page, shared public CTAs, scoped styles and focused assertions. No new live intake, notifications, payment or schema. Local clone blocked by GitHub DNS; no full tests, build or browser evidence. Check exact Vercel commit and preview separately before acceptance. Remaining legacy routes, policy pages, service readiness, secure intake and real messaging require work.
+
+## CALMER pricing application draft — 2026-12-02
+
+Source changes: shared integer-cent completed-minute calculation, 1–8 hour estimates, interactive minute-based pricing, homepage/philosophy copy, metadata and focused assertions. No local full test/build/browser evidence due to GitHub DNS/clone blocker. Deployment status separate. No payment, intake, schema, hosted mutation or production promotion.
+
+## CALMER one-dollar-per-minute rate — 2026-12-02
+
+Documentation only: $100 minimum assumed to retain first 60 minutes, $1 per additional completed minute, 4h $280 and 8h $520. Supersedes prior additional-hour rate. Implementation, owner review and runtime tests pending; no code or payment changes.
+
+## CALMER completed-minute billing decision — 2026-12-02
+
+Documentation only: completed-minute treatment approved; 60m59s = $100.00, 61m00s = $100.83. Implementation and runtime tests pending.
+
+## CALMER per-minute billing policy — 2026-12-02
+
+Documentation only: approved minimum $100/60 minutes, $50/hour prorated thereafter, cent rounding once, example amounts and proposed completed-minute treatment. Implementation and tests pending. No live charges, code, schema or hosted changes.
+
+## CALMER arrival timer and payment checkout plan — 2026-12-02
+
+Documentation only: mobile Arrived and Check Out, durable server timestamps, frozen itemized invoice, authorized saved-card settlement, verified receipt and payment recovery tests. Existing Stripe source inspected, not activated. No payment capability, live charge, runtime test, hosted change or approval claimed.
+
+## CALMER appointment checkout and tracking plan — 2026-12-02
+
+Documentation only: shared homepage/booking request flow, review, durable references, manual scheduling and lifecycle, transactional notifications, owner inbox and acceptance criteria. No live intake, schema, code, emails, payment, provider activation or runtime verification. The homepage update was not committed before this planning revision.
+
+## CALMER outcome-led website strategy — 2026-12-02
+
+Documentation only: consistent positioning, four outcomes, page-level requirements, shared presentation contract and implementation sequence. No new code, visual assets, runtime verification or production changes. Candidate service examples remain subject to scope and insurance checks.
+
+## CALMER mission and legal scope — 2026-12-02
+
+Documentation only: four customer outcomes and strict exclusion of specialized license/permit/registration-required services. Specific candidate activities are not cleared for publication. No application or deployment validation claimed.
+
+## CALMER expanded assistance vision — 2026-12-02
+
+Documentation only: broader household/personal/lifestyle and technology assistance, proposed full-day capacity at existing hourly rates, and regulatory review gates. Florida AHCA FAQ and 2026 section 400.509 reviewed; applicability to specific offerings and authorization are not established. No application change, registration, provider action or production promotion. Prior preview still needs alignment; no new runtime validation claimed.
+
+## CALMER Services and Pricing drafts — 2026-12-02
+
+Dedicated pages, shared catalog and estimates, direct navigation, focused tests and metadata updated. Source inspection only; local lint, type-check, tests, rendered browser and new deployment verification pending. Earlier foundation deployment reported success through GitHub and owner reported viewing it; this is not verification of the new commit. No new intake or provider actions. Do not promote until required checks pass.
+
+## CALMER first public foundation draft — 2026-12-02
+
+Source changes: shared CALMER data, public header/footer, home, About and Philosophy, public metadata and focused tests. No runtime test, build, rendered accessibility, preview or production verification performed; repository clone and dependencies unavailable in this environment. The old portfolio and legal pages still need migration. Booking notice does not submit data. No hosted changes or provider activation. Do not promote this draft. Require full code gate, browser checks and remaining metadata/route migration before acceptance.
+
+## CALMER page-level plan and brand hierarchy — 2026-12-02
+
+Updated the existing README and roadmap to preserve NeedThisDone.com as the primary identity and domain, with CALMER Home Services as the service identity. Added page-level requirements and acceptance criteria. Documentation only; no application implementation, tests or deployment verified.
+
+## CALMER technology service scope — 2026-12-02
+
+Updated README.md and ROADMAP.md to explicitly preserve hardware, software and website development services. Reviewed affected route dispositions and pricing boundaries. Documentation only; application implementation, tests and deployment remain pending.
+
+## CALMER roadmap consolidation — 2026-12-02
+
+Consolidated the existing plan into README.md and ROADMAP.md, retained the old plan as a compatibility link, and aligned AGENTS.md. No new documents, application changes or runtime/deployment verification. Application validation remains pending before first code milestone.
+
+## CALMER service invitation — 2026-12-02
+
+Documented the open-ended service invitation and safe scope review. Documentation only; no implementation, provider action or deployment verified.
+
+## CALMER planning baseline — 2026-12-02
+
+Branch: `feature/calmer-home-services-2026-12-02`, based on production at `f21e02987dba116a357534cf766d3e10d67e8543`. Owner-approved documentation only: master plan, pricing, route dispositions, philosophy page and release gates. No application change, runtime test, hosted integration, domain purchase, deployment or production promotion claimed. Application validation is required before the first code milestone is accepted. Rollback is a reviewed forward revert.
 
 ## Production punctuation guard — 2026-10-02
 

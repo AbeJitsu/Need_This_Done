@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { CALMER_BRAND } from "./calmer-public";
 import { PUBLIC_OFFERS } from "./public-offers";
 import { PUBLIC_CORE_PROMISE, PUBLIC_SITE_DESCRIPTION } from "./public-copy";
 
@@ -12,7 +14,7 @@ export const seoConfig = {
   baseUrl: process.env.NEXT_PUBLIC_SITE_URL || 'https://needthisdone.com',
 
   // Site identity
-  siteName: 'Need This Done',
+  siteName: 'NeedThisDone.com',
   description: PUBLIC_SITE_DESCRIPTION,
   corePromise: PUBLIC_CORE_PROMISE,
 
@@ -36,15 +38,12 @@ export const seoConfig = {
 
   // SEO keywords
   keywords: [
-    'computer and technology generalist',
-    'full-stack developer portfolio',
-    'React and Next.js developer',
-    'technical systems builder',
-    'backend database API integrations',
-    'technical operations',
-    'Abe Reyes developer',
-    'React working examples',
-    'API validation and testing',
+    'Citrus County home services',
+    'home maintenance and assembly',
+    'computer hardware and software help',
+    'home technology support',
+    'website development and maintenance',
+    'CALMER Home Services',
   ],
 
   // Services for structured data
@@ -66,3 +65,22 @@ export const seoConfig = {
 
 // Type export for consumers that need the shape
 export type SeoConfig = typeof seoConfig;
+
+/** Shared social preview for current service pages, not the legacy portfolio asset. */
+export const calmerShareImage = {
+  url: '/opengraph-image', width: 1200, height: 630,
+  alt: `${CALMER_BRAND.serviceName} in ${CALMER_BRAND.area}. ${CALMER_BRAND.tagline}`,
+};
+
+/** Keep the canonical page, tab title and link preview aligned. */
+export function calmerPageMetadata(
+  url: `/${string}`, title: string, description: string,
+): Metadata {
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { url, title, description, type: 'website', images: [calmerShareImage] },
+    twitter: { card: 'summary_large_image', title, description, images: [calmerShareImage] },
+  };
+}

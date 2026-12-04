@@ -1,244 +1,428 @@
-# NeedThisDone Roadmap
+# CALMER Home Services — Master Roadmap
 
-This is an execution list, not a second vision document. Start with the
-[canonical portfolio and operating vision](README.md)
-before adding work here.
+Updated: 2026-12-04 UTC
+Working branch: `feature/calmer-home-services-2026-12-02`
+Status: **Public informational release approved; operational booking and payments NO-GO.** Latest tested software baseline: `3f93523`. [All five GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006), including the public browser matrix, disposable migration and access checks, and one fictional mobile visit from request to private receipt. Rescheduling/cancellation requests, owner filters, and simulated notifications are included. The [Vercel build report for the same commit](https://vercel.com/vision2virtual/app/AuWHx6DrdaBycaqrJJKVikHGjJXb) is available to the project owner; hosted runtime behavior was not assessed in that check.
 
-## Active portfolio sequence — 2026-10-02
+## Build checklist
 
-1. Make the deployed front door useful to hiring managers: introduce Abe, show working examples, and provide short paths to the project, approach, experience, and contact.
-2. Publish three inspectable examples: a React interface with browser persistence, a real bounded validation API, and a reproducible bug with regression tests.
-3. Verify keyboard access, error recovery, mobile layouts, and the production build. Publish a dated branch preview before reviewing promotion.
-4. Expand the portfolio only when a new example shows a distinct, useful capability. The immediate evidence is independent work, not invented client projects.
+**Open next:** Plan the approved move to per-minute travel and work without the $100 minimum. [Section D](#d-finish-timekeeping-and-payments-maintainer--abe) is the active pricing migration and replaces the former billing launch gate. The non-submitting public calculator shows the new rate. The existing booking and Stripe SDK-double proof use the historical rate, and are not evidence of new booking or payment behavior. Keep Resend checks, real inbox delivery, provider activation and hosted changes separately gated.
 
-Assistant expansion, worker hosting, and scheduled agent execution are paused. The retained proof sequence below is historical guidance if a practical outcome warrants resuming it. Local Mac hosting is not a requirement for this portfolio or its examples.
+Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
-## Assistant-first finish line (paused)
+### Already proven in test
 
-The first release-worthy proof is one real, controlled LLM client → Supabase →
-configured worker-host workflow. Local tests alone do not meet this finish line.
+- [x] Deploy the non-submitting Vercel preview and exercise quote review on the homepage and /booking in desktop and iPhone-sized Chromium.
+- [x] Submit one fictional request from the phone-sized browser through the real server, read the saved record in disposable Supabase, and see status only through the private link.
+- [x] Verify duplicate-safe intake and simulated owner status, arrival and checkout in the isolated API/database suite. The owner role is mocked in that suite.
+- [x] Prove linked customer access, cross-customer and direct-table denial, guest status-only tracking, and signed-in operator checkout persisted in disposable Supabase. Ownership is seeded for the test; hosted claiming and provider settlement were not tested.
 
-```text
-[ Owner requests work in the browser ]
-                 |
-                 v
-[ Hermes returns a bounded plan and allowed model route ]
-                 |
-                 v
-[ Owner approves the frozen plan in the browser ]
-                 |
-                 v
-[ Configured local or cloud worker claims it outward and returns result, cost, and private assets ]
-                 |
-                 v
-[ Owner reviews the evidence in the authenticated browser ]
-```
+Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47028044834) and [Vercel preview](https://vercel.com/vision2virtual/app/CyJLdWSEEX7KfK9eBV5CGENFZf8A) for `fad39a0`. Neither hosted writes nor physical-iPhone Safari behavior was verified.
 
-It is complete only when all of these are true:
+### A. Restore the release baseline (maintainer)
 
-1. The browser shows the requested work, plan, tool authority, expected asset,
-   model route, and any cost before execution.
-2. A designated read-only task is claimed by the outbound-only rehearsal Mac
-   and returns its result, cost record, and reviewable private asset without
-   changing client, production, or worktree state.
-3. An unapproved, altered, expired, stopped, or paid-route task fails closed.
-4. A later, separately approved coding rehearsal changes only its designated
-   worktree and returns a reviewable diff and evidence. It does not begin until
-   the read-only proof is accepted.
+- [x] Repair the disposable migration rehearsal so it runs the reviewed migrations and completes schema, grant and row-level access checks. Keep the existing safety checks and local-only scope.
+- [x] Reconcile the old portfolio, route inventory and copy tests with the CALMER rebrand. Update obsolete expectations without removing security coverage or re-exposing private or retired routes.
+- [x] Resolve the production dependency audit, starting with critical advisories; rerun the audit and affected application tests.
+- [x] Record a green required code, browser, database and dependency run on the exact local/preview baseline. [All five jobs passed on `3f93523`](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006). Repeat on the eventual release candidate and record any skipped coverage; a skip is not a pass.
 
-## Preserved assistant sequence (paused)
+### B. Finish the public experience (maintainer + Abe)
 
-1. Keep one durable browser approval and private-asset lifecycle in Next.js and
-   Supabase; remove or avoid duplicate queues, dashboards, memory stores, and
-   control planes.
-2. Keep the site-account-to-MCP boundary separate from worker authentication:
-   site login identifies the owner, an owner-scoped bearer credential authorizes
-   `/api/mcp`, and Hermes/OpenClaw retain their private worker-host credentials.
-   Store only token hashes and show raw MCP tokens once; prove migration 113 and
-   RLS locally before any hosted migration or endpoint proof.
-3. Connect the signed private bridge to a real loopback OpenClaw Gateway on a
-   correctly configured local computer or cloud machine, while preserving the
-   outbound-only boundary and frozen-plan checks. The MacBook Pro is the first
-   rehearsal example and the Mac mini is the intended always-on example; neither
-   is a permanent architecture requirement.
-4. Use Hermes to return the bounded plan and approved model route. Prefer an
-   allowed OpenRouter free route; surface a paid route for separate browser
-   approval instead of silently falling back.
-5. Keep the existing `REDIS_URL` integration for transient acceleration and
-   coordination only. Add no second durable queue or database.
-6. Configure the private vector-memory projection with
-   `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN`, and the optional
-   `VECTOR_MEMORY_NAMESPACE`. The vector index must have a hosted embedding
-   model; vector memory must never restore the retired chatbot or page
-   indexing.
-7. Rehearse and record the read-only workflow. Then separately approve and
-   rehearse one tiny Codex worktree task.
+- [ ] Verify four shared labels on Home, Services, and the request form: **Everyday Help**, **Home & Organization**, **Tech Help**, **Fun & Recreation**. Keep the existing layout, category IDs and service anchors. Use three recognizable examples per tile, with cleaning under Everyday Help and organizing under Home & Organization. Examples are starting points, not an exhaustive menu. Home and Services reuse one lightweight set of decorative illustrations; the labels and examples stay readable without images. Ask customers to list the most important or time-sensitive work first, with no queue override. Keep passenger transportation out of the published scope until separately reviewed; agree expenses in advance. Pricing and billing are unchanged in this copy slice.
 
-## Scheduled-work readiness — 2026-09-18
+- [x] Finish preview Work examples, the Contact path, Visit Status Help, and preview Privacy and Terms. Verify public internal links and fragments. Final launch policy approvals, redirects, canonical URLs and search-indexing review remain separate.
+- [x] Verify responsive public links, navigation, and quote editing in desktop Chromium (Chrome/Edge engine), Firefox and WebKit, Android-sized Chromium, and iPhone-sized WebKit. [The preview matrix passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47286759055); emulation is not a physical device or a certified branded-browser check.
+- [ ] Approve service area, advertised work, exclusions, insurance/readiness, hours, fees and cancellation/expense policies before publishing those claims.
+- [ ] On physical iPhone Safari and Android Chrome, check all four service outcomes, navigation, a mixed-task quote, quote editing, and request-versus-confirmation copy. Check portrait and landscape, keyboard/form behavior and no sideways scrolling. Spot-check current desktop Chrome, Edge, Firefox and Safari; verify owner Arrive and Check Out only in the isolated test environment. Confirm no real data or requests leave a preview.
 
-The `feature/work-hermes-scheduler-2026-09-18` branch records the intended
-ChatGPT Work → NeedThisDone MCP → durable schedule → outbound Mac mini Hermes
-path in
-[`bridge/rehearsal/MAC_MINI_HERMES_SCHEDULER_SETUP.txt`](bridge/rehearsal/MAC_MINI_HERMES_SCHEDULER_SETUP.txt).
-It now includes the draft-only durable schedule/run foundation and outbound
-Hermes tick loop. It does not activate a Mac, connect ChatGPT Work, expose
-schedule-management MCP tools, or make the current MCP dispatcher live.
+**Homepage entry points:** Lead with Request a Visit, which jumps to the shared preview quote, and a smaller Check your visit link to private-email instructions. Keep the four service cards, visual steps, and form ahead of background material. Tracking links themselves belong in the appointment email, not on the public homepage.
 
-The next implementation slice is schedule management: validated IANA timezone
-creation, pause/resume, and owner-visible review history. The durable layer
-already coalesces a missed daily run and inserts at most one approval-required
-run for its schedule-time identity. Hermes remains outbound-only and never
-accepts an inbound connection. MCP tools and a ChatGPT Work-compatible OAuth
-2.1 resource server are separate code and hosted-proof increments. The first
-pilot remains draft-only; coding and all external actions keep per-run approval.
+**Homepage at a glance:** Show the four steps near the top using short headings and icons: ask, confirm, follow, and pay. Label these as the planned experience while booking and payments are disabled.
 
-## MCP account boundary — 2026-09-10
+**Plain-language booking target:** Ask in your own words and choose how long you think the work will take, including quick visits. Show estimated travel and work separately at $1 per completed minute, the travel cap, and the total; no $100 minimum. The public calculator is illustrative only, not a quote or payment authorization. Booking stays off.
 
-The account-authentication increment establishes one narrow boundary: an
-authenticated NeedThisDone owner creates and revokes owner-scoped credentials
-from Account Settings, and a compatible LLM presents that bearer credential to
-`/api/mcp`. The server resolves the owner and credential, rejects missing,
-malformed, revoked, expired, cross-origin, or unavailable-storage requests,
-records last use, and passes the owner context into the Hermes contract. Raw
-tokens are never persisted and are returned only in the creation response.
+**Customer paths in the current preview:** Home and Services help someone decide if the work fits; Pricing gives an estimate; How It Works explains the steps; About, Philosophy and Work build trust without presenting visit ideas as completed jobs; FAQ and Contact guide the next decision. Booking is the single quote flow; Visit Status Help explains where the private email link will come from. Privacy and Terms explain this preview and stay out of indexing pending owner review. No parallel contact form, live booking, or provider calls are enabled.
 
-This does not authenticate or activate Hermes/OpenClaw on a worker host, wire
-durable MCP-to-Hermes dispatch, activate Redis or vector memory, prove hosted
-Supabase/Vercel, or rebuild the chatbot. The required next proof is disposable
-local Supabase migration 113/RLS plus the local account/API/MCP checks; hosted
-promotion remains a separately approved later stage.
+**Keep the eventual flow simple:** Request → status link → owner offers a feasible time and itemized estimate → customer agrees and sets up payment → I’m on my way → Arrive and start work when ready → Check Out → one itemized receipt. The 30-minute buffer is never billed, and the guest link never exposes an exact location.
 
-## Authenticated owner workspace — 2026-09-11
+### Public page purpose pass: CALMER
 
-The feature branch now makes `/dashboard` the authenticated owner-facing place
-to review durable requests, current status, updates, checks, references, and
-results. It uses the existing Supabase session and owner ID, with migration 114
-adding read-only owner policies for workflow records and immutable artifact
-versions. The previous operator cockpit is preserved at `/admin/operations`;
-operator planning, approvals, dispatch, worker controls, and internal health
-remain behind the existing operator boundary.
+- **C · Cooperate First:** Use one customer story: find practical help in Citrus County, see what it costs, then request a visit. A request is not a reservation, and a quote is not payment authorization. Lead with “Request a Visit”; keep “Check your visit” as a separate path for existing customers.
+- **A · Assert Boundaries:** Use consistent service limits and the version 2 rate for new launch copy. Never present the historical minimum as a new quote. Clearly distinguish preview from operational behavior. Approve public service and policy claims before release. Never promise a message, a booking, or payment from the preview.
+- **L · Let It Go:** Inventory inherited links before removing or redirecting anything. Keep old portfolio demos out of the service navigation. Preserve useful code and technical examples where they belong, but don’t present them as completed home-service visits. Don’t add a second quote form, new CMS, or new public pages to fix duplicated content.
+- **M · Make It Clear:** Give every page one job and one useful next action. Review headings, navigation labels, calls to action, price and availability copy, page titles, search summaries, and footer links using the same shared messaging.
+- **E · Exit Respectfully:** Defer actual Resend setup and inbox testing until the build is ready. Keep the fake transport for the automated walkthrough. Leave production and existing external links unchanged until any redirect or launch is approved.
+- **R · Return & Repair:** Fix the shared copy and core flow first, then simplify the support pages and remove dead ends from navigation. Reuse the existing public-browser link checks, spot-check the journey on phones, and finish with one request-to-receipt walkthrough. Check completion against what each page helps a customer do, not just whether it loads.
 
-This first slice is read-only. It does not claim that a public contact request
-is linked to an owner, that the Hermes dispatcher is live, or that a worker has
-completed a customer workflow. The next implementation slice is to connect an
-accepted request to an authenticated owner record, then add the approved
-request-creation path and a private-file preview once the local RLS proof is
-green.
+| Existing page | Purpose and next action |
+| --- | --- |
+| Home | Understand the offer and four service outcomes quickly, then start the shared quote. |
+| Services | Compare what fits and what does not, then request a mixed-task visit or read pricing. |
+| Pricing | Understand the separate travel and work estimates and the travel cap. |
+| How It Works | Understand request, confirmation, tracking, and payment without reading policy text, then try the quote. |
+| Booking | Provide a direct route to the same quote form and explain what does and does not happen after it. |
+| About | Meet Abe and understand who will show up and how he works; link to Services or the quote. |
+| Philosophy | Explain the CALMER values through practical examples. Keep it as supporting material from About and the footer, not a required booking step. |
+| Work | Show examples of how a visit can combine tasks. Prefer “Visit Ideas” for the customer-facing label; move technical demos out of the customer journey. No invented client results. |
+| FAQ | Answer the questions that block a decision, linking to the source page instead of repeating it. |
+| Contact | Route people to the correct next step. Don’t promise a way to send a message while messaging is closed; use a truthful label such as “Find help” in preview. |
+| Visit Status Help | Explain where an existing customer finds their private link and what it shows. Keep this separate from booking and the authenticated appointment portal. |
+| Privacy and Terms | Explain data use and practical booking/payment rules. Keep in the footer and obtain owner approval before publication. |
 
-## Foundation progress map — 2026-09-09
+**Public copy progress (Dec 3):** Core page copy passed the exact GitHub checks on Home, Services, Pricing, How It Works and Booking. Find help and Visit Ideas passed the exact GitHub checks without changing the original URLs; the existing quote form is still shared. About, Philosophy, FAQ, Privacy and Terms now separate the owner introduction, working values, common questions and draft policies. The exact support-page candidate passed GitHub verification. Owner review of public claims and launch policies and the SEO gate below remain open. Card setup has a private sandbox ledger and a guarded authenticated entry point for one fictional visit. My Appointments now shows the test-only setup control only to the matching verified customer for that accepted agreement. The customer setup screen passed the exact GitHub gate. The guarded read-only arrival planner rechecks the recorded setup and prepares a distinct $100 sandbox operation; it cannot charge or start the timer. A candidate now reserves one sandbox arrival in the private ledger and holds duplicates for reconciliation. Arrival and checkout reuse a default-off adapter that binds each intent before confirmation and recovers only that intent. The owner screen is wired for one pinned fictional visit using the existing revision claim and timer freeze. The exact fictional mobile walkthrough passed on the wired feature candidate without contacting providers. A single disposable integration case now covers the distinct guarded owner path using an in-process Stripe SDK double, including recovery and a positive remainder. The guarded path passed the [exact disposable integration gate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47267893437). A separately approved Stripe sandbox canary remains open. No live integration changed. Browser matrix and exact release evidence are tracked in [Release Evidence](docs/RELEASE_EVIDENCE.md#calmer-core-public-journey-copy--2026-12-03-utc).
 
-| Capability | Current state | Next proof |
-| --- | --- | --- |
-| Vision and operating boundaries | Canonical in `README.md` and this roadmap | Keep implementation aligned with the approval and source-of-truth rules |
-| Browser approval and durable workflow lifecycle | Built and locally tested through the retained `agent_plans` / run / task records | Complete a real read-only worker-host rehearsal |
-| Redis | Existing `REDIS_URL` client is active for cache, rate limits, and deduplication | Use it for transient workflow signals only after durable dispatch exists |
-| Vector memory | Private Upstash Vector adapter and environment contract are implemented locally; chatbot/page indexing remains retired | Configure the index and run a namespaced upsert/query check |
-| MCP facade | Device-independent schemas, owner-scoped account credentials, a local Streamable HTTP handler, owner-context propagation, and an opt-in stage-reporting Playwright diagnostic are implemented and tested; the diagnostic now enforces real local Supabase first and a separate hosted read-only profile; production remote access and Hermes persistence wiring remain pending | Pass migration 113/RLS and the local profile, then the hosted profile, then connect the dispatcher to durable Hermes records |
-| Worker host | Any correctly configured local computer, private server, or cloud machine; not activated | Configure the private bridge environment and validate the loopback Gateway |
-| MacBook Pro (example) | Abe's interactive coding and first bridge-rehearsal host | Use for the first rehearsal if selected |
-| Mac mini (example) | Intended always-on worker-host example; not activated | Repeat the approved worker proof if selected |
-| OpenClaw/GitHub coding worker | Coding worker contract remains future; OpenClaw is the worker and its Codex agent runtime is the coding engine | Add isolated worktree, branch, checks, commit SHA, and review evidence |
+### SEO and search visibility launch gate
 
-## Test evidence map
+**Outcome:** People searching for practical help in Citrus County find the right CALMER pages on the approved domain. Preview, private, and duplicate paths stay out of search. Search submission and actual indexing are tracked separately.
 
-Each capability must carry the narrowest useful evidence at each layer:
+**Feature-branch baseline (Dec 3):** Next.js generates `/sitemap.xml` from `app/app/sitemap.ts`. It already lists ten candidate customer URLs, including Services, Pricing, How It Works, Booking, and Visit Ideas at its existing `/work` URL. Root metadata currently sets `noindex` for the feature preview. The inventory is not a claim that any page is live or indexed. The current candidate replaces the inherited developer-portfolio link image with a shared CALMER image and uses page-specific share titles and summaries, including Find help. The CI check compares normalized canonical URLs to the ten sitemap entries. Existing SEO configuration still contains Orlando and legacy software offers; audit where those values appear in rendered metadata and structured data before enabling indexing.
 
-| Layer | Evidence we can build now | What remains later |
-| --- | --- | --- |
-| Unit | Pure validation, credential hashing/redaction, MCP auth outcomes, owner-scoped API behavior, status mapping, Redis coordination helpers, and vector REST request/response tests | None for deterministic behavior |
-| Contract | MCP/Hermes schemas, bridge signatures, worker payloads, Supabase lifecycle shapes, Redis signals, and vector provenance metadata | Confirm the live clients use the same contract |
-| Integration | Disposable local Supabase/RLS including migration 113, controlled Redis, signed bridge routes, and mocked Upstash REST; the MCP diagnostic adds a real local-Supabase-first check | Hosted Supabase, Upstash account, and Mac runtime integration |
-| Browser/E2E | Existing approval/review journeys plus the opt-in MCP vertical-slice diagnostic with health, auth, discovery, and workflow-stage evidence | A real worker-backed journey, vector projection, and remote compatible-LLM connector |
-| Live rehearsal | Not available in this environment | Selected local/cloud worker host, Vercel, Supabase, Redis/vector, provider, and durable result |
+- [ ] **Before launch:** Decide which pages deserve search traffic for the approved rollout. Include only public, canonical URLs that return 200 and are ready for visitors; keep private appointment, account and admin pages, test surfaces, and retired or duplicate URLs out of the sitemap. Keep the preview noindex; sitemap/robots rules do not replace access controls.
+- [ ] **Before launch:** Verify the canonical HTTPS domain; each indexable page has a clear title, description, canonical URL and useful internal links. Replace stale Orlando/portfolio details and social imagery. Use only verified service-area and business information in structured data. Review old URLs and propose permanent redirects only where there is a relevant replacement; keep useful historical links working.
+- [ ] **On the approved release:** Check rendered `/sitemap.xml`, `/robots.txt`, metadata and redirects against the approved URL list. Verify that only the intended production pages are eligible for indexing. Record the results with the release evidence. No preview indexing or production change is authorized by this checklist.
+- [ ] **After release, with approval and Search Console access:** Submit the production sitemap and inspect representative pages (Home, Services, Pricing and Booking if in scope). Track indexed, excluded and error states; fix genuine issues and recheck. Submission helps Google discover pages; it does not guarantee indexing or ranking.
 
-Passing local tests never changes a capability to “live” or “hosted.”
+### The one release walkthrough
 
-## TDD policy and test-suite audit
+Use one fictional version 2 visit as the main release proof: phone request → durable record and private status link → owner offers a feasible time and itemized estimate → customer agrees to the saved rates and caps and completes no-charge test card setup → owner taps I’m on my way and sends one simulated status notice → Arrive stops travel → the owner starts work when it actually begins → Check Out freezes the meters, records one verified simulated settlement, and shows a private itemized receipt. No charge at departure or arrival.
 
-Test count is not the quality measure. A test is retained when it protects at
-least one of these things:
+Use a $50 estimate (20 travel minutes + 30 work minutes). In the main case, 15 eligible travel minutes plus 30 work minutes settle at $45. In the focused cap check, 25 eligible travel minutes still bills no more than $20 for travel, for a $50 total. The separate 30-minute scheduling buffer, personal stops and breaks never count. Keep small access, retry, cap and migration checks automatic rather than repeating the full journey. A fictional payment or seeded fixture is not live provider proof. Abe's manual review is the single walkthrough on the candidate, real-device use and copy signoff, not a rerun of unit tests.
 
-- a user-visible outcome or API response;
-- a security, approval, ownership, or source-of-truth boundary;
-- a durable data invariant or migration/RLS rule;
-- a replaceable-worker or provider contract; or
-- an accessibility, responsive, or retirement requirement that would be easy
-  to regress silently.
+The older first-hour-on-arrival walkthrough remains **version 1 regression only**. It cannot prove or authorize the version 2 release.
 
-The test-first sequence for each new capability is: write the smallest failing
-contract test, implement only enough behavior to pass it, run the narrow test,
-then run the relevant broader gate and record the evidence here and in
-`docs/RELEASE_EVIDENCE.md`.
+### C. Finish secure booking and scheduling (maintainer)
 
-| Current suite | Why it exists | Audit decision |
-| --- | --- | --- |
-| Required deterministic unit/API tests: 70 files and 370 tests in the latest code gate | Fast feedback for validation, authorization, idempotency, provider adapters, public contracts, and pure library behavior | Keep behavior coverage; consolidate shared fixtures/helpers only when failure meaning stays clear |
-| Security, RLS, schema, and provider-recovery suites | Prove database permissions and durable invariants that mocked unit tests cannot prove | Keep separate from the fast unit gate and run through `verify:database` |
-| Accessibility tests: 6 files and 60 tests | Protect keyboard, semantic, and axe-level regressions on retained UI primitives and flows | Keep the meaningful accessibility matrix; parameterize repeated setup rather than deleting variants |
-| Browser/E2E suites | Prove route composition, authentication, approval, recovery, responsive behavior, and real browser boundaries | Keep focused journeys; do not treat every page assertion as an end-to-end workflow proof |
-| Bridge and worker tests | Prove signatures, frozen-plan checks, loopback behavior, artifact safety, and no-delivery defaults | Keep worker safety tests separate because the Mac runtime has platform-specific evidence |
-| Retired-surface and documentation tests | Prove that removed systems do not quietly return and that canonical docs remain aligned | Keep one focused assertion set per boundary; remove only after the boundary itself is removed |
+- [x] Prove the owner can suggest a different time before confirming a new request. Keep the slot unreserved until the linked customer agrees and the owner confirms through the existing availability checks. [Disposable mobile verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47391026824). Travel and the separate break affect scheduling; the version 2 pricing policy in Section D treats approved travel separately and never bills the break. No real notice or hosted activation.
 
-The first audit found no safe behavior deletions yet. The apparent volume is
-mostly separate boundaries and parameterized UI/accessibility cases. The
-initial consolidation target is test setup and repeated fixtures, not
-assertions. Any future test removal must name the invariant it duplicates,
-show the surviving test that protects it, and be followed by a full relevant
-gate. A passing test that only mirrors implementation details is a candidate
-for replacement with a public-contract assertion.
+- [ ] Implement the reviewed non-production intake path with bounded validation, service-area and abuse controls, server pricing, duplicate handling, safe retry and a durable receipt. Inspect hosted schema parity read-only before proposing migrations. Do not reuse the local-only test switch for hosted intake.
+- [ ] Verify customer sign-in and secure, single-use claim of a guest request. Guests see status only; authenticated customers see only appointments linked to their verified account. Test expiration, revocation, logout and cross-account denial.
+- [ ] Verify the local owner confirmation slice on the exact candidate: signed-in owner chooses Eastern date/time, server uses the estimated duration, the agreed slot and workflow revision save together, two competing confirmations yield one winner, and the authorized linked customer sees the time without exposing it on the guest link.
+- [x] Verify the signed-in fictional customer can request a change while the existing schedule remains reserved for owner review. [The disposable database and mobile checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006). Existing owner actions move or release the slot. No live policy, fees or messages.
+- [ ] Verify pre-arrival rescheduling and cancellation in the exact candidate. A move transfers the reserved capacity atomically; a cancellation releases it; a rejected move leaves the original visit intact. Enforce two visits and eight booked hours per Eastern day, in addition to overlap protection. Candidate implemented; exact disposable Supabase and browser evidence pending.
+- [ ] Verify local availability rules: at least 24 hours' notice, a seasonally calculated Citrus County daylight window, and the route estimate plus a separate 30-minute break before or after the other confirmed stop. Test mode uses the owner's entered drive minutes; a stale neighbor check cannot commit. The existing two-visit/eight-booked-hour cap stays. Version 2 bills only eligible travel up to its approved cap and authorized on-site work. Breaks and the scheduling buffer remain unbilled; scope or work-limit changes require customer approval.
+- [ ] Configure a traffic-aware maps provider in a separately approved environment. Use minimum necessary verified service addresses for a future departure estimate between stops, check routes into and out of the candidate visit, and leave requests pending if routing is missing. Keep location and route data off the guest link. Day-of ETA recheck is opt-in from the owner's current location, not background tracking. No provider activation, same-day override or customer self-booking in the local slice.
+- [ ] Confirm a guest can check the latest status on the already-open private page without revealing details or persisting the link in browser storage. The local UI is implemented; exact browser evidence is pending. The owner can revoke existing guest status/timer links in local mode without affecting the appointment or account. The exact revocation candidate passed. The signed-in fictional customer can now request a fresh status-only path after expiry or revocation, without email or automatically reviving an old link. The disposable renewal run passed on the feature branch. Inbox delivery and hosted scope remain separate.
+- [ ] Verify separate version 2 departure and work timing. I’m on my way sends one simulated status notice when travel starts; Arrive stops travel. The customer-safe timer link shows only permitted elapsed time and freezes at checkout. The original request link stays status-only. The old simulated Arrive notice and timer are regression evidence; the version 2 transitions, real inbox delivery and payment verification remain open.
+- [ ] Verify appointment email events, safe failure/retry and duplicate behavior with test transport. SMS is deferred. A notification failure must not erase a saved request.
 
-## Explicitly not active
+### C1. Email-first appointment updates
 
-- Treating the separately approved public outcome-partner front door, Website
-  Fix, or Managed Automation as a change to the assistant product direction.
-- A public worker endpoint, public Mac backend, autonomous agent, or a second
-  owner-control surface.
-- Automatic external messages, publication, spend, or system changes.
-- New providers, integrations, agent roles, or tools without a need proven by
-  the assistant workflow.
+**Owner review from email:** After a request is durably saved, the owner email should offer one **Review request** link to that request in the signed-in owner workspace. Opening the email or following its link never accepts a booking. Show the travel estimate, the separate break and the earliest workable arrival there, with **Confirm** and **Suggest a different time** behind sign-in. For a later visit, use the prior stop and planned departure; use the owner's current location only if they explicitly opt in. Give the customer a separate link to the proposed time so they can respond **This time works** or **I need a different time**. Do not show the owner's location or private route, and do not bill travel. Recheck availability at confirmation; only then send the confirmation notice. Build and verify with fictional email and manual drive minutes first. Real email and traffic-aware routing require separate configuration/approval.
 
-## Public homepage and optional `/system` proof
+- [x] **Verify simulated review and reply links.** [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47401859133). The owner and linked customer opened their separate links in the fictional mobile walkthrough. The customer reply alone did not book the visit; the owner confirmed before a separate test confirmation was recorded. No live sends.
+- [x] **Manual drive planning in Operations.** Added a local preview of the finish-by and start-after times around an existing appointment, using the typed estimate plus the separate break. [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407189180); this is not Maps or paid travel.
+- [ ] **Traffic-aware estimates after provider approval.** Reuse existing schedule and travel checks. Limit routing to useful review/confirmation steps, keep a manual fallback, and never include exact owner location or billable travel in customer copy.
 
-The public homepage explains what NeedThisDone does, how it works in practical
-terms, and why visitors should share their vision. Its primary navigation is
-What We Do → How We Work → Examples → Why Us, and the page ends with Share Your
-Vision. How We Work remains part of the primary reassurance path. The page
-keeps the work understandable without requiring technical detail.
-The public [system overview](app/app/system/page.tsx) stays focused on the
-plain-language difference between a conversation and a controlled path from
-request to result. It explains the four stages—define, approve, execute, and
-review—without exposing internal providers, evidence commands, or operational
-status. The private operator workspace at `/admin/operations` owns the detailed
-proof lanes, worker health, and implementation state.
+**Launch decision:** Use the existing Resend transactional path. SMS, Twilio, and phone-number collection for updates are deferred. The React layout renders branded HTML and plain text, with one clear action and no payment or home-address data in emails or email links.
 
-Keep `/system` available as optional detail from a contextual Work-page link and
-its direct URL, while keeping it out of the primary homepage navigation, global
-footer, and conversion path. Changes to the homepage sections, CTA destinations, footer
-link, card geometry, or motion must update the homepage assertions in
-`app/e2e/ai-employee-product.spec.ts` and the factual ledgers. Changes to the
-system stage model, metadata, direct CTAs, or responsive card geometry must
-update its route assertions and the same ledgers.
+| Visit event | Customer email |
+| --- | --- |
+| Request saved | “We received your request,” with a private status link. It is not a confirmation. |
+| Confirmed or rescheduled | Confirmation or new time notice and a link to the signed-in appointment. |
+| Canceled or declined | Clear notice that there is no booked visit. |
+| Arrive | Once the timer starts, email a separate expiring link to see elapsed minutes without sign-in. Operational mode requires verified arrival payment where applicable. |
+| Check Out | A visit-complete email, not a payment receipt. Send the separate receipt template only after verified settlement. |
 
-## Public `/system` case study
+1. **Preserve the visit if email fails.** Persist the authorized event first. Use the existing durable Resend ledger with stable operation keys and one key per reschedule revision. Distinguish accepted from delivered; verify signed delivery webhooks before reconciling failures and avoid duplicate sends. Do not log raw link tokens or message bodies. Provide a verified renewal path for an expired private link.
+2. **Verify sender and links.** Reuse the existing sending setup after confirming the exact sender/domain, reply-to, and provider configuration. Keep [Resend click/open tracking](https://resend.com/blog/introducing-custom-tracking-domain) off on the sender domain for private links. Check real inbox rendering and that the fragment-based links arrive intact. No live sender changes in this phase.
+3. **Release evidence.** Render every React template to HTML and plain text. Exercise fake sends, request/arrival link isolation, failed and repeated delivery and template content in disposable CI. After approval, send one fictional visit sequence to Abe’s designated test inbox and check it on his phone before any customer mail. A fake provider success is not real inbox delivery.
 
-The public [system background](app/app/system/page.tsx) describes a paused
-experiment and its original design goals. It must say that the complete live
-workflow remains unproven and keep the active portfolio examples easy to reach.
-If its stage model,
-stack descriptions, CTA destinations, or responsive card geometry changes,
-update the route assertions in `app/e2e/ai-employee-product.spec.ts` and record
-the new validation in [Project status](docs/PROJECT_STATUS.md) and [Release evidence](docs/RELEASE_EVIDENCE.md).
+### C2. Post-visit feedback and optional gratuity
 
-## Later, only under a new approval
+- [x] **Fictional feedback and tip preview.** Reuse the receipt email after completed checkout; one private link, no second email. In the verified customer’s portal, show 🙂 Happy, 😐 Meh, or 🙁 Unhappy as labeled buttons. Record one durable private rating and make it available to the owner; skip without consequences. Display a no-payment tip preview using the settled labor total. [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407564564); no tip was charged.
+- [ ] **Separate customer-confirmed tip payment.** Offer No tip (default), 5%, 10%, or 20%; show exact amounts in dollars, based on settled labor only. No tip is required to rate, and no rating is required to tip. Reuse the existing payment provider with a separate operation, explicit confirmation, duplicate protection, and a separate receipt; never add a gratuity to the authorized visit charges. Keep collection disabled until a separately approved no-live-money test passes and launch approval is recorded.
 
-- Hosted migration, deployment, secret provisioning, provider activation, or
-  Mac runtime activation. Each connection needs its own scoped approval.
-- External email, publishing, spend, or customer-facing automation.
-- Any expansion of the assistant's authority, the private asset policy, or the
-  browser-visible product surface.
+### D. Finish timekeeping and payments (maintainer + Abe)
 
-The current factual state and validation record live in
-[Project Status](docs/PROJECT_STATUS.md) and
-[Release Evidence](docs/RELEASE_EVIDENCE.md). The four-gate implementation
-checklist lives in [Build Progress Map](docs/BUILD_PROGRESS_MAP.md), and the
-`/system` page presents the paused experiment without claiming live proof.
+**Approved direction:** $1 per completed minute on the way and $1 per completed minute on the job. No $100 minimum. An 80-minute visit including 20 minutes of travel and 60 minutes of work estimates $80. A 20-minute drive plus 30 minutes of work estimates $50. Neither the separate 30-minute buffer nor personal stops are billed. An approximately 25-mile radius is provisional; it is not the first billable leg or a guaranteed ETA. No live trips, routing, payments or notifications are authorized by this plan.
+
+1. [x] **Inventory before adding anything.** The shared `CALMER_RATES` and `calculateCalmerLaborCents` in `app/lib/calmer-public.ts` already drive much of the quote and public copy. The legacy settlement still fixes $100 independently in `visit-workflow.ts`, `visit-test-receipt.ts`, and the current billing/consent contracts. Reuse and separate those contracts; replacing the headline or only one constant would leave contradictory payment behavior.
+2. [ ] **One pricing policy, immutable agreements.** The isolated calculator and policy settings passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47412512372); quote wiring and persisted agreement proof are still open. Extend the existing shared pricing calculation; start with checked-in, validated, versioned settings in integer cents, not env variables or copied page constants. Use distinct `travelRateCentsPerMinute` and `workRateCentsPerMinute` (both 100), a policy version and no minimum for new quotes. Keep scheduling controls (break, limits, provisional radius) separate from rates. Reuse the existing consent history and approval revision to freeze the relevant rate settings, estimate, travel and work caps, customer acceptance, and final receipt basis. Preserve legacy `visit-labor-v1`; unknown versions fail closed. Change new quotes only when config changes; reprice an accepted visit only through a new explicit agreement. Add an owner settings screen later only if frequent changes justify it.
+3. [ ] **Update estimates, public copy and consent together.** Reuse homepage/Booking form, existing owner review and private sign-in. Allow short work estimates such as 20, 30, and 45 minutes. Start with manual route minutes, and show the customer travel estimate/cap, estimated work, and total before accepting. Charge the lesser of measured eligible travel and its approved cap; a longer drive requires no automatic increase. Work extensions require fresh approval within capacity. No precise departure point or personal address in customer emails; no automatic Maps or location tracking. Keep the first accepted feasible slot, not highest bidder.
+4. [ ] **Reuse workflow, clocks, notifications and ledger.** Add an owner-only I’m on my way transition before Arrive; use server timestamps for travel and actual work, exclude nonbillable gaps, recover timers after refresh and prevent duplicate starts. Send a mock on-my-way status. Accumulate eligible time and calculate one settlement at checkout. Separate travel and labor on the existing private receipt; no charge at departure or arrival. Keep tip percentages based on work only; actual tips remain a separately approved customer payment. Do not expose the retired $100 arrival lane to version 2 or launch it.
+5. [ ] **Prove one fictional journey and both policy versions before rollout.** Assert examples including $40 (20+20), $50 (20+30), $65 (20+45) and $80 (20+60); earlier arrival, traffic over the cap, nonbillable stops/buffer, incomplete-minute boundaries, work extension consent, and revised defaults after agreement. Exercise first accepted feasible slot, duplicate taps, reload, zero charge, explicit payment retry and receipt consistency. Prove legacy receipts do not change. Start with disposable Supabase and fake providers; actual Stripe proof, Resend, Maps, hosted changes and operational launch need separate approvals.
+
+### E. Release approval and rollout (Abe + maintainer)
+
+- [ ] Review the exact candidate commit, preview, test evidence, customer copy, and named rollback owner. Decide explicitly whether the target is an informational launch or operational booking; a preview is neither.
+- [ ] Follow the [hosted-promotion checklist](docs/launch/LAUNCH_CHECKLIST.md#calmer-release-gate) for an approved target, protected backup, dry run, separately approved rollout steps, and post-deploy checks.
+- [ ] Stop on any blocked gate; keep booking, notifications and payments disabled until separately authorized and verified. Record the go/no-go decision and recovery plan.
+
+## Current release decision
+
+**Informational release only; operational booking and payments NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47166089876) covered fictional booking, account linking, consent after rescheduling, zero-charge card setup, verified simulated arrival, no extra payment at zero-balance checkout, and a private itemized test receipt. This is no evidence for hosted booking or real provider activation.
+
+## 1. Direction and scope
+
+Read [README.md](README.md#active-direction--2026-12-02) for the authoritative business vision, pricing, service model and CALMER philosophy. This roadmap is the sole active execution plan; do not create competing roadmaps. Update this file when scope or priorities change, and record actual progress in [Project status](docs/PROJECT_STATUS.md).
+
+The goal is a real, sustainable local household, personal, lifestyle and technology assistance business, not a software product for its own sake. Dedicated time and dependable help are the product; service categories are illustrative. Align all customer pages with the four outcomes in README.md: easier everyday life, functional homes, useful technology and enjoyable activities. Support collaborative or delegated tasks. Success means customers understand the offer, can request help easily, and the owner can safely manage and complete paid appointments. Build the simplest useful system first; add software only when it solves an actual business need.
+
+### Website strategy and consistency contract
+
+- Lead with four outcomes: make everyday life easier, homes more functional, technology more useful and life more enjoyable. Service details are secondary examples organized under these outcomes, not an exhaustive menu. No requirement to select a category before asking for help.
+- Retain NeedThisDone.com as the primary website identity with CALMER Home Services beneath it. Proposed supporting message: Your priorities. Our time. A better everyday life. Retain the current cream/green visual system as a starting point; final tagline, images and visual identity remain subject to owner review.
+- Homepage sequence: outcome-led introduction, four outcomes, example combinations of eligible activities, short or longer work estimates with a separate travel line, owner introduction, CALMER philosophy, service area and scope, request CTA. Show both collaborative and independently performed work.
+- Primary journey: understand the benefit, explore eligible examples, estimate time, describe the desired outcome, request a visit, agree on scope and price. Primary action Request a Visit; secondary action Ask a Question. Every customer page has both actions and contextually relevant cross-links. The homepage embeds the full request journey; /booking reuses it rather than creating a separate checkout. Do not represent a preview or an inquiry as a confirmed appointment.
+- Single shared presentation source for brand, four outcomes, verified service examples, legal boundary language, rate and duration calculations, service area and invitation. Keep navigation, homepage, all public pages, metadata, booking and estimates consistent. Archive stale portfolio messaging and old offer packaging.
+- Use practical, human imagery; label hypothetical examples and never imply stock images depict actual customers or completed projects. Keep pages mobile-first, accessible, clear and welcoming. Avoid implying staff, licensed trades, regulated care or guaranteed availability.
+
+### Release priorities
+
+- First: establish trustworthy service scope, brand, clear pricing, accessible public website and a safe appointment-request workflow.
+- Next: owner scheduling, customer history, job tracking and business reporting.
+- Next before launch: mobile arrival/timekeeping, reviewed checkout, authorized saved-card payment and receipt workflow. Later, when justified: recurring visits and other automation. No new worker infrastructure or agent/prospecting expansion.
+
+## 2. Milestones and acceptance criteria
+
+### M0 — Establish direction [complete: documentation only]
+
+- [x] Create owner-approved dated feature branch from production.
+- [x] Establish business vision, pricing, CALMER philosophy and open-ended service invitation.
+- [x] Inventory existing page routes and define dispositions.
+- [x] Consolidate the implementation roadmap and align repository guidance.
+- Acceptance: documentation reviewed for consistency, no production changes. This does not establish that any website changes have been built or tested.
+
+### M1 — Business readiness and public foundation [foundation implemented; acceptance open]
+
+- [ ] Verify the expanded service pillars against skills, equipment, insurance and local/state requirements; confirm service area and operating policies. Include everyday household chores, laundry, dishes, in-home meal prep, errands, shared activities, maintenance, cleaning, organization, outdoor care, computer hardware/software and website development. Exclude services requiring specialized licenses, certifications, permits or provider registration, including regulated AHCA homemaker/companion care and paid hardwired ceiling fan, fixture and switch work. Verify food, recreation, transportation and insurance boundaries before publication.
+- [ ] Approve NeedThisDone.com as prominent website identity with CALMER Home Services underneath, plus final typography, accessible palette and reusable components.
+- [x] Implement public header/footer, navigation and central brand copy; rebuild homepage, About and dedicated Philosophy page. Source implementation complete for this slice. Navigation links to supporting pages and Request a Visit points to the non-submitting homepage quote preview; /booking reuses it. Vercel reported deployment success for 802a1a5; rendered/browser, owner and full test acceptance remain open.
+- [x] Implement the open-ended invitation and practical CALMER examples in the public foundation. Service eligibility, accurate credentials and all-page claims still require launch review.
+- [ ] Review and update affected legacy portfolio tests, public metadata and links; preserve private auth and worker boundaries.
+- Acceptance: focused tests, public-copy audit, mobile/keyboard review and owner review. No production promotion.
+
+### M2 — Complete public website and request UI [core preview implemented; remaining pages and acceptance open]
+
+- [x] Implement outcome-led homepage and shared service data; rebuild Services, Pricing, How It Works and FAQ; replace legacy Contact UI with a clearly non-submitting preview page. Add shared Request a Visit / Ask a Question CTAs and links. Source implementation only; final consistency, accessibility, scope and content review pending.
+- [x] Implement the reusable quote-request preview on the homepage and /booking: optional categories, free-text goals, collaborative/delegated preference, minute-adjustable 1–8 hour estimate, preferred date/time, ZIP, fictional contact details and editable review. No submissions, saved requests, email or charges.
+- [x] Implement shared deterministic pricing calculation and estimate UI. $100 minimum includes 60 minutes; $1 per additional completed minute; discard leftover seconds. Whole-hour estimates $100/$160/$220/$280/$340/$400/$460/$520. The verified browser checks cover pricing and review at the tested durations; keep the full release suite open until green.
+- [ ] Finish About/Philosophy consistency review, Work and genuine project evidence, accessible general-inquiry UI, Privacy and Terms. Confirm photography and final wording; do not invent completed projects or imply unverified services.
+- [ ] Complete the [SEO and search visibility launch gate](#seo-and-search-visibility-launch-gate), review exposed legacy APIs, resolve affected tests, and finish mobile/keyboard/quote-flow review. Keep preview noindex and non-submitting until approved intake.
+- Acceptance: a coherent end-to-end customer journey in a non-live preview, no false confirmations, no charges and no live data writes until M3 is approved and implemented.
+
+### M3 — Secure appointment intake and customer access [disposable browser-to-database intake tested; operational implementation incomplete]
+
+- [ ] M3.1 — Inspect existing Supabase schema, RLS, session/auth, server validation, rate-limit/idempotency and notification patterns. Design minimal appointment/customer records, requested and agreed scope/time, immutable pricing snapshot, unique non-sensitive reference, status-event history, transactional delivery state, minimal email contact and revocable guest tracking access. Confirm data retention, customer-owned read access and distinct operator permissions. Inspect legacy retired appointment/payment tables without reopening their grants. Use brand-neutral domain names. Inspect existing customer_accounts, projects, auth/roles, provider operations, transactional messages and calendar references first. Record reuse/extend/new decisions with evidence and preserve private boundaries. Create an additive object only if a necessary capability cannot be safely represented by an existing one; no brand-prefixed tables or redundant generic notification/provider ledgers. Prepare additive migration and local tests only; no hosted changes. Never reuse legacy offer/agent/checkout submission paths for household requests.
+- [ ] M3.2 — Implement a dedicated server-side request endpoint with schema validation, authoritative price recalculation, submission idempotency, service-area and abuse controls, and durable persistence before returning a reference. Connect the shared UI in an isolated test environment; preserve draft on failure and distinguish receipt from confirmation. Source implemented using existing projects and versioned intake_context; two server-to-local-DB tests passed on a25c8fc. Browser round-trip, full code gate, production service-area/abuse controls, secure ownership and deployment still open. Type fix in current checkpoint requires rerun.
+- [ ] M3.3 — Implement minimum authenticated owner inbox, request detail and status history; manual review, rejection, changes, customer agreement, cancellation and rescheduling. Confirm atomically against overlap, eight-hour daily capacity, two-visit maximum and agreed travel/break buffers. Never accept regulated tasks.
+- [ ] M3.4 — Implement transactional email using Resend and the C1 template catalog. After persistence, email the private request-status link and alert the owner. Send changes, cancellation, and the arrival timer link only after their corresponding events; send the payment receipt only after verified settlement. Reuse the provider ledger and keep live sending disabled until evidence and approval. SMS is deferred.
+- [ ] M3.5 — Build customer sign-in and appointment portal. Existing /login, Google NextAuth flow and Supabase session bridge are present in source; verify the actual provider configuration, callback allowlist, session creation/refresh/logout and failure handling in an isolated test environment. Make customer Sign In / My Appointments visible in navigation; use proposed /my-visits route, separate from existing /dashboard and /admin/operations. Guests may submit and view only the minimal current status of one appointment without an account using the scoped guest tracking route described below. Show prominent Sign in to see details with safe return to the same appointment after verified ownership; no schedule, price, task notes, contact, address, receipts or mutation actions in guest response. Full detail and change requests require authenticated ownership; a separate purpose-bound provider-hosted card setup invitation following acceptance remains available with independently verified identity and consent. Make account creation optional; do not silently provision a full auth identity. Provide a separate short-lived, single-use, securely generated claim link after verified identity/email ownership; bind atomically to authenticated Supabase user UUID, reject reuse and wrong identity, never grant access based only on reference number or client email. Show only linked appointments, current status and history, agreed scope/schedule, estimated and paid amounts, safe card setup/payment links and receipts. Include empty/loading/error states and another-visit CTA. No customer access to internal notes, other users, private tools, role assignment, or raw provider credentials. Reuse existing auth rather than adding another identity store. Payment displays/links become operational only with tested M4 billing.
+  - Claim candidate: a separate 30-minute simulated email invitation, confirmed Supabase account email, and atomic consume-and-bind on the existing visit. The invitation page strips the fragment, never consumes a link on GET, and sends no claim token through sign-in. The browser walkthrough no longer seeds ownership; run 47053464514 proved anonymous and wrong-account denial, correct linking, replay denial and isolated account details in the disposable environment. Real inbox proof, verified renewal, and Google sign-in remain separate. Keep live intake and real email disabled.
+- [ ] M3.6 — Validate request persistence, duplicate clicks and concurrent confirmation, invalid inputs, RLS/customer and operator authorization, guest tracking token expiry, revocation, invalid-token rejection, status-only response field allowlist, safe sign-in return and verified ownership, deny guest detail and mutations, scope, link-preview safety, no token leakage, renewal and email delivery/idempotency, separate guest claim expiry/replay, cross-account isolation, Google sign-in/session and logout, failure/retry, state transitions and notification behavior in a disposable local/test environment. Review privacy, contact and service-area policies before enabling intake. No public route may invoke legacy agents, reports or checkout.
+- Acceptance: a fictional guest can submit once, receive a durable reference, and an authorized owner can review and update the request. A customer can sign in, securely claim their own request and see the current status, while another customer and unauthenticated visitors without a valid scoped tracking capability cannot access it. A guest receives a test email after persistence, follows the private link without sign-in, and sees only that appointment's limited safe projection. Expired or revoked tokens fail closed. Tested server estimates and notification events agree with persisted records; unauthorized reads/writes fail. No public/live intake until M1/M2 launch blockers are resolved, verification passes, and hosted migration, email/provider activation and publication are separately approved.
+
+### M4 — Owner operations [planned]
+
+- [ ] Adapt authenticated owner dashboard for appointments, customer records, job history and agreed scope. Include new-request inbox, filters by status/date, schedule, customer contact, estimate/actual costs, audit history, notification delivery state and authorized actions. Provide the minimum owner request inbox in M3 so intake cannot go live without an owner review path.
+- [ ] Implement mobile I’m on my way, Arrive and Check Out, durable travel and work timers, approved pauses/expenses and final review. Reuse secure card setup, one final settlement, payment failure/authentication recovery, duplicate protection and private receipts under Section D. See checkout specification below. Provide gross collected revenue and capacity summaries without inventing transactions.
+  - Historical version 1 baseline, not the launch contract: labor-only customer consent, non-charging setup parameters, test Stripe intent matching, separate arrival and checkout retry keys, and a single remaining balance after verified $100 arrival credit. In the consent candidate, My Appointments shows the accepted labor ceiling and records explicit consent from the linked customer against the current approved scope and schedule; a reschedule requires fresh consent. The owner card-ready and arrival simulations are blocked without it. Next: record provider setup and payment evidence in the existing durable ledger and drive the isolated test timer from verified settlement. Keep legacy checkout, live Stripe, expenses and taxes out of this slice.
+- [ ] Preserve authorized access and test role/ownership boundaries.
+- Acceptance: owner can manage a test appointment from request through completion with a clear audit trail.
+
+### M5 — Validate and launch [planned; explicit approval required]
+
+- [ ] Resolve launch-blocking business, licensing, insurance, pricing, privacy and policy decisions. Check every page, catalog example, booking form and intake decision for consistency with the strict no-regulated-services rule.
+- [ ] Run focused checks and full `npm run verify:code` (lint, type-check, unit, accessibility, production build); run relevant database/RLS and browser/mobile tests.
+- [ ] Review legacy redirects and exposed endpoints, booking scope, accessibility, security, metadata and public claims. Document blocked checks and rollback.
+- [ ] Verify exact commit in an authorized Vercel preview; obtain owner review. Replace legacy OG imagery and remaining metadata/structured data, and remove preview noindex only at approved launch.
+- [ ] Separately approve hosted migrations if needed, domain registration/configuration, production promotion and public launch. Keep NeedThisDone.com under owner control.
+- Acceptance: evidence recorded in [Release evidence](docs/RELEASE_EVIDENCE.md); owner expressly approves launch. A branch commit alone is not deployment proof.
+
+### M6 — Business-driven improvements [later]
+
+#### Optional booking help, Dot bridge, and cost tracking
+
+Finish the ordinary booking and test-notification flow first. These tasks do not activate providers, authorize spending, or displace the current launch work.
+
+- [ ] **Optional AI booking draft.** Offer “Not sure what to book? Tell us what you need” in the existing form, not in a separate booking flow. Ask only for missing details and map the draft to the existing booking fields. The customer reviews it before submitting. Keep the regular form and use the existing server rules for scope, pricing, availability, and approval. Test mixed-task requests, unclear requests, unusable AI output and no-AI fallback with fictional data.
+- [ ] **Read-only Dot bridge.** Inventory the existing checkout-free API/MCP access and reuse the existing authorization boundary if it fits. Let Dot check a minimal owner work queue and read verified status for one record; do not build inbound Dot access. Check ownership and data minimization before connecting real records. Plain status polling uses no model call.
+- [ ] **One approved worker job.** Only after the read path and an explicit job approval are proven, allow a narrowly scoped job to be queued with a unique ID, approved inputs and an enforceable retry and cost limit. Store the actual status, evidence and cost for Dot to report. No general-purpose remote execution, live billing, messaging or production permissions.
+- [ ] **Cost per completed visit.** Record measured AI, routing and email use and actual payment fees separately; show estimated versus actual visit costs and exclude gas, materials and labor. Use $20 as a planning ceiling for software and payment fees, not spend authorization. Any paid model, Maps usage or deployment change requires separately approved scope and caps.
+
+
+- [ ] Consider recurring services, repeat-customer conveniences and reminders only after need, cost and operational policy are confirmed. Initial visit checkout, payment and receipt functionality belong to M4, with separate activation approval.
+- [ ] Evaluate improvements against real customer feedback, utilization and revenue; require separate approval for provider activation, external messaging and spending.
+- Acceptance: each improvement solves a demonstrated business problem and is tested; no speculative infrastructure expansion.
+
+### Historical implementation snapshot — 2026-12-02
+
+This snapshot preserves what was known at the time. Use the build checklist and Release Evidence above for later results.
+
+- Application checkpoint: [802a1a5](https://github.com/AbeJitsu/Need_This_Done/commit/802a1a5e865cc93ea95c4a0f68d8e96790a5650b). GitHub Vercel status reported success at 2026-12-02 21:51:02 UTC (4:51 PM EST); [deployment dashboard](https://vercel.com/vision2virtual/app/7jewieHXhGtGWFk7VnPChmxC9zPA). This confirms deployment status, not rendered browser behavior, test suite completion or launch readiness.
+- Implemented source: shared brand/navigation/CTAs, homepage, Services, Pricing, About, Philosophy, How It Works, FAQ, dedicated Booking route and shared quote preview. Contact is a placeholder preview, not functional inquiry intake. Quote review is local-only and does not create a reference, database row, email or charge.
+- Remaining public work: Work, Privacy, Terms, real inquiry UI/intake, About/Philosophy final alignment, legacy routes/APIs, metadata, service eligibility and cross-page verification. No claim that M1 or M2 acceptance is complete.
+- Verification blocker carried from prior implementation: local clone/dependencies, installed Next.js docs and full tests were unavailable; browser checks and owner review of this exact preview are pending. Owner: site maintainer; resolve before M1/M2 acceptance and live intake. Production ref verified unchanged at f21e02987dba116a357534cf766d3e10d67e8543.
+- Next authorized implementation slice when coding resumes: M3.1, then M3.2/M3.3 in a non-live environment. Do not activate hosted writes or providers based on this documentation checkpoint.
+
+### M3 initial request implementation checkpoint — 2026-12-02
+
+Reuse existing projects primary key and versioned intake_context for the first local synthetic request; dedicated brand-neutral /api/visit-requests endpoint does not invoke legacy intake/worker/provider flows. Shared homepage and booking component can submit only when server test mode explicitly enabled and Supabase URL is exact loopback. Server validates, recalculates estimate and persists before returning a reference; idempotent retry uses project UUID and matching payload fingerprint; no real email addresses accepted in this test. SMS consent captured as test intent only, not authorization to send. No schema migration needed for this narrow slice. Integration assertion covers real local writes, retry, mismatch, invalid amount/duration, anon denial and hosted-disabled gate. Scheduling, customer association, owner inbox, tracking tokens, notifications and settlement remain unimplemented; do not treat project UUID as access capability. Before expanding, review legacy callers and ownership boundaries, reconcile migrations and design constrained scheduling and payment records.
+
+First CI run 46998331655: local Supabase startup and bridge passed; unit tests 431 passed, 11 failed (stale public portfolio/doc/route expectations), audit reported 21 production dependency vulnerabilities (2 critical), migration manifest failed to read historical source commit in shallow checkout. Database job now requests full Git history and runs the new isolated intake integration check before historical rehearsal. All gates remain required; no pass yet. Owner: site maintainer; resolve before operational acceptance. Cloud version history includes timestamped equivalents of 110–116; do not blindly push. Local installed Next.js docs/full checkout unavailable to assistant; source patterns and CI used, local compilation/browser verification pending.
+
+### Local workflow simulation implementation — 2026-12-02 EST
+
+Reuses existing projects, auth and operator access with local-only feature gate. New synthetic requests store a 24-hour random tracking token digest and versioned test workflow. Initial receipt exposes fragment link once; status endpoint returns only test status; no tokens in query URLs or database plaintext, no guest mutations. Owner simulation uses verified admin, same-origin POST and optimistic revision check; review/decline/accept/card-ready/arrival/checkout are explicit simulation, not real schedule approval, card setup or payment. Server timestamps persist and integer-cent settlement credits $100; no external providers called. Customer portal reads only explicitly linked auth UUID and supports fixed customer sign-in return; guest claim, ownership assignment, link renewal/revocation, browser proof and real Google session proof pending. No new tables. Existing historical request records lacking the new workflow are not displayed; no backfill performed. Tests cover status projection, token rejection, owner denial, transitions, stale revision, duplicate arrival, timer and pricing. New CI results pending. Fake-only email hook now calls existing durable transactional email service after request persistence and selected test transitions. Test mode requires loopback Supabase, explicit fake provider and fictional email; uses synthetic recipient, stable event keys and no actual sends. Local integration tests assert five fake operation records and no plaintext token leakage, anonymous provider denial and expiry. Failed notification does not undo persisted visit; durable event outbox, retry/reissue, real consent, SMS and actual provider delivery still open. Verified payment setup/charges, consent, provider/webhook reconciliation, real atomic scheduling and relational constraints require subsequent implementation and test. Preserve existing operator dashboard when disabled. Production release blocked. Build feature slices with focused tests, then full audit/RLS/browser/provider test gates; prior CI 47000709409 passed intake/manifest/bridge but failed old test assertions, dependency audit and rehearsal. No changes to hosted database or external providers.
+
+### Release readiness checkpoint — 2026-12-02 EST
+
+NO-GO for production. Exact app commit a25c8fc6f8c726691f70ee69387662f5009913e0: GitHub Actions run 46999743829 completed failure; isolated visit request persistence step passed both tests and full-history migration manifest verification passed (38 mappings, 22 gates). Bridge passed. Code gate failed TypeScript because PostgREST builders implement PromiseLike rather than Promise; current source wraps the two builders in Promise.resolve while retaining the existing timeout helper. This correction is unverified until new CI runs. Vercel reported deployment failure for a25c8fc. Database rehearsal failed after manifest verification because supabase/.temp/postgres-version is missing in clean CI; inspect the local-only rehearsal script and reconcile old 106/111 baseline with actual hosted 116 equivalents rather than bypass the gate. Dependency audit still failed; first run showed 21 production vulnerabilities including 2 critical. Stale portfolio/documentation/route tests (11 prior failures) also need reconciliation without weakening security assertions. Production remains f21e02987dba116a357534cf766d3e10d67e8543.
+
+Next recommended slice: restore green baseline (type fix rerun, historical rehearsal repair, dependency remediation, update obsolete presentation assertions to the approved brand/route contract), then verify the browser-to-API-to-local-DB submission. Do not expand to live intake or mark M3.2 complete until that proof. Then build owner review and status transitions, status-only guest link plus sign-in details, transactional messaging and finally card setup/arrival/checkout. Keep proposed public-page consolidation subject to review; preserve legal and support pages. Separate hosted backup, migration review, dry run, approval, provider activation and production promotion. No live actions authorized.
+
+### Cloud schema discovery checkpoint — 2026-12-02
+
+Supabase Cloud project oxhjtmozsdstbokwtnwa is ACTIVE_HEALTHY. Read-only SQL probes succeeded as postgres; schema USAGE and CREATE privileges are true, transaction_read_only is off and role bypasses RLS. This establishes administrative capability, not application-role safety or tested writes. Catalog search across schemas for CALMER/appointment/booking/visit/quote/payment_attempt/notification_log relations returned zero ordinary/partitioned tables. Existing public customer_accounts, customer_memberships, projects, user_roles and provider tables exist with RLS enabled; customer accounts and retired memberships have operator-only SELECT policies, projects operator-only policies, roles own/admin SELECT policies. Table grants alone do not prove accessible rows. Legacy commerce relations remain locked down in inspected grants; do not reopen them. Migration history count 110, max version 20260919021901; reconcile actual migration names and schema with repository before any additive change. No customer row data queried. Current CalmerQuoteRequest is local-only, preventDefault on submit, no fetch; no new secure intake or customer portal backend verified. Google configuration previously established per owner; prioritize schema and persistence, retain end-to-end auth/ownership test at integration gate rather than reconfigure OAuth. M3.1 discovery partially complete; design, migration reconciliation, non-live migration, RLS tests, server endpoint, and integration remain pending. Hosted writes require reviewed backup/dry run and separate approval. No schema or row changes made.
+
+### Reuse-first database design (M3.1)
+
+Confirmed in live catalog and migration source: customer_accounts, projects, user_roles, provider_operations, provider_webhook_receipts, resend_transactional_messages/events and calendar_operation_references. Reuse Auth and role checks; assess customer_accounts and projects as canonical records, adding only missing fields or constrained relationships. Existing customer_memberships is explicitly retired and projects are operator-only; customer access must be explicitly linked and narrowly scoped, never enabled by restoring old policies. Provider operation and webhook ledgers already handle idempotency and event deduplication. Extend transactional Resend and calendar references if needed, preserving their existing callers and server-only grants. The fixed legacy website invoice reference is not a general payment ledger. Determine whether appointment scheduling, time entries, consent and billing/expense records require new brand-neutral relations or safe extensions; do not create tables speculatively. Keep authoritative pricing, status transitions and audit records relational and constrained. Before schema implementation reconcile exact hosted/repository migration history and verify dependency and security boundaries.
+
+### Git-based database development and promotion
+
+Reuse the existing .github/workflows/test-variants.yml, supabase/config.toml, migration directory, seed and test fixtures, npm run verify:database, npm run verify:code, hosted-like rehearsal, migration-stage review scripts and docs/launch/LAUNCH_CHECKLIST.md. The existing workflow pins CLI 2.65.5 and runs on dev pushes or production-targeted PRs. Extend its non-live coverage to this feature branch; verify a real workflow run, not only a Vercel build. Do not assume an upgrade to CLI v3; inspect pinned CLI help and current docs before executing commands.
+
+1. Freeze the exact feature commit; reconcile live catalog and full applied migration history against repo (current hosted migration count 110, max version 20260919021901; old stage manifest requires review). Never blindly push or repair migration history.
+2. Generate an additive migration with the pinned compatible CLI and keep it in Git alongside backend/API, frontend and tests. Include verification and forward rollback notes. Run on disposable local Supabase or an explicitly approved isolated cloud test project; use synthetic data and disabled/test providers. Never reset a linked hosted database.
+3. Run existing schema/RLS and code gates, plus new appointment persistence, owner/customer isolation, invalid/duplicate requests, concurrency, pricing, arrival/checkout, receipt and failure/retry contracts as appropriate. Verify actual GitHub Actions results and preview integration; no production secrets in CI, no live payments or emails.
+4. Before production changes, record recoverable protected backup, target project and exact reviewed commit; reconcile history and dry-run only the intended migration stage. Obtain separate approval. Supabase CLI v3 supports db push --dry-run --remote; use the pinned version's verified equivalent and existing stage tooling, not an unreviewed blanket push. Apply approved migrations once, verify migration history/schema/RLS and bounded application smoke tests, then separately approve application promotion. Rollback via reviewed forward migration, never hosted reset.
+5. Cloud branching is optional; confirm availability, cost and scoped permissions before creating or merging branches. Existing Free plan and disposable CI database are the starting point. No new paid resource or automatic hosted migration.
+
+Reference: https://supabase.com/docs/guides/local-development/database-migrations ; https://supabase.com/docs/guides/deployment/managing-environments ; https://supabase.com/docs/guides/local-development/local-and-hosted-projects . Supabase CLI v3 changed target selection and confirmation behavior; current repo pins v2.65.5.
+
+### Frontend-to-backend acceptance gate
+
+Every operational feature must map to server-validated inputs/actions, a durable record or explicitly read-only source, authoritative pricing/state, access policy and integration tests. Public inputs go through bounded, rate-limited, idempotent server endpoints; customer views use authenticated ownership and least-privilege RLS; operator actions use database-authoritative role checks. Test valid writes/reads, duplicate/retry, errors, anonymous access, cross-customer isolation and privilege escalation. Customer-facing success and receipts only follow verified persistence/provider success. Do not mark a UI preview operational. Use existing Supabase Auth and provider patterns, preserve legacy isolation, and never store raw card details or expose service role. Review migrations, backup and dry run before any separately approved hosted schema changes.
+
+Backend mapping: booking -> appointment and status-event records; customer sign-in -> existing auth user UUID and verified appointment ownership binding; owner review/schedule -> authorized state transition and scheduling transaction; arrival/checkout -> durable timestamps, price snapshot, approved expenses and payment attempts; email/receipts -> durable notification/payment records. Existing legacy appointment/order schema was retired or locked down by later migrations in source, so it is not a verified reusable backend. Inspect actual hosted catalog, migrations and grants first.
+
+## 3. Website inventory and disposition
+
+The original application contained 31 page-route definitions (including private and legacy routes); /philosophy and /booking have since been added in source.
+
+### Route-by-route plan
+
+| Route | Proposed disposition |
+|---|---|
+| / | Rebuild: value proposition, household, personal, lifestyle and digital service categories, pricing, service area, booking CTA, philosophy introduction. |
+| /services | Rebuild: everyday household assistance including laundry, dishes and in-home meal preparation; home upkeep, cleaning, organization, outdoor care, personal/lifestyle assistance, computer/tech and website/software development. Advertise only verified eligible services. |
+| /pricing | Rebuild: short and longer work estimates, separate capped travel, clear expense and overage policy. |
+| /about | Rebuild: accurate owner background, experience, values and link to /philosophy. |
+| /philosophy | New: standalone CALMER framework and practical examples. |
+| /contact | Rebuild: general inquiry; no legacy offer IDs. |
+| /booking | New: duration, preferred date/block, address or service-area check, task list and contact details; request only. |
+| /how-it-works | Rebuild: prioritize, request, confirm, complete, review and pay. |
+| /faq | Rebuild: scope, supplies, cancellations, pricing, pets and access. |
+| /work | Repurpose: verified technical examples and genuine completed projects, clearly distinguished; honest empty states where evidence is unavailable. |
+| /blog | Preserve for later; hide old developer content from new navigation. |
+| /blog/[slug] | Preserve/archive old articles; review individual redirects. |
+| /privacy | Update for actual collection, retention and providers before launch. |
+| /terms | Update with confirmed service terms, policies and customer approval. |
+| /login | Reuse existing login/Google sign-in for customer access; verify role-aware safe redirects and preserve separate authorized operator access. |
+| /my-visits | Proposed: customer-only appointments and request status, estimates, payment summaries, secure setup links and receipts; protected by session and record ownership. |
+| /visit (proposed guest tracking route) | Account-optional, one-appointment read-only minimal status and general next step via an expiring scoped capability; prominent sign-in for details with verified ownership and safe return; no public identifier-based lookup. |
+| /examples | Review existing developer demonstrations; retain relevant, verified examples as optional proof of website/software capabilities, not as the primary customer journey. |
+| /resume | Archive resume; review existing redirect. |
+| /system | Archive paused assistant explanation. |
+| /website-fix | Repurpose or redirect to the website development and maintenance offering; retire outdated packaging, not the capability. |
+| /managed-automation | Retire old offer; review redirect. |
+| /ada-compliance | Review for website accessibility help; retire outdated packaging or redirect to relevant tech services. Do not promise legal compliance. |
+| /report/[id] | Review and secure/retire legacy report access; do not expose customer data. |
+| /build | Update legacy redirect to /booking once available. |
+| /build/success | Update legacy redirect; never imply a confirmed booking. |
+| /guide | Retain redirect to /faq. |
+| /dashboard | Preserve existing authenticated workspace and assess owner routing; CALMER customer portal stays separate. |
+| /account | Preserve secure account settings. |
+| /admin/operations | Future authorized appointment operations. |
+| /admin/reports | Future revenue reporting. |
+| /admin/settings | Future business settings. |
+| /admin/users | Preserve secure user management. |
+| /employee | Archive from active navigation until staffing is needed. |
+| /prospecting | Archive paused prospecting functionality; no new outreach. |
+
+Existing redirects in next.config.mjs need an explicit review; removing navigation alone is not access control. Keep old code recoverable in Git. Preserve private authorization boundaries and existing data. No new public route may reach legacy agent execution, prospecting, reports or checkout paths. Review API exposure separately before release.
+
+### Page-level implementation checklist
+
+These are target requirements; milestone checkboxes and the implementation snapshot below distinguish completed source slices from verified acceptance. Follow README.md for business rules and brand hierarchy. Implement the shared foundation and customer pages before owner operations. Use existing components wherever practical.
+
+| Area or route | Content and implementation | Acceptance |
+|---|---|---|
+| Shared public foundation (M1) | Prominent NeedThisDone.com wordmark with CALMER Home Services beneath; current preview supporting line "Your priorities. Our time. A better everyday life." (final approval pending); existing domain retained; accessible visual system, responsive navigation/footer, shared service and pricing data, metadata and internal links. Primary action: Request a Visit. | Owner reviews brand design; consistent identity and rates; mobile and keyboard navigation; no broken links to unreleased routes; no unverified claims. |
+| / (M1) | Outcome-led hero; four customer outcomes; examples of mixed-task visits; separate travel and work estimates; owner and CALMER introduction; service area, legal scope, visit CTA and unlisted-task invitation. | Visitors understand the quality-of-life benefit, what dedicated time means, location, starting price and next step; all four outcomes and technical capabilities are represented. |
+| /about (M1) | Accurate owner background, approved photograph and relevant homeownership, technology, development and military experience if approved for publication; values and link to /philosophy. | No invented credentials, testimonials, staff or insurance claims. |
+| /philosophy (M1) | New page explaining Cooperate First, Assert Boundaries, Let It Go, Make It Clear, Exit Respectfully, Return & Repair; practical examples of listening, boundaries, accountability, pricing and addressing concerns. | All six principles explained; framework governs our conduct, not rules imposed on customers; repeated harm is not excused. |
+| /services (M2) | Organize verified examples under four outcomes: everyday help (chores, laundry, meal prep, errands), functional homes (maintenance, assembly, organization, cleaning, outdoor care), useful technology (hardware, software, devices, websites), enjoyable life (shared projects and eligible activities). Keep all examples conditional on legal/safety/insurance review; include limitations and free-text invitation. | All four outcomes receive meaningful placement; technical capability is preserved; no unverified skills or regulated services advertised or accepted; homeowner DIY exemptions do not authorize paid work. |
+| /pricing (M2) | Shared estimate, short-to-full-day examples, separate travel and work rates, and agreed expenses; larger or remote software work individually scoped. | Show minutes, itemized estimates, the travel cap, and no first-hour minimum. Verify the examples and edge cases in Section D. Keep version 1 tests as historical regression only. |
+| /how-it-works (M2) | List tasks, request visit, confirm scope/estimate/time, complete work, review results, settle payment. | Requests and confirmed appointments are clearly distinguished. |
+| /booking (M2 UI; M3 intake) | Reusable homepage and dedicated route flow; optional multi-select categories, free-text desired outcome, including quick visits, estimated work minutes and separate travel, preferred date/block, service location, name/email/phone as necessary, participation preference and editable review. | Mobile/keyboard usability; authoritative server estimate; no passwords or unnecessary sensitive data; durable reference and acknowledgment only after successful persistence; no automatic approval, charges or false confirmation. |
+| /work (M2) | Verified software demonstrations, personal home projects and real completed customer projects with permission; labels distinguish evidence types. | No invented projects or testimonials; honest empty state where evidence unavailable. |
+| /faq (M2) | Rates, agreed expenses, scope exclusions, combining tasks, collaborative or delegated work, technology and eligible lifestyle assistance, appointments, access, pets and cancellation policies once confirmed; unlisted-task invitation. | Consistent with approved policies, clear next action, no invented answers. |
+| /contact (M2 UI; M3 intake) | General inquiry independent of booking, verified contact details, accessible form and free-text questions. | No obsolete offer identifiers or automatic external delivery before authorized intake. |
+| /privacy and /terms (M2/M5) | Rewrite for actual service policies, data collection, retention, providers, pricing and agreed scope. | Owner reviews actual practices; unresolved policies block launch rather than being represented as established. |
+| /login and /my-visits (M3) | Reuse existing Google sign-in/Supabase Auth; visible customer navigation and private appointment portal. Guest requests claimed through verified single-use flow. | Authenticated users see only linked records; cross-account, anonymous and operator-role escalation tests fail closed; provider and callback tested. |
+| /account (M4) | Retain existing operator-only account settings; review branding and links. | Existing access and ownership tests pass; no public or customer access to owner data. |
+| /dashboard and /admin/operations (M4) | Owner scheduling, task scope, customer records, manual approvals, capacity, time and materials. | Authorized owner can manage a test request through completion without double booking. |
+| /admin/reports, /admin/settings, /admin/users (M4) | Owner-only revenue reporting, approved business settings and existing user management. | Accurate recorded totals; role and ownership checks; no unsupported financial claims. |
+| Legacy routes (M2/M5) | Apply individual dispositions in route inventory; review old redirects, blog content, reports, examples and private paused tools. Retain relevant technical evidence. | No stale portfolio navigation or misleading offer; no exposed private data or obsolete public execution paths; old code recoverable via Git. |
+
+Recommended implementation order from current checkpoint: (1) M3.1 schema/security discovery and design, then M3.2 durable test intake and M3.3 owner inbox; (2) M3.4 notifications, M3.5 customer portal and M3.6 integration verification; (3) finish outstanding M1/M2 public-page, legal, scope, metadata and accessibility work before enabling live intake; (4) M4 arrival timer, checkout, authorized payment and receipts; (5) M5 full validation and separate launch approval. Keep all work on the dated branch and non-live until approved. Review each coherent slice and update factual ledgers.
+
+## 4. Customer experience and operational boundaries
+
+Discover services and prices → describe the customer's task list or proposed activity → request a preferred visit → owner reviews scope, location, skills, legal limits, materials and availability → mutually confirm → complete agreed work → review results and record payment.
+
+A request is not a confirmed appointment. Unlisted tasks are welcome but never automatically accepted. Decline regulated services and defer uncertain requests until eligibility is verified. The business is owner-operated; do not imply employees, unlimited availability, completed projects, reviews, credentials or insurance that have not been substantiated. Never expose paused private functionality through a public route.
+
+### Appointment checkout and tracking specification
+
+The initial checkout is a request workflow, not a sale or guaranteed calendar reservation. The same component appears on the homepage and /booking; services, pricing, About, Philosophy, How It Works, FAQ, Work and Contact link into it, preserving non-sensitive preselected category or duration when useful. Every customer-facing page has a visible Request a Visit action and Ask a Question action, and relevant supporting links. General inquiries remain separate from appointment records. Never place customer details in URLs.
+
+Customer journey:
+
+1. Choose optional categories from the verified catalog, with a free-text goal/task list that supports unlisted work and multiple categories. Collaborative or delegated preference is optional.
+2. Select estimated work time, including short visits, then show estimated travel, estimated labor, the approved travel limit and separate agreed expenses under Section D. Larger or remote projects require individual scoping. Do not confuse whole-hour scheduling choices with billing increments.
+3. Choose preferred date/time in the business timezone. Do not claim availability until authoritative scheduling is implemented; label preferences as requests. Enforce up to two appointments and eight service hours per day, travel and breaks at confirmation; full-day blocks preclude other appointments.
+4. Enter only necessary service location, name and email for visit updates. No customer account required. Do not request passwords, health information, financial credentials or unnecessary sensitive data.
+5. Show editable review of the request, duration, estimate, expenses, location, contact, preferred date/time and legal/safety boundaries. Explain review, cancellation policy once agreed and no upfront charge. No submission in preview.
+6. Server validates, recalculates estimate, limits input and abuse, and persists a uniquely identified request once using an idempotency key. Return a non-sensitive reference number only after durable success. Show received/not confirmed, next step and reference. On failure, retain form state, allow safe retry and do not show success. A notification failure does not invalidate a persisted request.
+7. Owner reviews legality, competence, insurance, scope, estimate, travel and schedule. Propose revisions as necessary; record customer agreement before confirming. Confirm atomically against capacity and overlap. Customer gets separate confirmation with agreed date/time, scope and price. Record cancellation, decline and reschedule transitions; changes do not silently overwrite agreed terms.
+
+Proposed appointment state: received, under_review, changes_proposed, confirmed, in_progress, completed, declined, canceled. Rescheduling is a recorded change proposal and reconfirmation, not an unconditional overwrite. Card setup readiness and payment state are separate from appointment state. Track card setup, travel/work clocks and checkout payment independently; completing work does not imply full payment. Persist requested and agreed values, actual time and expenses, reference, timestamps and status-event history. Keep minimal owner access and notification records; use existing Supabase authorization/RLS, server-side validation and existing provider abstraction. No public read by reference alone. Customer self-service tracking is part of M3: authenticated access only to records explicitly bound to the Supabase user UUID, plus a separate account-optional tracking capability limited to one appointment. Use verified, expiring, single-use guest-claim links for optional permanent account association; a reference alone grants no access.
+
+Transactional email only: receipt to customer with private status link and new-request alert to owner after successful persistence; confirmed appointment, proposed changes, cancellation/decline after authorized changes; completion summary and payment receipt only after verified recorded events. Reminders optional after scheduling policy and provider approval. Use idempotent durable notification records or the existing suitable outbox mechanism; track queued/sent/failed, retry without duplicate bookings or repeat emails where possible, redact logs, and show failures to the owner. Do not expose addresses or private customer details in email links. Reuse existing email infrastructure and provider operation/event ledgers if suitable after inventory. SMS is deferred until after launch.
+
+Guest tracking security (M3.1/M3.4/M3.5): generate a cryptographically random capability (at least 256 bits), persist only its digest with the appointment relationship, purpose, expiry and revocation state; store no plaintext token in durable delivery metadata, logs or analytics. Issue after persistence, use HTTPS and a first-party route, validate server-side, render only approved customer-facing fields (current status and general next step only; no schedule, price, scope, address, contact details, internal notes, receipts, other appointments or payment credentials). Use no-store, noindex, no-referrer and no third-party scripts on capability pages. Avoid consuming links or mutating state on GET/link previews; exchange for a short-lived secure HttpOnly session through an intentional action and remove token from URL where feasible. Provide revocation, rate-limited renewal to verified contact and generic invalid/expired responses; authenticated verified ownership for appointment details, modifications and receipts; separate verified claim and purpose-bound payment/card setup authorization. Provide a clear sign-in CTA with a safe same-site return and no guest token in OAuth redirect URLs. Exact lifetime and renewal policy remain open. Do not grant anon direct table reads or create an authenticated account from a phone number. Track token issuance and notification idempotency; reissue safely if delivery retry requires a fresh token. Expired unused account invitations can be replaced through the existing owner workspace for fictional visits and the fake inbox only; this is separate from guest status renewal. [Disposable verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47290819269); real account invitation replacement and inbox delivery remain separate launch gates.
+
+Owner inbox and schedule: received requests, eligibility review, proposal/confirmation/decline, customer contact, upcoming schedule and conflicts, actual work/time/expense records, payment status, event and notification history. Later reporting: gross collected revenue distinct from estimated or unpaid work. M3 must include an authorized minimum review inbox before enabling customer intake; full reporting and operations follow in M4. Review privacy, consent, retention, cancellation, exact hours/buffers, contact fields, payment method and notification wording before launch.
+
+Acceptance tests: optional-category and unlisted-task flow; authoritative short and longer work estimates plus separately capped travel; mobile and keyboard review/edit; invalid/out-of-area requests; duplicate clicks and retries; failed database writes and failed emails; restricted scope declined; no unauthorized record access; concurrent confirmation conflict; full-day capacity; proposed reschedule and cancellation; correct email content and no false confirmation; no live charges or sends until separately authorized. Do not enable live intake before the owner review path, privacy policy and notification delivery are tested.
+
+### Historical version 1 payment and checkout (regression only)
+
+Superseded test lane, not approved for launch: Confirm → Arrive → Check Out. Section D governs version 2. Make the owner visit screen simple enough to use on a phone at the customer's home. Keep a visible elapsed-time display and current estimated labor, but derive billable time and charges from durable server records. The timer continues across refreshes, device sleep and interrupted connections; no continuous browser process is required.
+
+- Confirmation: after owner approval of agreed scope, schedule and estimate, atomically persist acceptance and queue customer notification by transactional email. Provide a secure, expiring, appointment-bound provider-hosted card-setup link through the accepted notification or verified tracking flow. If link generation or delivery fails, preserve acceptance and display card setup pending with a controlled retry; do not claim a link was sent until delivery status is known. Never collect raw card data, initiate a deposit charge or characterize card setup as a deposit. After server-verified setup and consent, persist card-ready state and queue an owner readiness alert. Record scope, schedule, rate version, maximum authorized total, consent timestamp/version and payment provider identifiers. Explicitly authorize a $100 arrival payment and a second charge for the remaining balance at checkout, not a charge at card setup. Record setup pending/ready/failed separately from scope confirmation. A request, acceptance, link opened or card saved does not create the $100 payment; only an authorized Arrived action initiates it. Verify successful setup server-side; never store card numbers/CVC. Allow replacement card or customer-present authentication when required.
+- Arrival: authenticated owner presses Arrived at the agreed start of the visit. Atomically record arrival timestamp once and create a stable arrival payment attempt for $100 (credited toward first-hour labor). Confirm card setup and consent; verify provider payment success before starting billable work. Record billable start separately if payment is delayed. If declined/processing/authentication required, do not claim paid or start billable work; resolve via secure payment link or agreed fallback. Duplicate taps must not reset timestamps or create duplicate charges. Track approved pauses, extra scope and expenses; require additional consent beyond the agreed authorization.
+- Checkout: freeze end timestamp once; calculate billableMinutes = floor(total billable elapsed seconds / 60) and laborCents = 10000 + max(0, billableMinutes - 60) * 100. Add approved expenses and applicable taxes under agreed policy. Calculate remaining balance = total invoice less verified arrival payment and other valid credits. Show itemized review with arrival payment applied; deliberately confirm checkout and charge only a positive authorized remaining balance, not the full invoice again. A zero balance needs no second charge. Do not charge every minute separately. Work completion and payment remain distinct; a failed final payment never restarts or extends the timer.
+- Settlement: use distinct stable idempotency keys and provider references for card setup, arrival charge and final balance. Prevent duplicate/parallel attempts; reconcile ambiguous results before retry. Verify signed events and expected amount, currency, customer, appointment, charge purpose and environment. Never mark paid solely from redirect. Track processing, action_required, failed, succeeded and refunded per payment; reconcile partial payment and outstanding balance. Send arrival acknowledgment/receipt when verified, then final itemized receipt showing both payments and total after full settlement. A declined final charge leaves a completed visit and outstanding balance, with customer-present payment/authentication fallback. Record notification delivery and safe retry.
+- Safety and infrastructure: the existing Stripe Payment Link route handles legacy offerings, and its current webhook rejects live events and is limited to a fixed test invoice. Reuse suitable provider and idempotency patterns only after review; do not expose or repurpose the legacy fixed-price webhook as live appointment billing. Use the existing Supabase durable records and owner-only access, separate appointment payment references, test mode and verified webhook handling. Stripe saved-card setup and off-session use are candidate mechanisms (https://docs.stripe.com/api/setup_intents/object); confirm current provider terms, consent, authentication and exact configuration before implementation. Do not enable real payments, deploy hosted migrations, or send external messages without separate approvals.
+- Acceptance: secure setup link expiration and replay, verified card readiness, consent for both charges, $100 arrival charge success/decline/authentication, no start until successful arrival payment, zero-balance checkout, $100 credit and final balance, arrival double-click, timer reload/recovery, pause/restart, invalid state, owner-only actions, time rounding and minimum charge, approved overage and expense, end-time freeze, duplicate checkout, concurrent requests, network timeout, authentication/decline, webhook replay and mismatched amount, verified receipt and refunds. Test all in a non-live environment. Test 45 minutes = $100.00, 61 = $101.00, 75 = $115.00, 130 = $170.00, 225 = $265.00, 240 = $280.00, 480 = $520.00, and partial-minute boundary cases. Test 60m59s = $100.00 and 61m00s = $101.00. Owner must approve nonbillable breaks, cancellation, taxes, receipts and authorized amount rules before real billing.
+
+## 5. Decisions to resolve before launch
+
+Final service list and licensing checks, including exclusion of services requiring AHCA homemaker/companion registration, in-home food preparation and allergy practices, transportation/recreation limits and insurance coverage; full-day scheduling, breaks and agreed expenses; scope/pricing of remote assistance and larger website/software projects; customer data and device-access procedures; insurance; business registration; geographic boundary; materials reimbursement; cancellation/late arrival policy; appointment time increments and travel buffers; payment methods; privacy and retention; launch date; brand visuals; final CALMER language. Avoid publishing unfinished policies as facts.
+
+The proposed time blocks, supporting tagline and final wordmark/visual identity remain subject to owner review; do not turn provisional decisions into published policies.
+
+## 6. Development and rollback
+
+- Work only on the dated feature branch for CALMER. Before changing application code, inspect the current worktree, read applicable AGENTS.md and installed Next.js documentation, and preserve other work.
+- Keep changes small, testable and reversible; update status and evidence ledgers when implementation or validation changes. Use Git history rather than duplicating historical specifications.
+- Keep production unchanged until explicitly approved. If needed, use a reviewed forward revert; never force-push, destructively reset hosted data or bypass authorization.
+- Existing stack and private system boundaries are preserved. No new database, worker host, provider or paid service without a demonstrated need and owner approval.
+
+## 7. Historical reference
+
+The prior portfolio and paused assistant roadmap remains available at [the immutable pre-consolidation revision](https://github.com/AbeJitsu/Need_This_Done/blob/6677d76b581a9ca66db4b93e9f9656b1cb614bd5/ROADMAP.md). It is historical reference, not an active CALMER work queue. Retain existing private security and release requirements in AGENTS.md, test strategy, launch checklist and factual ledgers.

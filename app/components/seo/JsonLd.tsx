@@ -18,7 +18,7 @@ export function PersonJsonLd() {
     '@context': 'https://schema.org', '@type': 'Person',
     '@id': `${seoConfig.baseUrl}/about#abe-reyes`,
     name: 'Abe Reyes', url: `${seoConfig.baseUrl}/about`,
-    description: PUBLIC_CORE_PROMISE,
+    description: 'Abe Reyes has experience in technology support and software development and is building CALMER Home Services.',
     sameAs: ['https://github.com/AbeJitsu'],
   };
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(person).replace(/</g, '\\u003c') }} />;

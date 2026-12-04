@@ -14,6 +14,7 @@ const retainedMarkdown = [
   'app/lib/AGENTS.md',
   'bridge/README.md',
   'docs/BUILD_PROGRESS_MAP.md',
+  'docs/CALMER_HOME_SERVICES_PLAN.md',
   'docs/COMMUNICATION_FRAMEWORKS.md',
   'docs/PROJECT_STATUS.md',
   'docs/PUBLIC_LANGUAGE_AUDIT.md',
@@ -42,33 +43,30 @@ describe('current repository documentation', () => {
     expect(trackedMarkdown()).toEqual(retainedMarkdown);
   });
 
-  it('keeps the README as the public-portfolio and operating vision', () => {
+  it('keeps the README as the CALMER product and operating vision', () => {
     expect(source('README.md')).toContain(
-      "NeedThisDone is Abe Reyes's developer portfolio and independent full-stack application project.",
+      'into CALMER Home Services',
     );
-    expect(source('ROADMAP.md')).toContain(
-      '[canonical portfolio and operating vision](README.md)',
-    );
+    expect(source('ROADMAP.md')).toContain('README.md#active-direction--2026-12-02');
+    expect(source('ROADMAP.md')).toContain('## Build checklist');
+    expect(source('docs/CALMER_HOME_SERVICES_PLAN.md')).toContain('Do not maintain a separate plan here.');
     expect(source('ROADMAP.md')).not.toContain('## The assistant vision');
   });
 
-  it('keeps the public system case study tied to its maintenance record', () => {
+  it('preserves the paused public system and the private operations boundary', () => {
     expect(source('README.md')).toContain(
       'The public [`/system` background](app/app/system/page.tsx)',
     );
-    expect(source('ROADMAP.md')).toContain('## Public `/system` case study');
-    expect(source('ROADMAP.md')).toContain(
-      'app/e2e/ai-employee-product.spec.ts',
-    );
-    expect(source('ROADMAP.md')).toContain(
-      '[Release evidence](docs/RELEASE_EVIDENCE.md)',
-    );
+    expect(source('README.md')).toContain('Internal proof and operational status are rendered only in the authenticated operator workspace');
+    expect(source('ROADMAP.md')).toContain('| /system | Archive paused assistant explanation.');
+    expect(source('ROADMAP.md')).toContain('No new public route may reach legacy agent execution');
+    expect(source('ROADMAP.md')).toContain('(docs/RELEASE_EVIDENCE.md)');
   });
 
   it('keeps agent instructions focused on canonical sources and stable boundaries', () => {
     const instructions = source('AGENTS.md');
 
-    expect(instructions).toContain('canonical public-portfolio and operating vision');
+    expect(instructions).toContain('canonical product and operating vision');
     expect(instructions).not.toContain('Website Fix: a $500');
     expect(instructions).not.toContain('Managed Automation: a proposal-based 30-day pilot');
   });

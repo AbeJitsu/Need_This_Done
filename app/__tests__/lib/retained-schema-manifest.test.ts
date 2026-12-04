@@ -30,6 +30,8 @@ const retainedTables = [
   'google_calendar_tokens',
   'growth_profiles',
   'health_check',
+  'hermes_schedule_runs',
+  'hermes_schedules',
   'mcp_access_tokens',
   'media_usage_reservations',
   'model_benchmark_candidates',
@@ -540,6 +542,8 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       'prevent_agent_run_command_mutation',
       'prevent_agent_run_event_mutation',
       'project_status_change_comment',
+      'projects_guard_visit_daily_capacity',
+      'projects_guard_visit_travel_gap',
       'prospect_dossiers_updated_at',
       'prospects_updated_at',
       'provider_operations_request_immutable',
@@ -554,9 +558,43 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       'update_projects_updated_at',
       'update_worker_heartbeats_updated_at',
       'update_workflow_runs_updated_at',
+      'validate_hermes_schedule_timezone_before_write',
     ]);
     const views = await getPool().query(`select table_name from information_schema.views where table_schema = 'public'`);
     expect(views.rows).toEqual([]);
+  });
+
+  it('keeps visit capacity private from browser roles', async () => {
+    const grants = await getPool().query<{ role_name: string; can_use: boolean; can_read: boolean }>(`
+      select role_name, has_schema_privilege(role_name, 'visit_internal', 'USAGE') as can_use,
+             has_table_privilege(role_name, 'visit_internal.daily_capacity', 'SELECT') as can_read
+      from unnest(array['anon','authenticated','service_role']::text[]) as roles(role_name)
+      order by role_name`);
+    expect(grants.rows).toEqual([
+      { role_name: 'anon', can_use: false, can_read: false },
+      { role_name: 'authenticated', can_use: false, can_read: false },
+      { role_name: 'service_role', can_use: true, can_read: true },
+    ]);
+  });
+
+  it('keeps scheduler table privileges limited to authenticated reads', async () => {
+    const grants = await getPool().query<{ table_name: string; role_name: string; privilege: string }>(
+      `select table_name, role_name, privilege
+       from unnest($1::text[]) as tables(table_name)
+       cross join unnest($2::text[]) as roles(role_name)
+       cross join unnest($3::text[]) as privileges(privilege)
+       where has_table_privilege(role_name::name, format('public.%I', table_name), privilege)
+       order by table_name, role_name, privilege`,
+      [
+        ['hermes_schedule_runs', 'hermes_schedules'],
+        ['anon', 'authenticated'],
+        ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'],
+      ],
+    );
+    expect(grants.rows).toEqual([
+      { table_name: 'hermes_schedule_runs', role_name: 'authenticated', privilege: 'SELECT' },
+      { table_name: 'hermes_schedules', role_name: 'authenticated', privilege: 'SELECT' },
+    ]);
   });
 
   it('keeps retained RPC signatures and execution grants narrow', async () => {
@@ -566,6 +604,7 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       ['public.create_ai_employee_work_item(uuid,text,date,text,jsonb,text,text,text,integer,text,text,uuid)', true, true, false],
       ['public.complete_ai_employee_work_item(uuid,text,uuid)', true, true, false],
       ['public.record_ai_employee_outcome(uuid,uuid,text,numeric,bigint,text,text,text,timestamp with time zone,uuid)', true, true, false],
+      ['public.materialize_due_hermes_schedule_runs(uuid,integer)', true, false, false],
       ['public.store_google_calendar_tokens(uuid,text,text,text,timestamp with time zone,text,text)', true, false, false],
       ['public.get_calendar_access_token(uuid,text)', true, false, false],
       ['public.get_calendar_refresh_token(uuid,text)', true, false, false],
@@ -633,6 +672,18 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
         security_definer: true,
       });
     }
+  });
+
+  it('allows only the service role to execute the invoker appointment claim', async () => {
+    const result = await getPool().query(`
+      select has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role,
+             has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated,
+             has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
+             p.prosecdef as security_definer
+      from pg_proc p
+      where p.oid = 'public.claim_visit_request(uuid,uuid,text,text)'::regprocedure
+    `);
+    expect(result.rows).toEqual([{ service_role: true, authenticated: false, anon: false, security_definer: false }]);
   });
 
   it('rebuilds project attachments as a private, server-controlled bucket', async () => {

@@ -1,4 +1,6 @@
 import DashboardWorkspace from '@/components/dashboard/DashboardWorkspace';
+import VisitTestWorkspace from '@/components/dashboard/VisitTestWorkspace';
+import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { requireOperator } from '@/lib/operator-access';
 import type { Metadata } from 'next';
 
@@ -11,5 +13,5 @@ export const metadata: Metadata = {
 
 export default async function OperationsPage() {
   await requireOperator();
-  return <DashboardWorkspace />;
+  return visitRequestTestEnabled() ? <VisitTestWorkspace /> : <DashboardWorkspace />;
 }

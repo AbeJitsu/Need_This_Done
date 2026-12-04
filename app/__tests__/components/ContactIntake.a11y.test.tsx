@@ -1,58 +1,82 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { fireEvent, render, within } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import ContactPage from '@/app/contact/page';
+import CalmerQuoteRequest from '@/components/public/CalmerQuoteRequest';
 
-vi.mock('@/lib/engagement', () => ({ recordEngagement: vi.fn() }));
-
-const { searchParams } = vi.hoisted(() => ({ searchParams: new URLSearchParams() }));
-vi.mock('next/navigation', () => ({ useSearchParams: () => searchParams }));
 expect.extend(toHaveNoViolations);
 
-describe('conversation form', () => {
-  beforeEach(() => {
-    searchParams.delete('offer');
-    searchParams.delete('offering');
-    vi.restoreAllMocks();
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
-  });
+function fillFictionalDraft(form: HTMLElement, time = '2 hours') {
+  const fields = within(form);
+  fireEvent.change(fields.getByLabelText('Your goals or tasks'), { target: { value: 'Organize a fictional shelf.' } });
+  fireEvent.change(fields.getByLabelText('Service ZIP code'), { target: { value: '34442' } });
+  fireEvent.change(fields.getByLabelText('Name', { exact: true }), { target: { value: 'Fictional Customer' } });
+  fireEvent.change(fields.getByLabelText('Email', { exact: true }), { target: { value: 'fictional@example.invalid' } });
+  fireEvent.click(fields.getByRole('button', { name: time, exact: true }));
+}
 
-  it('exposes a concise accessible form', async () => {
-    const { container, getByRole, getByLabelText, getByText } = render(<ContactPage />);
-    expect(getByRole('heading', { name: /what would you like to discuss/i })).toBeVisible();
-    expect(getByLabelText(/^Your message/)).toBeRequired();
-    expect(getByLabelText('Your name')).toBeRequired();
-    expect(getByLabelText('Your email')).toBeRequired();
-    expect(getByText('Is there a useful starting point?')).toBeVisible();
-    expect(await axe(container)).toHaveNoViolations();
-  });
+describe('CALMER inquiry and quote preview', () => {
+  afterEach(() => vi.restoreAllMocks());
 
-  it('preselects a legacy offer alias without making it required', async () => {
-    searchParams.set('offer', 'website-fix');
+  it('offers accessible next steps without collecting an inquiry in contact preview', async () => {
     const view = render(<ContactPage />);
-    await waitFor(() => expect(view.getByRole('radio', { name: 'Website work', exact: true })).toBeChecked());
-    expect(view.getByRole('radio', { name: 'A role or question', exact: true })).not.toBeChecked();
-    fireEvent.click(view.getByRole('radio', { name: 'A role or question', exact: true }));
-    expect(view.getByRole('radio', { name: 'A role or question', exact: true })).toBeChecked();
+    expect(view.getByRole('heading', { level: 1, name: /find the right\s*next step/i })).toBeVisible();
+    expect(view.getByText(/This page doesn’t send a message/)).toBeVisible();
+    expect(view.getByRole('link', { name: 'Try the quote preview' })).toHaveAttribute('href', '/#request-visit');
+    expect(view.getByRole('link', { name: 'Common questions' })).toHaveAttribute('href', '/faq');
+    expect(view.queryByRole('textbox')).toBeNull();
+    expect(await axe(view.container)).toHaveNoViolations();
   });
 
-  it('submits the plain message API contract and recovers from errors', async () => {
-    const view = render(<ContactPage />);
-    fireEvent.change(view.getByLabelText(/^Your message/), { target: { value: 'I need help connecting a dashboard to durable project data.' } });
-    fireEvent.change(view.getByLabelText('Your name'), { target: { value: 'Alex' } });
-    fireEvent.change(view.getByLabelText('Your email'), { target: { value: 'alex@example.com' } });
+  it('reviews and edits a quote accessibly without a category or network write', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const view = render(<CalmerQuoteRequest />);
+    const form = view.getByRole('form', { name: 'Preview visit request' });
+    expect(within(form).getByLabelText('Your goals or tasks')).toBeRequired();
+    expect(within(form).getByLabelText('Email', { exact: true })).toBeRequired();
+    fillFictionalDraft(form, '45 min work');
+    fireEvent.submit(form);
+    expect(view.getByRole('heading', { name: '5. Review your draft' })).toHaveFocus();
+    expect(view.getByText('No category selected')).toBeVisible();
+    expect(view.getByText('45 min · $45.00')).toBeVisible();
+    expect(view.getByText('$65.00')).toBeVisible();
+    expect(view.queryByRole('button', { name: 'Save fictional test request' })).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await axe(view.container)).toHaveNoViolations();
 
-    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
-    fireEvent.click(view.getByRole('button', { name: 'Contact Abe', exact: true }));
-    expect(await view.findByRole('alert')).toHaveTextContent('offline');
-    expect(view.getByLabelText(/^Your message/)).toHaveValue('I need help connecting a dashboard to durable project data.');
+    fireEvent.click(view.getByRole('button', { name: 'Edit request' }));
+    const goals = within(form).getByLabelText('Your goals or tasks');
+    expect(goals).toHaveFocus();
+    expect(goals).toHaveValue('Organize a fictional shelf.');
+  });
 
-    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
-    fireEvent.click(view.getByRole('button', { name: 'Contact Abe', exact: true }));
-    await waitFor(() => expect(view.getByRole('heading', { name: 'Thanks for reaching out.' })).toBeVisible());
-    const submission = [...vi.mocked(fetch).mock.calls].reverse().find(([url]) => url === '/api/projects');
-    const body = submission?.[1]?.body as FormData;
-    expect(body.get('message')).toBe('I need help connecting a dashboard to durable project data.');
-    expect(body.get('intakeContext')).toBeNull();
+  it('preserves the draft and the request key when a fictional local submit must retry', async () => {
+    const reference = '12345678-1234-1234-1234-123456789123';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        status: 'received', testMode: true, reference, estimatedLaborCents: 16000,
+      }), { status: 201 }));
+    const view = render(<CalmerQuoteRequest testSubmissionEnabled />);
+    const form = view.getByRole('form', { name: 'Preview visit request' });
+    fillFictionalDraft(form);
+    fireEvent.submit(form);
+    fireEvent.click(view.getByRole('button', { name: 'Save fictional test request' }));
+    expect(await view.findByText('Could not verify receipt. Retry the same draft.')).toBeVisible();
+    expect(within(form).getByLabelText('Your goals or tasks')).toHaveValue('Organize a fictional shelf.');
+
+    fireEvent.click(view.getByRole('button', { name: 'Save fictional test request' }));
+    expect(await view.findByText('Test request saved.')).toBeVisible();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const calls = fetchSpy.mock.calls.map(([url, init]) => {
+      expect(url).toBe('/api/visit-requests');
+      expect(init?.method).toBe('POST');
+      return JSON.parse(String(init?.body));
+    });
+    expect(calls[0]).toEqual(calls[1]);
+    expect(calls[0]).toMatchObject({
+      goals: 'Organize a fictional shelf.', email: 'fictional@example.invalid', minutes: 120,
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
     expect(await axe(view.container)).toHaveNoViolations();
   });
 });

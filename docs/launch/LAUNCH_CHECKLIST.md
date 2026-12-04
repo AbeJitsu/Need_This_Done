@@ -3,7 +3,7 @@
 Use this only after a separate owner approval for the specific promotion. No
 item authorizes a later item.
 
-1. Freeze and review the exact `dev` commit and local evidence.
+1. Freeze and review the exact approved release commit and local evidence (the dated CALMER feature branch for CALMER work).
 2. Create and verify a recoverable hosted backup.
 3. Review the intended forward migrations and run a dry run using
    `scripts/hosted-migration-stages.json`.
@@ -17,6 +17,28 @@ item authorizes a later item.
 
 Never reset hosted Supabase, expose the Mac mini publicly, or treat local tests
 as hosted, provider, or customer proof.
+
+## CALMER release gate
+
+The [build checklist](../../ROADMAP.md#build-checklist) is the active work queue. This section is the go/no-go checkpoint for the exact CALMER release candidate, not permission to publish.
+
+- [ ] Record the Git commit and preview URL, rollout scope, decision date, owner approval and rollback owner.
+- [ ] Confirm required checks passed at that commit: full code/build, desktop and mobile browser, migration and row-level access rehearsal, production dependency audit, and a disposable booking journey appropriate to the release scope.
+- [ ] For operational booking, prove the [version 2 walkthrough](../../ROADMAP.md#the-one-release-walkthrough): one itemized checkout charge within frozen rates and caps; no departure or arrival charge, no billed buffer. Prior version 1 sandbox or test-double results do not satisfy this gate.
+- [ ] Verify on a physical iPhone. If the approved scope is informational only, keep booking, customer claims, notifications and payments inaccessible; use honest public copy and an approved contact path. If operational, require real test-account ownership and the sandbox booking-to-receipt evidence from the roadmap.
+- [ ] Verify service scope, privacy, terms, access controls, and recovery plan. Capture the prior known-good deployment. No production access shortcuts or check bypasses.
+- [ ] For any database change, record the reviewed migration stage, protected backup and dry-run evidence, and obtain approval before application. Confirm afterward with bounded checks; hosted database rollback is forward-only.
+- [ ] Obtain separate approval for production promotion and each provider activation. After promotion, verify the expected build, public routes and scoped smoke checks; stop and follow the approved rollback plan if results differ.
+
+### Next decision for CALMER
+
+| Decision | What is included | What stays off |
+| --- | --- | --- |
+| Review the preview | Homepage, service examples, quote estimator, Help and draft policies. Check iPhone and Android and approve the service area, listed tasks and how customers can contact Abe. | Live booking, checkout, real email and search indexing. No promotion is part of preview review. |
+| Approve a no-charge Stripe sandbox test | One named sandbox and one fictional account on a disposable loopback instance. Create and retrieve a setup-only Checkout Session and verify the matching setup, with no funds involved. | The arrival and checkout switches, all real card details, real email, hosted writes and promotion. |
+| Plan the operational release | Approve a separate sandbox settlement run, a one-inbox email test when ready, and a reviewed hosted booking configuration that does not reuse the local test switch. Verify the rendered sitemap on the approved release before requesting indexing. | Production stays unchanged until each step has evidence and the exact commit and explicit rollout approval are recorded. |
+
+The current milestone is a proven fictional visit, not a live-ready booking and payment service. For the next Stripe step, record the sandbox name and scope; do not place credentials in chat or Git.
 
 Current promotion record (2026-09-04): the disposable-local `106 → 110 → 111`
 rehearsal and database gate passed, with `107`–`109` absent. Hosted has not
@@ -38,3 +60,19 @@ recoverable backup and dry run, obtain separate approval for migration 113 and
 secrets/deployment, and record a reviewed forward-revert owner. Do not mark
 hosted migration 113, deployment, worker activation, vector runtime, durable
 Hermes dispatch, or any hosted checklist control complete from local tests.
+
+
+### Bounded email inbox proof (requires separate approval)
+
+- [ ] Before sending anything, approve one diagnostic inbox, the sender/reply-to, exact message scope, and the isolated test origin. Keep production intake, billing and other recipients disabled. Use fictional visit data only.
+- [ ] Follow the private status and separate claim links from the actual inbox on a phone. Check that an email preview alone does not consume the claim, sign-in never sees the invitation token, and only the matching account can link.
+- [ ] Record provider acceptance and actual receipt as separate observations. Save only timestamps, message/event IDs and pass/fail evidence; omit private links, inbox contents and credentials. Close the test gate and clean up fictional records afterward.
+
+### Isolated Stripe setup and settlement proof (requires separate approval)
+
+- [ ] Name the Stripe sandbox and the disposable app/database environment. Approve the exact test operations before creating any objects. Use a new fictional customer fixture and card details from [Stripe's testing documentation](https://docs.stripe.com/testing); never use a real card or customer account.
+- [ ] A server-side operator provisions a dedicated sandbox key through the approved secret store, never in chat, Git or browser code. Prefer a restricted test key scoped to the required operations. The current adapter accepts only an explicitly enabled loopback test environment and a distinct test key; it cannot run during offline CI or alongside legacy billing or real email. Prepare the fictional accepted visit and consent in the disposable offline run first. After separate approval, pin that exact visit, agreement and Stripe sandbox customer in the server environment, keep Redis disabled (`SKIP_CACHE=true`), and switch that same disposable environment to the separately guarded sandbox run. Do not re-pin a different agreement without review.
+- [ ] In the prepared disposable server environment, run `node scripts/verify-calmer-setup-only.mjs` from the repository root before starting the setup-only run. Keep transactional email, cache, settlement and both payment actions off. The check prints names only; it does not approve the run, identify the Stripe account behind a key, verify the pinned records, or make provider requests.
+- [ ] From My Appointments, prepare the test setup and explicitly open [Stripe-hosted Checkout in setup mode](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted) for the approved agreement. On return, use Check test card setup; the return is not proof. Prove there is no payment intent or amount at setup, and that sign-in and ownership are still required. Verify completion via authenticated server retrieval of the stored session and matched successful test SetupIntent. A redirect is not proof.
+- [ ] **Version 1 regression only, not a version 2 release step:** Do not enable the old arrival-charge path as part of the new pricing rollout. For a separately approved legacy sandbox regression only, enable the independent settlement gate (`VISIT_STRIPE_SANDBOX_SETTLEMENT_MODE=approved-test`) for the same pinned fixture. Keep it off during the standalone no-charge setup canary. Arrival and checkout require separate action gates (`VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION=approved-test` and `VISIT_STRIPE_SANDBOX_CHECKOUT_EXECUTION=approved-test`). Leave both disabled until the exact operations are separately approved and the operator claim and frozen timer are verified. The sandbox owner flow suppresses notifications; the offline walkthrough still uses the fake email provider. The read-only arrival planner is not permission to execute a payment. The private ledger wiring passed with a Stripe SDK double; provider settlement is a separate unproven step. Prove a declined or authentication-required arrival does not start the clock; a successful test $100 arrival starts it once. Freeze time before checkout, prove one authorized positive remainder and a separate zero-balance case, and verify the itemized private receipt. Repeating a request must not create a second payment. Treat an existing pending reservation as uncertain; reconcile against the exact approved Stripe intent instead of retrying a create or deleting the reservation, including after any idempotency-key expiry. Keep the existing Website Fix invoice endpoint and webhooks out of this test.
+- [ ] Record only redacted test object references, outcomes and times. Disable the sandbox gate after the agreed run; remove disposable fixtures as approved. No production settings, live credentials, real email or live charges. Passing this check is not permission to deploy.

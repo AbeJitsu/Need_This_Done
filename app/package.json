@@ -46,6 +46,8 @@
     "review:hosted-migration-stage": "node ../scripts/apply-hosted-migration-stage.mjs",
     "apply:hosted-migration-stage": "node ../scripts/apply-hosted-migration-stage.mjs",
     "test:e2e": "playwright test",
+    "test:calmer-intake": "playwright test e2e/calmer-local-intake.spec.ts --project=calmer-local-intake --reporter=line",
+    "test:calmer-preview": "playwright test e2e/calmer-quote-preview.spec.ts e2e/calmer-public-links.spec.ts --project=public --project=public-mobile --project=calmer-iphone-webkit --project=calmer-android-chromium --project=calmer-desktop-webkit --project=calmer-desktop-firefox --reporter=line",
     "test:browser-harness": "env -u NO_COLOR NODE_ENV=development PLAYWRIGHT_PORT=3100 playwright test e2e/browser-harness.spec.ts --project=public",
     "test:hermes-browser": "env -u NO_COLOR NODE_ENV=development PLAYWRIGHT_PORT=3101 playwright test e2e/hermes-plan-preview.spec.ts --project=auth-contract",
     "test:e2e:ui": "playwright test --ui",
@@ -79,7 +81,7 @@
     "redis": "^4.6.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
-    "resend": "^3.0.0",
+    "resend": "^4.2.0",
     "server-only": "0.0.1",
     "stripe": "^20.4.1",
     "svix": "^1.82.0",
@@ -118,5 +120,10 @@
     "typescript": "^5.3.0",
     "vite": "^7.2.6",
     "vitest": "^4.0.13"
+  },
+  "overrides": {
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "6.1.5"
+    }
   }
 }

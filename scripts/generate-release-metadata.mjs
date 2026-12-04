@@ -20,13 +20,19 @@ if (process.env.DEPLOYMENT_IDENTITY) {
 const migrations = readdirSync(resolve(root, 'supabase/migrations'))
   .map((name) => /^(\d+)_.*\.sql$/.exec(name)?.[1])
   .filter(Boolean)
-  .sort((left, right) => Number(left) - Number(right));
+  .sort();
+
+const migrationHead = migrations.at(-1);
+if (process.env.VERIFIED_DATABASE_BASELINE !== '106' || !migrationHead || process.env.VERIFIED_DATABASE_HEAD !== migrationHead) {
+  throw new Error('Release metadata requires the verified historical baseline 106 and the exact candidate database head.');
+}
 
 const metadata = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   generatedAt: new Date().toISOString(),
   commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-  localMigrationHead: migrations.at(-1) || null,
+  localMigrationHead: migrationHead,
+  historicalMigrationBaseline: process.env.VERIFIED_DATABASE_BASELINE,
   results: {
     dependencyAudit: normalizeGate('GATE_DEPENDENCY_AUDIT'),
     databaseSchemaRls: normalizeGate('GATE_DATABASE'),
@@ -35,10 +41,6 @@ const metadata = {
   },
   deploymentIdentity: null,
 };
-
-if (metadata.localMigrationHead !== '106') {
-  throw new Error(`Pre-key release metadata requires local migration head 106; found ${metadata.localMigrationHead || 'none'}.`);
-}
 
 const output = resolve(root, process.env.RELEASE_METADATA_PATH || 'test-results/release-metadata.json');
 mkdirSync(dirname(output), { recursive: true });

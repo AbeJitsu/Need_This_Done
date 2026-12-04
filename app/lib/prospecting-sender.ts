@@ -56,9 +56,8 @@ export class ResendProspectingSender implements OutboundSender {
       to: [message.recipientEmail],
       subject: message.subject,
       text: message.body,
-      reply_to: message.senderEmail,
-      headers: { 'Idempotency-Key': message.idempotencyKey },
-    });
+      replyTo: message.senderEmail,
+    }, { idempotencyKey: message.idempotencyKey });
     if (error) throw new Error(error.message || 'Prospecting sender rejected the message.');
     if (!data?.id) throw new Error('Prospecting sender returned no provider message ID.');
     return { providerMessageId: data.id };

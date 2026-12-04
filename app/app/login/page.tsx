@@ -18,7 +18,8 @@ export const metadata: Metadata = {
 // This must be in a Server Component (no 'use client') to work
 export const dynamic = 'force-dynamic';
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
+  const next = (await searchParams).next === '/my-visits' ? '/my-visits' : '/dashboard';
   const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-  return <main id="main-content"><LoginClient googleEnabled={googleEnabled} /></main>;
+  return <main id="main-content"><LoginClient googleEnabled={googleEnabled} nextPath={next} /></main>;
 }

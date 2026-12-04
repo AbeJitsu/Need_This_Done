@@ -198,6 +198,33 @@ localDescribe.sequential('Hermes and OpenClaw frozen-plan dispatch boundary', ()
     expect(completedTask).toEqual([{ actual_model_id: 'openai/gpt-5.6-luna', provider_usage: { prompt_tokens: 100, completion_tokens: 50, cost: 0.01 } }]);
   });
 
+  it('materializes one approval-required schedule run and safely ignores the same occurrence on replay', async () => {
+    const pool = getPool();
+    const template = { request: 'A fictional scheduler fixture; draft only.' };
+    const { rows: [schedule] } = await pool.query<{ id: string }>(`
+      insert into public.hermes_schedules (owner_id, name, request_template, timezone, local_time, next_run_at)
+      values ($1, 'Disposable scheduler regression', $2::jsonb, 'UTC',
+        ((now() at time zone 'UTC') - interval '12 hours')::time, now() - interval '12 hours')
+      returning id
+    `, [operator, JSON.stringify(template)]);
+
+    try {
+      const rpc = 'select * from public.materialize_due_hermes_schedule_runs($1::uuid, 1)';
+      await expect(asAdmin(rpc, [operator])).rejects.toThrow();
+      const first = await asWorker<{ schedule_run_id: string; schedule_id: string; scheduled_for: Date }>(rpc, [operator]);
+      expect(first).toEqual([{ schedule_run_id: expect.any(String), schedule_id: schedule.id, scheduled_for: expect.any(Date) }]);
+      await pool.query(`update public.hermes_schedules set next_run_at = now() - interval '1 minute' where id = $1`, [schedule.id]);
+      expect(await asWorker(rpc, [operator])).toEqual([]);
+      const runs = await pool.query(
+        'select id, owner_id, status, request_snapshot from public.hermes_schedule_runs where schedule_id = $1',
+        [schedule.id],
+      );
+      expect(runs.rows).toEqual([{ id: first[0].schedule_run_id, owner_id: operator, status: 'awaiting_approval', request_snapshot: template }]);
+    } finally {
+      await pool.query('delete from public.hermes_schedules where id = $1', [schedule.id]);
+    }
+  });
+
   it('does not allow an authenticated browser to write plan rows directly', async () => {
     await expect(asAdmin(`insert into public.agent_plans (owner_id, growth_profile_id, workflow_type, original_request, rewritten_instruction, steps, allowed_capabilities, forbidden_actions, expected_artifacts, selected_model_id, model_route, estimated_prompt_tokens, estimated_completion_tokens, estimated_cost_usd, idempotency_key, request_hash, openclaw_instruction) values ($1,$2,'research_outreach','x','x','[]','[]','[]','[]','provider/pinned-model','selected-free',1,1,0,$3,'x',$4::jsonb)`, [operator, profileId, '40000000-0000-4000-8000-0000000000d6', JSON.stringify(instruction)])).rejects.toThrow();
   });

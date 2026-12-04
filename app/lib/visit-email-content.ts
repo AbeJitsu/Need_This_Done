@@ -1,0 +1,112 @@
+import { render } from '@react-email/components';
+import { createElement } from 'react';
+import { isVisitClaimPath, visitPanelId, visitReference } from '@/lib/visit-link';
+import VisitUpdateEmail, { type VisitUpdateEmailProps } from '@/emails/VisitUpdateEmail';
+
+// Use one clear action per update. A receipt has its own durable event and
+// links to the private portal; a generic completion is not payment evidence.
+const messages = {
+  customer_received: {
+    title: 'We received your request',
+    body: 'We’ll review what you need and get back to you. Your visit is not booked yet.',
+    action: { label: 'Check request status', target: 'tracking' },
+    note: 'The link is private and expires. You don’t need to sign in to check the status.',
+  },
+  customer_account_invite: {
+    title: 'Link your visit to your account',
+    body: 'If you’d like to see the details of this visit, sign in with the email you used to request it. You can still check the status without an account using your separate status email.',
+    action: { label: 'Link my visit', target: 'claim' },
+    note: 'This private link can be used once and expires in 30 minutes.',
+  },
+  customer_confirmed: {
+    title: 'Your visit is confirmed',
+    body: 'We’ve agreed on a time to help. Sign in to check your appointment details.',
+    action: { label: 'See my appointment', target: 'portal' },
+  },
+  customer_time_suggested: {
+    title: 'We suggested a different visit time',
+    body: 'Sign in to see the suggested time and tell us if it works. Your visit is not booked yet.',
+    action: { label: 'Review suggested time', target: 'suggestion' },
+    note: 'Use the account linked to this visit. If you need to sign in first, reopen this link afterward.',
+  },
+  customer_rescheduled: {
+    title: 'Your visit time changed',
+    body: 'We saved the new time. Sign in to check when to expect us.',
+    action: { label: 'See the new time', target: 'portal' },
+  },
+  customer_canceled: {
+    title: 'Your visit was canceled',
+    body: 'The appointment is no longer booked. If you still need help, you can make a new request when booking is open.',
+    action: { label: 'See my appointments', target: 'portal' },
+  },
+  customer_arrived: {
+    title: 'Your visit has started',
+    body: 'The timer is running. Open your private link to see how long the visit has been going.',
+    action: { label: 'See time so far', target: 'tracking' },
+    note: 'No sign-in needed. Keep this link private.',
+  },
+  customer_completed: {
+    title: 'Your visit is complete',
+    body: 'Your visit has ended. Sign in to review the appointment.',
+    action: { label: 'See my appointment', target: 'portal' },
+  },
+  customer_declined: {
+    title: 'We couldn’t confirm your request',
+    body: 'There is no appointment booked for this request. If your plans change, you can make a new request when booking is open.',
+    action: { label: 'Visit status help', target: 'help' },
+  },
+  customer_receipt: {
+    title: 'Your receipt is ready',
+    body: 'Sign in to see your receipt and share optional feedback about your visit.',
+    action: { label: 'View my receipt', target: 'portal' },
+  },
+  owner_request: {
+    title: 'A visit request needs review',
+    body: 'Open Operations to review the request. This is not a confirmed appointment.',
+    action: { label: 'Review request', target: 'review' },
+    note: 'Sign in as the owner. If prompted to sign in, reopen this link afterward.',
+  },
+  owner_card_ready: {
+    title: 'A visit is marked ready for payment',
+    body: 'Open Operations to review the appointment. Card setup does not charge the customer.',
+    action: { label: 'Open Operations', target: 'owner' },
+  },
+} as const;
+
+export type VisitEmailKind = keyof typeof messages;
+export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner' | 'claim' | 'review' | 'suggestion', string>>;
+
+export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, claimPath?: string, reference?: string): VisitEmailLinks {
+  try {
+    const url = new URL(siteUrl || 'http://localhost:3000');
+    if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) return {};
+    const anchor = reference && visitReference.test(reference) ? '#' + visitPanelId(reference) : null;
+    return {
+      ...(anchor ? {
+        review: new URL('/admin/operations' + anchor, url.origin).href,
+        suggestion: new URL('/my-visits' + anchor, url.origin).href,
+      } : {}),
+      portal: new URL('/my-visits', url.origin).href,
+      help: new URL('/visit', url.origin).href,
+      owner: new URL('/admin/operations', url.origin).href,
+      ...(isVisitClaimPath(claimPath) ? { claim: new URL(claimPath, url.origin).href } : {}),
+      ...(trackingPath && /^\/visit#[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(trackingPath) ? { tracking: new URL(trackingPath, url.origin).href } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+export async function renderVisitEmail(kind: VisitEmailKind, links: VisitEmailLinks, test: boolean) {
+  const message = messages[kind];
+  const url = links[message.action.target];
+  const props: VisitUpdateEmailProps = {
+    title: message.title, preview: message.body, body: message.body,
+    action: url ? { label: message.action.label, url } : undefined,
+    note: url && 'note' in message ? message.note : undefined,
+    test,
+  };
+  const node = createElement(VisitUpdateEmail, props);
+  const [html, text] = await Promise.all([render(node), render(node, { plainText: true })]);
+  return { subject: (test ? '[Test] ' : '') + message.title, html, text };
+}

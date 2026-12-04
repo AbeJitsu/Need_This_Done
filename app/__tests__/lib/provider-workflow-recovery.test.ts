@@ -102,6 +102,57 @@ localDescribe.sequential('provider workflow recovery links', () => {
     await closePool();
   });
 
+  it('keeps sandbox card setup evidence insert-only by key and service-role only', async () => {
+    const key = 'recovery-106-sandbox-session';
+    const insert = `insert into public.provider_operations
+      (provider, operation_type, idempotency_key, status, provider_reference, request_metadata, response_metadata)
+      values ('stripe','visit_card_setup_sandbox_session',$1,'accepted',$2,
+        '{"agreement_sha256":"fixture"}','{"sandbox":true,"mode":"setup","amount_cents":0,"session_id":"cs_test_Fixture"}')`;
+    await asRole('service_role', insert, [key, 'cs_test_Fixture']);
+    await expect(asRole('service_role', insert, [key, 'cs_test_Wrong'])).rejects.toMatchObject({ code: '23505' });
+    const query = 'select provider_reference from public.provider_operations where idempotency_key = $1';
+    expect(await asRole('service_role', query, [key])).toEqual([{ provider_reference: 'cs_test_Fixture' }]);
+    await expect(asRole('authenticated', query, [key])).rejects.toMatchObject({ code: '42501' });
+    await expect(asRole('anon', query, [key])).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('allows only one sandbox arrival reservation, with immutable request metadata', async () => {
+    const key = 'recovery-106-sandbox-arrival';
+    const insert = `insert into public.provider_operations
+      (provider, operation_type, idempotency_key, status, request_metadata)
+      values ('stripe','visit_arrival_charge_sandbox',$1,'pending',$2::jsonb) returning id`;
+    const request = JSON.stringify({ amount_cents: 10000, sandbox: true, payment_plan_sha256: payloadHash });
+    const results = await Promise.allSettled([
+      asRole('service_role', insert, [key, request]),
+      asRole('service_role', insert, [key, request]),
+    ]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: { code: '23505' } });
+    const query = 'select status, provider_reference, request_metadata from public.provider_operations where idempotency_key = $1';
+    expect(await asRole('service_role', query, [key])).toEqual([
+      { status: 'pending', provider_reference: null, request_metadata: JSON.parse(request) },
+    ]);
+    await expect(asRole('service_role', 'update public.provider_operations set request_metadata = $2::jsonb where idempotency_key = $1',
+      [key, '{"amount_cents":1}'])).rejects.toMatchObject({ code: '22023' });
+    await expect(asRole('authenticated', query, [key])).rejects.toMatchObject({ code: '42501' });
+    await expect(asRole('anon', query, [key])).rejects.toMatchObject({ code: '42501' });
+
+    const bind = `update public.provider_operations set provider_reference = $2
+      where provider = 'stripe' and idempotency_key = $1 and operation_type = 'visit_arrival_charge_sandbox'
+        and status = 'pending' and provider_reference is null and request_metadata @> $3::jsonb
+      returning provider_reference`;
+    expect(await asRole('service_role', bind, [key, 'pi_Wrong', '{"amount_cents":1}'])).toEqual([]);
+    expect(await asRole('service_role', bind, [key, 'pi_Fixture', request])).toEqual([{ provider_reference: 'pi_Fixture' }]);
+    expect(await asRole('service_role', bind, [key, 'pi_Other', request])).toEqual([]);
+    const confirm = `update public.provider_operations set status = 'succeeded', completed_at = now()
+      where provider = 'stripe' and idempotency_key = $1 and operation_type = 'visit_arrival_charge_sandbox'
+        and status = 'pending' and provider_reference = $2 and request_metadata @> $3::jsonb
+      returning status`;
+    expect(await asRole('service_role', confirm, [key, 'pi_Other', request])).toEqual([]);
+    expect(await asRole('service_role', confirm, [key, 'pi_Fixture', request])).toEqual([{ status: 'succeeded' }]);
+    expect(await asRole('service_role', confirm, [key, 'pi_Fixture', request])).toEqual([]);
+  });
+
   it('links every new handoff and outreach message to one safe durable operation', async () => {
     await asRole('service_role', `insert into public.project_github_handoffs (
       id, project_id, github_url, note, created_by, notification_status,

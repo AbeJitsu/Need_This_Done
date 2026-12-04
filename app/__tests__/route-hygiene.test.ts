@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { PUBLIC_NAVIGATION, PUBLIC_PRIMARY_ACTION } from '@/lib/public-journey';
+import { CALMER_NAVIGATION, CALMER_HELP_ACTION, CALMER_VISIT_ACTION } from '@/lib/calmer-public';
 import { PUBLIC_OFFERS } from '@/lib/public-offers';
 import { getBlogPost, listBlogPosts } from '@/lib/blog-content';
 import { seoConfig } from '@/lib/seo-config';
@@ -13,40 +13,41 @@ const repositoryRoot = resolve(appRoot, '..');
 
 describe('public route hygiene', () => {
   it('keeps the public navigation on the intended page progression', () => {
-    expect(PUBLIC_NAVIGATION.map(link => link.href)).toEqual(['/work', '/examples', '/how-it-works', '/about', '/blog']);
-    expect(PUBLIC_PRIMARY_ACTION.label).toBe('Contact Abe');
+    expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/services', '/pricing', '/how-it-works', '/about', '/faq']);
+    expect(CALMER_VISIT_ACTION).toEqual({ href: '/#request-visit', label: 'Request a Visit' });
+    expect(CALMER_HELP_ACTION).toEqual({ href: '/contact', label: 'Find help' });
+    const header = readFileSync(resolve(appRoot, 'components/public/PublicHeader.tsx'), 'utf8');
+    expect(header).toContain('const links = CALMER_NAVIGATION;');
+    expect(header).toContain('href={CALMER_VISIT_ACTION.href}');
   });
 
-  it('indexes every intended public route and keeps private surfaces out of indexing', async () => {
+  it('lists only current CALMER routes and keeps private and preview policy surfaces out of indexing', async () => {
     const urls = (await sitemap()).map((entry) => new URL(entry.url).pathname);
     const expectedPublicStaticRoutes = [
       '/',
-      '/work',
-      '/examples',
       '/services',
-      '/about',
-      '/website-fix',
-      '/managed-automation',
       '/pricing',
       '/how-it-works',
-      '/system',
-      '/contact',
-      '/ada-compliance',
+      '/about',
+      '/philosophy',
+      '/work',
       '/faq',
-      '/blog',
-      '/privacy',
-      '/terms',
+      '/contact',
+      '/booking',
     ];
-    const expectedBlogRoutes = listBlogPosts().map((post) => `/blog/${post.slug}`);
-    expect(urls).toEqual(expect.arrayContaining([...expectedPublicStaticRoutes, ...expectedBlogRoutes]));
-    for (const nonIndexable of ['/login', '/dashboard', '/account', '/report', '/resume', '/guide', '/build']) {
+    expect(urls).toEqual(expectedPublicStaticRoutes);
+    for (const nonIndexable of ['/login', '/dashboard', '/account', '/report', '/resume', '/guide', '/build', '/visit', '/my-visits', '/privacy', '/terms']) {
       expect(urls).not.toContain(nonIndexable);
+    }
+
+    for (const path of ['visit', 'my-visits']) {
+      expect(readFileSync(resolve(appRoot, `app/${path}/page.tsx`), 'utf8')).toContain('robots: { index: false, follow: false }');
     }
 
     const robotsConfig = robots();
     expect(robotsConfig.sitemap).toBe(`${seoConfig.baseUrl}/sitemap.xml`);
     const disallow = robotsConfig.rules?.[0]?.disallow || [];
-    expect(disallow).toEqual(expect.arrayContaining(['/dashboard/', '/employee/', '/prospecting/', '/admin/', '/report/', '/login']));
+    expect(disallow).toEqual(expect.arrayContaining(['/dashboard/', '/employee/', '/prospecting/', '/admin/', '/report/', '/login', '/visit', '/my-visits']));
   });
 
   it('keeps the refreshed notes short and visually distinct', () => {
@@ -75,7 +76,7 @@ describe('public route hygiene', () => {
     }
   });
 
-  it('keeps permanent redirects and retired public paths aligned', () => {
+  it('keeps permanent redirects and retired public paths aligned', async () => {
     const config = readFileSync(resolve(appRoot, 'next.config.mjs'), 'utf8');
     expect(config).not.toContain("source: '/about'");
     expect(config).toContain("source: '/resume'");
@@ -90,7 +91,12 @@ describe('public route hygiene', () => {
       expect(readFileSync(resolve(appRoot, `app/${page}/page.tsx`), 'utf8')).toContain('permanentRedirect');
     }
     const about = readFileSync(resolve(appRoot, 'app/about/page.tsx'), 'utf8');
-    expect(about).toMatch(/title:\s*['\"]About Abe Reyes['\"]/);
+    const { metadata } = await import('@/app/about/page');
+    expect(metadata).toMatchObject({
+      title: 'About CALMER Home Services',
+      alternates: { canonical: '/about' },
+      openGraph: { title: 'About CALMER Home Services', url: '/about' },
+    });
     expect(about).not.toContain('permanentRedirect');
     expect(PUBLIC_OFFERS['website-improvement'].detailHref).toBe('/website-fix');
     const modelEvaluationMigration = readFileSync(resolve(repositoryRoot, 'supabase/migrations/081_bound_model_evaluation_budget.sql'), 'utf8');

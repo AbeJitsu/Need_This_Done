@@ -1,0 +1,68 @@
+import 'server-only';
+import { visitBillingConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
+
+const templates = {
+  request_received: { customer: 'customer_received', owner: 'owner_request' },
+  account_invite: { customer: 'customer_account_invite' },
+  account_invite_reissued: { customer: 'customer_account_invite' },
+  accepted: { customer: 'customer_confirmed' },
+  time_suggested: { customer: 'customer_time_suggested' },
+  rescheduled: { customer: 'customer_rescheduled' },
+  canceled: { customer: 'customer_canceled' },
+  card_ready: { owner: 'owner_card_ready' },
+  arrived: { customer: 'customer_arrived' },
+  completed: { customer: 'customer_completed' },
+  receipt: { customer: 'customer_receipt' },
+  declined: { customer: 'customer_declined' },
+} as const satisfies Record<string, Partial<Record<'customer' | 'owner', VisitEmailKind>>>;
+
+export type VisitTestNotice = keyof typeof templates;
+
+export function visitTestCanSimulateEmail(email: string): boolean {
+  return visitRequestTestEnabled() && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake'
+    && process.env.OFFLINE_ASSEMBLY_PROOF === 'true' && email.endsWith('.invalid');
+}
+
+// Reuse the durable transactional ledger. These calls cannot send live email.
+export async function sendVisitTestNotifications(input: {
+  reference: string;
+  email: string;
+  event: VisitTestNotice;
+  trackingPath?: string;
+  claimPath?: string;
+  revision?: number;
+  issuanceId?: string;
+}): Promise<'simulated' | 'disabled' | 'failed'> {
+  if (!visitTestCanSimulateEmail(input.email)) return 'disabled';
+  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath, input.reference);
+  if (input.event === 'receipt') {
+    if (!visitBillingConsentTestEnabled()) return 'disabled';
+    if (!links.portal || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.reference)) return 'failed';
+    links.portal = new URL('#receipt-' + input.reference, links.portal).href;
+  }
+  if ((input.event === 'account_invite' || input.event === 'account_invite_reissued') && !links.claim) return 'failed';
+  if (input.event === 'account_invite_reissued' && !/^[0-9a-f-]{36}$/.test(input.issuanceId ?? '')) return 'failed';
+  if ((input.event === 'arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
+  if (input.event === 'request_received' && !links.review) return 'failed';
+  if (input.event === 'time_suggested' && !links.suggestion) return 'failed';
+  const revisionNotice = input.event === 'rescheduled' || input.event === 'time_suggested';
+  if (revisionNotice && (typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 1)) return 'failed';
+  try {
+    const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');
+    const outcomes = await Promise.allSettled(Object.entries(templates[input.event]).map(async ([audience, template]) => {
+      const eventKey = revisionNotice ? input.event + '-' + input.revision
+        : input.event === 'account_invite_reissued' ? input.event + '-' + input.issuanceId : input.event;
+      const key = 'visit-test:' + input.reference + ':' + eventKey + ':' + audience;
+      const content = await renderVisitEmail(template, links, true);
+      return sendDurableTransactionalEmail({
+        ...content,
+        to: audience === 'owner' ? 'owner@example.invalid' : input.email,
+        projectId: input.reference,
+        operationKey: key,
+        domainReference: key,
+      });
+    }));
+    return outcomes.every(outcome => outcome.status === 'fulfilled' && Boolean(outcome.value)) ? 'simulated' : 'failed';
+  } catch { return 'failed'; }
+}

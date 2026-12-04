@@ -45,7 +45,10 @@ export function transactionalEmailAdapter(): { mode: ProviderMode; adapter: Tran
   if (providerMode === 'fake') return { mode: providerMode, adapter: { send: async (input) => ({ providerMessageId: `fake-resend-${input.idempotencyKey}` }) } };
   const client = new Resend(process.env.RESEND_API_KEY);
   return { mode: providerMode, adapter: { send: async (input) => {
-    const { data, error } = await client.emails.send({ from: input.from, to: [input.to], subject: input.subject, text: input.text, html: input.html, reply_to: input.replyTo, attachments: input.attachments, headers: { 'Idempotency-Key': input.idempotencyKey } });
+    const { data, error } = await client.emails.send({
+      from: input.from, to: [input.to], subject: input.subject, text: input.text,
+      html: input.html, replyTo: input.replyTo, attachments: input.attachments,
+    }, { idempotencyKey: input.idempotencyKey });
     if (error || !data?.id) throw new Error(error?.message || 'Resend did not return a message ID.');
     return { providerMessageId: data.id };
   } } };

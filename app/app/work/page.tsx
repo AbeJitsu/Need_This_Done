@@ -1,28 +1,10 @@
-import { Metadata } from 'next';
+import { calmerPageMetadata } from '@/lib/seo-config';
 import WorkPageClient from '@/components/work/WorkPageClient';
-import { PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
 
-// ============================================================================
-// Work Page - /work
-// ============================================================================
-// Portfolio page for the technical work behind NeedThisDone and related builds.
+const title = 'Visit Ideas | CALMER Home Services';
+const description = 'See sample ways to combine household tasks, tech help and personal projects in one CALMER visit.';
 
-export const metadata: Metadata = {
-  title: 'Selected Work - Abe Reyes',
-  description:
-    PUBLIC_CORE_PROMISE,
-  alternates: { canonical: '/work' },
-  openGraph: {
-    title: 'Selected Work - Abe Reyes',
-    description: PUBLIC_CORE_PROMISE,
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Selected Work - Abe Reyes',
-    description: PUBLIC_CORE_PROMISE,
-  },
-};
+export const metadata = calmerPageMetadata("/work", title, description);
 
 export default function WorkPage() {
   return <WorkPageClient />;

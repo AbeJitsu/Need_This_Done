@@ -51,9 +51,19 @@ describe('retired order commerce surface', () => {
       resolve(APP_ROOT, 'components/pricing/UnifiedPricingPage.tsx'),
       'utf8',
     );
-    expect(pricing).toContain('OfferComparison');
+    expect(pricing).toContain('MeteredVisitEstimate');
+    const estimator = readFileSync(resolve(APP_ROOT, 'components/public/MeteredVisitEstimate.tsx'), 'utf8');
+    expect(estimator).toContain('estimateMeteredVisit');
+    expect(estimator).not.toMatch(/fetch\(|\/checkout/);
+    expect(pricing).toContain('CALMER_VISIT_ACTION');
+    const legacyHandoff = readFileSync(resolve(APP_ROOT, 'app/api/offerings/[slug]/checkout/route.ts'), 'utf8');
+    expect(legacyHandoff).toContain('offering.paymentLink && isStripePaymentLink(offering.paymentLink)');
+    expect(legacyHandoff).toContain("url.protocol === 'https:'");
+    expect(legacyHandoff).toContain("url.hostname === 'buy.stripe.com'");
+    expect(legacyHandoff).toContain("new URL('/contact', request.url)");
     expect(readFileSync(resolve(APP_ROOT, 'lib/public-offers.ts'), 'utf8')).toContain('Priced by proposal');
     expect(pricing).not.toContain('/checkout');
+    expect(readFileSync(resolve(APP_ROOT, 'app/booking/page.tsx'), 'utf8')).not.toMatch(/stripe|checkout-button/i);
     expect(pricing).not.toContain('href="/quote"');
   });
 });

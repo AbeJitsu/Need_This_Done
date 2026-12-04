@@ -2,7 +2,7 @@ name: Build Verification
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, feature/calmer-home-services-2026-12-02]
   pull_request:
     branches: [production]
 
@@ -34,12 +34,17 @@ jobs:
         run: npm audit --omit=dev
 
   database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      verified_baseline: ${{ steps.rehearse-candidate.outputs.verified_baseline }}
+      verified_head: ${{ steps.rehearse-candidate.outputs.verified_head }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -61,6 +66,7 @@ jobs:
         run: supabase start
 
       - name: Configure local-only test environment
+        id: local-app-env
         shell: bash
         run: |
           set -euo pipefail
@@ -88,12 +94,55 @@ jobs:
           ln -s .env.local.profile .env.local
           ln -s "$GITHUB_WORKSPACE/.env.local" app/.env.local
 
+      - name: Verify isolated visit intake persistence
+        working-directory: ./app
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source ../.env.local.profile
+          set +a
+          export VISIT_REQUEST_TEST_MODE=true
+          npx vitest run --config vitest.integration.config.ts __tests__/api/visit-request-persistence.integration.test.ts
+          npx vitest run --config vitest.unit.config.ts __tests__/lib/visit-workflow.test.ts
+
+      - name: Install Chromium for disposable CALMER booking
+        id: intake-chromium
+        if: ${{ !cancelled() && steps.local-app-env.outcome == 'success' }}
+        working-directory: ./app
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify mobile booking through the real server and disposable database
+        if: ${{ !cancelled() && steps.intake-chromium.outcome == 'success' }}
+        working-directory: ./app
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source ../.env.local.profile
+          set +a
+          export VISIT_REQUEST_TEST_MODE=true
+          export NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3100
+          export TRANSACTIONAL_RESEND_PROVIDER=fake
+          export VISIT_BILLING_CONSENT_TEST_MODE=true
+          export CALMER_INTAKE_BUILT_SERVER=true
+          # Generate an ephemeral secret for the production-mode localhost auth handler.
+          # This does not configure Google sign-in or use a hosted credential.
+          export NEXTAUTH_URL="$NEXT_PUBLIC_SITE_URL"
+          NEXTAUTH_SECRET="$(openssl rand -hex 32)"
+          export NEXTAUTH_SECRET
+          npm run test:calmer-intake
+
       - name: Verify manifest and rehearsal controls
+        id: rehearsal-controls
+        if: ${{ !cancelled() && steps.local-app-env.outcome == 'success' }}
         run: |
           bash -n scripts/use-env.sh scripts/rehearse-local-data-migration.sh scripts/rehearse-hosted-095-to-106.sh
           npm run verify:pre-key-ci
 
-      - name: Rehearse hosted-like 095 to 106 and run schema/RLS gate
+      - name: Rehearse historical baseline and run schema/RLS at the candidate head
+        id: rehearse-candidate
+        if: ${{ !cancelled() && steps.rehearsal-controls.outcome == 'success' }}
         env:
           ALLOW_HOSTED_LIKE_REHEARSAL: I_UNDERSTAND_THIS_RESETS_LOCAL_SUPABASE
         run: npm run rehearse:hosted-like -- --execute
@@ -126,7 +175,7 @@ jobs:
         run: npm test
 
   code:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -141,6 +190,7 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       - name: Install dependencies
+        id: code-deps
         working-directory: ./app
         run: npm ci
 
@@ -150,6 +200,28 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-test-anon-key
           SUPABASE_SERVICE_ROLE_KEY: ci-test-service-role-key
         run: npm run verify:code
+
+      - name: Install Chromium, Firefox, and WebKit for CALMER preview
+        id: calmer-browsers
+        if: ${{ !cancelled() && steps.code-deps.outcome == 'success' }}
+        working-directory: ./app
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Verify CALMER links and quote flow across desktop and mobile browser engines
+        if: ${{ !cancelled() && steps.calmer-browsers.outcome == 'success' }}
+        working-directory: ./app
+        env:
+          ENV_TARGET: local
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3100
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-preview-not-a-live-anon-key
+          SUPABASE_SERVICE_ROLE_KEY: ci-preview-not-a-live-service-role-key
+          VISIT_REQUEST_TEST_MODE: 'false'
+          TRANSACTIONAL_RESEND_PROVIDER: disabled
+          PROSPECTING_RESEND_PROVIDER: disabled
+          CALENDAR_PROVIDER: disabled
+          STRIPE_INVOICE_PROVIDER: disabled
+        run: npm run test:calmer-preview
 
   release-metadata:
     needs: [audit, database, bridge, code]
@@ -164,6 +236,8 @@ jobs:
         env:
           GATE_DEPENDENCY_AUDIT: ${{ needs.audit.result }}
           GATE_DATABASE: ${{ needs.database.result }}
+          VERIFIED_DATABASE_BASELINE: ${{ needs.database.outputs.verified_baseline }}
+          VERIFIED_DATABASE_HEAD: ${{ needs.database.outputs.verified_head }}
           GATE_BRIDGE: ${{ needs.bridge.result }}
           GATE_CODE: ${{ needs.code.result }}
         run: node scripts/generate-release-metadata.mjs

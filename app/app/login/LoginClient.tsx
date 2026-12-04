@@ -17,7 +17,7 @@ import { FadeIn } from '@/components/motion/FadeIn';
 // Matches the public site's light canvas, restrained cards, and emerald CTA
 // while keeping the authenticated workspace clearly separate.
 
-export default function LoginClient({ googleEnabled }: { googleEnabled: boolean }) {
+export default function LoginClient({ googleEnabled, nextPath = '/dashboard' }: { googleEnabled: boolean; nextPath?: '/dashboard' | '/my-visits' }) {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
   const [email, setEmail] = useState('');
@@ -36,9 +36,9 @@ export default function LoginClient({ googleEnabled }: { googleEnabled: boolean 
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      router.push('/dashboard');
+      router.push(nextPath);
     }
-  }, [isAuthenticated, isLoading, router]);
+  }, [isAuthenticated, isLoading, router, nextPath]);
 
   // ============================================================================
   // Handle Authentication
@@ -112,7 +112,7 @@ export default function LoginClient({ googleEnabled }: { googleEnabled: boolean 
         });
       }
 
-      router.push('/dashboard');
+      router.push(nextPath);
     } catch {
       setError('Hmm, something went wrong on our end. Please try again or reach out.');
     } finally {
@@ -130,7 +130,7 @@ export default function LoginClient({ googleEnabled }: { googleEnabled: boolean 
     setError('');
 
     try {
-      await signInWithNextAuth('google', { callbackUrl: '/dashboard' });
+      await signInWithNextAuth('google', { callbackUrl: nextPath === '/my-visits' ? '/login?next=/my-visits' : '/dashboard' });
     } catch {
       setError('We couldn\'t sign you in with Google. Want to try again?');
       setIsSubmitting(false);

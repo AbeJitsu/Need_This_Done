@@ -1,0 +1,87 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { verifyAuth } from '@/lib/api-auth';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { visitBillingConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled, visitStatusRenewalTestEnabled } from '@/lib/visit-request-test-mode';
+import { formatVisitStart } from '@/lib/visit-scheduling';
+import { matchingTestVisitConsent, testVisitBillingOffer } from '@/lib/visit-billing-consent';
+import RenewVisitStatusLink from '@/components/public/RenewVisitStatusLink';
+import { activeVisitTracking, verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
+import VisitSandboxCardSetup from '@/components/public/VisitSandboxCardSetup';
+import { matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
+import VisitBillingConsent from '@/components/public/VisitBillingConsent';
+import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
+import RespondToVisitTime from '@/components/public/RespondToVisitTime';
+import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import RequestVisitChange from '@/components/public/RequestVisitChange';
+import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
+import { visitPanelId } from '@/lib/visit-link';
+import VisitFeedback from '@/components/public/VisitFeedback';
+import { readVisitRating } from '@/lib/visit-feedback';
+import { workflowSchema } from '@/lib/visit-workflow';
+
+export const dynamic = 'force-dynamic';
+export const metadata: Metadata = { title: 'My appointments', robots: { index: false, follow: false }, referrer: 'no-referrer' };
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+export default async function MyVisitsPage() {
+  if (!visitRequestTestEnabled()) return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Customer appointments are not open yet.</p></main>;
+  const auth = await verifyAuth();
+  if (auth.error) redirect('/login?next=/my-visits');
+  // Existing projects remain operator-only at RLS. Narrow server projection;
+  // explicitly bound user UUID only, never infer ownership from email.
+  const rows = await getSupabaseAdmin().from('projects').select('id,email,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request').eq('service', 'visit-request').eq('user_id', auth.user.id).limit(100);
+  const showTestBilling = visitBillingConsentTestEnabled();
+  const sandboxFixture = readVisitSandboxFixture();
+  const user = auth.user;
+  const verifiedEmail = verifiedVisitTrackingEmail(user);
+  const renewalEmail = visitStatusRenewalTestEnabled() ? verifiedEmail : null;
+  const visits = (rows.data || []).flatMap(row => {
+    const c = row.intake_context;
+    const w = workflowSchema.safeParse(c?.workflow);
+    if (c?.kind !== 'visit_request' || !w.success) return [];
+    const offer = showTestBilling && ['accepted', 'card_ready'].includes(w.data.state)
+      ? testVisitBillingOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
+    return [{ id: row.id, goals: String(c.goals), estimate: Number(c.estimatedLaborCents), state: w.data.state,
+      suggestion: visitChangeRequestTestEnabled() && verifiedEmail !== null && verifiedEmail === row.email
+        && w.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null,
+      scheduledStart: row.visit_scheduled_start,
+      canRequestChange: visitChangeRequestTestEnabled() && verifiedEmail !== null && verifiedEmail === row.email
+        && c.billingArrivalClaim === undefined && canRequestVisitChange(w.data.state, row.visit_scheduled_start),
+      pendingChange: readPendingVisitChange(row.visit_change_request)?.kind ?? null,
+      sandboxSetup: sandboxFixture ? Boolean(matchVisitSandboxConsent(sandboxFixture, user, row)) : false,
+      canRenewStatus: renewalEmail !== null && row.email === renewalEmail
+        && c.billingArrivalClaim === undefined && !activeVisitTracking(c.tracking),
+      feedbackAllowed: showTestBilling && verifiedEmail !== null && verifiedEmail === row.email,
+      feedback: readVisitRating(c.visitFeedback),
+      receipt: showTestBilling || (verifiedEmail !== null && verifiedEmail === row.email && typeof c.billingSandboxAgreement === 'string')
+        ? readTestVisitReceipt(c.testReceipt, w.data) : null,
+      consent: offer ? { approvalRevision: offer.approvalRevision, maximumLaborCents: offer.maximumLaborCents,
+        recorded: Boolean(matchingTestVisitConsent(c.billingConsentHistory, user.id, offer)) } : null,
+    }];
+  });
+  return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Local test only. Only visits linked to this account appear here.</p>{rows.error ? <p role="alert">Appointments could not be loaded.</p> : visits.length ? visits.map(v => <article key={v.id} id={visitPanelId(v.id)}><h2>{v.goals}</h2><p>Status: {v.state.replace(/_/g, ' ')}. Estimated labor: {usd.format(v.estimate / 100)}</p>{v.scheduledStart && <p>Confirmed start (test): {formatVisitStart(v.scheduledStart)}</p>}
+    {v.consent && (v.consent.recorded
+      ? <p role="status">Test payment consent saved. No card or payment was collected.</p>
+      : <VisitBillingConsent key={v.consent.approvalRevision} reference={v.id} approvalRevision={v.consent.approvalRevision} maximumLaborCents={v.consent.maximumLaborCents} />)}
+    {v.sandboxSetup && <VisitSandboxCardSetup />}
+    {v.suggestion && Date.parse(v.suggestion.start) > Date.now() && <RespondToVisitTime key={v.suggestion.id} reference={v.id}
+      id={v.suggestion.id} start={v.suggestion.start} initialReply={v.suggestion.reply} />}
+    {v.canRequestChange && v.scheduledStart && <RequestVisitChange key={v.scheduledStart} reference={v.id} scheduledStart={v.scheduledStart} initialPending={v.pendingChange} />}
+    {v.canRenewStatus && <RenewVisitStatusLink reference={v.id} />}
+    {v.receipt && (
+      <section id={'receipt-' + v.id} aria-labelledby={'receipt-heading-' + v.id} className="my-4">
+        <h3 id={'receipt-heading-' + v.id}>Test receipt</h3>
+        <p>Simulation only. No real payment was made.</p>
+        <dl>
+          <div><dt>Billable minutes</dt><dd>{v.receipt.billableMinutes}</dd></div>
+          <div><dt>Total labor</dt><dd>{usd.format(v.receipt.laborCents / 100)}</dd></div>
+          <div><dt>Arrival payment credited</dt><dd>{usd.format(v.receipt.arrivalCents / 100)}</dd></div>
+          <div><dt>Checkout payment</dt><dd>{usd.format(v.receipt.finalCents / 100)}</dd></div>
+        </dl>
+      {v.feedbackAllowed && <VisitFeedback reference={v.id} initialRating={v.feedback} laborCents={v.receipt.laborCents} />}
+      </section>
+    )}
+    </article>) : <p>No visits have been linked to this account.</p>}<Link href="/booking">Request another visit</Link></main>;
+}
