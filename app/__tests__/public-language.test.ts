@@ -64,7 +64,8 @@ describe('public language contract', () => {
     expect(home).toContain('One dependable person');
     expect(home).toContain('Meet Abe Reyes');
     expect(about).toContain('Abe Reyes');
-    expect(CALMER_OUTCOMES.find(({ id }) => id === 'technology')?.examples).toContain('Discuss website improvements');
+    expect(CALMER_OUTCOMES.find(({ id }) => id === 'technology')?.detail).toContain('websites');
+    expect(CALMER_OUTCOMES.map(({ examples }) => examples.length)).toEqual([3, 3, 3, 3]);
     expect(work).toContain('NeedThisDone is my own project.');
     expect([home, about, work].join('\n')).not.toMatch(/Meet the team|Our clients|Trusted by|We are an agency/i);
   });

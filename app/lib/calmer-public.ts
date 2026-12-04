@@ -29,9 +29,9 @@ export const CALMER_PREVIEW_MESSAGE = "This preview doesn’t send requests or t
 export const CALMER_EXTRA_TIME_MESSAGE = "We can keep going only if we both agree and the schedule allows.";
 export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
 export const CALMER_OUTCOMES = [
-  { id: "everyday", name: "Everyday Help", detail: "Get a hand with the everyday tasks that are taking up your time.", examples: ["Clean and tidy a room", "Catch up on laundry", "Get a hand with everyday chores"] },
-  { id: "home", name: "Home & Organization", detail: "Make your space work better for you.", examples: ["Assemble furniture", "Organize storage", "Plan practical nonregulated improvements"] },
-  { id: "technology", name: "Tech Help", detail: "Get practical help with your devices, software and websites.", examples: ["Set up a computer or printer", "Troubleshoot Wi-Fi", "Discuss website improvements"] },
+  { id: "everyday", name: "Everyday Help", detail: "Get a hand with the everyday tasks that are taking up your time.", examples: ["Clean and tidy a room", "Catch up on laundry", "Tackle everyday chores"] },
+  { id: "home", name: "Home & Organization", detail: "Make your space work better for you.", examples: ["Organize a closet", "Assemble furniture", "Sort and set up storage"] },
+  { id: "technology", name: "Tech Help", detail: "Get practical help with your devices, software and websites.", examples: ["Set up a printer", "Troubleshoot Wi-Fi", "Get a new device working"] },
   { id: "enjoy", name: "Fun & Recreation", detail: "Make time for a hobby or activity you’d enjoy, with a hand getting started.", examples: ["Set up a hobby space", "Start a creative project", "Get ready for a game night"] },
 ] as const;
 
