@@ -51,7 +51,10 @@ describe('retired order commerce surface', () => {
       resolve(APP_ROOT, 'components/pricing/UnifiedPricingPage.tsx'),
       'utf8',
     );
-    expect(pricing).toContain('calculateCalmerLaborCents');
+    expect(pricing).toContain('MeteredVisitEstimate');
+    const estimator = readFileSync(resolve(APP_ROOT, 'components/public/MeteredVisitEstimate.tsx'), 'utf8');
+    expect(estimator).toContain('estimateMeteredVisit');
+    expect(estimator).not.toMatch(/fetch\(|\/checkout/);
     expect(pricing).toContain('CALMER_VISIT_ACTION');
     const legacyHandoff = readFileSync(resolve(APP_ROOT, 'app/api/offerings/[slug]/checkout/route.ts'), 'utf8');
     expect(legacyHandoff).toContain('offering.paymentLink && isStripePaymentLink(offering.paymentLink)');

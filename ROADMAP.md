@@ -2,7 +2,7 @@
 
 Updated: 2026-12-04 UTC
 Working branch: `feature/calmer-home-services-2026-12-02`
-Status: **Non-submitting preview ready for review; production NO-GO.** Latest tested software baseline: `3f93523`. [All five GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006), including the public browser matrix, disposable migration and access checks, and one fictional mobile visit from request to private receipt. Rescheduling/cancellation requests, owner filters, and simulated notifications are included. The [Vercel build report for the same commit](https://vercel.com/vision2virtual/app/AuWHx6DrdaBycaqrJJKVikHGjJXb) is available to the project owner; hosted runtime behavior was not assessed in that check.
+Status: **Public informational release approved; operational booking and payments NO-GO.** Latest tested software baseline: `3f93523`. [All five GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006), including the public browser matrix, disposable migration and access checks, and one fictional mobile visit from request to private receipt. Rescheduling/cancellation requests, owner filters, and simulated notifications are included. The [Vercel build report for the same commit](https://vercel.com/vision2virtual/app/AuWHx6DrdaBycaqrJJKVikHGjJXb) is available to the project owner; hosted runtime behavior was not assessed in that check.
 
 ## Build checklist
 
@@ -150,7 +150,7 @@ The older first-hour-on-arrival walkthrough remains **version 1 regression only*
 
 ## Current release decision
 
-**Preview GO; production NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47166089876) covered fictional booking, account linking, consent after rescheduling, zero-charge card setup, verified simulated arrival, no extra payment at zero-balance checkout, and a private itemized test receipt. This is no evidence for hosted booking or real provider activation.
+**Informational release only; operational booking and payments NO-GO.** [The last fully verified candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47166089876) covered fictional booking, account linking, consent after rescheduling, zero-charge card setup, verified simulated arrival, no extra payment at zero-balance checkout, and a private itemized test receipt. This is no evidence for hosted booking or real provider activation.
 
 ## 1. Direction and scope
 

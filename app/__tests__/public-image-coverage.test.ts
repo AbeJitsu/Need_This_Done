@@ -14,7 +14,7 @@ const publicPageCoverage = [
   { route: '/about', source: 'app/about/page.tsx', marker: 'pf-person-card', image: null },
   { route: '/website-fix', source: 'app/website-fix/page.tsx', marker: 'visualKind="website-fix"', image: '/images/public/website-fix.webp' },
   { route: '/managed-automation', source: 'app/managed-automation/page.tsx', marker: 'visualKind="managed-automation"', image: '/images/public/managed-automation.webp' },
-  { route: '/pricing', source: 'components/pricing/UnifiedPricingPage.tsx', marker: 'calmer-estimate-total', image: null },
+  { route: '/pricing', source: 'components/pricing/UnifiedPricingPage.tsx', marker: '<MeteredVisitEstimate', image: null },
   { route: '/how-it-works', source: 'app/how-it-works/page.tsx', marker: 'calmer-steps', image: null },
   { route: '/booking', source: 'app/booking/page.tsx', marker: 'CalmerQuoteRequest', image: null },
   { route: '/philosophy', source: 'app/philosophy/page.tsx', marker: 'calmer-principle-letter', image: null },
