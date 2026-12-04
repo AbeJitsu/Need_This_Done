@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { calculateCalmerLaborCents, CALMER_RATES } from '@/lib/calmer-public';
-import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRateVersion } from '@/lib/visit-pricing';
+import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates, visitMeteredRateVersion } from '@/lib/visit-pricing';
 
 export const visitBillingTermsVersion = 'visit-labor-v1';
 export const visitBillingAuthorization = 'arrival-and-final-labor';
@@ -85,6 +85,22 @@ const meteredTerms = meteredOffer.refine(offer =>
   && offer.estimateMinutes.travel <= offer.capMinutes.travel
   && offer.estimateMinutes.work <= offer.capMinutes.work
   && estimateMeteredVisit(offer.rates, offer.capMinutes) !== null);
+export const testMeteredQuoteMinutes = z.object({
+  estimateMinutes: meteredMinutes,
+  capMinutes: meteredMinutes,
+}).strict();
+
+export function prepareTestMeteredOffer(
+  quote: z.infer<typeof testMeteredQuoteMinutes>,
+  approval: { revision: number; scope: unknown; start: string; end: string },
+) {
+  const parsed = meteredTerms.safeParse({
+    ...quote, approvalRevision: approval.revision, scope: approval.scope,
+    startsAt: approval.start, endsAt: approval.end, rates: visitMeteredRates,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
 const meteredConsent = meteredOffer.extend({
   agreementId: z.string().uuid(),
   userId: z.string().uuid(),

@@ -3,10 +3,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
-import { matchingTestVisitConsent, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
+import { matchingTestVisitConsent, prepareTestMeteredOffer, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
@@ -23,9 +23,10 @@ const response = (body: object, status = 200) => NextResponse.json(body, { statu
 const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional() }).strict()
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional() }).strict()
   .refine(({ action, changeId }) => action === 'dismiss_change_test' ? changeId !== undefined : changeId === undefined)
-  .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined);
+  .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined)
+  .refine(({ action, meteredQuote }) => !meteredQuote || action === 'accept_test' || action === 'reschedule_test');
 
 function expiredTestInvitation(row: { email: string | null; user_id: string | null; visit_claim_digest: string | null; visit_claim_expires_at: string | null }) {
   return row.user_id === null && Boolean(row.visit_claim_digest && row.visit_claim_expires_at
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     if (raw.length > 1024) return response({ error: 'Invalid request.' }, 400);
     const parsed = actionSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
-    const { reference, revision, action, date, time, driveMinutes, changeId } = parsed.data;
+    const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote } = parsed.data;
     const db = getSupabaseAdmin();
     const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
@@ -276,7 +277,16 @@ export async function POST(request: NextRequest) {
     }
     // Start the timer only after the matching test payment is durable.
     const now = checkoutAt ? Date.parse(checkoutAt) : Date.now();
-    const window = needsSlot(action) ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
+    const meteredVisit = context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined;
+    if (meteredQuote && (!visitMeteredConsentTestEnabled() || !row.data?.email?.endsWith('.invalid'))) {
+      return response({ error: 'Metered offers are unavailable.' }, 404);
+    }
+    if (action === 'reschedule_test' && meteredVisit !== Boolean(meteredQuote)) {
+      return response({ error: 'Keep this visit’s pricing model and review a fresh offer when changing the time.' }, 409);
+    }
+    const window = needsSlot(action)
+      ? buildVisitWindow(date ?? '', time ?? '', meteredQuote?.capMinutes.work ?? context.estimatedMinutes, now, meteredQuote ? 'metered' : 'legacy')
+      : null;
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
     if (action === 'accept_test' && previousSuggestion
       && (previousSuggestion.reply !== 'works' || previousSuggestion.start !== window?.start)) {
@@ -285,6 +295,12 @@ export async function POST(request: NextRequest) {
     const next = action === 'suggest_time_test' ? { ...workflow.data, revision: revision + 1 }
       : advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
     if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
+    const meteredBillingOffer = meteredQuote && window && prepareTestMeteredOffer(meteredQuote, {
+      revision: next.revision, scope: context.goals, start: window.start, end: window.end,
+    });
+    if (meteredQuote && !meteredBillingOffer) {
+      return response({ error: 'Check the travel and work estimates and limits.' }, 400);
+    }
     const testReceipt = checkoutAt && verifiedFinalCents !== undefined
       ? buildTestVisitReceipt(next, verifiedFinalCents) : null;
     if (checkoutAt && !testReceipt) {
@@ -350,6 +366,7 @@ export async function POST(request: NextRequest) {
         ...(testReceipt ? { testReceipt } : {}),
         ...(sandboxLane && action === 'card_ready_test' && consent ? { billingSandboxAgreement: consent.agreementId } : {}),
         ...(window && consentEnabled ? { billingApprovalRevision: next.revision } : {}),
+        ...(meteredBillingOffer ? { meteredBillingOffer } : {}),
         ...(arrival ? { arrivalTracking: arrival.record } : {}),
       },
       ...(action === 'reschedule_test' || action === 'cancel_test' || action === 'arrive_test' ? { visit_change_request: null } : {}),

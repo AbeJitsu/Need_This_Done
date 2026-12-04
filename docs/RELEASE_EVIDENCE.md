@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER fictional owner offer bound to the visit
+
+The previous guarded consent candidate passed [exact GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47437261927). This follow-up removes direct offer seeding from the disposable test: the existing owner API writes the server-priced offer and reserved appointment in one revision-checked update, then the linked customer accepts it. The test exercises a 35-minute reservation, mismatched caps, and fresh agreement after a move. Exact candidate CI pending. No owner-facing form, customer screen, v2 timer or live provider is enabled.
+
 ## CALMER metered agreement persistence candidate
 
 The existing consent endpoint now accepts explicit v2 assent for one verified fictional account against the saved, revision-bound offer and preserves one agreement on a retry. The historical billing paths reject rows carrying the v2 marker. Added a disposable Supabase case using a seeded offer to check disabled mode, wrong-account and origin denial, stale and legacy rejection, concurrency, minimal guest status, and the persisted snapshot. Exact database and browser CI pending; the owner offer editor, customer display and v2 timer controls are not yet wired. The [public copy/branding sync checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47432016058) and the [offline agreement checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47432462314) passed all five jobs on their respective commits, not this candidate.

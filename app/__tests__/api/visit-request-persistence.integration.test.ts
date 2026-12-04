@@ -36,7 +36,7 @@ const fixture = { requestId: id, categories: ['home'], goals: 'Organize test she
 const submit = (payload: object) => POST(new NextRequest('http://localhost/api/visit-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }));
 
 const upcomingDate = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
-const act = (reference: string, action: string, revision: number, origin = 'http://localhost', slot?: { date: string; time: string; driveMinutes?: number }) =>
+const act = (reference: string, action: string, revision: number, origin = 'http://localhost', slot?: { date: string; time: string; driveMinutes?: number; meteredQuote?: { estimateMinutes: { travel: number; work: number }; capMinutes: { travel: number; work: number } } }) =>
   ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, action, revision, ...slot }) }));
 
 describe('disposable local visit request persistence', () => {
@@ -479,18 +479,21 @@ describe('disposable local visit request persistence', () => {
       const token = (await intake.json()).trackingPath.split('.')[1];
       expect((await db.from('projects').update({ user_id: user.id }).eq('id', reference)).error).toBeNull();
       expect((await act(reference, 'review', 0)).status).toBe(200);
-      expect((await act(reference, 'accept_test', 1, 'http://localhost', { date: upcomingDate(13), time: '10:00' })).status).toBe(200);
+      const meteredQuote = { estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 35 } };
+      const slot = { date: upcomingDate(13), time: '10:00', meteredQuote };
+      const path = 'http://localhost';
+      expect((await act(reference, 'accept_test', 1, path, { ...slot,
+        meteredQuote: { ...meteredQuote, capMinutes: { travel: 10, work: 35 } },
+      })).status).toBe(400);
+      expect((await act(reference, 'accept_test', 1, path, slot)).status).toBe(200);
       const saved = await savedVisit();
       const meteredBillingOffer = {
-        approvalRevision: 2, scope: fixture.goals, rates: visitMeteredRates,
+        approvalRevision: 2, scope: fixture.goals, rates: visitMeteredRates, ...meteredQuote,
         startsAt: new Date(saved.visit_scheduled_start!).toISOString(),
         endsAt: new Date(saved.visit_scheduled_end!).toISOString(),
-        estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 35 },
       };
-      // Seed a hypothetical server-approved offer. The owner offer editor comes next.
-      expect((await db.from('projects').update({
-        intake_context: { ...saved.intake_context, meteredBillingOffer },
-      }).eq('id', reference)).error).toBeNull();
+      expect(Date.parse(meteredBillingOffer.endsAt) - Date.parse(meteredBillingOffer.startsAt)).toBe(35 * 60_000);
+      expect(saved.intake_context.meteredBillingOffer).toEqual(meteredBillingOffer);
       vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'false');
       expect((await record(choice)).status).toBe(404);
       vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'true');
@@ -514,6 +517,12 @@ describe('disposable local visit request persistence', () => {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token }),
       }));
       expect(await tracked.json()).toEqual({ status: 'accepted', testMode: true });
+      expect((await act(reference, 'reschedule_test', 3, path, { date: slot.date, time: '11:30' })).status).toBe(409);
+      expect((await act(reference, 'reschedule_test', 3, path, { ...slot, time: '11:30' })).status).toBe(200);
+      expect((await record(choice)).status).toBe(409);
+      expect((await record({ ...choice, approvalRevision: 4 })).status).toBe(200);
+      expect((await savedVisit()).intake_context.meteredBillingConsentHistory).toHaveLength(2);
+
     } finally {
       await db.from('projects').delete().eq('id', reference);
       await db.auth.admin.deleteUser(user.id);

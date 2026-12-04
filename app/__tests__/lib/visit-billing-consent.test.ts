@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matchingTestVisitConsent, testVisitBillingOffer, testVisitConsentInput, visitBillingAuthorization, visitBillingTermsVersion } from '@/lib/visit-billing-consent';
-import { matchingTestMeteredConsent, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredConsentInput } from '@/lib/visit-billing-consent';
+import { matchingTestMeteredConsent, prepareTestMeteredOffer, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredConsentInput } from '@/lib/visit-billing-consent';
 import { visitMeteredRates, visitMeteredRateVersion } from '@/lib/visit-pricing';
 
 const userId = '00000000-0000-4000-8000-000000000004';
@@ -54,6 +54,13 @@ describe('fictional metered consent', () => {
     expect(testMeteredConsentInput.safeParse(input).success).toBe(false);
     expect(testMeteredConsentInput.safeParse({ ...choice, rates: offer.rates }).success).toBe(false);
     expect(testMeteredConsentInput.safeParse({ ...choice, accepted: false }).success).toBe(false);
+  });
+
+  it('builds the approved offer from server rates and the booked slot, not the browser', () => {
+    const quote = { estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes };
+    const approved = { revision: offer.approvalRevision, scope, start: offer.startsAt, end: offer.endsAt };
+    expect(prepareTestMeteredOffer(quote, approved)).toEqual(offer);
+    expect(prepareTestMeteredOffer({ ...quote, capMinutes: { travel: 14, work: 35 } }, approved)).toBeNull();
   });
 
   it('keeps the agreed rates and limits if the defaults or draft change', () => {

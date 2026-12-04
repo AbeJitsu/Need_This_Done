@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: The existing owner scheduling endpoint now prepares the fictional metered offer and saves it atomically with the reserved slot. The work cap reserves the slot, so a short visit does not inherit the historical 60-minute planning minimum in this test lane. Rescheduling requires fresh terms and consent; the adjacent-visit travel check remains separate. Next: expose the owner inputs and the linked customer quote. No public or provider changes. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: The existing fictional consent endpoint can record metered agreement snapshots for a verified linked customer using a slot-bound offer and the existing revision check. A separate local-only switch with providers disabled gates this path. A metered visit cannot enter the historical arrival-payment lane. Next: prepare the offer through the owner workflow and show it in the customer portal. The disposable test uses a seeded offer; this is not an end-to-end booking or a hosted change. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Extended the existing consent library with the offline v2 agreement. A frozen rate version, estimated minutes, approved caps, slot, scope and owner approval revision bind to one verified customer on a future guarded write. Historical v1 records stay readable and cannot approve a v2 visit. Next: connect the existing consent route and revision guard in the disposable workflow. No UI, route, hosted data, provider, billing, or production changes. Rollback: reviewed feature-branch revert.
