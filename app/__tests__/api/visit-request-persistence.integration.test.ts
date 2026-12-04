@@ -71,6 +71,14 @@ describe('disposable local visit request persistence', () => {
     const acceptance = await act(reference, 'accept_test', 1, 'http://localhost', { date: upcomingDate(3), time: '10:00' });
     expect(acceptance.status).toBe(200);
     expect((await acceptance.json()).notificationTest).toBe('simulated');
+    vi.stubEnv('VISIT_STRIPE_SANDBOX_VISIT_ID', reference);
+    try {
+      const blocked = await act(reference, 'card_ready_test', 2);
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({ error: 'Sandbox billing is unavailable for the current test agreement.' });
+    } finally {
+      vi.stubEnv('VISIT_STRIPE_SANDBOX_VISIT_ID', undefined);
+    }
     expect((await act(reference, 'card_ready_test', 2)).status).toBe(200);
     const arrival = await act(reference, 'arrive_test', 3);
     expect(arrival.status).toBe(200);

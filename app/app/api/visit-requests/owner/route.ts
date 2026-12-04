@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
-import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions } from '@/lib/visit-workflow';
+import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { matchingTestVisitConsent, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
+import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
+import { settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
 import { issueTestTracking } from '@/lib/visit-tracking';
 import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
 
@@ -23,13 +25,14 @@ export async function GET() {
   if (!visitRequestTestEnabled()) return response({ error: 'Test visits are unavailable.' }, 503);
   const auth = await verifyAdmin();
   if (auth.error) return auth.error;
+  const fixtureId = process.env.VISIT_STRIPE_SANDBOX_VISIT_ID;
   const rows = await getSupabaseAdmin().from('projects').select('id,name,created_at,intake_context,visit_scheduled_start,visit_scheduled_end').eq('service', 'visit-request').order('created_at', { ascending: false }).limit(100);
   if (rows.error) return response({ error: 'Could not load test visits.' }, 503);
   return response({ visits: (rows.data || []).flatMap(row => {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
-    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, actions: availableVisitActions(parsed.data.state) }];
+    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -51,8 +54,51 @@ export async function POST(request: NextRequest) {
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
     const consentEnabled = visitBillingConsentTestEnabled();
+    const isPayment = action === 'card_ready_test' || action === 'arrive_test' || action === 'checkout_test';
+    const fixture = readVisitSandboxFixture();
+    const pinned = fixture?.visitId === reference ? fixture : null;
+    const sandboxMarker = context.billingSandboxAgreement;
+    const sandboxLane = isPayment && (reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID || sandboxMarker !== undefined);
+    const expectedState: VisitState = action === 'card_ready_test' ? 'accepted' : action === 'arrive_test' ? 'card_ready' : 'in_progress';
     let consent: TestVisitConsent | undefined;
-    if (consentEnabled && (action === 'card_ready_test' || action === 'arrive_test' || action === 'checkout_test')) {
+
+    async function readSandboxConsent(claim?: { arrival?: string; endedAt?: string }) {
+      if (!pinned || !isVisitSandboxOrigin(request) || process.env.VISIT_STRIPE_SANDBOX_SETTLEMENT_MODE !== 'approved-test') return null;
+      const current = await db.from('projects').select('id,intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end')
+        .eq('id', reference).eq('service', 'visit-request').maybeSingle();
+      if (current.error || !current.data?.user_id) return null;
+      const c = current.data.intake_context;
+      if ((action !== 'card_ready_test' && c?.billingSandboxAgreement !== pinned.agreementId)
+        || (claim?.arrival && c?.billingArrivalClaim !== claim.arrival)
+        || (claim?.endedAt && c?.workflow?.endedAt !== claim.endedAt)) return null;
+      const owner = await db.auth.admin.getUserById(current.data.user_id);
+      if (owner.error || !owner.data.user || owner.data.user.id !== current.data.user_id) return null;
+      const matched = matchVisitSandboxConsent(pinned, owner.data.user, current.data, expectedState);
+      return matched?.revision === revision ? matched.consent : null;
+    }
+
+    function sandboxAgreement(current: TestVisitConsent) {
+      return {
+        visitId: reference, agreementId: current.agreementId, customerId: pinned?.customerId,
+        termsVersion: current.termsVersion, consentedAt: current.consentedAt,
+        authorization: current.authorization, maximumLaborCents: current.maximumLaborCents,
+      };
+    }
+    async function sandboxClaimStillCurrent(current: TestVisitConsent, claim: { arrival?: string; endedAt?: string }) {
+      const latest = await readSandboxConsent(claim);
+      return latest?.agreementId === current.agreementId && latest.consentedAt === current.consentedAt
+        && latest.maximumLaborCents === current.maximumLaborCents;
+    }
+
+    if (sandboxLane) {
+      if ((action === 'arrive_test' && process.env.VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION !== 'approved-test')
+        || (action === 'checkout_test' && process.env.VISIT_STRIPE_SANDBOX_CHECKOUT_EXECUTION !== 'approved-test')) {
+        return response({ error: 'This sandbox payment action is disabled.' }, 409);
+      }
+      const current = await readSandboxConsent();
+      if (!current) return response({ error: 'Sandbox billing is unavailable for the current test agreement.' }, 409);
+      consent = current;
+    } else if (consentEnabled && isPayment) {
       const offer = testVisitBillingOffer(context, row.data?.visit_scheduled_start, row.data?.visit_scheduled_end);
       consent = offer ? matchingTestVisitConsent(context.billingConsentHistory, row.data?.user_id, offer) : undefined;
       if (!consent) {
@@ -62,20 +108,21 @@ export async function POST(request: NextRequest) {
     const arrivalClaim = context.billingArrivalClaim;
     const recordingArrival = action === 'arrive_test' && consent;
     if (arrivalClaim !== undefined && (!recordingArrival || arrivalClaim !== consent?.agreementId)) {
-      return response({ error: 'A simulated arrival is awaiting verification. Refresh and retry Arrive.' }, 409);
+      return response({ error: 'A test arrival is awaiting verification. Refresh and retry Arrive.' }, 409);
     }
     if (!availableVisitActions(workflow.data.state).includes(action)) {
       return response({ error: 'Action is not available for this visit.' }, 409);
     }
     if (consent && action !== 'checkout_test') {
       try {
-        const ready = action === 'card_ready_test'
-          ? await recordFakeVisitCardSetup(reference, consent)
-          : await hasFakeVisitCardSetup(reference, consent);
-        if (!ready) return response({ error: 'Verified simulated card setup is required for the current agreement.' }, 409);
+        const ready = sandboxLane
+          ? (action !== 'card_ready_test' || await verifyRecordedVisitSandboxSetup(sandboxAgreement(consent)))
+          : action === 'card_ready_test' ? await recordFakeVisitCardSetup(reference, consent)
+            : await hasFakeVisitCardSetup(reference, consent);
+        if (!ready) return response({ error: 'Verified test card setup is required for the current agreement.' }, 409);
         if (recordingArrival) {
           if (arrivalClaim === undefined) {
-            // Reserve the current agreement before recording even a fake payment.
+            // Reserve the current agreement before doing any payment work.
             // Competing schedule edits also check this marker on their final write.
             const claimed = await db.from('projects').update({
               intake_context: { ...context, billingArrivalClaim: consent.agreementId },
@@ -85,8 +132,13 @@ export async function POST(request: NextRequest) {
             if (claimed.error) return response({ error: 'Could not reserve the test arrival.' }, 503);
             if (!claimed.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
           }
-          if (!await recordFakeVisitArrival(reference, consent)) {
-            return response({ error: 'Simulated arrival payment could not be verified. Retry Arrive.' }, 503);
+          const arrivalConsent = consent;
+          const paid = sandboxLane
+            ? await settleRecordedVisitSandboxArrival(sandboxAgreement(arrivalConsent),
+              () => sandboxClaimStillCurrent(arrivalConsent, { arrival: arrivalConsent.agreementId })) === 'succeeded'
+            : await recordFakeVisitArrival(reference, arrivalConsent);
+          if (!paid) {
+            return response({ error: 'Test arrival payment is not verified. The timer did not start. Retry Arrive to check the existing attempt.' }, 503);
           }
         }
       } catch {
@@ -114,11 +166,17 @@ export async function POST(request: NextRequest) {
           if (!freeze.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
         }
         try {
-          const settled = await recordFakeVisitCheckout(reference, consent, workflow.data.startedAt, checkoutAt);
+          const checkoutConsent = consent;
+          const frozenAt = checkoutAt;
+          const settled = sandboxLane
+            ? await settleRecordedVisitSandboxCheckout({
+              agreement: sandboxAgreement(checkoutConsent), startedAt: workflow.data.startedAt, endedAt: frozenAt,
+            }, () => sandboxClaimStillCurrent(checkoutConsent, { endedAt: frozenAt }))
+            : await recordFakeVisitCheckout(reference, checkoutConsent, workflow.data.startedAt, frozenAt);
           if (settled.outcome === 'needs-consent') {
             return response({ error: 'Timer stopped. This balance exceeds the approved amount. No final payment was recorded.' }, 409);
           }
-          if (settled.outcome !== 'no-balance' && settled.outcome !== 'paid') {
+          if (settled.outcome !== 'no-balance' && settled.outcome !== 'paid' && settled.outcome !== 'succeeded') {
             return response({ error: 'Timer stopped. The test balance could not be verified. Retry Check Out.' }, 503);
           }
           verifiedFinalCents = settled.settlement.finalCents;
@@ -127,7 +185,11 @@ export async function POST(request: NextRequest) {
         }
       }
     }
-    // The server starts the timer only after the fake arrival payment is durable.
+    if (sandboxLane && consent && action === 'card_ready_test'
+      && !await sandboxClaimStillCurrent(consent, {})) {
+      return response({ error: 'The test agreement changed. Refresh before trying again.' }, 409);
+    }
+    // Start the timer only after the matching test payment is durable.
     const now = checkoutAt ? Date.parse(checkoutAt) : Date.now();
     const window = needsSlot(action) ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
@@ -171,10 +233,12 @@ export async function POST(request: NextRequest) {
     // constraint makes competing bookings atomic even across two owner tabs.
     const nextContext = { ...context };
     delete nextContext.billingArrivalClaim;
+    if (action === 'reschedule_test' || action === 'cancel_test') delete nextContext.billingSandboxAgreement;
     const update = db.from('projects').update({
       intake_context: {
         ...nextContext, workflow: next,
         ...(testReceipt ? { testReceipt } : {}),
+        ...(sandboxLane && action === 'card_ready_test' && consent ? { billingSandboxAgreement: consent.agreementId } : {}),
         ...(window && consentEnabled ? { billingApprovalRevision: next.revision } : {}),
         ...(arrival ? { arrivalTracking: arrival.record } : {}),
       },
@@ -199,7 +263,7 @@ export async function POST(request: NextRequest) {
     const notifyStates: readonly VisitTestNotice[] = ['accepted', 'canceled', 'card_ready', 'completed', 'declined'];
     const notice: VisitTestNotice | null = testReceipt ? 'receipt' : arrival ? 'arrived' : action === 'reschedule_test' ? 'rescheduled' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
       ? next.state as VisitTestNotice : null;
-    const notificationTest = notice && typeof row.data?.email === 'string'
+    const notificationTest = !sandboxLane && notice && typeof row.data?.email === 'string'
       ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, revision: next.revision, trackingPath: arrival ? '/visit#' + reference + '.' + arrival.token : undefined })
       : 'disabled';
     return response({ state: next.state, revision: next.revision, testMode: true, notificationTest });

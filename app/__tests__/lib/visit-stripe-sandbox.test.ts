@@ -1,19 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { create, retrieve, retrieveIntent, Stripe, from, select, eq, maybeSingle, insert } = vi.hoisted(() => {
+const { create, retrieve, retrieveIntent, Stripe, from, select, eq, maybeSingle, insert, paymentCreate, paymentConfirm, paymentRetrieve, update, updateSelect, updateQuery } = vi.hoisted(() => {
   const create = vi.fn(), retrieve = vi.fn(), retrieveIntent = vi.fn();
   const maybeSingle = vi.fn(), insert = vi.fn();
   const eq = vi.fn(() => ({ eq, maybeSingle }));
   const select = vi.fn(() => ({ eq }));
-  const from = vi.fn(() => ({ select, insert }));
-  return { create, retrieve, retrieveIntent, from, select, eq, maybeSingle, insert, Stripe: vi.fn(function () {
-    return { checkout: { sessions: { create, retrieve } }, setupIntents: { retrieve: retrieveIntent } };
+  const paymentCreate = vi.fn(), paymentConfirm = vi.fn(), paymentRetrieve = vi.fn();
+  const updateSelect = vi.fn();
+  const updateQuery = {
+    eq: vi.fn(() => updateQuery), contains: vi.fn(() => updateQuery),
+    is: vi.fn(() => updateQuery), select: updateSelect,
+  };
+  const update = vi.fn((patch: unknown) => { void patch; return updateQuery; });
+  const from = vi.fn(() => ({ select, insert, update }));
+  return { create, retrieve, retrieveIntent, from, select, eq, maybeSingle, insert, paymentCreate, paymentConfirm, paymentRetrieve, update, updateSelect, updateQuery, Stripe: vi.fn(function () {
+    return { checkout: { sessions: { create, retrieve } }, setupIntents: { retrieve: retrieveIntent }, paymentIntents: { create: paymentCreate, confirm: paymentConfirm, retrieve: paymentRetrieve } };
   }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: Stripe }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from }) }));
-import { createVisitSandboxSetup, verifyVisitSandboxSetup, startRecordedVisitSandboxSetup, verifyRecordedVisitSandboxSetup, prepareRecordedVisitSandboxArrival, reserveRecordedVisitSandboxArrival } from '@/lib/visit-stripe-sandbox';
+import { createVisitSandboxSetup, verifyVisitSandboxSetup, startRecordedVisitSandboxSetup, verifyRecordedVisitSandboxSetup, prepareRecordedVisitSandboxArrival, reserveRecordedVisitSandboxArrival, settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout } from '@/lib/visit-stripe-sandbox';
 
 const agreement = {
   visitId: '00000000-0000-4000-8000-000000000001', agreementId: '00000000-0000-4000-8000-000000000002',
@@ -35,6 +42,12 @@ const intent = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  paymentCreate.mockReset();
+  paymentConfirm.mockReset();
+  paymentRetrieve.mockReset();
+  updateSelect.mockReset();
+  vi.stubEnv('VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION', 'disabled');
+  vi.stubEnv('VISIT_STRIPE_SANDBOX_CHECKOUT_EXECUTION', 'disabled');
   maybeSingle.mockReset().mockResolvedValue({ data: null, error: null });
   insert.mockReset().mockResolvedValue({ error: null });
   create.mockReset().mockResolvedValue(session);
@@ -251,6 +264,158 @@ describe('private sandbox setup evidence', () => {
     insert.mockResolvedValueOnce({ error: { code: '08006', details: 'private data' } });
     await expect(reserveRecordedVisitSandboxArrival(agreement))
       .rejects.toThrow(/^Sandbox arrival reservation could not be recorded\.$/);
+  });
+
+  const payment = {
+    id: 'pi_Arrival', object: 'payment_intent', livemode: false, amount: 10000,
+    currency: 'usd', customer: agreement.customerId, payment_method: 'pm_Fictional',
+    metadata: { ...tags, visit_payment_purpose: 'arrival' },
+  };
+  const unconfirmed = { ...payment, amount_received: 0, status: 'requires_confirmation' };
+  const paid = { ...payment, amount_received: 10000, status: 'succeeded' };
+
+  async function prepareArrivalExecution() {
+    authorizeReadOnlySettlement();
+    vi.stubEnv('VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION', 'approved-test');
+    const { rows, writes } = storedRows();
+    await startRecordedVisitSandboxSetup(agreement);
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
+    const key = 'visit-billing:sandbox:' + agreement.visitId + ':arrival';
+    let updateKey = key;
+    updateQuery.eq.mockImplementation((field?: unknown, value?: unknown) => {
+      if (field === 'idempotency_key') updateKey = String(value);
+      return updateQuery;
+    });
+    updateSelect.mockImplementation(() => ({
+      maybeSingle: async () => {
+        const row = rows.get(updateKey);
+        const changes = update.mock.lastCall?.[0] as Record<string, unknown> | undefined;
+        if (!row || !changes || row.status !== 'pending') return { data: null, error: null };
+        Object.assign(row, changes);
+        return { data: { provider_reference: row.provider_reference }, error: null };
+      },
+    }));
+    paymentCreate.mockResolvedValue(unconfirmed);
+    paymentConfirm.mockResolvedValue(paid);
+    paymentRetrieve.mockResolvedValue(paid);
+    return { rows, writes, key };
+  }
+
+  it('creates without charge, records the exact intent first, and only confirms once', async () => {
+    const { rows, key } = await prepareArrivalExecution();
+    paymentConfirm.mockImplementationOnce(async () => {
+      expect(rows.get(key)?.provider_reference).toBe(payment.id);
+      expect(rows.get(key)?.status).toBe('pending');
+      return paid;
+    });
+    const permitted = vi.fn().mockResolvedValue(true);
+    expect(await settleRecordedVisitSandboxArrival(agreement, permitted)).toBe('succeeded');
+    expect(paymentCreate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ confirm: false, amount: 10000 }),
+      { idempotencyKey: key + ':create' });
+    expect(paymentConfirm).toHaveBeenCalledExactlyOnceWith(payment.id, { off_session: true }, { idempotencyKey: key + ':confirm' });
+    expect(rows.get(key)?.status).toBe('succeeded');
+    expect(await settleRecordedVisitSandboxArrival(agreement, permitted)).toBe('succeeded');
+    expect(paymentRetrieve).toHaveBeenCalledExactlyOnceWith(payment.id);
+    expect(paymentConfirm).toHaveBeenCalledTimes(1);
+    expect(paymentCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers an interrupted response by reading the recorded intent, never reconfirming it', async () => {
+    const { rows, key } = await prepareArrivalExecution();
+    paymentConfirm.mockRejectedValueOnce(new Error('connection lost'));
+    const permitted = async () => true;
+    expect(await settleRecordedVisitSandboxArrival(agreement, permitted)).toBe('reconcile');
+    expect(rows.get(key)).toMatchObject({ status: 'pending', provider_reference: payment.id });
+    paymentRetrieve.mockResolvedValueOnce({ ...paid, amount_received: 9999 });
+    expect(await settleRecordedVisitSandboxArrival(agreement, permitted)).toBe('reconcile');
+    expect(rows.get(key)?.status).toBe('pending');
+    expect(await settleRecordedVisitSandboxArrival(agreement, permitted)).toBe('succeeded');
+    expect(paymentConfirm).toHaveBeenCalledTimes(1);
+    expect(paymentCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not confirm if the reference could not be recorded or authorization changes', async () => {
+    const { rows, key } = await prepareArrivalExecution();
+    updateSelect.mockReturnValueOnce({ maybeSingle: async () => ({ data: null, error: { code: '08006' } }) });
+    expect(await settleRecordedVisitSandboxArrival(agreement, async () => true)).toBe('reconcile');
+    expect(rows.get(key)?.provider_reference).toBeNull();
+    expect(await settleRecordedVisitSandboxArrival(agreement, async () => true)).toBe('reconcile');
+    expect(paymentCreate).toHaveBeenCalledTimes(1);
+    expect(paymentConfirm).not.toHaveBeenCalled();
+    expect(paymentRetrieve).not.toHaveBeenCalled();
+
+    rows.delete(key); // separate fictional fixture, not a recovery path
+    const invalidated = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
+    expect(await settleRecordedVisitSandboxArrival(agreement, invalidated)).toBe('reconcile');
+    expect(rows.get(key)?.provider_reference).toBe(payment.id);
+    expect(paymentConfirm).not.toHaveBeenCalled();
+  });
+
+  it('never confirms an unapproved, unexpected or authentication-required payment', async () => {
+    const { rows, key } = await prepareArrivalExecution();
+    vi.stubEnv('VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION', 'disabled');
+    expect(await settleRecordedVisitSandboxArrival(agreement, async () => true)).toBe('not-ready');
+    expect(paymentCreate).not.toHaveBeenCalled();
+    vi.stubEnv('VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION', 'approved-test');
+    paymentCreate.mockResolvedValueOnce({ ...unconfirmed, livemode: true });
+    expect(await settleRecordedVisitSandboxArrival(agreement, async () => true)).toBe('reconcile');
+    expect(paymentConfirm).not.toHaveBeenCalled();
+
+    rows.delete(key); // separate fictional fixture
+    paymentConfirm.mockResolvedValueOnce({ ...unconfirmed, status: 'requires_action' });
+    paymentRetrieve.mockResolvedValueOnce({ ...unconfirmed, status: 'requires_action' });
+    expect(await settleRecordedVisitSandboxArrival(agreement, async () => true)).toBe('reconcile');
+    expect(await settleRecordedVisitSandboxArrival(agreement, async () => true)).toBe('reconcile');
+    expect(rows.get(key)?.status).toBe('pending');
+    expect(paymentConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  const checkoutInput = {
+    agreement, startedAt: '2026-12-03T12:00:00.000Z', endedAt: '2026-12-03T13:15:00.000Z',
+  };
+  const permitted = async () => true;
+
+  it('uses the exact verified arrival credit and settles a separate $15 checkout only once', async () => {
+    const { rows } = await prepareArrivalExecution();
+    expect(await settleRecordedVisitSandboxArrival(agreement, permitted)).toBe('succeeded');
+    vi.clearAllMocks();
+    expect(await settleRecordedVisitSandboxCheckout(checkoutInput, permitted)).toEqual({ outcome: 'not-ready' });
+    expect(paymentRetrieve).not.toHaveBeenCalled();
+    vi.stubEnv('VISIT_STRIPE_SANDBOX_CHECKOUT_EXECUTION', 'approved-test');
+    const balance = {
+      ...payment, id: 'pi_Checkout', amount: 1500,
+      metadata: { ...tags, visit_payment_purpose: 'checkout' },
+    };
+    const settled = { ...balance, amount_received: 1500, status: 'succeeded' };
+    paymentRetrieve.mockImplementation(async (id: string) => id === payment.id ? paid : settled);
+    paymentCreate.mockResolvedValueOnce({ ...balance, amount_received: 0, status: 'requires_confirmation' });
+    paymentConfirm.mockResolvedValueOnce(settled);
+    expect(await settleRecordedVisitSandboxCheckout(checkoutInput, permitted)).toMatchObject({
+      outcome: 'succeeded', settlement: { laborCents: 11500, finalCents: 1500 },
+    });
+    const key = 'visit-billing:sandbox:' + agreement.visitId + ':checkout';
+    expect(rows.get(key)).toMatchObject({ operation_type: 'visit_checkout_charge_sandbox', status: 'succeeded' });
+    expect(await settleRecordedVisitSandboxCheckout(checkoutInput, permitted)).toMatchObject({ outcome: 'succeeded' });
+    expect(paymentCreate).toHaveBeenCalledTimes(1);
+    expect(paymentConfirm).toHaveBeenCalledExactlyOnceWith(balance.id, { off_session: true }, { idempotencyKey: key + ':confirm' });
+  });
+
+  it('does not open a checkout payment without recorded arrival, above the cap or for zero', async () => {
+    const { writes } = await prepareArrivalExecution();
+    vi.stubEnv('VISIT_STRIPE_SANDBOX_CHECKOUT_EXECUTION', 'approved-test');
+    expect(await settleRecordedVisitSandboxCheckout(checkoutInput, permitted)).toEqual({ outcome: 'not-ready' });
+    expect(paymentRetrieve).not.toHaveBeenCalled();
+    expect(await settleRecordedVisitSandboxArrival(agreement, permitted)).toBe('succeeded');
+    vi.clearAllMocks();
+    expect(await settleRecordedVisitSandboxCheckout({ ...checkoutInput, endedAt: '2026-12-03T13:00:00.000Z' }, permitted))
+      .toMatchObject({ outcome: 'no-balance', settlement: { finalCents: 0 } });
+    expect(await settleRecordedVisitSandboxCheckout({ ...checkoutInput, endedAt: '2026-12-03T14:01:00.000Z' }, permitted))
+      .toMatchObject({ outcome: 'needs-consent' });
+    paymentRetrieve.mockResolvedValueOnce({ ...paid, livemode: true });
+    expect(await settleRecordedVisitSandboxCheckout(checkoutInput, permitted)).toEqual({ outcome: 'not-ready' });
+    expect(writes).toHaveLength(3);
+    expect(paymentCreate).not.toHaveBeenCalled();
+    expect(paymentConfirm).not.toHaveBeenCalled();
   });
 
   it('reopens only the same stored session and cannot change the agreed labor ceiling', async () => {

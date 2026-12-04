@@ -20,6 +20,7 @@ type Visit = {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   workflow: VisitWorkflow;
+  sandboxPayment?: boolean;
   actions: VisitAction[];
 };
 const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -111,7 +112,7 @@ export default function VisitTestWorkspace() {
   return (
     <section className="pf-wrap pf-feature-section">
       <h1>Visit operations (local test)</h1>
-      <p>Fictional records only. Arrive simulates the first payment and starts the timer. Check out stops the timer and simulates the balance. No real charges or messages.</p>
+      <p>Fictional records only. Arrive verifies the first test payment and starts the timer. Check out stops the timer and verifies the test balance. No real charges or messages.</p>
       {error && <p role="alert">{error}</p>}
       <button type="button" disabled={busy} onClick={() => { void load().catch(() => setError('Could not refresh.')); }}>Refresh</button>
       {visits.length === 0 && <p>No test requests.</p>}
@@ -149,7 +150,7 @@ export default function VisitTestWorkspace() {
           <div className="pf-actions">
             {visit.actions.map(next => next === 'accept_test' || next === 'reschedule_test' || next === 'cancel_test' ? null : (
               <button key={next} type="button" disabled={busy} className="pf-button pf-button--green" onClick={() => { void action(visit, next); }}>
-                {labels[next]}
+                {visit.sandboxPayment && next === 'card_ready_test' ? 'Verify sandbox card' : labels[next]}
               </button>
             ))}
           </div>

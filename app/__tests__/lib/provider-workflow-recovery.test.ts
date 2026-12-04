@@ -136,6 +136,21 @@ localDescribe.sequential('provider workflow recovery links', () => {
       [key, '{"amount_cents":1}'])).rejects.toMatchObject({ code: '22023' });
     await expect(asRole('authenticated', query, [key])).rejects.toMatchObject({ code: '42501' });
     await expect(asRole('anon', query, [key])).rejects.toMatchObject({ code: '42501' });
+
+    const bind = `update public.provider_operations set provider_reference = $2
+      where provider = 'stripe' and idempotency_key = $1 and operation_type = 'visit_arrival_charge_sandbox'
+        and status = 'pending' and provider_reference is null and request_metadata @> $3::jsonb
+      returning provider_reference`;
+    expect(await asRole('service_role', bind, [key, 'pi_Wrong', '{"amount_cents":1}'])).toEqual([]);
+    expect(await asRole('service_role', bind, [key, 'pi_Fixture', request])).toEqual([{ provider_reference: 'pi_Fixture' }]);
+    expect(await asRole('service_role', bind, [key, 'pi_Other', request])).toEqual([]);
+    const confirm = `update public.provider_operations set status = 'succeeded', completed_at = now()
+      where provider = 'stripe' and idempotency_key = $1 and operation_type = 'visit_arrival_charge_sandbox'
+        and status = 'pending' and provider_reference = $2 and request_metadata @> $3::jsonb
+      returning status`;
+    expect(await asRole('service_role', confirm, [key, 'pi_Other', request])).toEqual([]);
+    expect(await asRole('service_role', confirm, [key, 'pi_Fixture', request])).toEqual([{ status: 'succeeded' }]);
+    expect(await asRole('service_role', confirm, [key, 'pi_Fixture', request])).toEqual([]);
   });
 
   it('links every new handoff and outreach message to one safe durable operation', async () => {

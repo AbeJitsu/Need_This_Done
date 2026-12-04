@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { matchingTestVisitConsent, testVisitBillingOffer } from '@/lib/visit-billing-consent';
 import { isSameLocalVisitOrigin } from '@/lib/visit-request-test-mode';
 import { visitStripeSandboxEnabled } from '@/lib/visit-stripe-sandbox';
-import { workflowSchema } from '@/lib/visit-workflow';
+import { workflowSchema, type VisitState } from '@/lib/visit-workflow';
 
 const fixtureSchema = z.object({
   visitId: z.uuid(),
@@ -51,6 +51,7 @@ const contextSchema = z.object({ workflow: z.unknown(), billingConsentHistory: z
 export function matchVisitSandboxConsent(
   fixture: z.infer<typeof fixtureSchema>, user: SandboxUser,
   row: { id: unknown; email: unknown; intake_context: unknown; visit_scheduled_start: unknown; visit_scheduled_end: unknown },
+  requiredState: VisitState = 'accepted',
 ) {
   const email = fictionalSandboxEmail(user);
   if (!email || row.id !== fixture.visitId || row.email !== email) return null;
@@ -58,7 +59,7 @@ export function matchVisitSandboxConsent(
   if (!context.success) return null;
   const current = workflowSchema.safeParse(context.data.workflow);
   const offer = testVisitBillingOffer(row.intake_context, row.visit_scheduled_start, row.visit_scheduled_end);
-  if (!current.success || current.data.state !== 'accepted' || !offer) return null;
+  if (!current.success || current.data.state !== requiredState || !offer) return null;
   const consent = matchingTestVisitConsent(context.data.billingConsentHistory, user.id, offer);
   return consent?.agreementId === fixture.agreementId ? { revision: current.data.revision, consent } : null;
 }
