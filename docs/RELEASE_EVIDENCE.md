@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER setup-only sandbox preflight — 2026-12-04 UTC
+
+The configuration-only command checks loopback origin/database, pinned fictional IDs, sandbox-shaped credentials, email/cache off, and every settlement switch disabled. It reports setting names, never values, and neither opens Checkout nor reads a database. Four focused tests passed, including exit status and redaction. The pre-key CI runs these synthetic checks. Exact GitHub gate and an actual named Stripe sandbox test are separate; provider approval is still pending.
+
 ## CALMER private owner workspace filters — 2026-12-04 UTC
 
-The local owner workspace filters the already-loaded test visits by workflow status and confirmed Eastern date, and expands their existing timestamped status history. No additional database query, role grant or visit action was added. The existing mobile booking-to-receipt walkthrough now exercises hiding a mismatched status and finding a completed appointment by date with its history. [First check](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47295017231) passed its code and public browser jobs and disposable API persistence, but the mobile walkthrough reached its global timeout without reporting the action. The revised test uses separately labeled filter controls, moves their checks after checkout, and puts explicit time bounds around that named step. Exact retest pending.
+The local owner workspace filters the already-loaded test visits by workflow status and confirmed Eastern date, and expands their existing timestamped status history. No additional database query, role grant or visit action was added. The existing mobile booking-to-receipt walkthrough now exercises hiding a mismatched status and finding a completed appointment by date with its history. [First check](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47295017231) passed its code and public browser jobs and disposable API persistence, but the mobile walkthrough reached its global timeout without reporting the action. The revised test uses separately labeled filter controls, moves their checks after checkout, and puts explicit time bounds around that named step. [Exact retest 47298857753](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47298857753) passed all five jobs on `f83837c` (release artifact 15824161947).
 
 ## CALMER simulated account invitation replacement — 2026-12-04 UTC
 

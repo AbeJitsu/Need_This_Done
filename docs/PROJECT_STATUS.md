@@ -5,7 +5,9 @@
 
 ## Latest change
 
-- 2026-12-04 UTC: Added status and confirmed Eastern date filters and the stored visit history to the existing fictional owner workspace. This is display-only and works against the already-authorized, bounded result set; no new data grant or write path. Exact mobile proof pending. Rollback: reviewed feature-branch revert.
+- 2026-12-04 UTC: All five GitHub jobs passed on `f83837c`, including the private owner mobile filters and visit history. Added a local configuration-only preflight for a future named, separately approved no-charge Stripe test. It rejects enabled settlement, hosted endpoints or email, uses no external service, and reports only setting names. Four focused tests passed; exact GitHub verification pending. Rollback: reviewed feature-branch revert.
+
+- 2026-12-04 UTC: Added status and confirmed Eastern date filters and the stored visit history to the existing fictional owner workspace. This is display-only and works against the already-authorized, bounded result set; no new data grant or write path. [The exact mobile rerun](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47298857753) passed on `f83837c`. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: The public sharing and sitemap candidate passed all five [GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47286759055) on `d6d7dbb`. Added a separate owner action to replace an expired, unused account invitation for an unlinked fictional visitor via fake email only. No hosted change, new schema, real delivery, tracking changes, or provider setup. The [exact disposable run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47290819269) passed all five jobs on `f5057c8` (release artifact 15819967931). Rollback: reviewed feature-branch revert.
 
