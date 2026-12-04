@@ -1,6 +1,6 @@
 # CALMER Home Services (NeedThisDone)
 
-This repository supports CALMER Home Services. The informational website is live; operational booking and payments remain closed. Build and prove changes on the dated development branch before asking for production approval.
+This repository evolved from the NeedThisDone portfolio into CALMER Home Services. The informational website is live; operational booking and payments remain closed. Build and prove changes on the dated development branch before asking for production approval.
 
 ## Active direction — 2026-12-02
 
