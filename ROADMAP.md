@@ -86,7 +86,7 @@ Use one fictional visit as the main release proof: phone request → saved recor
 
 ### C. Finish secure booking and scheduling (maintainer)
 
-- [ ] Prove the owner can suggest a different time before confirming a new request. Keep the slot unreserved until the linked customer agrees and the owner confirms through the existing availability checks. Recheck travel plus a separate 30-minute break; neither counts toward the first paid hour. Local test implementation added; no real notice or hosted activation.
+- [x] Prove the owner can suggest a different time before confirming a new request. Keep the slot unreserved until the linked customer agrees and the owner confirms through the existing availability checks. [Disposable mobile verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47391026824). Travel and the separate break do not count toward the first paid hour. No real notice or hosted activation.
 
 - [ ] Implement the reviewed non-production intake path with bounded validation, service-area and abuse controls, server pricing, duplicate handling, safe retry and a durable receipt. Inspect hosted schema parity read-only before proposing migrations. Do not reuse the local-only test switch for hosted intake.
 - [ ] Verify customer sign-in and secure, single-use claim of a guest request. Guests see status only; authenticated customers see only appointments linked to their verified account. Test expiration, revocation, logout and cross-account denial.
@@ -102,6 +102,9 @@ Use one fictional visit as the main release proof: phone request → saved recor
 ### C1. Email-first appointment updates
 
 **Owner review from email:** After a request is durably saved, the owner email should offer one **Review request** link to that request in the signed-in owner workspace. Opening the email or following its link never accepts a booking. Show the travel estimate, the separate break and the earliest workable arrival there, with **Confirm** and **Suggest a different time** behind sign-in. For a later visit, use the prior stop and planned departure; use the owner's current location only if they explicitly opt in. Give the customer a separate link to the proposed time so they can respond **This time works** or **I need a different time**. Do not show the owner's location or private route, and do not bill travel. Recheck availability at confirmation; only then send the confirmation notice. Build and verify with fictional email and manual drive minutes first. Real email and traffic-aware routing require separate configuration/approval.
+
+- [ ] **Next build: simulated review and reply links.** Put **Review request** in the owner alert; put **Review suggested time** in a separate customer email. Require the existing signed-in operator or verified linked account, and make opening a link read-only. Send confirmation only after the owner confirms. Reuse the existing React Email templates and delivery ledger; prove the links, duplicate safety, and no real sends in the existing fictional walkthrough.
+- [ ] **Traffic-aware estimates after provider approval.** Reuse existing schedule and travel checks. Limit routing to useful review/confirmation steps, keep a manual fallback, and never include exact owner location or billable travel in customer copy.
 
 **Launch decision:** Use the existing Resend transactional path. SMS, Twilio, and phone-number collection for updates are deferred. The React layout renders branded HTML and plain text, with one clear action and no payment or home-address data in emails or email links.
 
@@ -211,6 +214,16 @@ The goal is a real, sustainable local household, personal, lifestyle and technol
 - Acceptance: evidence recorded in [Release evidence](docs/RELEASE_EVIDENCE.md); owner expressly approves launch. A branch commit alone is not deployment proof.
 
 ### M6 — Business-driven improvements [later]
+
+#### Optional booking help, Dot bridge, and cost tracking
+
+Finish the ordinary booking and test-notification flow first. These tasks do not activate providers, authorize spending, or displace the current launch work.
+
+- [ ] **Optional AI booking draft.** Offer “Not sure what to book? Tell us what you need” in the existing form, not in a separate booking flow. Ask only for missing details and map the draft to the existing booking fields. The customer reviews it before submitting. Keep the regular form and use the existing server rules for scope, pricing, availability, and approval. Test mixed-task requests, unclear requests, unusable AI output and no-AI fallback with fictional data.
+- [ ] **Read-only Dot bridge.** Inventory the existing checkout-free API/MCP access and reuse the existing authorization boundary if it fits. Let Dot check a minimal owner work queue and read verified status for one record; do not build inbound Dot access. Check ownership and data minimization before connecting real records. Plain status polling uses no model call.
+- [ ] **One approved worker job.** Only after the read path and an explicit job approval are proven, allow a narrowly scoped job to be queued with a unique ID, approved inputs and an enforceable retry and cost limit. Store the actual status, evidence and cost for Dot to report. No general-purpose remote execution, live billing, messaging or production permissions.
+- [ ] **Cost per completed visit.** Record measured AI, routing and email use and actual payment fees separately; show estimated versus actual visit costs and exclude gas, materials and labor. Use $20 as a planning ceiling for software and payment fees, not spend authorization. Any paid model, Maps usage or deployment change requires separately approved scope and caps.
+
 
 - [ ] Consider recurring services, repeat-customer conveniences and reminders only after need, cost and operational policy are confirmed. Initial visit checkout, payment and receipt functionality belong to M4, with separate activation approval.
 - [ ] Evaluate improvements against real customer feedback, utilization and revenue; require separate approval for provider activation, external messaging and spending.
