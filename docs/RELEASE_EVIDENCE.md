@@ -4,7 +4,7 @@
 
 ## CALMER private owner workspace filters — 2026-12-04 UTC
 
-The local owner workspace filters the already-loaded test visits by workflow status and confirmed Eastern date, and expands their existing timestamped status history. No additional database query, role grant or visit action was added. The existing mobile booking-to-receipt walkthrough now exercises hiding a mismatched status and finding a completed appointment by date with its history. Exact proof pending.
+The local owner workspace filters the already-loaded test visits by workflow status and confirmed Eastern date, and expands their existing timestamped status history. No additional database query, role grant or visit action was added. The existing mobile booking-to-receipt walkthrough now exercises hiding a mismatched status and finding a completed appointment by date with its history. [First check](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47295017231) passed its code and public browser jobs and disposable API persistence, but the mobile walkthrough reached its global timeout without reporting the action. The revised test uses separately labeled filter controls, moves their checks after checkout, and puts explicit time bounds around that named step. Exact retest pending.
 
 ## CALMER simulated account invitation replacement — 2026-12-04 UTC
 

@@ -197,10 +197,6 @@ test('persists a fictional mobile booking, links the verified account, and prote
     await expect(panel.getByText(goals, { exact: true })).toBeVisible();
 
     await expect(panel.getByText(address, { exact: false })).toBeVisible();
-    await operatorPage.getByLabel('Visit status', { exact: true }).selectOption('completed');
-    await expect(panel).toHaveCount(0);
-    await operatorPage.getByRole('button', { name: 'Clear filters' }).click();
-    await expect(panel).toBeVisible();
 
     // Navigate to private tracking after the sign-in and owner routes have
     // loaded. The local Next dev server can reload open tabs on cold route
@@ -353,10 +349,6 @@ test('persists a fictional mobile booking, links the verified account, and prote
           expect(repeated.status()).toBe(409);
         }
         if (action === 'checkout_test') {
-          await operatorPage.getByLabel('Confirmed date (Eastern)', { exact: true }).fill(scheduledDate);
-          await expect(panel).toBeVisible();
-          await panel.getByText('Visit history', { exact: true }).click();
-          await expect(panel.getByRole('listitem').filter({ hasText: /^completed/ })).toBeVisible();
           await expect(panel.getByText('Simulated final balance: $0.00', { exact: true })).toBeVisible();
           const repeated = await operator.context.request.post(ownerRoute, {
             timeout: 12_000, headers: { Origin: origin },
@@ -366,6 +358,20 @@ test('persists a fictional mobile booking, links the verified account, and prote
         }
       });
     }
+    await test.step('Find the completed appointment by status and date', async () => {
+      const filters = operatorPage.getByRole('group', { name: 'Filter test visits', exact: true });
+      await filters.getByRole('combobox', { name: 'Visit status', exact: true }).selectOption('received', { timeout: 8_000 });
+      await expect(panel).toHaveCount(0);
+      await filters.getByRole('button', { name: 'Clear filters', exact: true }).click({ timeout: 8_000 });
+      await expect(panel).toBeVisible();
+      const day = filters.getByLabel('Confirmed date (Eastern)', { exact: true });
+      await day.fill(scheduledDate, { timeout: 8_000 });
+      await expect(day).toHaveValue(scheduledDate);
+      await expect(panel).toBeVisible();
+      await panel.getByText('Visit history', { exact: true }).click({ timeout: 8_000 });
+      await expect(panel.getByRole('listitem').filter({ hasText: /^completed/ })).toBeVisible();
+    }, { timeout: 35_000 });
+
     const completed = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', receipt.reference).single();
     expect(completed.error).toBeNull();
     expect(completed.data?.intake_context?.workflow).toMatchObject({
