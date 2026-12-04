@@ -6,7 +6,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
-import { matchingTestVisitConsent, prepareTestMeteredOffer, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
+import { matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
@@ -44,7 +44,15 @@ export async function GET() {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
-    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && parsed.data.state === 'completed' ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
+    const metered = c.meteredBillingOffer !== undefined || c.meteredBillingConsentHistory !== undefined;
+    const sandboxPayment = fixtureId === row.id || typeof c.billingSandboxAgreement === 'string';
+    const canQuoteMetered = visitMeteredConsentTestEnabled() && row.email?.endsWith('.invalid') === true && !sandboxPayment;
+    const meteredOffer = canQuoteMetered ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
+    const actions = availableVisitActions(parsed.data.state).filter(action => !metered
+      || (!['card_ready_test', 'arrive_test', 'checkout_test'].includes(action)
+        && (action !== 'reschedule_test' || canQuoteMetered)));
+    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: metered ? null : c.estimatedLaborCents,
+      metered, canQuoteMetered, meteredOffer, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && parsed.data.state === 'completed' ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -278,7 +286,8 @@ export async function POST(request: NextRequest) {
     // Start the timer only after the matching test payment is durable.
     const now = checkoutAt ? Date.parse(checkoutAt) : Date.now();
     const meteredVisit = context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined;
-    if (meteredQuote && (!visitMeteredConsentTestEnabled() || !row.data?.email?.endsWith('.invalid'))) {
+    if (meteredQuote && (!visitMeteredConsentTestEnabled() || !row.data?.email?.endsWith('.invalid')
+      || reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID || context.billingSandboxAgreement !== undefined)) {
       return response({ error: 'Metered offers are unavailable.' }, 404);
     }
     if (action === 'reschedule_test' && meteredVisit !== Boolean(meteredQuote)) {

@@ -495,6 +495,11 @@ describe('disposable local visit request persistence', () => {
       expect(Date.parse(meteredBillingOffer.endsAt) - Date.parse(meteredBillingOffer.startsAt)).toBe(60 * 60_000);
       expect(meteredBillingOffer.capMinutes.work).toBe(35);
       expect(saved.intake_context.meteredBillingOffer).toEqual(meteredBillingOffer);
+      const ownerVisits = (await (await ownerList()).json()).visits;
+      const owned = ownerVisits.find((visit: { reference: string }) => visit.reference === reference);
+      expect(owned).toMatchObject({ metered: true, canQuoteMetered: true, meteredOffer: meteredBillingOffer, estimatedLaborCents: null });
+      expect(owned.actions).not.toContain('card_ready_test');
+
       vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'false');
       expect((await record(choice)).status).toBe(404);
       vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'true');

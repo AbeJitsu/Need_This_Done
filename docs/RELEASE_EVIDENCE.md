@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER owner quote form
+
+The 60-minute calendar / short quote correction passed [all five exact jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47445773944), including disposable Supabase readback, one accepted offer and a fresh agreement after reschedule. The follow-up adds owner form fields and an owner list assertion; the verified customer screen uses the same stored terms. Exact follow-up CI and one v2 browser walkthrough are still pending. No hosted change, real email or payment.
+
 ## CALMER short-visit reservation and customer quote
 
 The [owner offer candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47441722346) passed code but returned 503 in the disposable case: the existing database constraint requires a 60-minute slot. The fix preserves that reservation minimum and keeps the quote and work cap independent; reserved time is not billed. The existing verified customer screen shows separate estimated travel, work and maximum totals from the saved rates, and accepts those exact terms only in the offline lane. Exact disposable recheck and complete browser proof pending.

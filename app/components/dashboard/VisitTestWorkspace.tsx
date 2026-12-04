@@ -5,6 +5,8 @@ import { visitRatingLabels, type VisitRating } from '@/lib/visit-feedback';
 import { visitPanelId, visitReference } from '@/lib/visit-link';
 import type { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import type { VisitChangeKind } from '@/lib/visit-change-request';
+import { testMeteredQuoteMinutes, type readTestMeteredOffer } from '@/lib/visit-billing-consent';
+import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
 import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 
@@ -16,7 +18,10 @@ type Visit = {
   reference: string;
   name: string;
   goals: string;
-  estimatedLaborCents: number;
+  estimatedLaborCents: number | null;
+  metered?: boolean;
+  canQuoteMetered?: boolean;
+  meteredOffer?: ReturnType<typeof readTestMeteredOffer>;
   preferredDate: string | null;
   preferredBlock: string;
   serviceZip: string;
@@ -33,6 +38,7 @@ type Visit = {
   pendingChange?: { id: string; kind: VisitChangeKind } | null;
   actions: VisitAction[];
 };
+type MeteredQuote = Parameters<typeof import('@/lib/visit-billing-consent').prepareTestMeteredOffer>[0];
 const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
 export default function VisitTestWorkspace() {
@@ -74,7 +80,7 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote }) {
     setBusy(true);
     setVisitError(null);
     setReissued(null);
@@ -112,9 +118,27 @@ export default function VisitTestWorkspace() {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const drive = values.get('drive');
+    let meteredQuote: MeteredQuote | undefined;
+    if (slotAction !== 'suggest_time_test' && visit.canQuoteMetered && (slotAction === 'accept_test' || visit.metered)) {
+      const mins = (name: string) => {
+        const value = values.get(name);
+        return typeof value === 'string' && value.trim() !== '' ? Number(value) : undefined;
+      };
+      const travel = mins('meteredTravel');
+      const work = mins('meteredWork');
+      const parsed = testMeteredQuoteMinutes.safeParse({
+        estimateMinutes: { travel, work },
+        capMinutes: { travel: mins('meteredTravelCap') ?? travel, work: mins('meteredWorkCap') ?? work },
+      });
+      if (!parsed.success || parsed.data.capMinutes.travel < parsed.data.estimateMinutes.travel || parsed.data.capMinutes.work < parsed.data.estimateMinutes.work) {
+        setVisitError({ reference: visit.reference, message: 'Enter travel and on-site minutes. Each maximum must cover its estimate.' });
+        return;
+      }
+      meteredQuote = parsed.data;
+    }
     void action(visit, slotAction, {
       date: String(values.get('date') ?? ''), time: String(values.get('time') ?? ''),
-      driveMinutes: typeof drive === 'string' && drive !== '' ? Number(drive) : undefined,
+      driveMinutes: typeof drive === 'string' && drive !== '' ? Number(drive) : undefined, meteredQuote,
     });
   }
 
@@ -123,11 +147,14 @@ export default function VisitTestWorkspace() {
     const reschedule = slotAction === 'reschedule_test';
     const key = visit.reference + ':' + slotAction;
     const date = dates[key] ?? (reschedule ? '' : visit.preferredDate ?? '');
-    const daylight = date ? citrusDaylightWindow(date) : null;
-    const neighbors = date ? visits.flatMap(other => other.reference !== visit.reference && other.scheduledStart
-      && other.scheduledEnd && easternVisitDate(other.scheduledStart) === date
+    const meteredQuote = !suggesting && visit.canQuoteMetered && (!reschedule || visit.metered);
+    const fixed = meteredQuote && !reschedule && visit.suggestedTime?.reply === 'works' ? visit.suggestedTime : null;
+    const chosenDay = fixed?.date ?? date;
+    const daylight = chosenDay ? citrusDaylightWindow(chosenDay) : null;
+    const neighbors = chosenDay ? visits.flatMap(other => other.reference !== visit.reference && other.scheduledStart
+      && other.scheduledEnd && easternVisitDate(other.scheduledStart) === chosenDay
       ? [{ start: other.scheduledStart, end: other.scheduledEnd }] : []) : [];
-    const drive = drives[key] ?? '';
+    const drive = drives[key] ?? (fixed?.driveMinutes?.toString() ?? '');
     const travel = neighbors.length === 1 && drive !== '' ? visitTravelWindow(neighbors[0], Number(drive)) : null;
     return (
       <form onSubmit={event => saveTime(event, visit, slotAction)} className="my-4">
@@ -135,7 +162,9 @@ export default function VisitTestWorkspace() {
           <legend className="font-semibold">{suggesting ? 'Suggest a time (Eastern)' : reschedule ? 'Choose the new time (Eastern)' : 'Confirm the agreed time (Eastern)'}</legend>
           <p>Choose a time at least 24 hours ahead. The estimated visit must finish in daylight. No real confirmation is sent.</p>
           {daylight && <p>Estimated daylight booking window: {formatVisitStart(daylight.start)} to {formatVisitStart(daylight.end)}</p>}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {fixed ? <p>Time accepted by the customer: {formatVisitStart(fixed.start)}
+            <input type="hidden" name="date" value={fixed.date} /><input type="hidden" name="time" value={fixed.time} />
+          </p> : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block min-w-0">
               Visit date
               <input name="date" type="date" value={date} onChange={event => {
@@ -147,14 +176,14 @@ export default function VisitTestWorkspace() {
               Start time (Eastern)
               <input name="time" type="time" required className="block min-h-11 w-full min-w-0 rounded border p-2" />
             </label>
-          </div>
+          </div>}
           <label className="block min-w-0">
             Drive minutes (when another visit is booked)
             <input name="drive" type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} inputMode="numeric" value={drive}
               onChange={event => setDrives(current => ({ ...current, [key]: event.target.value }))}
               className="block min-h-11 w-full min-w-0 rounded border p-2" />
           </label>
-          <p>Enter just the estimated drive between stops. The scheduler adds a separate {VISIT_BREAK_MINUTES}-minute break. Neither adds to the customer’s bill.</p>
+          <p>Enter just the estimated drive between stops. The scheduler adds a separate {VISIT_BREAK_MINUTES}-minute break. The break is not billed; the visit quote uses its own travel estimate.</p>
           {neighbors.length > 1 && <p>The loaded calendar already has two visits on this date. Choose another day.</p>}
           {neighbors.length === 1 && <div className="rounded border p-3">
             <p>Already booked: {formatVisitStart(neighbors[0].start)} to {formatVisitStart(neighbors[0].end)}.</p>
@@ -165,6 +194,20 @@ export default function VisitTestWorkspace() {
               <p>These times only account for the gap. The server rechecks the calendar, daylight and notice before saving.</p>
             </> : <p>Enter a drive estimate to see the time needed around this visit.</p>}
           </div>}
+          {meteredQuote && <fieldset className="rounded border p-3">
+            <legend>Metered quote (test)</legend>
+            <p>Use the expected drive to this customer, not the calendar gap. Leave a maximum blank to match its estimate. Changing the slot requires fresh consent.</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label>Travel estimate (minutes)<input required name="meteredTravel" type="number" min={0} max={visitEstimateSettings.maxTravelMinutes}
+                defaultValue={visit.meteredOffer?.estimateMinutes.travel} className="block min-h-11 w-full rounded border p-2" /></label>
+              <label>On-site estimate (minutes)<input required name="meteredWork" type="number" min={1} max={visitEstimateSettings.maxWorkMinutes}
+                defaultValue={visit.meteredOffer?.estimateMinutes.work ?? visitEstimateSettings.defaultWorkMinutes} className="block min-h-11 w-full rounded border p-2" /></label>
+              <label>Travel maximum (minutes)<input name="meteredTravelCap" type="number" min={0} max={visitEstimateSettings.maxTravelMinutes}
+                defaultValue={visit.meteredOffer?.capMinutes.travel} className="block min-h-11 w-full rounded border p-2" /></label>
+              <label>On-site maximum (minutes)<input name="meteredWorkCap" type="number" min={1} max={visitEstimateSettings.maxWorkMinutes}
+                defaultValue={visit.meteredOffer?.capMinutes.work} className="block min-h-11 w-full rounded border p-2" /></label>
+            </div>
+          </fieldset>}
           <button type="submit" className="pf-button pf-button--green">{suggesting ? 'Save suggestion (test)' : reschedule ? 'Save new time (test)' : 'Confirm visit (test)'}</button>
         </fieldset>
       </form>
@@ -179,7 +222,7 @@ export default function VisitTestWorkspace() {
   return (
     <section className="pf-wrap pf-feature-section">
       <h1>Visit operations (local test)</h1>
-      <p>Fictional records only. Arrive verifies the first test payment and starts the timer. Check out stops the timer and verifies the test balance. No real charges or messages.</p>
+      <p>Fictional records only. Metered quotes reserve a slot and wait for the customer to agree. No real charges or messages.</p>
       {error && <p role="alert">{error}</p>}
       <button type="button" disabled={busy} onClick={() => { void load().catch(() => setError('Could not refresh.')); }}>Refresh</button>
       <fieldset className="my-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
@@ -204,7 +247,9 @@ export default function VisitTestWorkspace() {
           <p>{visit.goals}</p>
           <p>Service location: {visit.serviceAddress ? visit.serviceAddress + ' · ' : ''}{visit.serviceZip}</p>
           <p>Requested: {visit.preferredDate || 'Flexible'} · {visit.preferredBlock}</p>
-          <p>Estimate: {money(visit.estimatedLaborCents)} · {visit.workflow.state.replace(/_/g, ' ')}</p>
+          <p>{visit.estimatedLaborCents !== null && <>Estimate: {money(visit.estimatedLaborCents)} · </>}{visit.workflow.state.replace(/_/g, ' ')}</p>
+          {visit.meteredOffer && <p>Saved metered quote: {formatVisitPrice(estimateMeteredVisit(visit.meteredOffer.rates, visit.meteredOffer.estimateMinutes)?.totalCents ?? 0)}
+            {' estimated · '}{formatVisitPrice(estimateMeteredVisit(visit.meteredOffer.rates, visit.meteredOffer.capMinutes)?.totalCents ?? 0)} maximum.</p>}
           {visit.scheduledStart && visit.scheduledEnd && (
             <p>Confirmed window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
           )}
@@ -233,8 +278,8 @@ export default function VisitTestWorkspace() {
           {visit.suggestedTime && (
             <div className="my-4 rounded border p-3">
               <p>Suggested: {formatVisitStart(visit.suggestedTime.start)}. {visit.suggestedTime.reply === 'works' ? 'Customer says this works.' : visit.suggestedTime.reply === 'different' ? 'Customer needs a different time.' : 'Waiting for customer reply.'} Not confirmed yet.</p>
-              {visit.suggestedTime.reply === 'works' && <button type="button" className="pf-button pf-button--green" disabled={busy}
-                onClick={() => { const slot = visit.suggestedTime; if (slot) void action(visit, 'accept_test', { date: slot.date, time: slot.time, driveMinutes: slot.driveMinutes }); }}>Confirm suggested time (test)</button>}
+              {visit.suggestedTime.reply === 'works' && (visit.canQuoteMetered ? slotForm(visit, 'accept_test') : <button type="button" className="pf-button pf-button--green" disabled={busy}
+                onClick={() => { const slot = visit.suggestedTime; if (slot) void action(visit, 'accept_test', { date: slot.date, time: slot.time, driveMinutes: slot.driveMinutes }); }}>Confirm suggested time (test)</button>)}
             </div>
           )}
           {visit.canSuggestTime && <details className="my-3">
