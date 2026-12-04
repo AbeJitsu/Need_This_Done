@@ -21,6 +21,7 @@ for (const entry of ['/', '/booking']) {
       await page.getByRole('link', { name: 'Return home', exact: true }).click();
       const tiles = main.locator('#services').getByRole('article');
       await expect(tiles.getByRole('heading')).toHaveText(['Everyday Help', 'Home & Organization', 'Tech Help', 'Fun & Recreation']);
+      await expect(tiles.filter({ has: page.getByRole('heading', { name: 'Everyday Help' }) }).getByText('Clean and tidy a room')).toBeVisible();
       await expect(tiles.getByRole('link', { name: 'Explore Fun & Recreation' })).toHaveAttribute('href', '/services#enjoy');
       const steps = page.getByRole('list', { name: 'Visit steps' });
       await expect(steps.getByRole('heading')).toHaveText([
