@@ -22,7 +22,7 @@ agent instructions. Active work advances CALMER Home Services on the owner-autho
 
 - CALMER must not advertise, accept or perform services requiring specialized licenses, certification, permits or provider registration. Verify uncertain scope before publication; general business compliance remains required.
 
-- Work on `feature/calmer-home-services-2026-12-02` for the CALMER initiative; otherwise use `dev`. Do not alter `production` without explicit approval.
+- Work on the active dated CALMER branch listed in `ROADMAP.md` for this initiative; otherwise use `dev`. Do not alter `production` without explicit approval.
 - Keep hosted backup, migration dry run, migration application, deployment,
   secret provisioning, provider activation, Mac activation, and live-action
   approval as separate steps.

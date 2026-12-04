@@ -1,5 +1,6 @@
 "use client";
 
+import { VISIT_BREAK_MINUTES } from "@/lib/visit-scheduling";
 import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
 
 export default function MeteredVisitEstimate({ id, work, travel, onWork, onTravel }: {
@@ -23,10 +24,11 @@ export default function MeteredVisitEstimate({ id, work, travel, onWork, onTrave
         const minutes = Number(event.target.value);
         if (Number.isInteger(minutes) && minutes >= 0 && minutes <= visitEstimateSettings.maxTravelMinutes) onTravel(minutes);
       }} />
-    <p>This is a sample drive time, not a route lookup. We’ll agree on the actual travel estimate and its price cap before booking.</p>
+    <p>This is a sample, not a live route. When booking opens, we’ll confirm the arrival time and travel cap.</p>
     {estimate && <div aria-live="polite" aria-atomic="true">
       <dl>
-        <dt>Estimated travel ({travel} min)</dt><dd>{formatVisitPrice(estimate.travelCents)}</dd>
+        <dt>Example travel charge ({travel} min drive)</dt><dd>{formatVisitPrice(estimate.travelCents)}</dd>
+        <dt>Example arrival</dt><dd>{travel + VISIT_BREAK_MINUTES} min after Abe is available, including a free {VISIT_BREAK_MINUTES}-min buffer</dd>
         <dt>Estimated work ({work} min)</dt><dd>{formatVisitPrice(estimate.workCents)}</dd>
       </dl>
       <div className="calmer-estimate-total"><span>Estimated total</span><strong>{formatVisitPrice(estimate.totalCents)}</strong></div>

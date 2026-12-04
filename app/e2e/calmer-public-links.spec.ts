@@ -107,6 +107,11 @@ test('a new customer can move from services to a clear price and the shared quot
   await expect(page).toHaveURL(/\/pricing$/);
 
   await expect(main.getByText('$50', { exact: true })).toBeVisible();
+  await main.getByLabel('Example drive time').fill('15');
+  await expect(main.getByText('45 min after Abe is available, including a free 30-min buffer', { exact: true })).toBeVisible();
+  await expect(main.getByText('$15', { exact: true })).toBeVisible();
+  await expect(main.getByText('$45', { exact: true })).toBeVisible();
+  await main.getByLabel('Example drive time').fill('20');
   await main.getByRole('button', { name: '45 min work', exact: true }).click();
   await expect(main.getByText('Estimated work (45 min)', { exact: true })).toBeVisible();
   await expect(main.getByText('$65', { exact: true })).toBeVisible();

@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: The feature candidate separates travel costs from example arrival time. Home shows 1, 5 and 15 minutes as travel-only amounts; the quote preview adds the unpaid scheduling buffer to the example arrival, not the total. No live Maps, location tracking, notifications, pricing changes or production deployment in this slice.
+
 - 2026-12-04 UTC: Removed the $100 minimum from the public informational preview. Home, Booking, Pricing, FAQ, How It Works and Terms use the metered policy with separate work and sample travel amounts. Existing billing stays isolated to the loopback legacy test workflow; no customer agreement, provider, hosted database or actual charge changed. Owner approved a public informational release with booking disabled. Exact checks and public verification pending. Rollback: reviewed forward revert.
 
 - 2026-12-04 UTC: Added one compact illustrated asset shared by Home and Services, with an icon for each tile. Titles and examples remain text, illustrations are decorative and do not represent customer projects. No routing, pricing, submission or production changes. Exact browser proof pending. Rollback: reviewed feature-branch revert.

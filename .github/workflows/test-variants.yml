@@ -2,7 +2,7 @@ name: Build Verification
 
 on:
   push:
-    branches: [dev, feature/calmer-home-services-2026-12-02]
+    branches: [dev, "feature/calmer-home-services-*"]
   pull_request:
     branches: [production]
 
