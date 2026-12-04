@@ -1,11 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   CALMER_BRAND,
+  CALMER_MARK_URL,
   CALMER_NAVIGATION,
   CALMER_VISIT_ACTION,
 } from "@/lib/calmer-public";
@@ -42,9 +44,8 @@ export default function PublicHeader() {
           className="pf-wordmark"
           onClick={() => setOpen(false)}
         >
-          <span className="pf-wordmark-mark" aria-hidden="true">
-            nd.
-          </span>
+          <Image src={CALMER_MARK_URL} width={38} height={38} alt="" aria-hidden="true"
+            className="pf-wordmark-mark" unoptimized />
           <span>
             <strong>{CALMER_BRAND.name}</strong><small>{CALMER_BRAND.serviceName}</small>
           </span>

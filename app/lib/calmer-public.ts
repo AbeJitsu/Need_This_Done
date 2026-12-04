@@ -2,6 +2,9 @@
 import { visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
 import { completedVisitMinutes } from "@/lib/visit-pricing";
 
+// Keep the visible mark and tab icon on the same source, and refresh old tab caches.
+export const CALMER_ICON_REVISION = 'calmer-house-1';
+export const CALMER_MARK_URL = '/favicon.svg?v=' + CALMER_ICON_REVISION;
 export const CALMER_BRAND = {
   name: "NeedThisDone.com",
   serviceName: "CALMER Home Services",
