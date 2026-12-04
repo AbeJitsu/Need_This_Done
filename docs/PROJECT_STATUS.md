@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: Owner link revocation passed exact GitHub verification on `f94ca9a`. The next candidate adds authenticated, offline-only status renewal for that same verified fictional account, without sending email or exposing timer access. It also makes the private sandbox receipt visible to its linked verified account outside the offline-only billing mode. No hosted or schema change. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: The guarded provider-double visit passed exact CI. Added local owner revocation of existing guest status and timer links, without canceling the visit or changing account access. The exact disposable check is pending; link renewal and hosted authorization remain open. No service or schema change. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: The exact wired candidate `b3a2d0a` passed the full offline mobile booking-to-receipt check. Added a single consolidated integration case for the distinct sandbox owner lane: disposable database, Stripe SDK double, uncertain arrival recovery, one remainder and private receipt. All five GitHub jobs passed at `367dd27` (release artifact 15809433680). No external call or hosted change. Rollback: reviewed feature-branch revert.

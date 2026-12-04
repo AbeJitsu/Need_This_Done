@@ -19,3 +19,13 @@ export function validTracking(record: unknown, token: string, now = Date.now()):
   if (!parsed.success || !(Date.parse(parsed.data.expiresAt) > now)) return false;
   return timingSafeEqual(Buffer.from(parsed.data.digest, 'hex'), Buffer.from(hash(token), 'hex'));
 }
+
+export function activeVisitTracking(value: unknown, now = Date.now()) {
+  const record = trackingRecordSchema.safeParse(value);
+  return record.success && Date.parse(record.data.expiresAt) > now;
+}
+
+export function verifiedVisitTrackingEmail(user: { email?: string; email_confirmed_at?: string; is_anonymous?: boolean }) {
+  const email = user.email?.toLowerCase();
+  return email?.endsWith('.invalid') && user.email_confirmed_at && !user.is_anonymous ? email : null;
+}

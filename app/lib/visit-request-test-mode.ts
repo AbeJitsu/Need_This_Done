@@ -35,3 +35,10 @@ export function isSameLocalVisitOrigin(request: Request): boolean {
     return false;
   }
 }
+
+// Preview-only renewal exposes the test status path to its verified account,
+// not a new guest or email entry point. The real Stripe canary stays separate.
+export function visitStatusRenewalTestEnabled() {
+  return visitRequestTestEnabled() && process.env.OFFLINE_ASSEMBLY_PROOF === 'true'
+    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled' && process.env.SKIP_CACHE === 'true';
+}

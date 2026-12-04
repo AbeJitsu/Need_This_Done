@@ -18,6 +18,7 @@ import { POST as cardSetup } from '@/app/api/visit-billing/sandbox-setup/route';
 import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { POST as status } from '@/app/api/visit-status/route';
+import { POST as renewStatus } from '@/app/api/visit-status/renew/route';
 import { GET as ownerList, POST as ownerAction } from '@/app/api/visit-requests/owner/route';
 import { NextResponse } from 'next/server';
 import { sendVisitTestNotifications } from '@/lib/visit-notifications';
@@ -300,6 +301,39 @@ describe('disposable local visit request persistence', () => {
       expect(stored.error).toBeNull();
       expect(stored.data).toMatchObject({ user_id: user.id, visit_claim_digest: null, visit_claim_expires_at: null, intake_context: { tracking: tracking.record } });
       expect((await customer.from('projects').select('id').eq('id', reference)).data ?? []).toEqual([]);
+
+      // Link renewal is deliberately separate from the one-use account claim.
+      const previousCache = process.env.SKIP_CACHE;
+      vi.stubEnv('SKIP_CACHE', 'true');
+      const renew = (origin = 'http://localhost') => renewStatus(new NextRequest('http://localhost/api/visit-status/renew', {
+        method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ reference }),
+      }));
+      try {
+        const context = { ...stored.data!.intake_context, workflow: { revision: 0, state: 'received', events: [] } };
+        expect((await db.from('projects').update({ intake_context: context }).eq('id', reference)).error).toBeNull();
+        expect((await renew()).status).toBe(409);
+        expect((await db.from('projects').update({ intake_context: { ...context,
+          tracking: { ...tracking.record, expiresAt: '2000-01-01T00:00:00Z' },
+        } }).eq('id', reference)).error).toBeNull();
+
+        expect((await renew('https://wrong.example.invalid')).status).toBe(403);
+        verifyAuth.mockResolvedValue({ user: { ...verified, id: randomUUID() } });
+        expect((await renew()).status).toBe(404);
+        verifyAuth.mockResolvedValue({ user: verified });
+        const replacements = await Promise.all([renew(), renew()]);
+        expect(replacements.map(result => result.status).sort()).toEqual([200, 409]);
+        const replacement = replacements.find(result => result.ok)!;
+        expect(replacement.headers.get('Cache-Control')).toBe('private, no-store');
+        const newToken = (await replacement.json()).trackingPath.split('.')[1];
+        const track = (token: string) => status(new NextRequest('http://localhost/api/visit-status', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token }),
+        }));
+        expect((await track(tracking.token)).status).toBe(404);
+        expect(await (await track(newToken)).json()).toEqual({ status: 'received', testMode: true });
+        const afterRenewal = await db.from('projects').select('intake_context,visit_claim_digest').eq('id', reference).single();
+        expect(afterRenewal.data?.visit_claim_digest).toBeNull();
+        expect(JSON.stringify(afterRenewal.data)).not.toContain(newToken);
+      } finally { vi.stubEnv('SKIP_CACHE', previousCache); }
     } finally {
       await db.from('projects').delete().eq('id', reference);
       await db.auth.admin.deleteUser(user.id);

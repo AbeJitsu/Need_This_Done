@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER offline status-link renewal and private sandbox receipt — 2026-12-04 UTC
+
+The verified fictional account can request a single replacement for an expired or revoked status link from My Appointments. The loopback POST requires exact linked account and email, checks origin and rate limit, and updates the existing digest using a versioned write. It does not replace a currently active link, change the separate timer or invitation, or send email. The response is no-store and the client only offers an explicit first-party link; the raw token is not persisted. The existing disposable integration checks account denial, one winner for concurrent renewal, old-link denial and the new status-only projection. The linked verified customer can also read a valid sandbox-lane test receipt from My Appointments without turning on the offline-only consent mode. Exact GitHub verification pending; no external provider or hosted write.
+
 ## CALMER owner revocation of guest tracking links — 2026-12-04 UTC
 
-The local owner workspace can revoke the existing request-status and timer links for a fictional visit without canceling it, changing account access or discarding the receipt. The private write shares the existing owner check and rejects stale revisions, a pending arrival, or a changed frozen checkout time. No message is sent, no new link is automatically issued, and expired/revoked guest responses remain generic. The existing disposable walkthrough now checks stale and wrong-origin rejection, revoked links, and a preserved claim and visit. Hosted behavior and link renewal remain out of scope.
+The local owner workspace can revoke the existing request-status and timer links for a fictional visit without canceling it, changing account access or discarding the receipt. The private write shares the existing owner check and rejects stale revisions, a pending arrival, or a changed frozen checkout time. No message is sent, no new link is automatically issued, and expired/revoked guest responses remain generic. The existing disposable walkthrough now checks stale and wrong-origin rejection, revoked links, and a preserved claim and visit. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47271530341) passed all five jobs at `f94ca9a` (release artifact 15811564518). No hosted behavior was exercised.
 
 ## CALMER guarded billing walkthrough — 2026-12-04 UTC
 

@@ -3,9 +3,11 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { verifyAuth } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { visitBillingConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { visitBillingConsentTestEnabled, visitRequestTestEnabled, visitStatusRenewalTestEnabled } from '@/lib/visit-request-test-mode';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { matchingTestVisitConsent, testVisitBillingOffer } from '@/lib/visit-billing-consent';
+import RenewVisitStatusLink from '@/components/public/RenewVisitStatusLink';
+import { activeVisitTracking, verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import VisitSandboxCardSetup from '@/components/public/VisitSandboxCardSetup';
 import { matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
@@ -26,6 +28,8 @@ export default async function MyVisitsPage() {
   const showTestBilling = visitBillingConsentTestEnabled();
   const sandboxFixture = readVisitSandboxFixture();
   const user = auth.user;
+  const verifiedEmail = verifiedVisitTrackingEmail(user);
+  const renewalEmail = visitStatusRenewalTestEnabled() ? verifiedEmail : null;
   const visits = (rows.data || []).flatMap(row => {
     const c = row.intake_context;
     const w = workflowSchema.safeParse(c?.workflow);
@@ -35,7 +39,10 @@ export default async function MyVisitsPage() {
     return [{ id: row.id, goals: String(c.goals), estimate: Number(c.estimatedLaborCents), state: w.data.state,
       scheduledStart: row.visit_scheduled_start,
       sandboxSetup: sandboxFixture ? Boolean(matchVisitSandboxConsent(sandboxFixture, user, row)) : false,
-      receipt: showTestBilling ? readTestVisitReceipt(c.testReceipt, w.data) : null,
+      canRenewStatus: renewalEmail !== null && row.email === renewalEmail
+        && c.billingArrivalClaim === undefined && !activeVisitTracking(c.tracking),
+      receipt: showTestBilling || (verifiedEmail !== null && verifiedEmail === row.email && typeof c.billingSandboxAgreement === 'string')
+        ? readTestVisitReceipt(c.testReceipt, w.data) : null,
       consent: offer ? { approvalRevision: offer.approvalRevision, maximumLaborCents: offer.maximumLaborCents,
         recorded: Boolean(matchingTestVisitConsent(c.billingConsentHistory, user.id, offer)) } : null,
     }];
@@ -45,6 +52,7 @@ export default async function MyVisitsPage() {
       ? <p role="status">Test payment consent saved. No card or payment was collected.</p>
       : <VisitBillingConsent key={v.consent.approvalRevision} reference={v.id} approvalRevision={v.consent.approvalRevision} maximumLaborCents={v.consent.maximumLaborCents} />)}
     {v.sandboxSetup && <VisitSandboxCardSetup />}
+    {v.canRenewStatus && <RenewVisitStatusLink reference={v.id} />}
     {v.receipt && (
       <section id={'receipt-' + v.id} aria-labelledby={'receipt-heading-' + v.id} className="my-4">
         <h3 id={'receipt-heading-' + v.id}>Test receipt</h3>

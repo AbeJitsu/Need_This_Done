@@ -65,6 +65,11 @@ describe('HTTP capability manifest', () => {
       if (['/api/visit-claims', '/api/visit-requests', '/api/visit-requests/owner', '/api/visit-status'].includes(entry.route)) {
         expect(source).toMatch(/if\s*\(!visitRequestTestEnabled\(\)\)\s*return/);
       }
+      if (entry.route === '/api/visit-status/renew') {
+        expect(entry.exposure).toBe('authenticated');
+        expect(source).toContain('if (!visitStatusRenewalTestEnabled()) return unavailable()');
+        expect(source).toContain("eq('user_id', user.id)");
+      }
       if (entry.route === '/api/visit-billing/consent') {
         expect(source).toMatch(/if\s*\(!visitBillingConsentTestEnabled\(\)\)\s*return/);
       }
