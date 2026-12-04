@@ -4,7 +4,7 @@
 
 ## CALMER four shared service tiles
 
-Feature candidate only: Home, Services and the booking form share the four approved labels and the original links and category IDs. The quote preview checks the exact titles, a Fun & Recreation anchor and the priority prompt. No transportation offering, booking, pricing, payment or deployment change. Exact browser verification pending.
+Feature candidate only: Home and Services share one decorative four-tile illustration asset; Home, Services and the booking form share the four approved labels and the original links and category IDs. The quote preview checks the exact titles, a Fun & Recreation anchor and the priority prompt. No transportation offering, booking, pricing, payment or deployment change. Exact browser verification pending.
 
 ## CALMER per-minute pricing — isolated calculator only
 

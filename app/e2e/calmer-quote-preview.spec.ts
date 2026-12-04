@@ -23,6 +23,10 @@ for (const entry of ['/', '/booking']) {
       await expect(tiles.getByRole('heading')).toHaveText(['Everyday Help', 'Home & Organization', 'Tech Help', 'Fun & Recreation']);
       await expect(tiles.filter({ has: page.getByRole('heading', { name: 'Everyday Help' }) }).getByText('Clean and tidy a room')).toBeVisible();
       await expect(tiles.getByRole('link', { name: 'Explore Fun & Recreation' })).toHaveAttribute('href', '/services#enjoy');
+      await expect(tiles.locator('.calmer-service-art[aria-hidden="true"]')).toHaveCount(4);
+      const art = await page.request.get('/images/public/calmer-service-tiles.webp');
+      expect(art.ok()).toBeTruthy();
+      expect(art.headers()['content-type']).toContain('image/webp');
       const steps = page.getByRole('list', { name: 'Visit steps' });
       await expect(steps.getByRole('heading')).toHaveText([
         'Tell us what you need', 'Agree on a time', 'Follow your visit', 'Review and pay',

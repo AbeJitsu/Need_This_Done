@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CalmerServiceArt from "@/components/public/CalmerServiceArt";
 import { ArrowRight, CalendarDays, CheckCircle2, CreditCard, MessageCircle, Timer } from "lucide-react";
 import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
 import { CALMER_BRAND, CALMER_CHECK_VISIT, CALMER_EXTRA_TIME_MESSAGE, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PREVIEW_MESSAGE, CALMER_PRINCIPLES, CALMER_HELP_ACTION, CALMER_RATES, CALMER_RATE_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION, estimateCalmerVisit } from "@/lib/calmer-public";
@@ -31,7 +32,7 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
       </section>
       <section id="services" className="pf-feature-section pf-wrap" aria-labelledby="services-heading">
         <div className="pf-section-heading"><div><p className="pf-eyebrow">Four ways to help</p><h2 id="services-heading">A better<br /><em>everyday life.</em></h2></div><p>Mix different kinds of help in one visit. Tell us what’s most important or time-sensitive so we can agree on what to tackle first.</p></div>
-        <div className="calmer-outcome-grid">{CALMER_OUTCOMES.map((outcome, index) => <article className="pf-example-card" key={outcome.id}><div className="pf-card-copy"><span className="pf-eyebrow">0{index+1}</span><h3>{outcome.name}</h3><p>{outcome.detail}</p><ul className="calmer-service-list">{outcome.examples.map(example => <li key={example}><CheckCircle2 size={17} aria-hidden="true" /><span>{example}</span></li>)}</ul><Link className="pf-text-link" href={"/services#" + outcome.id} aria-label={"Explore " + outcome.name}>Explore this area <ArrowRight size={17} aria-hidden="true" /></Link></div></article>)}</div>
+        <div className="calmer-outcome-grid">{CALMER_OUTCOMES.map(outcome => <article className="pf-example-card" key={outcome.id}><div className="pf-card-copy"><div className="calmer-service-tile-heading"><CalmerServiceArt category={outcome.id} /><h3>{outcome.name}</h3></div><p>{outcome.detail}</p><ul className="calmer-service-list">{outcome.examples.map(example => <li key={example}><CheckCircle2 size={17} aria-hidden="true" /><span>{example}</span></li>)}</ul><Link className="pf-text-link" href={"/services#" + outcome.id} aria-label={"Explore " + outcome.name}>Explore this area <ArrowRight size={17} aria-hidden="true" /></Link></div></article>)}</div>
         <p className="calmer-invitation">{CALMER_BRAND.invitation}</p><div className="pf-actions"><Link href="/services" className="pf-text-link">View all services <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
       <section id="visit-steps" className="pf-feature-section pf-wrap" aria-labelledby="steps-heading">

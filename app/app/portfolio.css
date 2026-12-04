@@ -1580,6 +1580,23 @@
 .public-shell .pf-page h2.calmer-principle-name { font-size: 1.3rem; letter-spacing: -0.025em; }
 
 /* CALMER service details and pricing estimator. */
+.public-shell .calmer-service-tile-heading {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  min-width: 0;
+}
+.public-shell .calmer-service-tile-heading :is(h2,h3) { margin: 0; min-width: 0; }
+.public-shell .calmer-service-art {
+  flex: 0 0 auto;
+  width: clamp(4rem, 12vw, 5.25rem);
+  aspect-ratio: 1;
+  border-radius: .75rem;
+  background: #f5f1e5 url('/images/public/calmer-service-tiles.webp') 0 0 / 200% 200% no-repeat;
+}
+.public-shell .calmer-service-art[data-category="home"] { background-position: 100% 0; }
+.public-shell .calmer-service-art[data-category="technology"] { background-position: 0 100%; }
+.public-shell .calmer-service-art[data-category="enjoy"] { background-position: 100% 100%; }
 .public-shell .calmer-service-list { display: grid; gap: .65rem; margin: 1rem 0 0; padding: 0; list-style: none; }
 .public-shell .calmer-service-list li { display: flex; align-items: flex-start; gap: .65rem; line-height: 1.5; }
 .public-shell .calmer-service-list svg { flex-shrink: 0; color: var(--pf-green); margin-top: .15rem; }

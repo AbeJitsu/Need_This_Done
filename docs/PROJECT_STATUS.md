@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: Added one compact illustrated asset shared by Home and Services, with an icon for each tile. Titles and examples remain text, illustrations are decorative and do not represent customer projects. No routing, pricing, submission or production changes. Exact browser proof pending. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: Renamed the four shared service tiles and added a plain-language prompt for must-do or time-sensitive work. Home, Services and Booking reuse the same labels and IDs. Fun & Recreation describes hobbies and activities without offering rides. No scheduling priority, billing or hosted change. Browser matrix pending. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47412512372) on `214e8de`. The isolated version 2 math is verified, not a new booking or settlement. Updated the release walkthrough to prove capped travel, unpaid breaks, and one settlement at checkout; kept the old arrival charge as regression only. Documentation only in this pass. Next: quote and accepted terms using the existing booking/consent flow.
