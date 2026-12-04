@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: Abe approved removing the $100 minimum and using separate $1-per-minute travel and work lines. Documented the reuse-first migration in README and Roadmap, including one pricing policy, frozen consent, manual capped travel, and no charge at departure or arrival. This is design only. Existing preview, production, checkout, database and providers were not changed. Next: reuse and version the shared calculator before updating the quote or consent. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: Added an offline post-visit survey to the private test receipt and invited feedback in the existing fake receipt email. Only the linked verified fictional customer can save a rating; the owner sees it in Operations. One rating per visit, retry-safe, with the original receipt unchanged. A separate preview shows No tip, 5%, 10%, or 20% based on labor; no provider call or tip collection. Exact verification pending. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: [All five exact checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47401859133) on `27a2811`, including both simulated email links and booking through receipt on disposable Supabase. Added the next local candidate: Operations previews the timing around one already-booked visit using the owner’s drive estimate plus the separate break. No route provider, location tracking, billing, migration or hosted change. Exact verification pending. Rollback: reviewed feature-branch revert.

@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER per-minute pricing decision — planning only
+
+The new policy is approved for planning; there is no implementation or pricing proof yet. All prior $100 arrival, quote and receipt runs prove the distinct version 1 test lane only. No rate was changed in application code, deployed or charged. The new rate requires new exact disposable evidence before provider or launch review.
+
 ## CALMER private simulated feedback and no-payment tip preview
 
 Feature candidate only. The existing simulated receipt email offers optional feedback in the verified customer portal. The mobile walkthrough now tests completed-only private ratings, no-tip default, private owner review, unauthorized access, duplicate protection and immutable receipt amounts. Tip percentages are illustrative; no charges or hosted writes. Exact disposable verification pending.
