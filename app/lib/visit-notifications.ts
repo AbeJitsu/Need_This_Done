@@ -5,6 +5,7 @@ import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/li
 const templates = {
   request_received: { customer: 'customer_received', owner: 'owner_request' },
   account_invite: { customer: 'customer_account_invite' },
+  account_invite_reissued: { customer: 'customer_account_invite' },
   accepted: { customer: 'customer_confirmed' },
   rescheduled: { customer: 'customer_rescheduled' },
   canceled: { customer: 'customer_canceled' },
@@ -30,6 +31,7 @@ export async function sendVisitTestNotifications(input: {
   trackingPath?: string;
   claimPath?: string;
   revision?: number;
+  issuanceId?: string;
 }): Promise<'simulated' | 'disabled' | 'failed'> {
   if (!visitTestCanSimulateEmail(input.email)) return 'disabled';
   const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath);
@@ -38,13 +40,15 @@ export async function sendVisitTestNotifications(input: {
     if (!links.portal || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.reference)) return 'failed';
     links.portal = new URL('#receipt-' + input.reference, links.portal).href;
   }
-  if (input.event === 'account_invite' && !links.claim) return 'failed';
+  if ((input.event === 'account_invite' || input.event === 'account_invite_reissued') && !links.claim) return 'failed';
+  if (input.event === 'account_invite_reissued' && !/^[0-9a-f-]{36}$/.test(input.issuanceId ?? '')) return 'failed';
   if ((input.event === 'arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
   if (input.event === 'rescheduled' && (typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 1)) return 'failed';
   try {
     const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');
     const outcomes = await Promise.allSettled(Object.entries(templates[input.event]).map(async ([audience, template]) => {
-      const eventKey = input.event === 'rescheduled' ? input.event + '-' + input.revision : input.event;
+      const eventKey = input.event === 'rescheduled' ? input.event + '-' + input.revision
+        : input.event === 'account_invite_reissued' ? input.event + '-' + input.issuanceId : input.event;
       const key = 'visit-test:' + input.reference + ':' + eventKey + ':' + audience;
       const content = await renderVisitEmail(template, links, true);
       return sendDurableTransactionalEmail({

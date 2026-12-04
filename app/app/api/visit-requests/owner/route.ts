@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
@@ -10,29 +11,35 @@ import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import { settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
-import { issueTestTracking } from '@/lib/visit-tracking';
-import { sendVisitTestNotifications, type VisitTestNotice } from '@/lib/visit-notifications';
+import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
+import { visitClaimPrefix } from '@/lib/visit-link';
+import { sendVisitTestNotifications, visitTestCanSimulateEmail, type VisitTestNotice } from '@/lib/visit-notifications';
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict()
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict()
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined);
+
+function expiredTestInvitation(row: { email: string | null; user_id: string | null; visit_claim_digest: string | null; visit_claim_expires_at: string | null }) {
+  return row.user_id === null && Boolean(row.visit_claim_digest && row.visit_claim_expires_at
+    && Date.parse(row.visit_claim_expires_at) <= Date.now()) && visitTestCanSimulateEmail(row.email ?? '');
+}
 
 export async function GET() {
   if (!visitRequestTestEnabled()) return response({ error: 'Test visits are unavailable.' }, 503);
   const auth = await verifyAdmin();
   if (auth.error) return auth.error;
   const fixtureId = process.env.VISIT_STRIPE_SANDBOX_VISIT_ID;
-  const rows = await getSupabaseAdmin().from('projects').select('id,name,email,created_at,intake_context,visit_scheduled_start,visit_scheduled_end').eq('service', 'visit-request').order('created_at', { ascending: false }).limit(100);
+  const rows = await getSupabaseAdmin().from('projects').select('id,name,email,created_at,intake_context,visit_scheduled_start,visit_scheduled_end,user_id,visit_claim_digest,visit_claim_expires_at').eq('service', 'visit-request').order('created_at', { ascending: false }).limit(100);
   if (rows.error) return response({ error: 'Could not load test visits.' }, 503);
   return response({ visits: (rows.data || []).flatMap(row => {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
-    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
+    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -47,12 +54,42 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
     const { reference, revision, action, date, time, driveMinutes } = parsed.data;
     const db = getSupabaseAdmin();
-    const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end').eq('id', reference).eq('service', 'visit-request').maybeSingle();
+    const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end,visit_claim_digest,visit_claim_expires_at').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
     const context = row.data?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
+    if (action === 'reissue_claim_test') {
+      const visit = row.data;
+      if (!visit?.email || !visitTestCanSimulateEmail(visit.email)) return response({ error: 'Test invitations are unavailable.' }, 404);
+      const previousDigest = visit.visit_claim_digest;
+      const previousExpiry = visit.visit_claim_expires_at;
+      if (!previousDigest || !previousExpiry || !expiredTestInvitation(visit)) {
+        return response({ error: 'Only an expired invitation for an unlinked visit can be replaced.' }, 409);
+      }
+      const invite = issueTestVisitClaim();
+      // Only swap the separate invitation columns; never rewrite the visit or its timer.
+      const replaced = await db.from('projects').update({
+        visit_claim_digest: invite.digest, visit_claim_expires_at: invite.expiresAt,
+      }).eq('id', reference).eq('service', 'visit-request').eq('email', visit.email).is('user_id', null)
+        .eq('visit_claim_digest', previousDigest).eq('visit_claim_expires_at', previousExpiry)
+        .lt('visit_claim_expires_at', new Date().toISOString())
+        .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
+      if (replaced.error) return response({ error: 'Could not replace the test invitation.' }, 503);
+      if (!replaced.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
+      const notice = await sendVisitTestNotifications({
+        reference, email: visit.email, event: 'account_invite_reissued', issuanceId: randomUUID(),
+        claimPath: visitClaimPrefix + reference + '.' + invite.token,
+      });
+      if (notice !== 'simulated') {
+        // Invalidate only our undelivered replacement, never a concurrent claim or later invitation.
+        await db.from('projects').update({ visit_claim_expires_at: previousExpiry })
+          .eq('id', reference).eq('service', 'visit-request').is('user_id', null).eq('visit_claim_digest', invite.digest);
+        return response({ error: 'The test invitation could not be delivered. Refresh before trying again.' }, 503);
+      }
+      return response({ invitationReissued: true, notificationTest: notice, testMode: true });
+    }
     if (action === 'revoke_tracking_test') {
       if (!row.data?.email?.endsWith('.invalid')) return response({ error: 'Visit unavailable.' }, 404);
       if (context.billingArrivalClaim !== undefined) return response({ error: 'Finish checking arrival before revoking links.' }, 409);

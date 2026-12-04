@@ -22,6 +22,7 @@ type Visit = {
   workflow: VisitWorkflow;
   sandboxPayment?: boolean;
   canRevokeTracking?: boolean;
+  canReissueClaim?: boolean;
   actions: VisitAction[];
 };
 const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -30,6 +31,7 @@ export default function VisitTestWorkspace() {
   const [visits, setVisits] = useState<Visit[]>([]);
   const [error, setError] = useState('');
   const [visitError, setVisitError] = useState<{ reference: string; message: string } | null>(null);
+  const [reissued, setReissued] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dates, setDates] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
@@ -45,9 +47,10 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test', slot?: { date: string; time: string; driveMinutes?: number }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test', slot?: { date: string; time: string; driveMinutes?: number }) {
     setBusy(true);
     setVisitError(null);
+    setReissued(null);
     try {
       const result = await fetch('/api/visit-requests/owner', {
         method: 'POST',
@@ -60,6 +63,8 @@ export default function VisitTestWorkspace() {
           reference: visit.reference,
           message: typeof body.error === 'string' ? body.error : 'Action unavailable. Review the refreshed record.',
         });
+      } else if (next === 'reissue_claim_test') {
+        setReissued(visit.reference);
       }
       await load();
     } catch {
@@ -154,6 +159,16 @@ export default function VisitTestWorkspace() {
               <p>Disable the status and timer links already issued. This does not cancel the visit or change account access.</p>
               <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={() => { void action(visit, 'revoke_tracking_test'); }}>
                 Revoke existing links (test)
+              </button>
+            </details>
+          )}
+          {reissued === visit.reference && <p role="status">Replacement delivered to the simulated inbox.</p>}
+          {visit.canReissueClaim && (
+            <details className="my-3">
+              <summary className="cursor-pointer font-semibold">Expired account invitation</summary>
+              <p>This replaces the expired invitation in the simulated inbox only. It does not change tracking links or send a real email.</p>
+              <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={() => { void action(visit, 'reissue_claim_test'); }}>
+                Reissue account invitation (test)
               </button>
             </details>
           )}

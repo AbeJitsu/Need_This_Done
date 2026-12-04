@@ -16,7 +16,7 @@ import { POST as claim } from '@/app/api/visit-claims/route';
 import { POST as recordConsent } from '@/app/api/visit-billing/consent/route';
 import { POST as cardSetup } from '@/app/api/visit-billing/sandbox-setup/route';
 import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
-import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
+import { issueTestTracking, issueTestVisitClaim, visitClaimDigest } from '@/lib/visit-tracking';
 import { POST as status } from '@/app/api/visit-status/route';
 import { POST as renewStatus } from '@/app/api/visit-status/renew/route';
 import { GET as ownerList, POST as ownerAction } from '@/app/api/visit-requests/owner/route';
@@ -255,7 +255,6 @@ describe('disposable local visit request persistence', () => {
     const created = await db.auth.admin.createUser({ email, password, email_confirm: true });
     expect(created.error).toBeNull();
     const user = created.data.user!;
-    const rawInvite = issueTestVisitClaim();
     const expired = issueTestVisitClaim(new Date(Date.now() - 3_600_000));
     const tracking = issueTestTracking();
     const open = (token: string, origin = 'http://localhost') => claim(new NextRequest('http://localhost/api/visit-claims', {
@@ -264,7 +263,7 @@ describe('disposable local visit request persistence', () => {
     try {
       expect((await db.from('projects').insert({
         id: reference, name: 'Fictional claim test', email, service: 'visit-request', message: 'Test only',
-        intake_context: { kind: 'visit_request', tracking: tracking.record },
+        intake_context: { kind: 'visit_request', tracking: tracking.record, workflow: { revision: 0, state: 'received', events: [] } },
         visit_claim_digest: expired.digest, visit_claim_expires_at: expired.expiresAt,
       })).error).toBeNull();
       const customer = getAnonClient();
@@ -278,10 +277,33 @@ describe('disposable local visit request persistence', () => {
       expect((await open(expired.token)).status).toBe(401);
       verifyAuth.mockResolvedValue({ user: verified });
       expect((await open(expired.token)).status).toBe(404);
+      const reissue = (revision = 0, origin = 'http://localhost') => act(reference, 'reissue_claim_test', revision, origin);
+      verifyAdmin.mockResolvedValueOnce({ error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) });
+      expect((await reissue()).status).toBe(403);
+      verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
+      expect((await reissue(0, 'https://other.example.invalid')).status).toBe(403);
+      expect((await reissue(1)).status).toBe(409);
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+      try { expect((await reissue()).status).toBe(404); }
+      finally { vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake'); }
+      vi.mocked(sendVisitTestNotifications).mockResolvedValueOnce('failed');
+      expect((await reissue()).status).toBe(503);
+      const attempts = await Promise.all([reissue(), reissue()]);
+      expect(attempts.map(result => result.status).sort()).toEqual([200, 409]);
+      expect(await attempts.find(result => result.ok)!.json()).toEqual({ invitationReissued: true, notificationTest: 'simulated', testMode: true });
+      expect((await reissue()).status).toBe(409);
+      expect((await open(expired.token)).status).toBe(404);
+      const issued = vi.mocked(sendVisitTestNotifications).mock.calls.filter(([notice]) => notice.reference === reference && notice.event === 'account_invite_reissued');
+      expect(issued).toHaveLength(2);
+      const rawToken = issued[1][0].claimPath!.split('.')[1];
+      const rawInvite = { token: rawToken, digest: visitClaimDigest(rawToken) };
       expect((await open(rawInvite.token, 'https://other.example.invalid')).status).toBe(403);
-      expect((await db.from('projects').update({
-        visit_claim_digest: rawInvite.digest, visit_claim_expires_at: rawInvite.expiresAt,
-      }).eq('id', reference)).error).toBeNull();
+      const operations = await db.from('provider_operations').select('idempotency_key,provider_reference,request_metadata')
+        .like('idempotency_key', 'visit-test:' + reference + ':%');
+      expect(operations.error).toBeNull();
+      expect(operations.data).toHaveLength(1);
+      expect(operations.data![0].provider_reference).toMatch(/^fake-resend-/);
+      expect(JSON.stringify(operations.data)).not.toContain(rawToken);
 
       const args = { p_reference: reference, p_user: user.id, p_verified_email: email, p_digest: rawInvite.digest };
       expect((await getAnonClient().rpc('claim_visit_request', args)).error).not.toBeNull();
@@ -296,6 +318,7 @@ describe('disposable local visit request persistence', () => {
       expect(results.map(result => result.status).sort()).toEqual([200, 404]);
       expect(await results.find(result => result.ok)!.json()).toEqual({ linked: true });
       expect((await open(rawInvite.token)).status).toBe(404);
+      expect((await reissue()).status).toBe(409);
 
       const stored = await db.from('projects').select('user_id,visit_claim_digest,visit_claim_expires_at,intake_context').eq('id', reference).single();
       expect(stored.error).toBeNull();
@@ -335,6 +358,12 @@ describe('disposable local visit request persistence', () => {
         expect(JSON.stringify(afterRenewal.data)).not.toContain(newToken);
       } finally { vi.stubEnv('SKIP_CACHE', previousCache); }
     } finally {
+      const operations = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + reference + ':%');
+      const operationIds = (operations.data ?? []).map(row => row.id);
+      if (operationIds.length) {
+        await db.from('resend_transactional_messages').delete().in('operation_id', operationIds);
+        await db.from('provider_operations').delete().in('id', operationIds);
+      }
       await db.from('projects').delete().eq('id', reference);
       await db.auth.admin.deleteUser(user.id);
     }
