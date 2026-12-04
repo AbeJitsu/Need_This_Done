@@ -34,6 +34,8 @@ export function testVisitBillingOffer(context: unknown, start: unknown, end: unk
     kind: z.literal('visit_request'),
     goals: z.string().min(3).max(1000),
     billingApprovalRevision: z.number().int().positive(),
+    meteredBillingOffer: z.undefined().optional(),
+    meteredBillingConsentHistory: z.undefined().optional(),
   }).safeParse(context);
   if (!candidate.success || typeof start !== 'string' || typeof end !== 'string') return null;
   const starts = Date.parse(start), ends = Date.parse(end);
@@ -88,7 +90,7 @@ const meteredConsent = meteredOffer.extend({
   userId: z.string().uuid(),
   consentedAt: z.iso.datetime(),
 }).strict();
-const meteredHistory = z.array(meteredConsent).max(maxTestConsentRecords);
+export const testMeteredConsentHistory = z.array(meteredConsent).max(maxTestConsentRecords);
 export const testMeteredConsentInput = testVisitConsentInput.extend({
   termsVersion: z.literal(visitMeteredRateVersion),
 }).strict();
@@ -107,7 +109,7 @@ export function snapshotTestMeteredConsent(offer: unknown, identity: {
 }
 
 export function matchingTestMeteredConsent(history: unknown, userId: string, offer: unknown) {
-  const parsed = meteredHistory.safeParse(history);
+  const parsed = testMeteredConsentHistory.safeParse(history);
   const current = meteredTerms.safeParse(offer);
   if (!parsed.success || !current.success) return undefined;
   const terms = current.data;
@@ -123,4 +125,20 @@ export function matchingTestMeteredConsent(history: unknown, userId: string, off
     || entry.rates.workRateCentsPerMinute !== terms.rates.workRateCentsPerMinute
     || !compareCounts(entry.estimateMinutes, terms.estimateMinutes) || !compareCounts(entry.capMinutes, terms.capMinutes)) return undefined;
   return entry;
+}
+
+// A fictional offer is prepared by the server and bound to the current row.
+// Supabase may return a UTC offset; normalize both saved slot columns.
+export function readTestMeteredOffer(context: unknown, start: unknown, end: unknown) {
+  const row = z.object({
+    kind: z.literal('visit_request'),
+    goals: z.string(),
+    billingApprovalRevision: z.number().int().positive(),
+    meteredBillingOffer: meteredTerms,
+  }).safeParse(context);
+  if (!row.success || typeof start !== 'string' || typeof end !== 'string') return null;
+  const offer = row.data.meteredBillingOffer;
+  if (offer.approvalRevision !== row.data.billingApprovalRevision || offer.scope !== row.data.goals
+    || Date.parse(start) !== Date.parse(offer.startsAt) || Date.parse(end) !== Date.parse(offer.endsAt)) return null;
+  return offer;
 }

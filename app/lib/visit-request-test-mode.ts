@@ -15,6 +15,12 @@ export function visitBillingConsentTestEnabled(): boolean {
     && process.env.STRIPE_INVOICE_PROVIDER === 'disabled';
 }
 
+export function visitMeteredConsentTestEnabled(): boolean {
+  return visitBillingConsentTestEnabled() && process.env.VISIT_METERED_CONSENT_TEST_MODE === 'true'
+    && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    && process.env.SKIP_EMAILS === 'true';
+}
+
 const loopbackHosts = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export function isSameLocalVisitOrigin(request: Request): boolean {

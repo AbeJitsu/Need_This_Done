@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: The existing fictional consent endpoint can record metered agreement snapshots for a verified linked customer using a slot-bound offer and the existing revision check. A separate local-only switch with providers disabled gates this path. A metered visit cannot enter the historical arrival-payment lane. Next: prepare the offer through the owner workflow and show it in the customer portal. The disposable test uses a seeded offer; this is not an end-to-end booking or a hosted change. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: Extended the existing consent library with the offline v2 agreement. A frozen rate version, estimated minutes, approved caps, slot, scope and owner approval revision bind to one verified customer on a future guarded write. Historical v1 records stay readable and cannot approve a v2 visit. Next: connect the existing consent route and revision guard in the disposable workflow. No UI, route, hosted data, provider, billing, or production changes. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Added an isolated version 2 event clock with pause/resume and the 20-minute contact cutoff. Aligned the roadmap with the privacy and billing boundaries. The preceding travel estimate at `d65a3ac` passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47423812871). Next: persist simulated, owner-guarded lifecycle events using the existing revision contract and accepted rates. No new route, hosted change, notification or charge. Rollback: reviewed feature-branch revert.

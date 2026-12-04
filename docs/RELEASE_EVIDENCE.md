@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER metered agreement persistence candidate
+
+The existing consent endpoint now accepts explicit v2 assent for one verified fictional account against the saved, revision-bound offer and preserves one agreement on a retry. The historical billing paths reject rows carrying the v2 marker. Added a disposable Supabase case using a seeded offer to check disabled mode, wrong-account and origin denial, stale and legacy rejection, concurrency, minimal guest status, and the persisted snapshot. Exact database and browser CI pending; the owner offer editor, customer display and v2 timer controls are not yet wired. The [public copy/branding sync checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47432016058) and the [offline agreement checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47432462314) passed all five jobs on their respective commits, not this candidate.
+
 ## CALMER version 2 agreement boundaries
 
 The offline contract snapshots the server offer and tests rejection of stale offer revisions, a different customer, price or cap edits, invalid limits, ambiguous duplicate consent and a historical v1 record. It does not record consent in Supabase or start a timer, make a payment, or send a message. Local TypeScript, touched-file lint and 18 focused tests passed; exact feature CI pending.

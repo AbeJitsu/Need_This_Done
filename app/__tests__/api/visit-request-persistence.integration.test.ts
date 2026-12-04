@@ -15,6 +15,7 @@ import { POST } from '@/app/api/visit-requests/route';
 import { POST as claim } from '@/app/api/visit-claims/route';
 import { POST as recordConsent } from '@/app/api/visit-billing/consent/route';
 import { POST as cardSetup } from '@/app/api/visit-billing/sandbox-setup/route';
+import { visitMeteredRateVersion, visitMeteredRates } from '@/lib/visit-pricing';
 import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { issueTestTracking, issueTestVisitClaim, visitClaimDigest } from '@/lib/visit-tracking';
 import { POST as status } from '@/app/api/visit-status/route';
@@ -448,6 +449,75 @@ describe('disposable local visit request persistence', () => {
       await db.auth.admin.deleteUser(user.id);
       vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', oldEmail);
       vi.stubEnv('SKIP_CACHE', oldCache);
+    }
+  });
+  it('records metered assent once in the linked fictional visit and never starts legacy billing', async () => {
+    const db = getAdminClient();
+    const reference = randomUUID();
+    const email = `metered-${reference}@example.invalid`;
+    const { data, error } = await db.auth.admin.createUser({ email, password: randomUUID() + 'n9', email_confirm: true });
+    expect(error).toBeNull();
+    const user = data.user!;
+    const env = { VISIT_BILLING_CONSENT_TEST_MODE: 'true', VISIT_METERED_CONSENT_TEST_MODE: 'true',
+      STRIPE_INVOICE_PROVIDER: 'disabled', TRANSACTIONAL_RESEND_PROVIDER: 'disabled', SKIP_EMAILS: 'true' };
+    const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+    const choice = { reference, approvalRevision: 2, termsVersion: visitMeteredRateVersion, accepted: true };
+    const record = (body: object, origin = 'http://localhost') => recordConsent(new NextRequest('http://localhost/api/visit-billing/consent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body),
+    }));
+    const savedVisit = async () => {
+      const row = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
+      expect(row.error).toBeNull();
+      return row.data!;
+    };
+    try {
+      Object.entries(env).forEach(([key, value]) => vi.stubEnv(key, value));
+      verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
+      verifyAuth.mockResolvedValue({ user });
+      const intake = await submit({ ...fixture, requestId: reference, minutes: 60, email });
+      expect(intake.status).toBe(201);
+      const token = (await intake.json()).trackingPath.split('.')[1];
+      expect((await db.from('projects').update({ user_id: user.id }).eq('id', reference)).error).toBeNull();
+      expect((await act(reference, 'review', 0)).status).toBe(200);
+      expect((await act(reference, 'accept_test', 1, 'http://localhost', { date: upcomingDate(13), time: '10:00' })).status).toBe(200);
+      const saved = await savedVisit();
+      const meteredBillingOffer = {
+        approvalRevision: 2, scope: fixture.goals, rates: visitMeteredRates,
+        startsAt: new Date(saved.visit_scheduled_start!).toISOString(),
+        endsAt: new Date(saved.visit_scheduled_end!).toISOString(),
+        estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 35 },
+      };
+      // Seed a hypothetical server-approved offer. The owner offer editor comes next.
+      expect((await db.from('projects').update({
+        intake_context: { ...saved.intake_context, meteredBillingOffer },
+      }).eq('id', reference)).error).toBeNull();
+      vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'false');
+      expect((await record(choice)).status).toBe(404);
+      vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'true');
+      expect((await record(choice, 'https://unrelated.invalid')).status).toBe(403);
+      expect((await record({ ...choice, accepted: false })).status).toBe(400);
+      expect((await record({ ...choice, approvalRevision: 1 })).status).toBe(409);
+      expect((await record({ ...choice, termsVersion: 'visit-labor-v1' })).status).toBe(409);
+      verifyAuth.mockResolvedValueOnce({ user: { ...user, id: randomUUID() } });
+      expect((await record(choice)).status).toBe(404);
+      const competing = await Promise.all([record(choice), record(choice)]);
+      expect(competing.some(result => result.status === 200)).toBe(true);
+      expect(competing.every(result => [200, 409].includes(result.status))).toBe(true);
+      expect(await (await record(choice)).json()).toEqual({ recorded: true });
+      const current = (await savedVisit()).intake_context;
+      expect(current.workflow).toMatchObject({ revision: 3, state: 'accepted' });
+      expect(current.billingConsentHistory).toBeUndefined();
+      expect(current.meteredBillingConsentHistory).toHaveLength(1);
+      expect(current.meteredBillingConsentHistory[0]).toMatchObject({ ...meteredBillingOffer, userId: user.id });
+      expect((await act(reference, 'card_ready_test', 3)).status).toBe(409);
+      const tracked = await status(new NextRequest('http://localhost/api/visit-status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token }),
+      }));
+      expect(await tracked.json()).toEqual({ status: 'accepted', testMode: true });
+    } finally {
+      await db.from('projects').delete().eq('id', reference);
+      await db.auth.admin.deleteUser(user.id);
+      Object.entries(before).forEach(([key, value]) => vi.stubEnv(key, value));
     }
   });
   it('runs one fictional guarded Stripe visit from request to recovered arrival and receipt', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matchingTestVisitConsent, testVisitBillingOffer, testVisitConsentInput, visitBillingAuthorization, visitBillingTermsVersion } from '@/lib/visit-billing-consent';
-import { matchingTestMeteredConsent, snapshotTestMeteredConsent, testMeteredConsentInput } from '@/lib/visit-billing-consent';
+import { matchingTestMeteredConsent, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredConsentInput } from '@/lib/visit-billing-consent';
 import { visitMeteredRates, visitMeteredRateVersion } from '@/lib/visit-pricing';
 
 const userId = '00000000-0000-4000-8000-000000000004';
@@ -68,6 +68,15 @@ describe('fictional metered consent', () => {
     expect(matchingTestMeteredConsent([saved], reference, offer)).toBeUndefined();
     expect(matchingTestMeteredConsent([saved], userId, { ...offer, approvalRevision: 3 })).toBeUndefined();
     expect(matchingTestMeteredConsent([saved, saved], userId, offer)).toBeUndefined();
+  });
+
+  it('binds the metered terms to the saved scope, revision and slot while denying the legacy offer', () => {
+    const saved = { ...context, meteredBillingOffer: offer };
+    expect(readTestMeteredOffer(saved, start, '2026-12-04T14:30:00+00:00')).toEqual(offer);
+    expect(readTestMeteredOffer(saved, start, end)).toBeNull();
+    expect(readTestMeteredOffer({ ...saved, billingApprovalRevision: 3 }, start, offer.endsAt)).toBeNull();
+    expect(readTestMeteredOffer({ ...saved, goals: 'Different task' }, start, offer.endsAt)).toBeNull();
+    expect(testVisitBillingOffer(saved, start, end)).toBeNull();
   });
 
   it('rejects invalid terms and never accepts historical consent as metered approval', () => {

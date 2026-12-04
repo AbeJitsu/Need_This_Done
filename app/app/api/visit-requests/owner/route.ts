@@ -137,6 +137,9 @@ export async function POST(request: NextRequest) {
     const previousSuggestion = readTimeSuggestion(context.timeSuggestion);
     const consentEnabled = visitBillingConsentTestEnabled();
     const isPayment = action === 'card_ready_test' || action === 'arrive_test' || action === 'checkout_test';
+    if (isPayment && (context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined)) {
+      return response({ error: 'Legacy billing is unavailable for metered test visits.' }, 409);
+    }
     const fixture = readVisitSandboxFixture();
     const pinned = fixture?.visitId === reference ? fixture : null;
     const sandboxMarker = context.billingSandboxAgreement;
