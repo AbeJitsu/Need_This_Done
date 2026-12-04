@@ -293,26 +293,21 @@ test('persists a fictional mobile booking, links the verified account, and prote
     }
     const ownerSteps = [
       ['Review', 'review', 'under_review', 1],
-      ['Confirm visit (test)', 'accept_test', 'accepted', 2],
-      ['Save new time (test)', 'reschedule_test', 'accepted', 4],
-      ['Simulate saved card', 'card_ready_test', 'card_ready', 6],
-      ['Arrive (test)', 'arrive_test', 'in_progress', 7],
-      ['Check out (test)', 'checkout_test', 'completed', 8],
+      ['Confirm suggested time (test)', 'accept_test', 'accepted', 4],
+      ['Save new time (test)', 'reschedule_test', 'accepted', 6],
+      ['Simulate saved card', 'card_ready_test', 'card_ready', 8],
+      ['Arrive (test)', 'arrive_test', 'in_progress', 9],
+      ['Check out (test)', 'checkout_test', 'completed', 10],
     ] as const;
     for (const [label, action, state, revision] of ownerSteps) {
       await test.step('Use the owner screen: ' + label, async () => {
-        if (action === 'accept_test' || action === 'reschedule_test') {
+        if (action === 'reschedule_test') {
           await test.step('Enter and verify the agreed slot', async () => {
-            const changing = action === 'reschedule_test';
-            if (changing) {
-              await panel.getByText('Reschedule visit', { exact: true }).click({ timeout: 8_000 });
-            }
-            const slot = panel.getByRole('group', {
-              name: changing ? 'Choose the new time (Eastern)' : 'Confirm the agreed time (Eastern)',
-            });
+            await panel.getByText('Reschedule visit', { exact: true }).click({ timeout: 8_000 });
+            const slot = panel.getByRole('group', { name: 'Choose the new time (Eastern)' });
             const date = slot.getByLabel('Visit date', { exact: true });
             const time = slot.getByLabel('Start time (Eastern)', { exact: true });
-            const start = changing ? '11:00' : '10:00';
+            const start = '11:00';
             await expect(date).toBeEditable({ timeout: 10_000 });
             await date.fill(scheduledDate, { timeout: 8_000 });
             await expect(date).toHaveValue(scheduledDate);
@@ -338,6 +333,25 @@ test('persists a fictional mobile booking, links the verified account, and prote
           if (action === 'accept_test') await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
           if (action === 'reschedule_test') await expect(panel.getByText(/Confirmed window .*11:00 AM/)).toBeVisible();
         }, { timeout: 45_000 });
+        if (action === 'review') {
+          await test.step('Suggest an unreserved alternate time and get the customer reply', async () => {
+            await panel.getByText('Suggest a different time', { exact: true }).click({ timeout: 8_000 });
+            const slot = panel.getByRole('group', { name: 'Suggest a time (Eastern)' });
+            await slot.getByLabel('Visit date', { exact: true }).fill(scheduledDate, { timeout: 8_000 });
+            await slot.getByLabel('Start time (Eastern)', { exact: true }).fill('10:00', { timeout: 8_000 });
+            await slot.getByRole('button', { name: 'Save suggestion (test)' }).click({ timeout: 8_000 });
+            await expect(panel.getByText(/Waiting for customer reply/)).toBeVisible();
+            expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
+            const unreserved = await db.from('projects').select('visit_scheduled_start').eq('id', receipt.reference).single();
+            expect(unreserved.error).toBeNull();
+            expect(unreserved.data?.visit_scheduled_start).toBeNull();
+            await linkedPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+            await linkedPage.getByRole('button', { name: 'This time works', exact: true }).click({ timeout: 8_000 });
+            await expect(linkedPage.getByText('You said this time works. Wait for confirmation.')).toBeVisible();
+            await operatorPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+            await expect(panel.getByText(/Customer says this works/)).toBeVisible();
+          }, { timeout: 55_000 });
+        }
         if (action === 'accept_test' || action === 'reschedule_test') await approveTestTerms(revision);
         if (action === 'accept_test') {
           await test.step('Request a different time from the linked customer account', async () => {
@@ -389,12 +403,12 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const completed = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', receipt.reference).single();
     expect(completed.error).toBeNull();
     expect(completed.data?.intake_context?.workflow).toMatchObject({
-      state: 'completed', revision: 8, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
+      state: 'completed', revision: 10, simulatedArrivalCents: 10000, simulatedFinalCents: 0,
     });
 
     const history = completed.data?.intake_context?.billingConsentHistory;
     expect(history).toHaveLength(2);
-    expect(history).toMatchObject([2, 4].map(approvalRevision => ({ userId: linked.id, scope: goals, approvalRevision, maximumLaborCents: 16000, termsVersion: 'visit-labor-v1' })));
+    expect(history).toMatchObject([4, 6].map(approvalRevision => ({ userId: linked.id, scope: goals, approvalRevision, maximumLaborCents: 16000, termsVersion: 'visit-labor-v1' })));
     expect(history[0].agreementId).not.toBe(history[1].agreementId);
     expect(history[0].startsAt).not.toBe(history[1].startsAt);
     expect(completed.data?.intake_context).not.toHaveProperty('billingArrivalClaim');
@@ -405,7 +419,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(fakeArrival.error).toBeNull();
     expect(fakeArrival.data).toMatchObject({
       status: 'succeeded', provider_reference: expect.stringMatching(/^pi_FakeArrival/),
-      request_metadata: { visit_id: receipt.reference, agreement_id: history[1].agreementId, approval_revision: 4 },
+      request_metadata: { visit_id: receipt.reference, agreement_id: history[1].agreementId, approval_revision: 6 },
       response_metadata: { simulated: true, mode: 'payment', amount_cents: 10000, currency: 'usd' },
     });
     expect(Date.parse(completed.data?.intake_context?.workflow?.startedAt))
@@ -438,7 +452,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
       {
         operation_type: 'visit_card_setup_test', status: 'succeeded',
         provider_reference: expect.stringMatching(/^seti_Fake/),
-        request_metadata: { visit_id: receipt.reference, agreement_id: history[1].agreementId, approval_revision: 4 },
+        request_metadata: { visit_id: receipt.reference, agreement_id: history[1].agreementId, approval_revision: 6 },
         response_metadata: { simulated: true, mode: 'setup', amount_cents: 0, currency: 'usd' },
       },
     ]);

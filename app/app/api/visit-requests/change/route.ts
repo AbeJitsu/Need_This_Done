@@ -9,10 +9,14 @@ import { readSmallVisitJson } from '@/lib/read-small-visit-json';
 import { isSameLocalVisitOrigin, visitChangeRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import { workflowSchema } from '@/lib/visit-workflow';
+import { readTimeSuggestion, timeSuggestionReply } from '@/lib/visit-time-suggestion';
 import { canRequestVisitChange, readPendingVisitChange, visitChangeKinds } from '@/lib/visit-change-request';
 
 export const dynamic = 'force-dynamic';
-const inputSchema = z.object({ reference: z.uuid(), scheduledStart: z.iso.datetime({ offset: true }), kind: z.enum(visitChangeKinds) }).strict();
+const inputSchema = z.union([
+  z.object({ reference: z.uuid(), scheduledStart: z.iso.datetime({ offset: true }), kind: z.enum(visitChangeKinds) }).strict(),
+  z.object({ reference: z.uuid(), suggestionId: z.uuid(), reply: timeSuggestionReply }).strict(),
+]);
 const response = (body: object, status: number) => NextResponse.json(body, {
   status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' },
 });
@@ -33,7 +37,7 @@ export async function POST(request: Request) {
     if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
     const input = inputSchema.safeParse(await readSmallVisitJson(request));
     if (!input.success) return response({ error: 'Invalid request.' }, 400);
-    const { reference, kind, scheduledStart } = input.data;
+    const { reference } = input.data;
     const db = getSupabaseAdmin();
     const row = await withTimeout(Promise.resolve(db.from('projects')
       .select('email,intake_context,visit_scheduled_start,visit_change_request')
@@ -44,6 +48,23 @@ export async function POST(request: Request) {
     const context = visit?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (visit?.email !== email || context?.kind !== 'visit_request' || !workflow.success) return unavailable();
+    if ('suggestionId' in input.data) {
+      const suggestion = readTimeSuggestion(context.timeSuggestion);
+      const { suggestionId, reply } = input.data;
+      if (workflow.data.state !== 'under_review' || visit.visit_scheduled_start !== null
+        || suggestion?.id !== suggestionId || Date.parse(suggestion.start) <= Date.now()) return conflict();
+      if (suggestion.reply) return suggestion.reply === reply ? response({ reply }, 200) : conflict();
+      const updated = await withTimeout(Promise.resolve(db.from('projects').update({
+        intake_context: { ...context, workflow: { ...workflow.data, revision: workflow.data.revision + 1 },
+          timeSuggestion: { ...suggestion, reply } },
+      }).eq('id', reference).eq('service', 'visit-request').eq('user_id', auth.user.id).eq('email', email)
+        .is('visit_scheduled_start', null).eq('intake_context->workflow->>revision', String(workflow.data.revision))
+        .eq('intake_context->timeSuggestion->>id', suggestionId).select('id').maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Save linked test time reply');
+      if (updated.error) return failed();
+      return updated.data ? response({ reply }, 200) : conflict();
+    }
+    const { scheduledStart, kind } = input.data;
     if (visit.visit_scheduled_start !== scheduledStart || !canRequestVisitChange(workflow.data.state, visit.visit_scheduled_start)
       || context.billingArrivalClaim !== undefined) return conflict();
     if (visit.visit_change_request != null) {

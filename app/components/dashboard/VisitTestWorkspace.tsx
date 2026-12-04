@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import type { VisitChangeKind } from '@/lib/visit-change-request';
 import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
 import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
@@ -24,6 +25,8 @@ type Visit = {
   sandboxPayment?: boolean;
   canRevokeTracking?: boolean;
   canReissueClaim?: boolean;
+  canSuggestTime?: boolean;
+  suggestedTime?: ReturnType<typeof readTimeSuggestion>;
   pendingChange?: { id: string; kind: VisitChangeKind } | null;
   actions: VisitAction[];
 };
@@ -51,7 +54,7 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string }) {
     setBusy(true);
     setVisitError(null);
     setReissued(null);
@@ -78,24 +81,27 @@ export default function VisitTestWorkspace() {
     }
   }
 
-  function saveTime(event: FormEvent<HTMLFormElement>, visit: Visit, reschedule: boolean) {
+  type SlotAction = 'accept_test' | 'reschedule_test' | 'suggest_time_test';
+  function saveTime(event: FormEvent<HTMLFormElement>, visit: Visit, slotAction: SlotAction) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const drive = values.get('drive');
-    void action(visit, reschedule ? 'reschedule_test' : 'accept_test', {
+    void action(visit, slotAction, {
       date: String(values.get('date') ?? ''), time: String(values.get('time') ?? ''),
       driveMinutes: typeof drive === 'string' && drive !== '' ? Number(drive) : undefined,
     });
   }
 
-  function slotForm(visit: Visit, reschedule: boolean) {
-    const key = visit.reference + (reschedule ? ':move' : ':confirm');
+  function slotForm(visit: Visit, slotAction: SlotAction) {
+    const suggesting = slotAction === 'suggest_time_test';
+    const reschedule = slotAction === 'reschedule_test';
+    const key = visit.reference + ':' + slotAction;
     const date = dates[key] ?? (reschedule ? '' : visit.preferredDate ?? '');
     const daylight = date ? citrusDaylightWindow(date) : null;
     return (
-      <form onSubmit={event => saveTime(event, visit, reschedule)} className="my-4">
+      <form onSubmit={event => saveTime(event, visit, slotAction)} className="my-4">
         <fieldset disabled={busy} className="min-w-0 space-y-3">
-          <legend className="font-semibold">{reschedule ? 'Choose the new time (Eastern)' : 'Confirm the agreed time (Eastern)'}</legend>
+          <legend className="font-semibold">{suggesting ? 'Suggest a time (Eastern)' : reschedule ? 'Choose the new time (Eastern)' : 'Confirm the agreed time (Eastern)'}</legend>
           <p>Choose a time at least 24 hours ahead. The estimated visit must finish in daylight. No real confirmation is sent.</p>
           {daylight && <p>Estimated daylight booking window: {formatVisitStart(daylight.start)} to {formatVisitStart(daylight.end)}</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -113,7 +119,7 @@ export default function VisitTestWorkspace() {
             <input name="drive" type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} inputMode="numeric" className="block min-h-11 w-full min-w-0 rounded border p-2" />
           </label>
           <p>Check the drive between this and the other stop. Add only the driving minutes; the scheduler adds 30 more minutes for your break.</p>
-          <button type="submit" className="pf-button pf-button--green">{reschedule ? 'Save new time (test)' : 'Confirm visit (test)'}</button>
+          <button type="submit" className="pf-button pf-button--green">{suggesting ? 'Save suggestion (test)' : reschedule ? 'Save new time (test)' : 'Confirm visit (test)'}</button>
         </fieldset>
       </form>
     );
@@ -177,11 +183,23 @@ export default function VisitTestWorkspace() {
               <button type="button" className="pf-button" disabled={busy} onClick={() => { void action(visit, 'dismiss_change_test', { changeId: visit.pendingChange?.id }); }}>Dismiss change request (test)</button>
             </div>
           )}
-          {visit.actions.includes('accept_test') && slotForm(visit, false)}
+          {visit.suggestedTime && (
+            <div className="my-4 rounded border p-3">
+              <p>Suggested: {formatVisitStart(visit.suggestedTime.start)}. {visit.suggestedTime.reply === 'works' ? 'Customer says this works.' : visit.suggestedTime.reply === 'different' ? 'Customer needs a different time.' : 'Waiting for customer reply.'} Not confirmed yet.</p>
+              {visit.suggestedTime.reply === 'works' && <button type="button" className="pf-button pf-button--green" disabled={busy}
+                onClick={() => { const slot = visit.suggestedTime; if (slot) void action(visit, 'accept_test', { date: slot.date, time: slot.time, driveMinutes: slot.driveMinutes }); }}>Confirm suggested time (test)</button>}
+            </div>
+          )}
+          {visit.canSuggestTime && <details className="my-3">
+            <summary className="cursor-pointer font-semibold">Suggest a different time</summary>
+            <p>The customer can respond in My Appointments. This does not reserve the time or send an email.</p>
+            {slotForm(visit, 'suggest_time_test')}
+          </details>}
+          {visit.actions.includes('accept_test') && !visit.suggestedTime && slotForm(visit, 'accept_test')}
           {visit.actions.includes('reschedule_test') && (
             <details className="my-3">
               <summary className="cursor-pointer font-semibold">Reschedule visit</summary>
-              {slotForm(visit, true)}
+              {slotForm(visit, 'reschedule_test')}
             </details>
           )}
           {visit.actions.includes('cancel_test') && (

@@ -12,6 +12,8 @@ import VisitSandboxCardSetup from '@/components/public/VisitSandboxCardSetup';
 import { matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
 import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
+import RespondToVisitTime from '@/components/public/RespondToVisitTime';
+import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import RequestVisitChange from '@/components/public/RequestVisitChange';
 import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
 import { workflowSchema } from '@/lib/visit-workflow';
@@ -39,6 +41,8 @@ export default async function MyVisitsPage() {
     const offer = showTestBilling && ['accepted', 'card_ready'].includes(w.data.state)
       ? testVisitBillingOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
     return [{ id: row.id, goals: String(c.goals), estimate: Number(c.estimatedLaborCents), state: w.data.state,
+      suggestion: visitChangeRequestTestEnabled() && verifiedEmail !== null && verifiedEmail === row.email
+        && w.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null,
       scheduledStart: row.visit_scheduled_start,
       canRequestChange: visitChangeRequestTestEnabled() && verifiedEmail !== null && verifiedEmail === row.email
         && c.billingArrivalClaim === undefined && canRequestVisitChange(w.data.state, row.visit_scheduled_start),
@@ -57,6 +61,8 @@ export default async function MyVisitsPage() {
       ? <p role="status">Test payment consent saved. No card or payment was collected.</p>
       : <VisitBillingConsent key={v.consent.approvalRevision} reference={v.id} approvalRevision={v.consent.approvalRevision} maximumLaborCents={v.consent.maximumLaborCents} />)}
     {v.sandboxSetup && <VisitSandboxCardSetup />}
+    {v.suggestion && Date.parse(v.suggestion.start) > Date.now() && <RespondToVisitTime key={v.suggestion.id} reference={v.id}
+      id={v.suggestion.id} start={v.suggestion.start} initialReply={v.suggestion.reply} />}
     {v.canRequestChange && v.scheduledStart && <RequestVisitChange key={v.scheduledStart} reference={v.id} scheduledStart={v.scheduledStart} initialPending={v.pendingChange} />}
     {v.canRenewStatus && <RenewVisitStatusLink reference={v.id} />}
     {v.receipt && (

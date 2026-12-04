@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER suggested appointment time — 2026-12-04 UTC
+
+The local owner workspace can save a tentative Eastern start for a fictional request under review. The linked verified customer can reply that it works or ask for a different time. No reservation, email, charge or guest-visible schedule is created. The owner confirms the accepted suggestion through the existing availability and travel-gap checks (manual drive estimate plus the separate 30-minute break); concurrent confirmation remains database-enforced. The single fictional mobile walkthrough now exercises suggestion, reply, confirmation, then the existing booking-to-receipt steps. Exact verification pending.
+
 ## CALMER local customer change requests — 2026-12-04 UTC
 
 The verified linked account may file one pending cancellation or rescheduling request for a future confirmed fictional visit. The separate column does not change the original start, capacity, consent, owner revision or payment; the owner sees the request and may dismiss it, move the visit or cancel through the existing controls. A completed owner move or cancellation clears the request. Anonymous, unrelated, stale-slot and wrong-origin requests are denied. The guest status contract is unchanged and no notification is sent. [Disposable verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47308380459) passed the migration, authorization, concurrency and mobile customer-to-owner tests on `ef107b1`. The independent code gate stopped because the new authenticated route was missing from the HTTP capability manifest. Registered its exact exposure and evidence without weakening the gate. [The exact rerun](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006) passed all five jobs on `3f93523` (release artifact 15830370669), including the one mobile booking-to-receipt scenario. GitHub also reported a [successful Vercel build](https://vercel.com/vision2virtual/app/AuWHx6DrdaBycaqrJJKVikHGjJXb) for that commit; this is a build result, not hosted runtime, physical phone, or production proof.

@@ -86,6 +86,8 @@ Use one fictional visit as the main release proof: phone request → saved recor
 
 ### C. Finish secure booking and scheduling (maintainer)
 
+- [ ] Prove the owner can suggest a different time before confirming a new request. Keep the slot unreserved until the linked customer agrees and the owner confirms through the existing availability checks. Recheck travel plus a separate 30-minute break; neither counts toward the first paid hour. Local test implementation added; no real notice or hosted activation.
+
 - [ ] Implement the reviewed non-production intake path with bounded validation, service-area and abuse controls, server pricing, duplicate handling, safe retry and a durable receipt. Inspect hosted schema parity read-only before proposing migrations. Do not reuse the local-only test switch for hosted intake.
 - [ ] Verify customer sign-in and secure, single-use claim of a guest request. Guests see status only; authenticated customers see only appointments linked to their verified account. Test expiration, revocation, logout and cross-account denial.
 - [ ] Verify the local owner confirmation slice on the exact candidate: signed-in owner chooses Eastern date/time, server uses the estimated duration, the agreed slot and workflow revision save together, two competing confirmations yield one winner, and the authorized linked customer sees the time without exposing it on the guest link.
@@ -98,6 +100,8 @@ Use one fictional visit as the main release proof: phone request → saved recor
 - [ ] Verify appointment email events, safe failure/retry and duplicate behavior with test transport. SMS is deferred. A notification failure must not erase a saved request.
 
 ### C1. Email-first appointment updates
+
+**Owner review from email:** After a request is durably saved, the owner email should offer one **Review request** link to that request in the signed-in owner workspace. Opening the email or following its link never accepts a booking. Show the travel estimate, the separate break and the earliest workable arrival there, with **Confirm** and **Suggest a different time** behind sign-in. For a later visit, use the prior stop and planned departure; use the owner's current location only if they explicitly opt in. Give the customer a separate link to the proposed time so they can respond **This time works** or **I need a different time**. Do not show the owner's location or private route, and do not bill travel. Recheck availability at confirmation; only then send the confirmation notice. Build and verify with fictional email and manual drive minutes first. Real email and traffic-aware routing require separate configuration/approval.
 
 **Launch decision:** Use the existing Resend transactional path. SMS, Twilio, and phone-number collection for updates are deferred. The React layout renders branded HTML and plain text, with one clear action and no payment or home-address data in emails or email links.
 

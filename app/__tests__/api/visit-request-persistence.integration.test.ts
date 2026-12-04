@@ -385,12 +385,31 @@ describe('disposable local visit request persistence', () => {
       expect((await db.from('projects').update({ user_id: user.id }).eq('id', reference)).error).toBeNull();
       verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
       expect((await act(reference, 'review', 0)).status).toBe(200);
-      expect((await act(reference, 'accept_test', 1, 'http://localhost', { date: upcomingDate(19), time: '10:00' })).status).toBe(200);
       const readVisit = async () => {
         const row = await db.from('projects').select('visit_scheduled_start,visit_change_request,intake_context').eq('id', reference).single();
         expect(row.error).toBeNull();
         return row.data!;
       };
+      const slot = { date: upcomingDate(19), time: '10:00' };
+      expect((await act(reference, 'suggest_time_test', 1, 'http://localhost', { ...slot, time: '02:00' })).status).toBe(400);
+      expect((await act(reference, 'suggest_time_test', 1, 'http://localhost', slot)).status).toBe(200);
+      const beforeReply = await readVisit();
+      expect(beforeReply).toMatchObject({ visit_scheduled_start: null, intake_context: { workflow: { state: 'under_review', revision: 2 } } });
+      const suggestionId = beforeReply.intake_context.timeSuggestion.id;
+      const reply = (id: string, answer = 'works') => changeVisit(new NextRequest('http://localhost/api/visit-requests/change', {
+        method: 'POST', headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference, suggestionId: id, reply: answer }),
+      }));
+      expect((await act(reference, 'accept_test', 2, 'http://localhost', slot)).status).toBe(409);
+      verifyAuth.mockResolvedValueOnce({ user: { ...user, id: randomUUID() } });
+      expect((await reply(suggestionId)).status).toBe(404);
+      verifyAuth.mockResolvedValue({ user });
+      expect((await reply(randomUUID())).status).toBe(409);
+      expect((await reply(suggestionId)).status).toBe(200);
+      expect((await reply(suggestionId, 'different')).status).toBe(409);
+      expect((await readVisit()).visit_scheduled_start).toBeNull();
+      expect((await act(reference, 'accept_test', 3, 'http://localhost', { ...slot, time: '11:00' })).status).toBe(409);
+      expect((await act(reference, 'accept_test', 3, 'http://localhost', slot)).status).toBe(200);
       const scheduledStart = (await readVisit()).visit_scheduled_start;
       const request = (kind = 'cancel', start = scheduledStart, origin = 'http://localhost') =>
         changeVisit(new NextRequest('http://localhost/api/visit-requests/change', {
@@ -410,18 +429,18 @@ describe('disposable local visit request persistence', () => {
       const pending = (await readVisit()).visit_change_request;
       expect(await (await request(pending.kind)).json()).toEqual({ pending: pending.kind });
       const before = await readVisit();
-      expect(before).toMatchObject({ visit_scheduled_start: scheduledStart, intake_context: { workflow: { revision: 2, state: 'accepted' } } });
+      expect(before).toMatchObject({ visit_scheduled_start: scheduledStart, intake_context: { workflow: { revision: 4, state: 'accepted' } } });
       const anonymous = await getAnonClient().from('projects').select('visit_change_request').eq('id', reference);
       expect(anonymous.error || anonymous.data?.length === 0).toBeTruthy();
       const dismiss = (changeId: string) => ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', {
         method: 'POST', headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reference, revision: 2, changeId, action: 'dismiss_change_test' }),
+        body: JSON.stringify({ reference, revision: 4, changeId, action: 'dismiss_change_test' }),
       }));
       expect((await dismiss(randomUUID())).status).toBe(409);
       expect((await dismiss(pending.id)).status).toBe(200);
       expect((await readVisit()).visit_change_request).toBeNull();
       expect((await request()).status).toBe(201);
-      expect((await act(reference, 'cancel_test', 2)).status).toBe(200);
+      expect((await act(reference, 'cancel_test', 4)).status).toBe(200);
       expect(await readVisit()).toMatchObject({ visit_scheduled_start: null, visit_change_request: null, intake_context: { workflow: { state: 'canceled' } } });
       expect((await request()).status).toBe(409);
     } finally {

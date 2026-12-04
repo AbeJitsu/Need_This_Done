@@ -11,6 +11,7 @@ import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import { settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
+import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { readPendingVisitChange } from '@/lib/visit-change-request';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { visitClaimPrefix } from '@/lib/visit-link';
@@ -20,8 +21,8 @@ export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
-const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional() }).strict()
+const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional() }).strict()
   .refine(({ action, changeId }) => action === 'dismiss_change_test' ? changeId !== undefined : changeId === undefined)
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined);
 
@@ -41,7 +42,7 @@ export async function GET() {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
-    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
+    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment: fixtureId === row.id || typeof c.billingSandboxAgreement === 'string', actions: availableVisitActions(parsed.data.state) }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -127,6 +128,12 @@ export async function POST(request: NextRequest) {
       if (!revoked.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
       return response({ state: workflow.data.state, revision: revision + 1, testMode: true, trackingRevoked: true });
     }
+    const suggesting = action === 'suggest_time_test';
+    if (suggesting && (!visitChangeRequestTestEnabled() || workflow.data.state !== 'under_review'
+      || !row.data?.email?.endsWith('.invalid') || row.data.visit_scheduled_start !== null)) {
+      return response({ error: 'A time can only be suggested for an unconfirmed test request.' }, 409);
+    }
+    const previousSuggestion = readTimeSuggestion(context.timeSuggestion);
     const consentEnabled = visitBillingConsentTestEnabled();
     const isPayment = action === 'card_ready_test' || action === 'arrive_test' || action === 'checkout_test';
     const fixture = readVisitSandboxFixture();
@@ -184,7 +191,7 @@ export async function POST(request: NextRequest) {
     if (arrivalClaim !== undefined && (!recordingArrival || arrivalClaim !== consent?.agreementId)) {
       return response({ error: 'A test arrival is awaiting verification. Refresh and retry Arrive.' }, 409);
     }
-    if (!availableVisitActions(workflow.data.state).includes(action)) {
+    if (!suggesting && !availableVisitActions(workflow.data.state).includes(action)) {
       return response({ error: 'Action is not available for this visit.' }, 409);
     }
     if (consent && action !== 'checkout_test') {
@@ -267,7 +274,12 @@ export async function POST(request: NextRequest) {
     const now = checkoutAt ? Date.parse(checkoutAt) : Date.now();
     const window = needsSlot(action) ? buildVisitWindow(date ?? '', time ?? '', context.estimatedMinutes, now) : null;
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
-    const next = advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
+    if (action === 'accept_test' && previousSuggestion
+      && (previousSuggestion.reply !== 'works' || previousSuggestion.start !== window?.start)) {
+      return response({ error: 'Wait for the customer to agree to the suggested time, or suggest a new time.' }, 409);
+    }
+    const next = action === 'suggest_time_test' ? { ...workflow.data, revision: revision + 1 }
+      : advanceTestVisit(workflow.data, action, new Date(now).toISOString(), auth.user.id);
     if (!next) return response({ error: 'Action is not available for this visit.' }, 409);
     const testReceipt = checkoutAt && verifiedFinalCents !== undefined
       ? buildTestVisitReceipt(next, verifiedFinalCents) : null;
@@ -291,6 +303,7 @@ export async function POST(request: NextRequest) {
         const end = Date.parse(window.end);
         const previousEnd = Date.parse(neighbor.visit_scheduled_end);
         const nextStart = Date.parse(neighbor.visit_scheduled_start);
+        if (suggesting && end - start + previousEnd - nextStart > 8 * 60 * 60_000) return response({ error: fullDay }, 409);
         if (start < previousEnd && end > nextStart) return response({ error: overlap }, 409);
         if (driveMinutes === undefined) return response({ error: 'Check the drive to or from the other visit and enter its minutes before confirming.' }, 409);
         const required = (driveMinutes + VISIT_BREAK_MINUTES) * 60_000;
@@ -301,12 +314,25 @@ export async function POST(request: NextRequest) {
         routeCheck = { neighborId: neighbor.id, start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end, driveMinutes };
       }
     }
+    if (suggesting && window && date && time) {
+      const saved = await db.from('projects').update({
+        intake_context: { ...context, workflow: next, timeSuggestion: {
+          id: randomUUID(), date, time, start: window.start, end: window.end,
+          ...(driveMinutes === undefined ? {} : { driveMinutes }),
+        } },
+      }).eq('id', reference).eq('service', 'visit-request').is('visit_scheduled_start', null)
+        .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
+      if (saved.error) return response({ error: 'Could not save the suggested time.' }, 503);
+      if (!saved.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
+      return response({ suggested: true, revision: next.revision, testMode: true });
+    }
     // The arrival link is separate so a request-status link cannot gain timer access.
     const arrival = action === 'arrive_test' ? issueTestTracking(new Date(now)) : null;
     // Write appointment times and the revision in one statement; the database
     // constraint makes competing bookings atomic even across two owner tabs.
     const nextContext = { ...context };
     delete nextContext.billingArrivalClaim;
+    if (action === 'accept_test' || action === 'decline') delete nextContext.timeSuggestion;
     if (action === 'reschedule_test' || action === 'cancel_test') delete nextContext.billingSandboxAgreement;
     const update = db.from('projects').update({
       intake_context: {
