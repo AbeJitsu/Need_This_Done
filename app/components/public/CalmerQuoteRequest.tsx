@@ -62,7 +62,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
 
   return (
     <div className="calmer-request-panel">
-      <p className="calmer-preview-notice">{testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>Booking is not open yet.</strong> Try this quote-request preview using fictional information only. Nothing is sent, saved or charged.</>}</p>
+      <p className="calmer-preview-notice">{testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>Explore your price.</strong> Online booking isn’t open yet. Use fictional details to try the estimate. Nothing is sent, saved or charged.</>}</p>
       <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label="Preview visit request">
         <fieldset disabled={busy || receipt !== null}>
           <legend>1. What would you like to accomplish?</legend>

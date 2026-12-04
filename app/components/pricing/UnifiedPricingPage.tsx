@@ -27,7 +27,7 @@ export default function UnifiedPricingPage() {
             <legend>Choose estimated travel and work time</legend>
             <MeteredVisitEstimate id="pricing-estimate" work={work} travel={travel} onWork={setWork} onTravel={setTravel} />
           </fieldset>
-          <p>Estimate only. Breaks aren’t billed. Agree on expenses before we spend anything. Booking is not open yet.</p>
+          <p>Estimate only. Breaks aren’t billed. Agree on expenses before we spend anything.</p>
           <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div>
         </div>
       </section>

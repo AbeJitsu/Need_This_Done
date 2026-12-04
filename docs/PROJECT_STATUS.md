@@ -1,6 +1,6 @@
 # NeedThisDone — Project Status
 
-**Branch:** `feature/calmer-home-services-2026-12-04` (informational production baseline `a17d6fd`; published logo commit must be retained before future promotion).
+**Branch:** `feature/calmer-home-services-2026-12-04` (informational production baseline `a17d6fd`; includes the approved production branding).
 **Last updated:** 2026-12-04 UTC
 
 ## Latest change
@@ -8,6 +8,8 @@
 - 2026-12-04 UTC: Added an isolated version 2 event clock with pause/resume and the 20-minute contact cutoff. Aligned the roadmap with the privacy and billing boundaries. The preceding travel estimate at `d65a3ac` passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47423812871). Next: persist simulated, owner-guarded lifecycle events using the existing revision contract and accepted rates. No new route, hosted change, notification or charge. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: The feature candidate separates travel costs from example arrival time. Home shows 1, 5 and 15 minutes as travel-only amounts; the quote preview adds the unpaid scheduling buffer to the example arrival, not the total. No live Maps, location tracking, notifications, pricing changes or production deployment in this slice.
+
+- 2026-12-04 UTC: The approved house-and-checkmark header logo and favicon were verified live on production. This feature branch retains that branding. No booking, provider, pricing or database change. Rollback: reviewed forward revert.
 
 - 2026-12-04 UTC: Removed the $100 minimum from the public informational preview. Home, Booking, Pricing, FAQ, How It Works and Terms use the metered policy with separate work and sample travel amounts. Existing billing stays isolated to the loopback legacy test workflow; no customer agreement, provider, hosted database or actual charge changed. Owner approved a public informational release with booking disabled. Exact checks and public verification pending. Rollback: reviewed forward revert.
 

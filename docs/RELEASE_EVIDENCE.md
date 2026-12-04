@@ -6,6 +6,10 @@
 
 Added a pure, isolated event clock: departure, arrival, contact, pause/resume, checkout, and the separate 20-minute contact deadline. Replaying events cannot extend the wait after the deadline or restart the clock. This does not wire persistence, authorization, routing, availability, email, pricing for a missed visit, or settlement. Local lint, TypeScript and 12 focused clock and pricing tests passed; exact candidate CI pending. The separate illustrative arrival-and-price candidate at `d65a3ac` passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47423812871); only the version 1 operational flow is exercised by that run.
 
+## CALMER house-and-checkmark logo
+
+The authorized branding-only release passed [all five exact GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47420603819). A direct HTTPS check saw the approved mark in the public header and the browser icon. Booking stayed closed.
+
 ## CALMER metered informational preview
 
 Public copy and the shared non-submitting calculator use version 2 rates from one policy. A visitor can preview short work plus estimated travel; an illustrative quote never creates a booking or charge. The separate loopback-only legacy workflow remains on version 1 for regression evidence. Version 2 persisted consent, timing and settlement remain unproven. Exact informational candidate verification pending.
