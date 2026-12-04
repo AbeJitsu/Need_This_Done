@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { calmerShareImage } from '@/lib/seo-config';
 import WorkPageClient from '@/components/work/WorkPageClient';
 
 const title = 'Visit Ideas | CALMER Home Services';
@@ -8,8 +9,8 @@ export const metadata: Metadata = {
   title,
   description,
   alternates: { canonical: '/work' },
-  openGraph: { title, description, type: 'website' },
-  twitter: { card: 'summary_large_image', title, description },
+  openGraph: { title, description, type: 'website', images: [calmerShareImage] },
+  twitter: { card: 'summary_large_image', title, description, images: [calmerShareImage] },
 };
 
 export default function WorkPage() {

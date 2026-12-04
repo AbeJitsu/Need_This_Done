@@ -1,4 +1,5 @@
 import HomePageClient from '@/components/home/HomePageClient';
+import { calmerShareImage } from '@/lib/seo-config';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { PUBLIC_BRAND_TITLE, PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
 
@@ -24,9 +25,11 @@ export const metadata = {
     title: PUBLIC_BRAND_TITLE,
     description: PUBLIC_CORE_PROMISE,
     type: 'website',
+    images: [calmerShareImage],
   },
   twitter: {
     card: 'summary_large_image' as const,
+    images: [calmerShareImage],
     title: PUBLIC_BRAND_TITLE,
     description: PUBLIC_CORE_PROMISE,
   },

@@ -12,8 +12,8 @@ import { ServiceDetailModal } from '@/components/service-modal';
 import { Suspense } from 'react';
 import HeroPreviewDetector from '@/components/HeroPreviewDetector';
 import { PersonJsonLd, WebSiteJsonLd } from '@/components/seo/JsonLd';
-import { seoConfig } from '@/lib/seo-config';
-import { PUBLIC_BRAND_PROMISE, PUBLIC_BRAND_TITLE, PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
+import { calmerShareImage, seoConfig } from '@/lib/seo-config';
+import { PUBLIC_BRAND_TITLE, PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
 import { validateEnvironmentVariables } from '@/lib/env-validation';
 
 // Validate all required environment variables on startup
@@ -111,14 +111,7 @@ export const metadata: Metadata = {
     siteName: seoConfig.siteName,
     title: PUBLIC_BRAND_TITLE,
     description: seoConfig.description,
-    images: [
-      {
-        url: `${seoConfig.baseUrl}/og-image.png`,
-        width: 1200,
-        height: 630,
-    alt: `${seoConfig.siteName} - ${PUBLIC_BRAND_PROMISE}`,
-      },
-    ],
+    images: [calmerShareImage],
   },
 
   // Twitter Card
@@ -126,7 +119,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: PUBLIC_BRAND_TITLE,
     description: PUBLIC_CORE_PROMISE,
-    images: [`${seoConfig.baseUrl}/og-image.png`],
+    images: [calmerShareImage],
   },
 
   // Base URL for resolving relative metadata URLs (used by child pages)

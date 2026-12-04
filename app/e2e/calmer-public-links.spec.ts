@@ -10,6 +10,17 @@ test('public CALMER pages and their internal links resolve without dead fragment
   const origin = new URL(baseURL ?? '').origin;
   expect(new URL(origin).hostname).toMatch(/^(?:127\.0\.0\.1|localhost)$/);
   const destinations = new Map<string, string>();
+  const customerRoutes = publicRoutes.slice(0, 10);
+  const sitemap = await page.request.get('/sitemap.xml');
+  expect(sitemap.ok()).toBe(true);
+  const index = await sitemap.text();
+  const xmlRoutes = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1]).pathname);
+  expect(xmlRoutes).toEqual(customerRoutes);
+  const shareImage = await page.request.get('/opengraph-image');
+  expect(shareImage.ok()).toBe(true);
+  expect(shareImage.headers()['content-type']).toMatch(/^image\/png/);
+  const png = await shareImage.body();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
 
   for (const route of publicRoutes) {
     const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
@@ -18,6 +29,14 @@ test('public CALMER pages and their internal links resolve without dead fragment
     await expect(main.getByRole('heading', { level: 1 }), route).toHaveCount(1);
     await expect(main.getByRole('heading', { level: 1 }), route).toBeVisible();
     expect(new URL(page.url()).pathname, route).toBe(route);
+    await expect(page.locator('meta[name="robots"]'), route).toHaveAttribute('content', /noindex/);
+    if (customerRoutes.some((path) => path === route)) {
+      await expect(page.locator('link[rel="canonical"]'), route).toHaveAttribute('href', new RegExp(route + '$'));
+      await expect(page.locator('meta[property="og:image"]'), route).toHaveAttribute('content', /\/opengraph-image(?:\?|$)/);
+    }
+    if (route === '/contact') {
+      await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Find help');
+    }
     const fitsScreen = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     expect(fitsScreen, route + ' should not overflow the screen').toBe(true);
 

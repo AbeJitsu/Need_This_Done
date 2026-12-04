@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER share preview and search inventory — 2026-12-04 UTC
+
+Replaced the old developer-portfolio share image reference on current public pages with a CALMER-branded 1200×630 PNG generated at build time. Contact shares as Find help, not as an open messaging channel; the original static asset and historical URLs are untouched. The existing public browser walkthrough now checks the ten sitemap entries, public canonicals, preview noindex, and the share image. Exact GitHub result pending. No production indexing, Search Console, redirect or domain change.
+
 ## CALMER offline status-link renewal and private sandbox receipt — 2026-12-04 UTC
 
-The verified fictional account can request a single replacement for an expired or revoked status link from My Appointments. The loopback POST requires exact linked account and email, checks origin and rate limit, and updates the existing digest using a versioned write. It does not replace a currently active link, change the separate timer or invitation, or send email. The response is no-store and the client only offers an explicit first-party link; the raw token is not persisted. The existing disposable integration checks account denial, one winner for concurrent renewal, old-link denial and the new status-only projection. The linked verified customer can also read a valid sandbox-lane test receipt from My Appointments without turning on the offline-only consent mode. Exact GitHub verification pending; no external provider or hosted write.
+The verified fictional account can request a single replacement for an expired or revoked status link from My Appointments. The loopback POST requires exact linked account and email, checks origin and rate limit, and updates the existing digest using a versioned write. It does not replace a currently active link, change the separate timer or invitation, or send email. The response is no-store and the client only offers an explicit first-party link; the raw token is not persisted. The existing disposable integration checks account denial, one winner for concurrent renewal, old-link denial and the new status-only projection. The linked verified customer can also read a valid sandbox-lane test receipt from My Appointments without turning on the offline-only consent mode. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47275297299) passed all five jobs at `55d881c` (release artifact 15813800358), including the disposable renewal case. No external provider or hosted write.
 
 ## CALMER owner revocation of guest tracking links — 2026-12-04 UTC
 

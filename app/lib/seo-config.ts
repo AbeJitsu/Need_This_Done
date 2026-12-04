@@ -1,3 +1,4 @@
+import { CALMER_BRAND } from "./calmer-public";
 import { PUBLIC_OFFERS } from "./public-offers";
 import { PUBLIC_CORE_PROMISE, PUBLIC_SITE_DESCRIPTION } from "./public-copy";
 
@@ -63,3 +64,9 @@ export const seoConfig = {
 
 // Type export for consumers that need the shape
 export type SeoConfig = typeof seoConfig;
+
+/** Shared social preview for current service pages, not the legacy portfolio asset. */
+export const calmerShareImage = {
+  url: '/opengraph-image', width: 1200, height: 630,
+  alt: `${CALMER_BRAND.serviceName} in ${CALMER_BRAND.area}. ${CALMER_BRAND.tagline}`,
+};
