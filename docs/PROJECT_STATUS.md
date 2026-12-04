@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: The sandbox setup ledger passed the exact GitHub gate. A new local-only customer endpoint pins one approved visit, agreement and Stripe test customer in server configuration. It accepts only start or verify, checks the matching signed-in fictional customer and current consent, and rechecks the visit after the provider step before returning a result. No browser control yet, no payment or lifecycle change, and no key or provider access was used. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: All five GitHub jobs passed for the final public-page copy candidate. Added the guarded server-only sandbox setup ledger: save the zero-charge Checkout session before returning its link; retrieve that exact stored session and record verified setup separately. Matching retries reuse the original evidence. It is not wired to any route, does not make a charge, and is not active. Next: connect the verified customer and current agreement without accepting provider IDs from the browser. Rollback: reviewed feature-branch revert.
 
 - 2026-12-03 UTC: The Find help and Visit Ideas rerun passed every GitHub job, including the corrected accessibility suite. The next candidate gives About, Philosophy and FAQ distinct next steps and keeps Privacy and Terms plainly labeled drafts. No provider, database, sitemap or production change. Rollback: reviewed feature-branch revert.

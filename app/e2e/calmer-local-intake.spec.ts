@@ -271,6 +271,11 @@ test('persists a fictional mobile booking, links the verified account, and prote
         expect(consented.status()).toBe(200);
         expect(consented.request().postDataJSON()).toEqual(consentBody(revision));
         await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
+        // The real sandbox path cannot run under the offline walkthrough,
+        // even for the correctly linked fictional customer after consent.
+        expect((await linkedPage.request.post('/api/visit-billing/sandbox-setup?action=start', {
+          headers: { origin }, timeout: 10_000,
+        })).status()).toBe(404);
         const repeat = await linked.context.request.post(consentRoute, { timeout: 12_000, headers: { Origin: origin }, data: consentBody(revision) });
         expect(repeat.status()).toBe(200);
         expect(await repeat.json()).toEqual({ recorded: true });

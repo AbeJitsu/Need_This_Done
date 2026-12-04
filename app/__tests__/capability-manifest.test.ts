@@ -68,6 +68,11 @@ describe('HTTP capability manifest', () => {
       if (entry.route === '/api/visit-billing/consent') {
         expect(source).toMatch(/if\s*\(!visitBillingConsentTestEnabled\(\)\)\s*return/);
       }
+      if (entry.route === '/api/visit-billing/sandbox-setup') {
+        expect(source).toMatch(/if\s*\(!visitStripeSandboxEnabled\(\)/);
+        expect(source).toContain('isCanaryOrigin(request)');
+        expect(source).toContain("eq('user_id', user.id)");
+      }
       if (entry.exposure === 'operator') {
         expect(source).toMatch(/verifyAdmin(?:Auth)?\s*\(/);
         expect(source).not.toMatch(/verifyProjectAccess\s*\(|verifyAuth\s*\(/);

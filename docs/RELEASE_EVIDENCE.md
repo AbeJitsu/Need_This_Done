@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER verified customer sandbox setup entry — 2026-12-04 UTC
+
+A default-off loopback POST entry accepts only a start or verify action. It pins one fictional visit, accepted agreement and test Stripe customer through server config, verifies the linked email-confirmed customer, and rechecks the agreement after the adapter returns. It accepts no browser-provided visit, Stripe or card identifiers and never starts billing or marks a visit card-ready. Unit coverage includes disabled environments, wrong origin, unrelated or stale appointments, changed state and rate limits. The offline booking walkthrough also checks the actual endpoint returns 404 after fictional consent. Full GitHub verification of this candidate is pending. No live/inbox tests, sandbox key provisioning, actual Stripe call or hosted database writes.
+
 ## CALMER private sandbox setup ledger — 2026-12-04 UTC
 
-The server-only adapter reuses `provider_operations` with distinct, insert-only sandbox session and verification records keyed to a hashed accepted agreement. The no-charge session must be recorded before its hosted link is returned; verification reads the exact stored session and binds the successful SetupIntent to it. The provider idempotency key is distinct from fake setup, retries cannot overwrite contradictory evidence, and the ledger stores no hosted link, card details or customer contact information. SDK and database doubles cover guarded mode, persistence before redirect, retrieval, duplicate writes and a changed agreement. The disposable database check exercises service-role insertion, uniqueness, and denial of customer and anonymous access. Exact rerun pending. No route, key, provider call, charge or hosted write.
+The server-only adapter reuses `provider_operations` with distinct, insert-only sandbox session and verification records keyed to a hashed accepted agreement. The no-charge session must be recorded before its hosted link is returned; verification reads the exact stored session and binds the successful SetupIntent to it. The provider idempotency key is distinct from fake setup, retries cannot overwrite contradictory evidence, and the ledger stores no hosted link, card details or customer contact information. SDK and database doubles cover guarded mode, persistence before redirect, retrieval, duplicate writes and a changed agreement. The disposable database check exercises service-role insertion, uniqueness, and denial of customer and anonymous access. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47234091621) passed all jobs at `779fef5` (release artifact 15788866981). No route, key, provider call, charge or hosted write.
 
 ## CALMER trust, FAQ and policy previews — 2026-12-03 UTC
 

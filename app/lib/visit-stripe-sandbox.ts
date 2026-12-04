@@ -8,8 +8,8 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { prepareVisitArrivalPayment, prepareVisitCardSetup, visitBillingAgreementSchema } from '@/lib/visit-billing';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 
-// This adapter has no entry point in the app. Provision its distinct secret
-// and enable only in an independently approved, disposable sandbox.
+// Provision a distinct sandbox secret only for an independently approved,
+// disposable setup run. Never enable this adapter for hosted requests.
 function sandboxKey() {
   if (!visitRequestTestEnabled()
     || process.env.VISIT_STRIPE_SANDBOX_MODE !== 'approved-test'
@@ -20,6 +20,10 @@ function sandboxKey() {
   const key = process.env.VISIT_STRIPE_SANDBOX_SECRET_KEY ?? '';
   if (!/^(?:rk|sk)_test_[A-Za-z0-9]+$/.test(key)) return null;
   return key;
+}
+
+export function visitStripeSandboxEnabled() {
+  return sandboxKey() !== null;
 }
 
 function sandboxStripe() {
@@ -170,7 +174,7 @@ async function recordOperation(context: LedgerContext, phase: Phase, reference: 
 /**
  * Caller must supply the current server-owned agreement after customer
  * ownership checks. The redirect is never stored or returned before the
- * setup session reference is durable. No route calls this yet.
+ * setup session reference is durable.
  */
 export async function startRecordedVisitSandboxSetup(agreement: unknown) {
   const context = ledgerContext(agreement);
