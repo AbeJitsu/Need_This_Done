@@ -197,6 +197,10 @@ test('persists a fictional mobile booking, links the verified account, and prote
     await expect(panel.getByText(goals, { exact: true })).toBeVisible();
 
     await expect(panel.getByText(address, { exact: false })).toBeVisible();
+    await operatorPage.getByLabel('Visit status', { exact: true }).selectOption('completed');
+    await expect(panel).toHaveCount(0);
+    await operatorPage.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(panel).toBeVisible();
 
     // Navigate to private tracking after the sign-in and owner routes have
     // loaded. The local Next dev server can reload open tabs on cold route
@@ -349,6 +353,10 @@ test('persists a fictional mobile booking, links the verified account, and prote
           expect(repeated.status()).toBe(409);
         }
         if (action === 'checkout_test') {
+          await operatorPage.getByLabel('Confirmed date (Eastern)', { exact: true }).fill(scheduledDate);
+          await expect(panel).toBeVisible();
+          await panel.getByText('Visit history', { exact: true }).click();
+          await expect(panel.getByRole('listitem').filter({ hasText: /^completed/ })).toBeVisible();
           await expect(panel.getByText('Simulated final balance: $0.00', { exact: true })).toBeVisible();
           const repeated = await operator.context.request.post(ownerRoute, {
             timeout: 12_000, headers: { Origin: origin },

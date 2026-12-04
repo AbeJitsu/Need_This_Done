@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { VisitAction, VisitWorkflow } from '@/lib/visit-workflow';
-import { citrusDaylightWindow, formatVisitStart, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
+import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
+import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 
 const labels: Record<Exclude<VisitAction, 'accept_test' | 'reschedule_test' | 'cancel_test'>, string> = {
   review: 'Review', decline: 'Decline', card_ready_test: 'Simulate saved card',
@@ -29,6 +29,8 @@ const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 
 
 export default function VisitTestWorkspace() {
   const [visits, setVisits] = useState<Visit[]>([]);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [dayFilter, setDayFilter] = useState('');
   const [error, setError] = useState('');
   const [visitError, setVisitError] = useState<{ reference: string; message: string } | null>(null);
   const [reissued, setReissued] = useState<string | null>(null);
@@ -115,14 +117,34 @@ export default function VisitTestWorkspace() {
     );
   }
 
+  const visibleVisits = visits.filter(visit =>
+    (!statusFilter || visit.workflow.state === statusFilter)
+    && (!dayFilter || (visit.scheduledStart && easternVisitDate(visit.scheduledStart) === dayFilter)),
+  );
+
   return (
     <section className="pf-wrap pf-feature-section">
       <h1>Visit operations (local test)</h1>
       <p>Fictional records only. Arrive verifies the first test payment and starts the timer. Check out stops the timer and verifies the test balance. No real charges or messages.</p>
       {error && <p role="alert">{error}</p>}
       <button type="button" disabled={busy} onClick={() => { void load().catch(() => setError('Could not refresh.')); }}>Refresh</button>
-      {visits.length === 0 && <p>No test requests.</p>}
-      {visits.map(visit => (
+      <fieldset className="my-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+        <legend className="font-semibold">Filter test visits</legend>
+        <label className="block min-w-0">
+          Visit status
+          <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="block min-h-11 w-full rounded border p-2">
+            <option value="">All statuses</option>
+            {visitStates.map(state => <option key={state} value={state}>{state.replace(/_/g, ' ')}</option>)}
+          </select>
+        </label>
+        <label className="block min-w-0">
+          Confirmed date (Eastern)
+          <input type="date" value={dayFilter} onChange={event => setDayFilter(event.target.value)} className="block min-h-11 w-full min-w-0 rounded border p-2" />
+        </label>
+        {(statusFilter || dayFilter) && <button type="button" className="pf-button" onClick={() => { setStatusFilter(''); setDayFilter(''); }}>Clear filters</button>}
+      </fieldset>
+      {visibleVisits.length === 0 && <p>{statusFilter || dayFilter ? 'No loaded test visits match these filters.' : 'No test requests.'}</p>}
+      {visibleVisits.map(visit => (
         <article className="calmer-request-panel" key={visit.reference}>
           <h2>{visit.name}</h2>
           <p>{visit.goals}</p>
@@ -131,6 +153,16 @@ export default function VisitTestWorkspace() {
           <p>Estimate: {money(visit.estimatedLaborCents)} · {visit.workflow.state.replace(/_/g, ' ')}</p>
           {visit.scheduledStart && visit.scheduledEnd && (
             <p>Confirmed window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
+          )}
+          {visit.workflow.events.length > 0 && (
+            <details className="my-3">
+              <summary className="cursor-pointer font-semibold">Visit history</summary>
+              <ol className="ml-5 list-decimal">
+                {visit.workflow.events.map((event, index) => (
+                  <li key={index}>{event.state.replace(/_/g, ' ')} · {Number.isFinite(Date.parse(event.at)) ? formatVisitStart(event.at) : 'Time unavailable'}</li>
+                ))}
+              </ol>
+            </details>
           )}
           {visit.workflow.startedAt && <p>Elapsed: {Math.max(0, Math.floor(((visit.workflow.endedAt ? Date.parse(visit.workflow.endedAt) : now) - Date.parse(visit.workflow.startedAt)) / 1000))} seconds</p>}
           {visit.workflow.state === 'in_progress' && visit.workflow.endedAt && <p>Timer stopped. Checkout is awaiting verification (test).</p>}

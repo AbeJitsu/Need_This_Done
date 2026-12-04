@@ -13,6 +13,11 @@ function localParts(stamp: number) {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
+export function easternVisitDate(stamp: string): string | null {
+  const timestamp = Date.parse(stamp);
+  return Number.isFinite(timestamp) ? localParts(timestamp).date : null;
+}
+
 export function formatVisitStart(stamp: string): string {
   return easternDisplay.format(new Date(stamp));
 }

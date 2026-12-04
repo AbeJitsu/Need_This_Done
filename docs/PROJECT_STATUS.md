@@ -5,7 +5,9 @@
 
 ## Latest change
 
-- 2026-12-04 UTC: The public sharing and sitemap candidate passed all five [GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47286759055) on `d6d7dbb`. Added a separate owner action to replace an expired, unused account invitation for an unlinked fictional visitor via fake email only. No hosted change, new schema, real delivery, tracking changes, or provider setup. Disposable integration verification pending. Rollback: reviewed feature-branch revert.
+- 2026-12-04 UTC: Added status and confirmed Eastern date filters and the stored visit history to the existing fictional owner workspace. This is display-only and works against the already-authorized, bounded result set; no new data grant or write path. Exact mobile proof pending. Rollback: reviewed feature-branch revert.
+
+- 2026-12-04 UTC: The public sharing and sitemap candidate passed all five [GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47286759055) on `d6d7dbb`. Added a separate owner action to replace an expired, unused account invitation for an unlinked fictional visitor via fake email only. No hosted change, new schema, real delivery, tracking changes, or provider setup. The [exact disposable run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47290819269) passed all five jobs on `f5057c8` (release artifact 15819967931). Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: All 42 browser cases, including the sitemap URLs and CALMER sharing metadata, passed at `cd8fa4c`; the release gate is still pending because the route-hygiene unit test looked for the About title in source syntax. The revised test checks its real metadata and keeps the redirect safeguards. The launch checklist now separates a copy-only preview review from the approvals needed for a real booking launch. No live action. Rollback: reviewed feature-branch revert.
 

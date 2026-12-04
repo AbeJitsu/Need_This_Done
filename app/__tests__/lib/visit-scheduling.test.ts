@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { bookingTimeIssue, buildVisitWindow, citrusDaylightWindow, easternDayBounds } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, buildVisitWindow, citrusDaylightWindow, easternDayBounds, easternVisitDate } from '@/lib/visit-scheduling';
 
 describe('owner visit windows', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
+
+  it('groups visits by Eastern calendar date across UTC midnight', () => {
+    expect(easternVisitDate('2026-01-02T04:59:00.000Z')).toBe('2026-01-01');
+    expect(easternVisitDate('2026-01-02T05:00:00.000Z')).toBe('2026-01-02');
+    expect(easternVisitDate('2026-07-02T04:00:00.000Z')).toBe('2026-07-02');
+    expect(easternVisitDate('not a timestamp')).toBeNull();
+  });
 
   it('uses Eastern time and server estimated minutes in both seasons', () => {
     expect(buildVisitWindow('2026-01-02', '10:00', 157, now)).toEqual({

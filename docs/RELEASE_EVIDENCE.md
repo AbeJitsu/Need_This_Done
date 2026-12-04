@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER private owner workspace filters — 2026-12-04 UTC
+
+The local owner workspace filters the already-loaded test visits by workflow status and confirmed Eastern date, and expands their existing timestamped status history. No additional database query, role grant or visit action was added. The existing mobile booking-to-receipt walkthrough now exercises hiding a mismatched status and finding a completed appointment by date with its history. Exact proof pending.
+
 ## CALMER simulated account invitation replacement — 2026-12-04 UTC
 
-The owner workspace can request another fake email for an expired, unused invitation on an unlinked fictional visit. The conditional update matches the previous digest, expiry, email, visit and revision before replacing only the invitation fields. A failed fake delivery attempts to expire only its own replacement. Neither the owner response nor delivery metadata stores the raw link. The existing disposable integration checks owner and origin restrictions, real-email mode denial, failure recovery, concurrent replacement, old-link rejection and one-use verified-account linking. Exact disposable proof pending. No live email, hosted database, schema, tracking or payment change.
+The owner workspace can request another fake email for an expired, unused invitation on an unlinked fictional visit. The conditional update matches the previous digest, expiry, email, visit and revision before replacing only the invitation fields. A failed fake delivery attempts to expire only its own replacement. Neither the owner response nor delivery metadata stores the raw link. The existing disposable integration checks owner and origin restrictions, real-email mode denial, failure recovery, concurrent replacement, old-link rejection and one-use verified-account linking. [Exact disposable proof](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47290819269) passed all five jobs on `f5057c8` (release artifact 15819967931). No live email, hosted database, schema, tracking or payment change.
 
 ## CALMER share preview and search inventory — 2026-12-04 UTC
 
