@@ -82,6 +82,21 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 - [ ] **On the approved release:** Check rendered `/sitemap.xml`, `/robots.txt`, metadata and redirects against the approved URL list. Verify that only the intended production pages are eligible for indexing. Record the results with the release evidence. No preview indexing or production change is authorized by this checklist.
 - [ ] **After release, with approval and Search Console access:** Submit the production sitemap and inspect representative pages (Home, Services, Pricing and Booking if in scope). Track indexed, excluded and error states; fix genuine issues and recheck. Submission helps Google discover pages; it does not guarantee indexing or ranking.
 
+### What we track from request to tip
+
+This is the launch checklist for tracking, not a claim that all steps are wired. Reuse the existing visit record, verified customer link, owner event and revision checks, and the private delivery and payment ledgers. Use one visit reference throughout. Record server time, the authorized actor or service, and the exact transition or outcome; do not store raw card data, links, or another customer’s address in the event history.
+
+| Action | What must be saved and verified | Current evidence |
+| --- | --- | --- |
+| Request, propose a time, book, change or cancel | Visit reference, scope, proposal and reply, final slot and changes, with guest status only and a separate verified account for details. | Saved and read back in the disposable legacy workflow. |
+| Plan travel | Manual drive minutes, travel estimate and approved cap, feasible arrival window, and separate unpaid 30-minute buffer. Leave live routing and precise location out of launch; optional nearby hint later. | Travel planning and quote preview tested; v2 customer acceptance not saved yet. |
+| Agree and set up payment | Linked customer’s assent to the exact scope, slot, rates and maximums; separate no-charge card-setup result for that agreement. Changes require fresh consent. | v2 agreement validated offline; persistence and setup handoff still open. |
+| On my way, Arrived, With customer, Pause/Resume, Check out or No answer | Owner-only timestamped transitions, one time meter, separate 20-minute contact deadline, one frozen end time, and safe retry or reload. No bill for the scheduling buffer or pauses. | Offline v2 event clock tested; durable owner actions and private timer projection still open. |
+| Confirmations, updates and receipt | Delivery status and retry record for each intended notice, separate expiring links, and one private itemized receipt after verified settlement. | Fake notices and a private receipt tested on v1; v2 and real Resend unverified. |
+| Final rating and tip | One private optional rating. No tip by default; a separately confirmed tip gets its own operation and receipt. | Private rating saved in the fictional v1 visit; 5%, 10%, 20% preview only. |
+
+**Release order:** First prove one fictional v2 visit from phone request through receipt and feedback, including duplicate-action handling and wrong-account denial. Then verify a limited live launch on the reviewed release and hosted setup with Abe’s approval. A request-only launch with manual confirmation is the first practical milestone; it needs proven hosted writes and private readback, a clear customer acknowledgment and an owner follow-up path. It does not need live routing, automatic charges, or paid tips. Enable those separately only after their own evidence and approval. Ordering rides or transporting customers is not part of the CALMER launch.
+
 ### The one release walkthrough
 
 Use one fictional version 2 visit as the main proof: request and private status link → owner proposes a slot and itemized estimate → customer accepts rates and caps and completes no-charge test card setup → On my way starts the clock and sends a fake status notice → Arrived opens a separate 20-minute contact window → With customer clears it → pause/resume excludes breaks → Check out freezes one billable clock → verified mock settlement and private itemized receipt → optional private rating and separate no-charge tip preview. No charge at departure or arrival.
