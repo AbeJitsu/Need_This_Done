@@ -22,6 +22,7 @@ export const metadata = {
   description: PUBLIC_CORE_PROMISE,
   alternates: { canonical: '/' },
   openGraph: {
+    url: '/',
     title: PUBLIC_BRAND_TITLE,
     description: PUBLIC_CORE_PROMISE,
     type: 'website',

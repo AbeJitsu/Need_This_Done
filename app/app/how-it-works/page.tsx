@@ -1,12 +1,8 @@
-import type { Metadata } from "next";
+import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
 import { CALMER_STEPS, CALMER_PREVIEW_MESSAGE, CALMER_RATE_MESSAGE, CALMER_REQUEST_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
-export const metadata: Metadata = {
-  title: "How It Works",
-  description: "See how a CALMER visit goes from a request to agreed work and checkout.",
-  alternates: { canonical: "/how-it-works" },
-};
+export const metadata = calmerPageMetadata("/how-it-works", "How It Works", "See how a CALMER visit goes from a request to agreed work and checkout.");
 
 export default function HowItWorksPage() {
   return (

@@ -14,8 +14,9 @@ test('public CALMER pages and their internal links resolve without dead fragment
   const sitemap = await page.request.get('/sitemap.xml');
   expect(sitemap.ok()).toBe(true);
   const index = await sitemap.text();
-  const xmlRoutes = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => new URL(match[1]).pathname);
-  expect(xmlRoutes).toEqual(customerRoutes);
+  const sitemapUrls = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => new URL(match[1]));
+  expect(sitemapUrls.map(url => url.pathname)).toEqual(customerRoutes);
+  const socialTitles = new Set<string>();
   const shareImage = await page.request.get('/opengraph-image');
   expect(shareImage.ok()).toBe(true);
   expect(shareImage.headers()['content-type']).toMatch(/^image\/png/);
@@ -31,7 +32,18 @@ test('public CALMER pages and their internal links resolve without dead fragment
     expect(new URL(page.url()).pathname, route).toBe(route);
     await expect(page.locator('meta[name="robots"]'), route).toHaveAttribute('content', /noindex/);
     if (customerRoutes.some((path) => path === route)) {
-      await expect(page.locator('link[rel="canonical"]'), route).toHaveAttribute('href', new RegExp(route + '$'));
+      // A root URL with or without a trailing slash is identical. Require
+      // the full, normalized URL to match the corresponding sitemap entry.
+      const canonical = page.locator('link[rel="canonical"]');
+      await expect(canonical, route).toHaveCount(1);
+      expect(new URL((await canonical.getAttribute('href'))!).href, route)
+        .toBe(sitemapUrls.find(url => url.pathname === route)?.href);
+      const social = page.locator('meta[property="og:title"]');
+      await expect(social, route).toHaveCount(1);
+      const title = (await social.getAttribute('content'))?.trim();
+      expect(title, route).toBeTruthy();
+      expect(socialTitles.has(title!), route).toBe(false);
+      socialTitles.add(title!);
       await expect(page.locator('meta[property="og:image"]'), route).toHaveAttribute('content', /\/opengraph-image(?:\?|$)/);
     }
     if (route === '/contact') {

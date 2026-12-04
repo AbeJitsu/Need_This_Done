@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { CALMER_BRAND } from "./calmer-public";
 import { PUBLIC_OFFERS } from "./public-offers";
 import { PUBLIC_CORE_PROMISE, PUBLIC_SITE_DESCRIPTION } from "./public-copy";
@@ -70,3 +71,16 @@ export const calmerShareImage = {
   url: '/opengraph-image', width: 1200, height: 630,
   alt: `${CALMER_BRAND.serviceName} in ${CALMER_BRAND.area}. ${CALMER_BRAND.tagline}`,
 };
+
+/** Keep the canonical page, tab title and link preview aligned. */
+export function calmerPageMetadata(
+  url: `/${string}`, title: string, description: string,
+): Metadata {
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { url, title, description, type: 'website', images: [calmerShareImage] },
+    twitter: { card: 'summary_large_image', title, description, images: [calmerShareImage] },
+  };
+}

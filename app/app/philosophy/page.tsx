@@ -1,13 +1,9 @@
-import type { Metadata } from "next";
+import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CALMER_PRINCIPLES, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
-export const metadata: Metadata = {
-  title: "Our CALMER Philosophy",
-  description: "Six principles for respectful, transparent and accountable home services.",
-  alternates: { canonical: "/philosophy" },
-};
+export const metadata = calmerPageMetadata("/philosophy", "Our CALMER Philosophy", "Six principles for respectful, transparent and accountable home services.");
 
 export default function PhilosophyPage() {
   return (

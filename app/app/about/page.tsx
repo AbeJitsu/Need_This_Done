@@ -1,13 +1,9 @@
-import type { Metadata } from "next";
+import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CALMER_BRAND, CALMER_VISIT_ACTION, CALMER_VISIT_IDEAS } from "@/lib/calmer-public";
 
-export const metadata: Metadata = {
-  title: "About CALMER Home Services",
-  description: "Meet Abe Reyes, the person behind CALMER Home Services.",
-  alternates: { canonical: "/about" },
-};
+export const metadata = calmerPageMetadata("/about", "About CALMER Home Services", "Meet Abe Reyes, the person behind CALMER Home Services.");
 
 export default function AboutPage() {
   return (

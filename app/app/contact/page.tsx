@@ -1,18 +1,11 @@
-import type { Metadata } from "next";
+import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
-import { calmerShareImage } from "@/lib/seo-config";
 import { CALMER_BRAND, CALMER_HELP_ACTION, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
 const title = CALMER_HELP_ACTION.label;
 const description = "Find the right next step: plan a visit, find an answer, or learn how visit tracking will work.";
 
-export const metadata: Metadata = {
-  title,
-  description,
-  openGraph: { title, description, type: "website", images: [calmerShareImage] },
-  twitter: { title, description, card: "summary_large_image", images: [calmerShareImage] },
-  alternates: { canonical: "/contact" },
-};
+export const metadata = calmerPageMetadata("/contact", title, description);
 
 export default function ContactPage() {
   return (

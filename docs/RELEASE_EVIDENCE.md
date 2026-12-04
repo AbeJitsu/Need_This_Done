@@ -4,7 +4,7 @@
 
 ## CALMER share preview and search inventory — 2026-12-04 UTC
 
-Replaced the old developer-portfolio share image reference on current public pages with a CALMER-branded 1200×630 PNG generated at build time. Contact shares as Find help, not as an open messaging channel; the original static asset and historical URLs are untouched. The existing public browser walkthrough now checks the ten sitemap entries, public canonicals, preview noindex, and the share image. Exact GitHub result pending. No production indexing, Search Console, redirect or domain change.
+Replaced the old developer-portfolio share image reference on current public pages with a CALMER-branded 1200×630 PNG generated at build time. Contact shares as Find help, not as an open messaging channel; the original static asset and historical URLs are untouched. The existing public browser walkthrough now checks the ten sitemap entries, public canonicals, preview noindex, and the share image. [Run 47278825316](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47278825316) passed the code/build, database, bridge and dependency checks but rejected the homepage canonical in every browser because the assertion required a trailing slash on an otherwise equivalent origin URL. The revised check compares the full normalized URL to its sitemap entry and still rejects an incorrect host, path, query or fragment. Each customer page now also uses its own social title, description and page URL with the shared image. Exact rerun pending. No production indexing, Search Console, redirect or domain change.
 
 ## CALMER offline status-link renewal and private sandbox receipt — 2026-12-04 UTC
 

@@ -1,12 +1,8 @@
-import type { Metadata } from "next";
+import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
 import { CALMER_FAQ, CALMER_HELP_ACTION, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
-export const metadata: Metadata = {
-  title: "Frequently Asked Questions",
-  description: "Find answers about what fits in a CALMER visit, what it costs and how to follow it.",
-  alternates: { canonical: "/faq" },
-};
+export const metadata = calmerPageMetadata("/faq", "Frequently Asked Questions", "Find answers about what fits in a CALMER visit, what it costs and how to follow it.");
 
 export default function FAQPage() {
   return (

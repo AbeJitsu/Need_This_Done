@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: The CALMER share card rendered as a 1200×630 PNG; the first CI run's browser suite stopped because it expected a trailing slash on the base canonical. Corrected the test to compare normalized sitemap URLs and aligned page-by-page social summaries with the actual title and purpose. Preview is still noindex. No domain, search submission or production change. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: Verified-customer status link replacement passed all five GitHub jobs on `55d881c`. The next candidate replaces the inherited developer-portfolio sharing image on CALMER pages and aligns Contact share metadata with Find help. Ten sitemap URLs and noindex remain unchanged. No domain, search submission or production change. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Owner link revocation passed exact GitHub verification on `f94ca9a`. The next candidate adds authenticated, offline-only status renewal for that same verified fictional account, without sending email or exposing timer access. It also makes the private sandbox receipt visible to its linked verified account outside the offline-only billing mode. No hosted or schema change. Rollback: reviewed feature-branch revert.
