@@ -13,7 +13,7 @@ const { create, retrieve, retrieveIntent, Stripe, from, select, eq, maybeSingle,
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: Stripe }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from }) }));
-import { createVisitSandboxSetup, verifyVisitSandboxSetup, startRecordedVisitSandboxSetup, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
+import { createVisitSandboxSetup, verifyVisitSandboxSetup, startRecordedVisitSandboxSetup, verifyRecordedVisitSandboxSetup, prepareRecordedVisitSandboxArrival } from '@/lib/visit-stripe-sandbox';
 
 const agreement = {
   visitId: '00000000-0000-4000-8000-000000000001', agreementId: '00000000-0000-4000-8000-000000000002',
@@ -153,6 +153,68 @@ describe('private sandbox setup evidence', () => {
     expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
     expect(writes).toHaveLength(2);
     expect(retrieveIntent).toHaveBeenCalledTimes(1);
+  });
+
+  function authorizeReadOnlySettlement() {
+    for (const [name, value] of Object.entries({
+      VISIT_STRIPE_SANDBOX_SETTLEMENT_MODE: 'approved-test', SKIP_CACHE: 'true',
+      VISIT_STRIPE_SANDBOX_VISIT_ID: agreement.visitId,
+      VISIT_STRIPE_SANDBOX_AGREEMENT_ID: agreement.agreementId,
+      VISIT_STRIPE_SANDBOX_CUSTOMER_ID: agreement.customerId,
+    })) vi.stubEnv(name, value);
+  }
+
+  it.each(['VISIT_STRIPE_SANDBOX_SETTLEMENT_MODE', 'SKIP_CACHE', 'VISIT_STRIPE_SANDBOX_VISIT_ID',
+    'VISIT_STRIPE_SANDBOX_AGREEMENT_ID', 'VISIT_STRIPE_SANDBOX_CUSTOMER_ID', 'OFFLINE_ASSEMBLY_PROOF'])(
+    'does not read anything without the separate settlement guard: %s', async (name) => {
+      authorizeReadOnlySettlement();
+      vi.stubEnv(name, 'unexpected');
+      expect(await prepareRecordedVisitSandboxArrival(agreement)).toBeNull();
+      expect(Stripe).not.toHaveBeenCalled();
+      expect(from).not.toHaveBeenCalled();
+    });
+
+  it('requires durable verification before retrieving any provider evidence', async () => {
+    authorizeReadOnlySettlement();
+    storedRows();
+    await startRecordedVisitSandboxSetup(agreement);
+    expect(await prepareRecordedVisitSandboxArrival(agreement)).toBeNull();
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(retrieveIntent).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the exact verified setup and prepares a sandbox-only $100 plan without writes', async () => {
+    authorizeReadOnlySettlement();
+    const { writes } = storedRows();
+    await startRecordedVisitSandboxSetup(agreement);
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
+    vi.clearAllMocks();
+    expect(await prepareRecordedVisitSandboxArrival(agreement)).toEqual({
+      idempotencyKey: 'visit-billing:sandbox:' + agreement.visitId + ':arrival',
+      parameters: {
+        amount: 10000, currency: 'usd', customer: agreement.customerId, payment_method: 'pm_Fictional',
+        off_session: true, confirm: true, metadata: { ...tags, visit_payment_purpose: 'arrival' },
+      },
+    });
+    expect(retrieve).toHaveBeenCalledExactlyOnceWith(session.id);
+    expect(retrieveIntent).toHaveBeenCalledExactlyOnceWith(intent.id);
+    expect(create).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(2);
+  });
+
+  it('refuses changed provider session or card evidence despite the cached verification', async () => {
+    authorizeReadOnlySettlement();
+    storedRows();
+    await startRecordedVisitSandboxSetup(agreement);
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
+    vi.clearAllMocks();
+    retrieve.mockResolvedValueOnce({ ...finished, setup_intent: 'seti_Different' });
+    expect(await prepareRecordedVisitSandboxArrival(agreement)).toBeNull();
+    expect(retrieveIntent).not.toHaveBeenCalled();
+    retrieveIntent.mockResolvedValueOnce({ ...intent, status: 'requires_payment_method' });
+    expect(await prepareRecordedVisitSandboxArrival(agreement)).toBeNull();
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it('reopens only the same stored session and cannot change the agreed labor ceiling', async () => {

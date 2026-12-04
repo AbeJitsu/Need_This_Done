@@ -75,8 +75,7 @@ export async function createVisitSandboxSetup(agreement: unknown) {
   }
 }
 
-/** Supply only a session ID already recorded for the authenticated agreement. */
-export async function verifyVisitSandboxSetup(agreement: unknown, expectedSessionId: string) {
+async function readVisitSandboxSetupPlan(agreement: unknown, expectedSessionId: string, expectedSetupIntentId?: string) {
   if (!sessionId.safeParse(expectedSessionId).success) return null;
   const plan = prepareVisitCardSetup(agreement, process.env.NEXT_PUBLIC_SITE_URL ?? '');
   if (!plan) return null;
@@ -85,14 +84,19 @@ export async function verifyVisitSandboxSetup(agreement: unknown, expectedSessio
   try {
     const session = verifySession(await stripe.checkout.sessions.retrieve(expectedSessionId), plan, expectedSessionId);
     if (!session || session.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return null;
+    if (expectedSetupIntentId !== undefined && session.setup_intent !== expectedSetupIntentId) return null;
     const intent = await stripe.setupIntents.retrieve(session.setup_intent);
-    // Reuse the visit billing validator; only read the saved method, don't
-    // execute the returned plan. No secret or payment-method ID is returned.
-    return prepareVisitArrivalPayment(agreement, session.setup_intent, intent)
-      ? { sessionId: session.id, setupIntentId: session.setup_intent } : null;
+    const arrival = prepareVisitArrivalPayment(agreement, session.setup_intent, intent);
+    return arrival ? { sessionId: session.id, setupIntentId: session.setup_intent, arrival } : null;
   } catch {
     throw new Error('Sandbox card setup could not be verified.');
   }
+}
+
+/** Supply only a session ID already recorded for the authenticated agreement. */
+export async function verifyVisitSandboxSetup(agreement: unknown, expectedSessionId: string) {
+  const setup = await readVisitSandboxSetupPlan(agreement, expectedSessionId);
+  return setup ? { sessionId: setup.sessionId, setupIntentId: setup.setupIntentId } : null;
 }
 
 const ledgerFields = 'operation_type,status,provider_reference,request_metadata,response_metadata';
@@ -199,4 +203,31 @@ export async function verifyRecordedVisitSandboxSetup(agreement: unknown) {
   if (!result) return false;
   await recordOperation(context, 'verified', result.setupIntentId, result.sessionId);
   return true;
+}
+
+/**
+ * Internal, read-only settlement preparation. The caller must load and
+ * authorize the current accepted agreement. Never return this plan to a client.
+ * No route calls this helper; it cannot create an intent or start the timer.
+ */
+export async function prepareRecordedVisitSandboxArrival(agreement: unknown) {
+  if (process.env.VISIT_STRIPE_SANDBOX_SETTLEMENT_MODE !== 'approved-test'
+    || process.env.SKIP_CACHE !== 'true') return null;
+  const context = ledgerContext(agreement);
+  if (!context || context.agreement.visitId !== process.env.VISIT_STRIPE_SANDBOX_VISIT_ID
+    || context.agreement.agreementId !== process.env.VISIT_STRIPE_SANDBOX_AGREEMENT_ID
+    || context.agreement.customerId !== process.env.VISIT_STRIPE_SANDBOX_CUSTOMER_ID) return null;
+
+  const session = await readOperation(context, 'session');
+  if (!session) return null;
+  const verified = await readOperation(context, 'verified');
+  if (verified?.response_metadata.session_id !== session.provider_reference) return null;
+  const setup = await readVisitSandboxSetupPlan(context.agreement, session.provider_reference, verified.provider_reference);
+  if (!setup) return null;
+  return {
+    ...setup.arrival,
+    // Keep one arrival key per visit, independent of a fresh agreement,
+    // and separate from the local fake and historical invoice namespaces.
+    idempotencyKey: 'visit-billing:sandbox:' + context.agreement.visitId + ':arrival',
+  };
 }

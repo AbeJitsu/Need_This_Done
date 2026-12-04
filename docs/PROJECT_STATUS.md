@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: The customer sandbox setup screen passed every GitHub job on `58b8683`. The next candidate adds a default-off read-only arrival planner: it rechecks the original Stripe evidence, requires the pinned agreement and prepares a separate $100 arrival key. This does not execute billing, write to the ledger, start time or change any public or owner screen. Next: durable settlement reservation and safe reconciliation. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: The sandbox setup endpoint passed every GitHub job. My Appointments now reuses its fixture and consent checks, offering a no-charge Stripe setup and explicit verification to the one eligible fictional customer. The link is temporary, no card data enters the app, and setup does not enable arrival or checkout. Local tests passed. Actual Stripe execution still requires separate approval and credentials. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: The sandbox setup ledger passed the exact GitHub gate. A new local-only customer endpoint pins one approved visit, agreement and Stripe test customer in server configuration. It accepts only start or verify, checks the matching signed-in fictional customer and current consent, and rechecks the visit after the provider step before returning a result. No browser control yet, no payment or lifecycle change, and no key or provider access was used. Rollback: reviewed feature-branch revert.

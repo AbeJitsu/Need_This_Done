@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER read-only sandbox arrival plan — 2026-12-04 UTC
+
+A new server-only helper requires separate settlement mode, the pinned fictional agreement and both private setup records. It retrieves the exact recorded session and SetupIntent again instead of trusting the setup flag or a redirect. On a match it prepares the agreed $100 arrival with a sandbox-only, per-visit retry key. SDK and database doubles cover disabled mode, absent records, changed Stripe evidence and the successful plan without writes. The helper has no UI or route caller, creates no PaymentIntent and never starts the timer. Local type-check, touched-file lint and 549 required unit tests passed (four skipped). Exact GitHub verification pending. No provider or hosted interaction.
+
 ## CALMER customer sandbox setup screen — 2026-12-04 UTC
 
-My Appointments displays an opt-in Stripe setup panel only for the pinned fictional visit owned by the verified signed-in customer and the current accepted consent. It uses the same fixture checks as the server route and only links to the approved Stripe Checkout origin; it does not send IDs, collect card data, use browser storage or treat the return as proof. Verification is a separate explicit action. Local type-check and touched-file lint passed; 540 unit tests (four skipped) and all 59 accessibility tests passed. The offline walkthrough checks that the control is hidden and the endpoint is inactive. Exact candidate GitHub run is pending. No provider setup, sandbox credentials, card charges, hosted changes or email.
+My Appointments displays an opt-in Stripe setup panel only for the pinned fictional visit owned by the verified signed-in customer and the current accepted consent. It uses the same fixture checks as the server route and only links to the approved Stripe Checkout origin; it does not send IDs, collect card data, use browser storage or treat the return as proof. Verification is a separate explicit action. Local type-check and touched-file lint passed; 540 unit tests (four skipped) and all 59 accessibility tests passed. The offline walkthrough checks that the control is hidden and the endpoint is inactive. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47247539640) passed all jobs at `58b8683` (release artifact 15795112340). No provider setup, sandbox credentials, card charges, hosted changes or email.
 
 ## CALMER verified customer sandbox setup entry — 2026-12-04 UTC
 
