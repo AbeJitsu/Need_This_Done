@@ -1,4 +1,6 @@
 /** Public presentation data for the CALMER feature branch. No intake or provider actions. */
+import { completedVisitMinutes } from "@/lib/visit-pricing";
+
 export const CALMER_BRAND = {
   name: "NeedThisDone.com",
   serviceName: "CALMER Home Services",
@@ -57,8 +59,8 @@ export const CALMER_FAQ = [
 // The first hour is the minimum; only completed billable minutes count.
 // This pure calculation is not payment authorization or a charge.
 export function calculateCalmerLaborCents(elapsedSeconds: number): number | null {
-  if (!Number.isSafeInteger(elapsedSeconds) || elapsedSeconds < 0 || elapsedSeconds > CALMER_RATES.maxHours * 3600) return null;
-  const minutes = Math.floor(elapsedSeconds / 60);
+  const minutes = completedVisitMinutes(elapsedSeconds);
+  if (minutes === null || elapsedSeconds > CALMER_RATES.maxHours * 3600) return null;
   return CALMER_RATES.firstHour * 100 + Math.max(0, minutes - CALMER_RATES.includedMinutes) * CALMER_RATES.additionalMinute * 100;
 }
 

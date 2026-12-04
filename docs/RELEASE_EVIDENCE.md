@@ -2,17 +2,17 @@
 
 **Last updated:** 2026-12-04 UTC
 
-## CALMER per-minute pricing decision — planning only
+## CALMER per-minute pricing — isolated calculator only
 
-The new policy is approved for planning; there is no implementation or pricing proof yet. All prior $100 arrival, quote and receipt runs prove the distinct version 1 test lane only. No rate was changed in application code, deployed or charged. The new rate requires new exact disposable evidence before provider or launch review.
+The isolated version 2 calculator has local unit proof only. It is not connected to booking, stored consent, timers, payment or receipts. All prior $100 arrival, quote and receipt runs prove the distinct version 1 test lane only. No active rate was changed, deployed or charged. The new rate requires new exact disposable evidence before provider or launch review.
 
 ## CALMER private simulated feedback and no-payment tip preview
 
-Feature candidate only. The existing simulated receipt email offers optional feedback in the verified customer portal. The mobile walkthrough now tests completed-only private ratings, no-tip default, private owner review, unauthorized access, duplicate protection and immutable receipt amounts. Tip percentages are illustrative; no charges or hosted writes. Exact disposable verification pending.
+Feature candidate only. The existing simulated receipt email offers optional feedback in the verified customer portal. The mobile walkthrough now tests completed-only private ratings, no-tip default, private owner review, unauthorized access, duplicate protection and immutable receipt amounts. Tip percentages are illustrative; no charges or hosted writes. [All five exact checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407564564) on `b7cae01`, including the private rating and no-tip default in the mobile walkthrough.
 
 ## CALMER manual travel planning preview — 2026-12-04 UTC
 
-Feature candidate only. Operations uses the already-authorized local visit list to show finish-by and start-after times around an existing booking. The server shares the drive-plus-break calculation and still applies the fresh schedule, capacity, daylight and notice checks before saving. The database constraints remain unchanged. No Maps, location transfer, billed travel or schema changes. Exact verification pending.
+Feature candidate only. Operations uses the already-authorized local visit list to show finish-by and start-after times around an existing booking. The server shares the drive-plus-break calculation and still applies the fresh schedule, capacity, daylight and notice checks before saving. The database constraints remain unchanged. No Maps, location transfer, billed travel or schema changes. [All five exact checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407189180) on `95d565f`.
 
 ## CALMER simulated owner and suggested-time email links — 2026-12-04 UTC
 
