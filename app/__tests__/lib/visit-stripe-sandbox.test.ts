@@ -13,7 +13,7 @@ const { create, retrieve, retrieveIntent, Stripe, from, select, eq, maybeSingle,
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: Stripe }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from }) }));
-import { createVisitSandboxSetup, verifyVisitSandboxSetup, startRecordedVisitSandboxSetup, verifyRecordedVisitSandboxSetup, prepareRecordedVisitSandboxArrival } from '@/lib/visit-stripe-sandbox';
+import { createVisitSandboxSetup, verifyVisitSandboxSetup, startRecordedVisitSandboxSetup, verifyRecordedVisitSandboxSetup, prepareRecordedVisitSandboxArrival, reserveRecordedVisitSandboxArrival } from '@/lib/visit-stripe-sandbox';
 
 const agreement = {
   visitId: '00000000-0000-4000-8000-000000000001', agreementId: '00000000-0000-4000-8000-000000000002',
@@ -215,6 +215,42 @@ describe('private sandbox setup evidence', () => {
     retrieveIntent.mockResolvedValueOnce({ ...intent, status: 'requires_payment_method' });
     expect(await prepareRecordedVisitSandboxArrival(agreement)).toBeNull();
     expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('grants exactly one reservation and holds any duplicate for reconciliation', async () => {
+    authorizeReadOnlySettlement();
+    const { writes } = storedRows();
+    await startRecordedVisitSandboxSetup(agreement);
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
+    // Serialize the SDK reads with these query mocks; database competition is
+    // separately exercised by two real concurrent service-role transactions.
+    const first = await reserveRecordedVisitSandboxArrival(agreement);
+    const second = await reserveRecordedVisitSandboxArrival(agreement);
+    expect(first.outcome).toBe('reserved');
+    expect(second).toEqual({ outcome: 'reconcile' });
+    expect(writes).toHaveLength(3);
+    expect(writes[2]).toEqual({
+      provider: 'stripe', operation_type: 'visit_arrival_charge_sandbox',
+      idempotency_key: 'visit-billing:sandbox:' + agreement.visitId + ':arrival',
+      status: 'pending', provider_reference: null,
+      request_metadata: {
+        visit_id: agreement.visitId, agreement_id: agreement.agreementId, amount_cents: 10000,
+        currency: 'usd', sandbox: true, payment_plan_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
+    });
+    expect(JSON.stringify(writes[2])).not.toMatch(/cus_Fictional|pm_Fictional/);
+  });
+
+  it('does not return a charge plan after an uncertain reservation or without setup', async () => {
+    authorizeReadOnlySettlement();
+    storedRows();
+    expect(await reserveRecordedVisitSandboxArrival(agreement)).toEqual({ outcome: 'not-ready' });
+    expect(insert).not.toHaveBeenCalled();
+    await startRecordedVisitSandboxSetup(agreement);
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
+    insert.mockResolvedValueOnce({ error: { code: '08006', details: 'private data' } });
+    await expect(reserveRecordedVisitSandboxArrival(agreement))
+      .rejects.toThrow(/^Sandbox arrival reservation could not be recorded\.$/);
   });
 
   it('reopens only the same stored session and cannot change the agreed labor ceiling', async () => {

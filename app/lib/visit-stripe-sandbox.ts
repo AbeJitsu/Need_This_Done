@@ -231,3 +231,33 @@ export async function prepareRecordedVisitSandboxArrival(agreement: unknown) {
     idempotencyKey: 'visit-billing:sandbox:' + context.agreement.visitId + ':arrival',
   };
 }
+
+/**
+ * Reserve exactly one arrival attempt. Only the insert winner gets a plan;
+ * even a matching duplicate must reconcile instead of trying to charge.
+ * Currently has no caller and never submits a Stripe payment.
+ */
+export async function reserveRecordedVisitSandboxArrival(agreement: unknown) {
+  const plan = await prepareRecordedVisitSandboxArrival(agreement);
+  if (!plan) return { outcome: 'not-ready' } as const;
+  const { metadata, amount, currency } = plan.parameters;
+  const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('provider_operations').insert({
+    provider: 'stripe',
+    operation_type: 'visit_arrival_charge_sandbox',
+    idempotency_key: plan.idempotencyKey,
+    status: 'pending',
+    provider_reference: null,
+    request_metadata: {
+      visit_id: metadata.visit_id,
+      agreement_id: metadata.visit_agreement_id,
+      amount_cents: amount,
+      currency,
+      sandbox: true,
+      // Fingerprint the complete request without storing the card or customer.
+      payment_plan_sha256: createHash('sha256').update(JSON.stringify(plan.parameters)).digest('hex'),
+    },
+  })), TIMEOUT_LIMITS.DATABASE, 'Reserve sandbox arrival operation');
+  if (result.error?.code === '23505') return { outcome: 'reconcile' } as const;
+  if (result.error) throw new Error('Sandbox arrival reservation could not be recorded.');
+  return { outcome: 'reserved', plan } as const;
+}

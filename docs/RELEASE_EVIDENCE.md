@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER private sandbox arrival reservation — 2026-12-04 UTC
+
+One insert-only pending row reserves the sandbox arrival for the visit, with a hash of the full prepared request but no customer or card reference. Duplicate or uncertain attempts never get another plan from the reservation helper; an existing pending row must be inspected before any further provider action. Tests cover duplicate reservation and database failure with doubles; the disposable database candidate adds concurrent insertion, immutable request evidence and role denial. No schema changes, route calls, Stripe payment submissions, or timer moves. Local type-check, touched-file lint and 551 required unit tests passed (four skipped). GitHub verification pending.
+
 ## CALMER read-only sandbox arrival plan — 2026-12-04 UTC
 
-A new server-only helper requires separate settlement mode, the pinned fictional agreement and both private setup records. It retrieves the exact recorded session and SetupIntent again instead of trusting the setup flag or a redirect. On a match it prepares the agreed $100 arrival with a sandbox-only, per-visit retry key. SDK and database doubles cover disabled mode, absent records, changed Stripe evidence and the successful plan without writes. The helper has no UI or route caller, creates no PaymentIntent and never starts the timer. Local type-check, touched-file lint and 549 required unit tests passed (four skipped). Exact GitHub verification pending. No provider or hosted interaction.
+A new server-only helper requires separate settlement mode, the pinned fictional agreement and both private setup records. It retrieves the exact recorded session and SetupIntent again instead of trusting the setup flag or a redirect. On a match it prepares the agreed $100 arrival with a sandbox-only, per-visit retry key. SDK and database doubles cover disabled mode, absent records, changed Stripe evidence and the successful plan without writes. The helper has no UI or route caller, creates no PaymentIntent and never starts the timer. Local type-check, touched-file lint and 549 required unit tests passed (four skipped). [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47258380149) passed all jobs at `a68f5bb` (release artifact 15805889219). No provider or hosted interaction.
 
 ## CALMER customer sandbox setup screen — 2026-12-04 UTC
 
