@@ -76,7 +76,7 @@ describe('public route hygiene', () => {
     }
   });
 
-  it('keeps permanent redirects and retired public paths aligned', () => {
+  it('keeps permanent redirects and retired public paths aligned', async () => {
     const config = readFileSync(resolve(appRoot, 'next.config.mjs'), 'utf8');
     expect(config).not.toContain("source: '/about'");
     expect(config).toContain("source: '/resume'");
@@ -91,7 +91,12 @@ describe('public route hygiene', () => {
       expect(readFileSync(resolve(appRoot, `app/${page}/page.tsx`), 'utf8')).toContain('permanentRedirect');
     }
     const about = readFileSync(resolve(appRoot, 'app/about/page.tsx'), 'utf8');
-    expect(about).toMatch(/title:\s*['\"]About CALMER Home Services['\"]/);
+    const { metadata } = await import('@/app/about/page');
+    expect(metadata).toMatchObject({
+      title: 'About CALMER Home Services',
+      alternates: { canonical: '/about' },
+      openGraph: { title: 'About CALMER Home Services', url: '/about' },
+    });
     expect(about).not.toContain('permanentRedirect');
     expect(PUBLIC_OFFERS['website-improvement'].detailHref).toBe('/website-fix');
     const modelEvaluationMigration = readFileSync(resolve(repositoryRoot, 'supabase/migrations/081_bound_model_evaluation_budget.sql'), 'utf8');

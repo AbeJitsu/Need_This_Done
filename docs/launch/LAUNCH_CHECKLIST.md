@@ -29,6 +29,16 @@ The [build checklist](../../ROADMAP.md#build-checklist) is the active work queue
 - [ ] For any database change, record the reviewed migration stage, protected backup and dry-run evidence, and obtain approval before application. Confirm afterward with bounded checks; hosted database rollback is forward-only.
 - [ ] Obtain separate approval for production promotion and each provider activation. After promotion, verify the expected build, public routes and scoped smoke checks; stop and follow the approved rollback plan if results differ.
 
+### Next decision for CALMER
+
+| Decision | What is included | What stays off |
+| --- | --- | --- |
+| Review the preview | Homepage, service examples, quote estimator, Help and draft policies. Check iPhone and Android and approve the service area, listed tasks and how customers can contact Abe. | Live booking, checkout, real email and search indexing. No promotion is part of preview review. |
+| Approve a no-charge Stripe sandbox test | One named sandbox and one fictional account on a disposable loopback instance. Create and retrieve a setup-only Checkout Session and verify the matching setup, with no funds involved. | The arrival and checkout switches, all real card details, real email, hosted writes and promotion. |
+| Plan the operational release | Approve a separate sandbox settlement run, a one-inbox email test when ready, and a reviewed hosted booking configuration that does not reuse the local test switch. Verify the rendered sitemap on the approved release before requesting indexing. | Production stays unchanged until each step has evidence and the exact commit and explicit rollout approval are recorded. |
+
+The current milestone is a proven fictional visit, not a live-ready booking and payment service. For the next Stripe step, record the sandbox name and scope; do not place credentials in chat or Git.
+
 Current promotion record (2026-09-04): the disposable-local `106 → 110 → 111`
 rehearsal and database gate passed, with `107`–`109` absent. Hosted has not
 changed. For each of `110_harden_hermes_frozen_plan_claims.sql` and

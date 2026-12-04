@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: All 42 browser cases, including the sitemap URLs and CALMER sharing metadata, passed at `cd8fa4c`; the release gate is still pending because the route-hygiene unit test looked for the About title in source syntax. The revised test checks its real metadata and keeps the redirect safeguards. The launch checklist now separates a copy-only preview review from the approvals needed for a real booking launch. No live action. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: The CALMER share card rendered as a 1200×630 PNG; the first CI run's browser suite stopped because it expected a trailing slash on the base canonical. Corrected the test to compare normalized sitemap URLs and aligned page-by-page social summaries with the actual title and purpose. Preview is still noindex. No domain, search submission or production change. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Verified-customer status link replacement passed all five GitHub jobs on `55d881c`. The next candidate replaces the inherited developer-portfolio sharing image on CALMER pages and aligns Contact share metadata with Find help. Ten sitemap URLs and noindex remain unchanged. No domain, search submission or production change. Rollback: reviewed feature-branch revert.
