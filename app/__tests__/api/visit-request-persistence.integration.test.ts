@@ -18,6 +18,7 @@ import { POST as cardSetup } from '@/app/api/visit-billing/sandbox-setup/route';
 import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { issueTestTracking, issueTestVisitClaim, visitClaimDigest } from '@/lib/visit-tracking';
 import { POST as status } from '@/app/api/visit-status/route';
+import { POST as changeVisit } from '@/app/api/visit-requests/change/route';
 import { POST as renewStatus } from '@/app/api/visit-status/renew/route';
 import { GET as ownerList, POST as ownerAction } from '@/app/api/visit-requests/owner/route';
 import { NextResponse } from 'next/server';
@@ -366,6 +367,68 @@ describe('disposable local visit request persistence', () => {
       }
       await db.from('projects').delete().eq('id', reference);
       await db.auth.admin.deleteUser(user.id);
+    }
+  });
+  it('allows one pending request from the linked account without changing the confirmed visit', async () => {
+    const db = getAdminClient();
+    const reference = randomUUID();
+    const email = 'visit-change-' + reference + '@example.invalid';
+    const created = await db.auth.admin.createUser({ email, password: randomUUID() + 'x9', email_confirm: true });
+    expect(created.error).toBeNull();
+    const user = created.data.user!;
+    const oldCache = process.env.SKIP_CACHE;
+    const oldEmail = process.env.TRANSACTIONAL_RESEND_PROVIDER;
+    vi.stubEnv('SKIP_CACHE', 'true');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    try {
+      expect((await submit({ ...fixture, requestId: reference, email, minutes: 60 })).status).toBe(201);
+      expect((await db.from('projects').update({ user_id: user.id }).eq('id', reference)).error).toBeNull();
+      verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
+      expect((await act(reference, 'review', 0)).status).toBe(200);
+      expect((await act(reference, 'accept_test', 1, 'http://localhost', { date: upcomingDate(19), time: '10:00' })).status).toBe(200);
+      const readVisit = async () => {
+        const row = await db.from('projects').select('visit_scheduled_start,visit_change_request,intake_context').eq('id', reference).single();
+        expect(row.error).toBeNull();
+        return row.data!;
+      };
+      const scheduledStart = (await readVisit()).visit_scheduled_start;
+      const request = (kind = 'cancel', start = scheduledStart, origin = 'http://localhost') =>
+        changeVisit(new NextRequest('http://localhost/api/visit-requests/change', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+          body: JSON.stringify({ reference, scheduledStart: start, kind }),
+        }));
+      verifyAuth.mockResolvedValueOnce({ error: NextResponse.json({ error: 'Sign in' }, { status: 401 }) });
+      expect((await request()).status).toBe(401);
+      verifyAuth.mockResolvedValueOnce({ user: { ...user, id: randomUUID() } });
+      expect((await request()).status).toBe(404);
+      verifyAuth.mockResolvedValue({ user });
+      expect((await request('cancel', scheduledStart, 'https://other.example.invalid')).status).toBe(403);
+      expect((await request('cancel', '2030-01-01T12:00:00Z')).status).toBe(409);
+
+      const attempts = await Promise.all([request(), request('reschedule')]);
+      expect(attempts.map(value => value.status).sort()).toEqual([201, 409]);
+      const pending = (await readVisit()).visit_change_request;
+      expect(await (await request(pending.kind)).json()).toEqual({ pending: pending.kind });
+      const before = await readVisit();
+      expect(before).toMatchObject({ visit_scheduled_start: scheduledStart, intake_context: { workflow: { revision: 2, state: 'accepted' } } });
+      const anonymous = await getAnonClient().from('projects').select('visit_change_request').eq('id', reference);
+      expect(anonymous.error || anonymous.data?.length === 0).toBeTruthy();
+      const dismiss = (changeId: string) => ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', {
+        method: 'POST', headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference, revision: 2, changeId, action: 'dismiss_change_test' }),
+      }));
+      expect((await dismiss(randomUUID())).status).toBe(409);
+      expect((await dismiss(pending.id)).status).toBe(200);
+      expect((await readVisit()).visit_change_request).toBeNull();
+      expect((await request()).status).toBe(201);
+      expect((await act(reference, 'cancel_test', 2)).status).toBe(200);
+      expect(await readVisit()).toMatchObject({ visit_scheduled_start: null, visit_change_request: null, intake_context: { workflow: { state: 'canceled' } } });
+      expect((await request()).status).toBe(409);
+    } finally {
+      await db.from('projects').delete().eq('id', reference);
+      await db.auth.admin.deleteUser(user.id);
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', oldEmail);
+      vi.stubEnv('SKIP_CACHE', oldCache);
     }
   });
   it('runs one fictional guarded Stripe visit from request to recovered arrival and receipt', async () => {

@@ -5,7 +5,9 @@
 
 ## Latest change
 
-- 2026-12-04 UTC: All five GitHub jobs passed on `f83837c`, including the private owner mobile filters and visit history. Added a local configuration-only preflight for a future named, separately approved no-charge Stripe test. It rejects enabled settlement, hosted endpoints or email, uses no external service, and reports only setting names. Four focused tests passed; exact GitHub verification pending. Rollback: reviewed feature-branch revert.
+- 2026-12-04 UTC: Added a local signed-in customer request for a new time or cancellation. It saves a pending choice for the owner without moving the agreed appointment, sending a message, changing consent or charging fees. Migration 122 is additive and has not been applied to hosted Supabase. Exact disposable proof pending. Rollback: reviewed branch revert; any future hosted correction is forward-only.
+
+- 2026-12-04 UTC: All five GitHub jobs passed on `f83837c`, including the private owner mobile filters and visit history. Added a local configuration-only preflight for a future named, separately approved no-charge Stripe test. It rejects enabled settlement, hosted endpoints or email, uses no external service, and reports only setting names. Four focused tests and [all five exact GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47303644910) passed on `8ada450`. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Added status and confirmed Eastern date filters and the stored visit history to the existing fictional owner workspace. This is display-only and works against the already-authorized, bounded result set; no new data grant or write path. [The exact mobile rerun](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47298857753) passed on `f83837c`. Rollback: reviewed feature-branch revert.
 

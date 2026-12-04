@@ -339,6 +339,20 @@ test('persists a fictional mobile booking, links the verified account, and prote
           if (action === 'reschedule_test') await expect(panel.getByText(/Confirmed window .*11:00 AM/)).toBeVisible();
         }, { timeout: 45_000 });
         if (action === 'accept_test' || action === 'reschedule_test') await approveTestTerms(revision);
+        if (action === 'accept_test') {
+          await test.step('Request a different time from the linked customer account', async () => {
+            await linkedPage.getByText('Need to change this visit?', { exact: true }).click({ timeout: 8_000 });
+            await linkedPage.getByRole('button', { name: 'Request a new time (test)', exact: true }).click({ timeout: 8_000 });
+            await expect(linkedPage.getByText(/Rescheduling requested \(test\)/)).toBeVisible();
+            await operatorPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
+            await expect(panel.getByText('Customer requested a new time (test).')).toBeVisible();
+            expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'accepted', revision: revision + 1 });
+          }, { timeout: 35_000 });
+        }
+        if (action === 'reschedule_test') {
+          await expect(panel.getByText('Customer requested a new time (test).')).toHaveCount(0);
+          await expect(linkedPage.getByText(/Rescheduling requested \(test\)/)).toHaveCount(0);
+        }
         if (action === 'arrive_test') {
           await expect(panel.getByText('Simulated arrival: $100.00', { exact: true })).toBeVisible();
           await expect(panel.getByText(/^Elapsed:/)).toBeVisible();

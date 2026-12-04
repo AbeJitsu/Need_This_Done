@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER local customer change requests — 2026-12-04 UTC
+
+The verified linked account may file one pending cancellation or rescheduling request for a future confirmed fictional visit. The separate column does not change the original start, capacity, consent, owner revision or payment; the owner sees the request and may dismiss it, move the visit or cancel through the existing controls. A completed owner move or cancellation clears the request. Anonymous, unrelated, stale-slot and wrong-origin requests are denied. The guest status contract is unchanged and no notification is sent. Exact disposable migration, role, concurrency and mobile proof pending.
+
 ## CALMER setup-only sandbox preflight — 2026-12-04 UTC
 
-The configuration-only command checks loopback origin/database, pinned fictional IDs, sandbox-shaped credentials, email/cache off, and every settlement switch disabled. It reports setting names, never values, and neither opens Checkout nor reads a database. Four focused tests passed, including exit status and redaction. The pre-key CI runs these synthetic checks. Exact GitHub gate and an actual named Stripe sandbox test are separate; provider approval is still pending.
+The configuration-only command checks loopback origin/database, pinned fictional IDs, sandbox-shaped credentials, email/cache off, and every settlement switch disabled. It reports setting names, never values, and neither opens Checkout nor reads a database. Four focused tests passed, including exit status and redaction. The pre-key CI runs these synthetic checks. [Exact GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47303644910) passed all five jobs on `8ada450` (release artifact 15826840204). An actual named Stripe sandbox test is separate; provider approval is still pending.
 
 ## CALMER private owner workspace filters — 2026-12-04 UTC
 

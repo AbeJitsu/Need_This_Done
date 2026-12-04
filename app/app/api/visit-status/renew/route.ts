@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { readSmallVisitJson } from '@/lib/read-small-visit-json';
 import { verifyAuth } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -15,25 +16,6 @@ const response = (body: object, status: number) => NextResponse.json(body, {
 });
 const unavailable = () => response({ error: 'This test appointment is unavailable.' }, 404);
 
-async function readReference(request: Request) {
-  const reader = request.body?.getReader();
-  if (!reader) return null;
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let bytes = 0, raw = '';
-  try {
-    while (true) {
-      const part = await withTimeout(reader.read(), TIMEOUT_LIMITS.DATABASE, 'Read status link renewal');
-      if (part.done) break;
-      bytes += part.value.byteLength;
-      if (bytes > 1024) return null;
-      raw += decoder.decode(part.value, { stream: true });
-    }
-    const parsed = inputSchema.safeParse(JSON.parse(raw + decoder.decode()));
-    return parsed.success ? parsed.data.reference : null;
-  } catch { return null; }
-  finally { void reader.cancel().catch(() => {}); }
-}
-
 export async function POST(request: Request) {
   if (!visitStatusRenewalTestEnabled()) return unavailable();
   if (!isSameLocalVisitOrigin(request)) return response({ error: 'Invalid request origin.' }, 403);
@@ -46,8 +28,9 @@ export async function POST(request: Request) {
     if (!email) return unavailable();
     const limit = await checkRateLimit('visit-status-renewal:' + user.id, { maxAttempts: 6, windowSeconds: 60 }, 'local status renewal');
     if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
-    const reference = await readReference(request);
-    if (!reference) return response({ error: 'Invalid request.' }, 400);
+    const input = inputSchema.safeParse(await readSmallVisitJson(request));
+    if (!input.success) return response({ error: 'Invalid request.' }, 400);
+    const { reference } = input.data;
     const db = getSupabaseAdmin();
     const row = await withTimeout(Promise.resolve(db.from('projects').select('email,intake_context')
       .eq('id', reference).eq('service', 'visit-request').eq('user_id', user.id).maybeSingle()),

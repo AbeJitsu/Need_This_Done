@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { VisitChangeKind } from '@/lib/visit-change-request';
 import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
 import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 
@@ -23,6 +24,7 @@ type Visit = {
   sandboxPayment?: boolean;
   canRevokeTracking?: boolean;
   canReissueClaim?: boolean;
+  pendingChange?: { id: string; kind: VisitChangeKind } | null;
   actions: VisitAction[];
 };
 const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -49,7 +51,7 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test', slot?: { date: string; time: string; driveMinutes?: number }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string }) {
     setBusy(true);
     setVisitError(null);
     setReissued(null);
@@ -57,7 +59,7 @@ export default function VisitTestWorkspace() {
       const result = await fetch('/api/visit-requests/owner', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reference: visit.reference, revision: visit.workflow.revision, action: next, ...slot }),
+        body: JSON.stringify({ reference: visit.reference, revision: visit.workflow.revision, action: next, ...details }),
       });
       if (!result.ok) {
         const body = await result.json();
@@ -169,6 +171,12 @@ export default function VisitTestWorkspace() {
           {visit.workflow.simulatedArrivalCents !== undefined && <p>Simulated arrival: {money(visit.workflow.simulatedArrivalCents)}</p>}
           {visit.workflow.simulatedFinalCents !== undefined && <p>Simulated final balance: {money(visit.workflow.simulatedFinalCents)}</p>}
           {visitError?.reference === visit.reference && <p role="alert">{visitError.message}</p>}
+          {visit.pendingChange && (
+            <div className="my-4 rounded border p-3">
+              <p><strong>Customer requested {visit.pendingChange.kind === 'cancel' ? 'cancellation' : 'a new time'} (test).</strong> The visit has not changed.</p>
+              <button type="button" className="pf-button" disabled={busy} onClick={() => { void action(visit, 'dismiss_change_test', { changeId: visit.pendingChange?.id }); }}>Dismiss change request (test)</button>
+            </div>
+          )}
           {visit.actions.includes('accept_test') && slotForm(visit, false)}
           {visit.actions.includes('reschedule_test') && (
             <details className="my-3">

@@ -42,3 +42,8 @@ export function visitStatusRenewalTestEnabled() {
   return visitRequestTestEnabled() && process.env.OFFLINE_ASSEMBLY_PROOF === 'true'
     && process.env.STRIPE_INVOICE_PROVIDER === 'disabled' && process.env.SKIP_CACHE === 'true';
 }
+
+// Customer change requests are fictional local notices to the owner inbox.
+export function visitChangeRequestTestEnabled() {
+  return visitStatusRenewalTestEnabled();
+}
