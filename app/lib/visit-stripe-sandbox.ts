@@ -1,13 +1,16 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { z } from 'zod';
-import { prepareVisitArrivalPayment, prepareVisitCardSetup } from '@/lib/visit-billing';
+import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { prepareVisitArrivalPayment, prepareVisitCardSetup, visitBillingAgreementSchema } from '@/lib/visit-billing';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 
 // This adapter has no entry point in the app. Provision its distinct secret
 // and enable only in an independently approved, disposable sandbox.
-function sandboxStripe() {
+function sandboxKey() {
   if (!visitRequestTestEnabled()
     || process.env.VISIT_STRIPE_SANDBOX_MODE !== 'approved-test'
     || process.env.OFFLINE_ASSEMBLY_PROOF !== 'false'
@@ -16,7 +19,12 @@ function sandboxStripe() {
     || process.env.SKIP_EMAILS !== 'true') return null;
   const key = process.env.VISIT_STRIPE_SANDBOX_SECRET_KEY ?? '';
   if (!/^(?:rk|sk)_test_[A-Za-z0-9]+$/.test(key)) return null;
-  return new Stripe(key, { timeout: 8_000, maxNetworkRetries: 0 });
+  return key;
+}
+
+function sandboxStripe() {
+  const key = sandboxKey();
+  return key ? new Stripe(key, { timeout: 8_000, maxNetworkRetries: 0 }) : null;
 }
 
 const sessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
@@ -62,7 +70,7 @@ export async function createVisitSandboxSetup(agreement: unknown) {
   const stripe = sandboxStripe();
   if (!stripe) return null;
   try {
-    const result = await stripe.checkout.sessions.create(plan.parameters, { idempotencyKey: plan.idempotencyKey });
+    const result = await stripe.checkout.sessions.create(plan.parameters, { idempotencyKey: plan.idempotencyKey.replace('visit-billing:test:', 'visit-billing:sandbox:') });
     const session = verifySession(result, plan);
     const url = session?.status === 'open' ? hostedCheckoutUrl(session.url) : null;
     return session && url ? { sessionId: session.id, checkoutUrl: url } : null;
@@ -91,4 +99,110 @@ export async function verifyVisitSandboxSetup(agreement: unknown, expectedSessio
   } catch {
     throw new Error('Sandbox card setup could not be verified.');
   }
+}
+
+const ledgerFields = 'operation_type,status,provider_reference,request_metadata,response_metadata';
+const phaseDetails = {
+  session: { operation_type: 'visit_card_setup_sandbox_session', status: 'accepted', reference: sessionId },
+  verified: { operation_type: 'visit_card_setup_sandbox_verified', status: 'succeeded', reference: setupId },
+} as const;
+type Phase = keyof typeof phaseDetails;
+
+function ledgerContext(input: unknown) {
+  if (!sandboxKey()) return null;
+  const agreement = visitBillingAgreementSchema.safeParse(input);
+  if (!agreement.success || !prepareVisitCardSetup(agreement.data, process.env.NEXT_PUBLIC_SITE_URL ?? '')) return null;
+  const { visitId, agreementId } = agreement.data;
+  // Hash the validated server snapshot so a retry can't substitute a
+  // different customer or consent under the same visit and agreement IDs.
+  const digest = createHash('sha256').update(JSON.stringify(agreement.data)).digest('hex');
+  return { agreement: agreement.data, request: { visit_id: visitId, agreement_id: agreementId, agreement_sha256: digest } };
+}
+
+type LedgerContext = NonNullable<ReturnType<typeof ledgerContext>>;
+type Evidence = { mode: 'setup'; sandbox: true; amount_cents: 0; session_id: string };
+
+function operationKey(context: LedgerContext, phase: Phase) {
+  return 'visit-billing:sandbox:' + context.agreement.visitId + ':setup:' + context.agreement.agreementId + ':' + phase;
+}
+
+async function readOperation(context: LedgerContext, phase: Phase) {
+  const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('provider_operations')
+    .select(ledgerFields).eq('provider', 'stripe').eq('idempotency_key', operationKey(context, phase)).maybeSingle()),
+  TIMEOUT_LIMITS.DATABASE, 'Read sandbox visit setup record');
+  if (result.error) throw new Error('Sandbox setup evidence could not be checked.');
+  if (!result.data) return null;
+  const expected = phaseDetails[phase];
+  const row = z.object({
+    operation_type: z.literal(expected.operation_type), status: z.literal(expected.status),
+    provider_reference: expected.reference,
+    request_metadata: z.object({ visit_id: z.literal(context.request.visit_id), agreement_id: z.literal(context.request.agreement_id), agreement_sha256: z.literal(context.request.agreement_sha256) }).strict(),
+    response_metadata: z.object({ mode: z.literal('setup'), sandbox: z.literal(true), amount_cents: z.literal(0), session_id: sessionId }).strict(),
+  }).safeParse(result.data);
+  if (!row.success || (phase === 'session' && row.data.provider_reference !== row.data.response_metadata.session_id)) {
+    throw new Error('Stored sandbox setup evidence did not match the visit.');
+  }
+  return row.data;
+}
+
+async function recordOperation(context: LedgerContext, phase: Phase, reference: string, session: string) {
+  const responseMetadata: Evidence = { mode: 'setup', sandbox: true, amount_cents: 0, session_id: session };
+  // The generic upsert can replace responses. These two evidence records are
+  // insert-only: a racing or retried write may only reuse the identical row.
+  const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('provider_operations').insert({
+    provider: 'stripe',
+    operation_type: phaseDetails[phase].operation_type,
+    idempotency_key: operationKey(context, phase),
+    status: phaseDetails[phase].status,
+    provider_reference: reference,
+    request_metadata: context.request,
+    response_metadata: responseMetadata,
+    completed_at: phase === 'verified' ? new Date().toISOString() : null,
+  })), TIMEOUT_LIMITS.DATABASE, 'Record sandbox visit setup evidence');
+  if (!result.error) return;
+  if (result.error.code === '23505') {
+    const existing = await readOperation(context, phase);
+    if (existing?.provider_reference === reference && existing.response_metadata.session_id === session) return;
+  }
+  throw new Error('Sandbox setup evidence could not be recorded.');
+}
+
+/**
+ * Caller must supply the current server-owned agreement after customer
+ * ownership checks. The redirect is never stored or returned before the
+ * setup session reference is durable. No route calls this yet.
+ */
+export async function startRecordedVisitSandboxSetup(agreement: unknown) {
+  const context = ledgerContext(agreement);
+  if (!context) return null;
+  const previous = await readOperation(context, 'session');
+  if (previous) {
+    const stripe = sandboxStripe();
+    const plan = prepareVisitCardSetup(context.agreement, process.env.NEXT_PUBLIC_SITE_URL ?? '');
+    if (!stripe || !plan) return null;
+    try {
+      const known = verifySession(await stripe.checkout.sessions.retrieve(previous.provider_reference), plan, previous.provider_reference);
+      return known?.status === 'open' ? hostedCheckoutUrl(known.url) : null;
+    } catch {
+      throw new Error('Sandbox card setup could not be reopened.');
+    }
+  }
+  const started = await createVisitSandboxSetup(context.agreement);
+  if (!started) return null;
+  await recordOperation(context, 'session', started.sessionId, started.sessionId);
+  return started.checkoutUrl;
+}
+
+/** This never accepts a provider object ID or a success signal from the browser. */
+export async function verifyRecordedVisitSandboxSetup(agreement: unknown) {
+  const context = ledgerContext(agreement);
+  if (!context) return false;
+  const previous = await readOperation(context, 'session');
+  if (!previous) return false;
+  const confirmed = await readOperation(context, 'verified');
+  if (confirmed) return confirmed.response_metadata.session_id === previous.provider_reference;
+  const result = await verifyVisitSandboxSetup(context.agreement, previous.provider_reference);
+  if (!result) return false;
+  await recordOperation(context, 'verified', result.setupIntentId, result.sessionId);
+  return true;
 }

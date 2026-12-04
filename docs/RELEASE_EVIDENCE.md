@@ -1,10 +1,14 @@
 # NeedThisDone — Release Evidence
 
-**Last updated:** 2026-12-03 UTC
+**Last updated:** 2026-12-04 UTC
+
+## CALMER private sandbox setup ledger — 2026-12-04 UTC
+
+The server-only adapter reuses `provider_operations` with distinct, insert-only sandbox session and verification records keyed to a hashed accepted agreement. The no-charge session must be recorded before its hosted link is returned; verification reads the exact stored session and binds the successful SetupIntent to it. The provider idempotency key is distinct from fake setup, retries cannot overwrite contradictory evidence, and the ledger stores no hosted link, card details or customer contact information. SDK and database doubles cover guarded mode, persistence before redirect, retrieval, duplicate writes and a changed agreement. The disposable database check exercises service-role insertion, uniqueness, and denial of customer and anonymous access. Exact rerun pending. No route, key, provider call, charge or hosted write.
 
 ## CALMER trust, FAQ and policy previews — 2026-12-03 UTC
 
-About introduces Abe, with Services as the customer next step. Philosophy shows how agreeing on changes works in practice. FAQ uses shared pricing and answers how the status link differs from a verified account; explicit links point to the detailed pages. Privacy separates the planned arrival link from the original status link. Terms explains that the first payment counts toward total labor. Both are still draft previews, noindex, awaiting owner review; there are no new contractual or retention rules. Added a public browser walkthrough for the page purposes, FAQ links and policy noindex. The local code gate and all 14 desktop and mobile Chromium checks against the local production build passed. Exact GitHub checks are pending.
+About introduces Abe, with Services as the customer next step. Philosophy shows how agreeing on changes works in practice. FAQ uses shared pricing and answers how the status link differs from a verified account; explicit links point to the detailed pages. Privacy separates the planned arrival link from the original status link. Terms explains that the first payment counts toward total labor. Both are still draft previews, noindex, awaiting owner review; there are no new contractual or retention rules. Added a public browser walkthrough for the page purposes, FAQ links and policy noindex. The local code gate and all 14 desktop and mobile Chromium checks against the local production build passed. [GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47227196379) passed every job including browser and simulated booking-to-receipt on `7f2f376` (release artifact 15785537113).
 
 ## CALMER customer help and visit ideas — 2026-12-03 UTC
 

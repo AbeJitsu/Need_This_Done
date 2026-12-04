@@ -6,7 +6,7 @@ Status: **Preview GO; production NO-GO.** [Disposable mobile consent and all rel
 
 ## Build checklist
 
-**Open next (build first):** Finish the public page purpose and message pass below. Keep completing offline build work, including the guarded Stripe sandbox integration with the existing visit and payment ledger. Defer Resend account investigation, configuration, and real-inbox tests until the build is ready; the account's current status is unconfirmed. Real bookings, emails, charges, and production promotion remain disabled.
+**Open next (build first):** The public-page preview pass cleared the exact GitHub gate. Continue the guarded Stripe sandbox integration with the existing visit and payment ledger, then address the remaining owner and launch reviews. Defer Resend account investigation, configuration, and real-inbox tests until the build is ready; the account's current status is unconfirmed. Real bookings, emails, charges, and production promotion remain disabled.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
@@ -67,7 +67,7 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 | Visit Status Help | Explain where an existing customer finds their private link and what it shows. Keep this separate from booking and the authenticated appointment portal. |
 | Privacy and Terms | Explain data use and practical booking/payment rules. Keep in the footer and obtain owner approval before publication. |
 
-**Public copy progress (Dec 3):** Core page copy passed the exact GitHub checks on Home, Services, Pricing, How It Works and Booking. Find help and Visit Ideas passed the exact GitHub checks without changing the original URLs; the existing quote form is still shared. About, Philosophy, FAQ, Privacy and Terms now separate the owner introduction, working values, common questions and draft policies. Exact candidate retest, owner review of public claims and launch policies, and the SEO gate below remain open. Continue the isolated Stripe build after public preview verification. No live integration changed. Browser matrix and exact release evidence are tracked in [Release Evidence](docs/RELEASE_EVIDENCE.md#calmer-core-public-journey-copy--2026-12-03-utc).
+**Public copy progress (Dec 3):** Core page copy passed the exact GitHub checks on Home, Services, Pricing, How It Works and Booking. Find help and Visit Ideas passed the exact GitHub checks without changing the original URLs; the existing quote form is still shared. About, Philosophy, FAQ, Privacy and Terms now separate the owner introduction, working values, common questions and draft policies. The exact support-page candidate passed GitHub verification. Owner review of public claims and launch policies and the SEO gate below remain open. Card setup now has a private sandbox ledger adapter for durable no-charge session and verification records; the authenticated entry point is next. No live integration changed. Browser matrix and exact release evidence are tracked in [Release Evidence](docs/RELEASE_EVIDENCE.md#calmer-core-public-journey-copy--2026-12-03-utc).
 
 ### SEO and search visibility launch gate
 

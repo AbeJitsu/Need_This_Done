@@ -102,6 +102,20 @@ localDescribe.sequential('provider workflow recovery links', () => {
     await closePool();
   });
 
+  it('keeps sandbox card setup evidence insert-only by key and service-role only', async () => {
+    const key = 'recovery-106-sandbox-session';
+    const insert = `insert into public.provider_operations
+      (provider, operation_type, idempotency_key, status, provider_reference, request_metadata, response_metadata)
+      values ('stripe','visit_card_setup_sandbox_session',$1,'accepted',$2,
+        '{"agreement_sha256":"fixture"}','{"sandbox":true,"mode":"setup","amount_cents":0,"session_id":"cs_test_Fixture"}')`;
+    await asRole('service_role', insert, [key, 'cs_test_Fixture']);
+    await expect(asRole('service_role', insert, [key, 'cs_test_Wrong'])).rejects.toMatchObject({ code: '23505' });
+    const query = 'select provider_reference from public.provider_operations where idempotency_key = $1';
+    expect(await asRole('service_role', query, [key])).toEqual([{ provider_reference: 'cs_test_Fixture' }]);
+    await expect(asRole('authenticated', query, [key])).rejects.toMatchObject({ code: '42501' });
+    await expect(asRole('anon', query, [key])).rejects.toMatchObject({ code: '42501' });
+  });
+
   it('links every new handoff and outreach message to one safe durable operation', async () => {
     await asRole('service_role', `insert into public.project_github_handoffs (
       id, project_id, github_url, note, created_by, notification_status,

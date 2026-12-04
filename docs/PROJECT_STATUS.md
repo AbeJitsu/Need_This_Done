@@ -1,9 +1,11 @@
 # NeedThisDone — Project Status
 
 **Branch:** `feature/calmer-home-services-2026-12-02` (based on production at `f21e02987dba116a357534cf766d3e10d67e8543`)
-**Last updated:** 2026-12-03 UTC
+**Last updated:** 2026-12-04 UTC
 
 ## Latest change
+
+- 2026-12-04 UTC: All five GitHub jobs passed for the final public-page copy candidate. Added the guarded server-only sandbox setup ledger: save the zero-charge Checkout session before returning its link; retrieve that exact stored session and record verified setup separately. Matching retries reuse the original evidence. It is not wired to any route, does not make a charge, and is not active. Next: connect the verified customer and current agreement without accepting provider IDs from the browser. Rollback: reviewed feature-branch revert.
 
 - 2026-12-03 UTC: The Find help and Visit Ideas rerun passed every GitHub job, including the corrected accessibility suite. The next candidate gives About, Philosophy and FAQ distinct next steps and keeps Privacy and Terms plainly labeled drafts. No provider, database, sitemap or production change. Rollback: reviewed feature-branch revert.
 

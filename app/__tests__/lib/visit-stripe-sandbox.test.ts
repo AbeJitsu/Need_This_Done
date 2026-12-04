@@ -1,14 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { create, retrieve, retrieveIntent, Stripe } = vi.hoisted(() => {
+const { create, retrieve, retrieveIntent, Stripe, from, select, eq, maybeSingle, insert } = vi.hoisted(() => {
   const create = vi.fn(), retrieve = vi.fn(), retrieveIntent = vi.fn();
-  return { create, retrieve, retrieveIntent, Stripe: vi.fn(function () {
+  const maybeSingle = vi.fn(), insert = vi.fn();
+  const eq = vi.fn(() => ({ eq, maybeSingle }));
+  const select = vi.fn(() => ({ eq }));
+  const from = vi.fn(() => ({ select, insert }));
+  return { create, retrieve, retrieveIntent, from, select, eq, maybeSingle, insert, Stripe: vi.fn(function () {
     return { checkout: { sessions: { create, retrieve } }, setupIntents: { retrieve: retrieveIntent } };
   }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: Stripe }));
-import { createVisitSandboxSetup, verifyVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from }) }));
+import { createVisitSandboxSetup, verifyVisitSandboxSetup, startRecordedVisitSandboxSetup, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
 
 const agreement = {
   visitId: '00000000-0000-4000-8000-000000000001', agreementId: '00000000-0000-4000-8000-000000000002',
@@ -30,6 +35,8 @@ const intent = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  maybeSingle.mockReset().mockResolvedValue({ data: null, error: null });
+  insert.mockReset().mockResolvedValue({ error: null });
   create.mockReset().mockResolvedValue(session);
   retrieve.mockReset().mockResolvedValue(finished);
   retrieveIntent.mockReset().mockResolvedValue(intent);
@@ -64,7 +71,7 @@ describe('isolated Stripe setup adapter', () => {
   it('creates only a no-payment Checkout Session with the existing agreement key', async () => {
     expect(await createVisitSandboxSetup(agreement)).toEqual({ sessionId: session.id, checkoutUrl: session.url });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ mode: 'setup', customer: agreement.customerId, setup_intent_data: { metadata: tags } }),
-      { idempotencyKey: 'visit-billing:test:' + agreement.visitId + ':setup:' + agreement.agreementId });
+      { idempotencyKey: 'visit-billing:sandbox:' + agreement.visitId + ':setup:' + agreement.agreementId });
     expect(create.mock.calls[0][0]).not.toHaveProperty('line_items');
   });
 
@@ -97,5 +104,89 @@ describe('isolated Stripe setup adapter', () => {
   it('does not echo provider exception contents', async () => {
     create.mockRejectedValueOnce(new Error('untrusted provider data'));
     await expect(createVisitSandboxSetup(agreement)).rejects.toThrow(/^Sandbox card setup could not be started\.$/);
+  });
+});
+
+describe('private sandbox setup evidence', () => {
+  const storedRows = () => {
+    const rows = new Map<string, Record<string, unknown>>();
+    const writes: Record<string, unknown>[] = [];
+    let key = '';
+    eq.mockImplementation((...args: unknown[]) => {
+      if (args[0] === 'idempotency_key') key = String(args[1]);
+      return { eq, maybeSingle };
+    });
+    maybeSingle.mockImplementation(async () => ({ data: rows.get(key) ?? null, error: null }));
+    insert.mockImplementation(async (row: Record<string, unknown>) => {
+      const key = String(row.idempotency_key);
+      if (rows.has(key)) return { error: { code: '23505' } };
+      writes.push(row);
+      rows.set(key, row);
+      return { error: null };
+    });
+    return { rows, writes };
+  };
+
+  it('fails closed outside approved local mode before Stripe or the ledger is touched', async () => {
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+    expect(await startRecordedVisitSandboxSetup(agreement)).toBeNull();
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(false);
+    expect(Stripe).not.toHaveBeenCalled();
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it('records the exact no-charge session before returning its URL, then verifies it from the ledger', async () => {
+    const { writes } = storedRows();
+    expect(await startRecordedVisitSandboxSetup(agreement)).toBe(session.url);
+    expect(writes[0]).toMatchObject({
+      operation_type: 'visit_card_setup_sandbox_session', status: 'accepted', provider_reference: session.id,
+      response_metadata: { sandbox: true, mode: 'setup', amount_cents: 0, session_id: session.id },
+    });
+    expect(JSON.stringify(writes)).not.toMatch(/checkout\.stripe\.com|cus_Fictional|pm_Fictional/);
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
+    expect(retrieve).toHaveBeenCalledWith(session.id);
+    expect(retrieveIntent).toHaveBeenCalledWith(intent.id);
+    expect(writes[1]).toMatchObject({
+      operation_type: 'visit_card_setup_sandbox_verified', status: 'succeeded', provider_reference: intent.id,
+      response_metadata: { sandbox: true, amount_cents: 0, session_id: session.id },
+    });
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(true);
+    expect(writes).toHaveLength(2);
+    expect(retrieveIntent).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens only the same stored session and cannot change the agreed labor ceiling', async () => {
+    const { writes } = storedRows();
+    await startRecordedVisitSandboxSetup(agreement);
+    retrieve.mockResolvedValueOnce(session);
+    expect(await startRecordedVisitSandboxSetup(agreement)).toBe(session.url);
+    expect(create).toHaveBeenCalledTimes(1);
+    await expect(verifyRecordedVisitSandboxSetup({ ...agreement, maximumLaborCents: 22000 }))
+      .rejects.toThrow('Stored sandbox setup evidence did not match the visit.');
+    expect(await verifyRecordedVisitSandboxSetup({ ...agreement, agreementId: '00000000-0000-4000-8000-000000000099' }))
+      .toBe(false);
+    expect(retrieveIntent).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(1);
+  });
+
+  it('does not return an unrecorded checkout URL or verify a missing record', async () => {
+    insert.mockResolvedValueOnce({ error: { code: '42501' } });
+    await expect(startRecordedVisitSandboxSetup(agreement)).rejects.toThrow('Sandbox setup evidence could not be recorded.');
+    expect(await verifyRecordedVisitSandboxSetup(agreement)).toBe(false);
+    expect(retrieve).not.toHaveBeenCalled();
+  });
+
+  it('allows a concurrent duplicate only when its immutable evidence matches', async () => {
+    const { rows } = storedRows();
+    const open = await startRecordedVisitSandboxSetup(agreement);
+    expect(open).toBe(session.url);
+    const entry = [...rows.values()][0];
+    maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    expect(await startRecordedVisitSandboxSetup(agreement)).toBe(session.url);
+
+    maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    create.mockResolvedValueOnce({ ...session, id: 'cs_test_Other' });
+    await expect(startRecordedVisitSandboxSetup(agreement)).rejects.toThrow('Sandbox setup evidence could not be recorded.');
+    expect([...rows.values()]).toEqual([entry]);
   });
 });
