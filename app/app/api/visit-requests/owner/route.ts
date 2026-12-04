@@ -324,7 +324,12 @@ export async function POST(request: NextRequest) {
         .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
       if (saved.error) return response({ error: 'Could not save the suggested time.' }, 503);
       if (!saved.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
-      return response({ suggested: true, revision: next.revision, testMode: true });
+      // Only the linked customer can act on the private portal notice. An
+      // unlinked guest still has the separate status link and claim flow.
+      const notificationTest = row.data?.user_id && typeof row.data.email === 'string'
+        ? await sendVisitTestNotifications({ reference, email: row.data.email, event: 'time_suggested', revision: next.revision })
+        : 'disabled';
+      return response({ suggested: true, revision: next.revision, testMode: true, notificationTest });
     }
     // The arrival link is separate so a request-status link cannot gain timer access.
     const arrival = action === 'arrive_test' ? issueTestTracking(new Date(now)) : null;

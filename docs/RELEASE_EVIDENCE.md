@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER simulated owner and suggested-time email links — 2026-12-04 UTC
+
+Feature candidate only: the existing fake owner alert opens the matching private Operations panel; a saved proposal sends a separate fake email to the linked fictional customer. Both use first-party fragments without capabilities. The same role/account checks apply, and following either link never changes the visit. If prompted to sign in, reopen the link. The existing mobile scenario checks fake ledger entries, no confirmation before agreement, stale proposal rejection, and the booking-to-receipt journey. Exact disposable verification pending. No activation, live messages, or hosted changes.
+
 ## CALMER suggested appointment time — 2026-12-04 UTC
 
 The local owner workspace can save a tentative Eastern start for a fictional request under review. The linked verified customer can reply that it works or ask for a different time. No reservation, email, charge or guest-visible schedule is created. The owner confirms the accepted suggestion through the existing availability and travel-gap checks (manual drive estimate plus the separate 30-minute break); concurrent confirmation remains database-enforced. The single fictional mobile walkthrough exercises suggestion, reply, confirmation, then the existing booking-to-receipt steps. [All five exact GitHub jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47391026824) on `d4a37c1`. No hosted actions.

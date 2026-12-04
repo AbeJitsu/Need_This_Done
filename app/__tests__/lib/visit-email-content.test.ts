@@ -4,20 +4,22 @@ import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/li
 const path = '/visit#00000000-0000-4000-8000-000000000001.' + 'a'.repeat(43);
 const origin = 'http://127.0.0.1:3100';
 const claimPath = '/visit/claim#00000000-0000-4000-8000-000000000001.' + 'b'.repeat(43);
-const links = testVisitEmailLinks(origin, path, claimPath);
+const reference = '00000000-0000-4000-8000-000000000001';
+const links = testVisitEmailLinks(origin, path, claimPath, reference);
 
 describe('visit email templates', () => {
   const cases: [VisitEmailKind, string][] = [
     ['customer_received', 'Check request status'],
     ['customer_account_invite', 'Link my visit'],
     ['customer_confirmed', 'See my appointment'],
+    ['customer_time_suggested', 'Review suggested time'],
     ['customer_rescheduled', 'See the new time'],
     ['customer_canceled', 'See my appointments'],
     ['customer_arrived', 'See time so far'],
     ['customer_completed', 'See my appointment'],
     ['customer_declined', 'Visit status help'],
     ['customer_receipt', 'View my receipt'],
-    ['owner_request', 'Review the request'],
+    ['owner_request', 'Review request'],
     ['owner_card_ready', 'Open Operations'],
   ];
   it.each(cases)('renders %s in readable HTML and plain text', async (kind, action) => {
@@ -52,6 +54,22 @@ describe('visit email templates', () => {
       expect((await renderVisitEmail(kind, links, true)).html).not.toContain(claimPath);
     }
     expect(testVisitEmailLinks(origin, undefined, '//outside.invalid/visit/claim#broken').claim).toBeUndefined();
+  });
+
+  it('uses separate signed-in destinations without the claim or status capabilities', async () => {
+    const owner = await renderVisitEmail('owner_request', links, true);
+    const customer = await renderVisitEmail('customer_time_suggested', links, true);
+    for (const field of ['html', 'text'] as const) {
+      expect(owner[field]).toContain(origin + '/admin/operations#visit-' + reference);
+      expect(customer[field]).toContain(origin + '/my-visits#visit-' + reference);
+      expect(customer[field]).not.toContain('/admin/');
+      expect(owner[field]).not.toContain(path);
+      expect(customer[field]).not.toContain(claimPath);
+    }
+    expect(customer.text).toContain('not booked yet');
+    const invalid = testVisitEmailLinks(origin, path, claimPath, reference + '?next=/admin');
+    expect(invalid.review).toBeUndefined();
+    expect(invalid.suggestion).toBeUndefined();
   });
 
   it('does not build tracking links to a foreign host or untrusted path', () => {

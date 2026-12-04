@@ -16,6 +16,7 @@ import RespondToVisitTime from '@/components/public/RespondToVisitTime';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import RequestVisitChange from '@/components/public/RequestVisitChange';
 import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
+import { visitPanelId } from '@/lib/visit-link';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +57,7 @@ export default async function MyVisitsPage() {
         recorded: Boolean(matchingTestVisitConsent(c.billingConsentHistory, user.id, offer)) } : null,
     }];
   });
-  return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Local test only. Only visits linked to this account appear here.</p>{rows.error ? <p role="alert">Appointments could not be loaded.</p> : visits.length ? visits.map(v => <article key={v.id}><h2>{v.goals}</h2><p>Status: {v.state.replace(/_/g, ' ')}. Estimated labor: {usd.format(v.estimate / 100)}</p>{v.scheduledStart && <p>Confirmed start (test): {formatVisitStart(v.scheduledStart)}</p>}
+  return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Local test only. Only visits linked to this account appear here.</p>{rows.error ? <p role="alert">Appointments could not be loaded.</p> : visits.length ? visits.map(v => <article key={v.id} id={visitPanelId(v.id)}><h2>{v.goals}</h2><p>Status: {v.state.replace(/_/g, ' ')}. Estimated labor: {usd.format(v.estimate / 100)}</p>{v.scheduledStart && <p>Confirmed start (test): {formatVisitStart(v.scheduledStart)}</p>}
     {v.consent && (v.consent.recorded
       ? <p role="status">Test payment consent saved. No card or payment was collected.</p>
       : <VisitBillingConsent key={v.consent.approvalRevision} reference={v.id} approvalRevision={v.consent.approvalRevision} maximumLaborCents={v.consent.maximumLaborCents} />)}

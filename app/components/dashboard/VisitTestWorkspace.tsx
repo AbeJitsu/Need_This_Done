@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { visitPanelId, visitReference } from '@/lib/visit-link';
 import type { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import type { VisitChangeKind } from '@/lib/visit-change-request';
 import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
@@ -42,6 +43,7 @@ export default function VisitTestWorkspace() {
   const [busy, setBusy] = useState(false);
   const [dates, setDates] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
+  const openedVisit = useRef<string | null>(null);
   const load = useCallback(async () => {
     const result = await fetch('/api/visit-requests/owner', { cache: 'no-store' });
     if (!result.ok) throw new Error('Could not load test visits.');
@@ -49,6 +51,21 @@ export default function VisitTestWorkspace() {
   }, []);
 
   useEffect(() => { void load().catch(() => setError('Could not load test visits.')); }, [load]);
+  useEffect(() => {
+    // The hash is only a shortcut into the already authorized result set.
+    // Native hash scrolling can run before the private list finishes loading.
+    const jump = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith('#visit-') || !visitReference.test(hash.slice(7)) || openedVisit.current === hash) return;
+      const panel = document.getElementById(hash.slice(1));
+      if (!panel) return;
+      openedVisit.current = hash;
+      panel.scrollIntoView({ block: 'start' });
+    };
+    jump();
+    window.addEventListener('hashchange', jump);
+    return () => window.removeEventListener('hashchange', jump);
+  }, [visits]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -72,6 +89,12 @@ export default function VisitTestWorkspace() {
         });
       } else if (next === 'reissue_claim_test') {
         setReissued(visit.reference);
+      } else if (next === 'suggest_time_test') {
+        const body = await result.json();
+        if (body.notificationTest === 'failed') setVisitError({
+          reference: visit.reference,
+          message: 'Suggested time saved, but the test notification failed. Do not assume it arrived.',
+        });
       }
       await load();
     } catch {
@@ -153,7 +176,7 @@ export default function VisitTestWorkspace() {
       </fieldset>
       {visibleVisits.length === 0 && <p>{statusFilter || dayFilter ? 'No loaded test visits match these filters.' : 'No test requests.'}</p>}
       {visibleVisits.map(visit => (
-        <article className="calmer-request-panel" key={visit.reference}>
+        <article className="calmer-request-panel scroll-mt-20" key={visit.reference} id={visitPanelId(visit.reference)}>
           <h2>{visit.name}</h2>
           <p>{visit.goals}</p>
           <p>Service location: {visit.serviceAddress ? visit.serviceAddress + ' · ' : ''}{visit.serviceZip}</p>

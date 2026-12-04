@@ -7,6 +7,7 @@ const templates = {
   account_invite: { customer: 'customer_account_invite' },
   account_invite_reissued: { customer: 'customer_account_invite' },
   accepted: { customer: 'customer_confirmed' },
+  time_suggested: { customer: 'customer_time_suggested' },
   rescheduled: { customer: 'customer_rescheduled' },
   canceled: { customer: 'customer_canceled' },
   card_ready: { owner: 'owner_card_ready' },
@@ -34,7 +35,7 @@ export async function sendVisitTestNotifications(input: {
   issuanceId?: string;
 }): Promise<'simulated' | 'disabled' | 'failed'> {
   if (!visitTestCanSimulateEmail(input.email)) return 'disabled';
-  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath);
+  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath, input.reference);
   if (input.event === 'receipt') {
     if (!visitBillingConsentTestEnabled()) return 'disabled';
     if (!links.portal || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.reference)) return 'failed';
@@ -43,11 +44,14 @@ export async function sendVisitTestNotifications(input: {
   if ((input.event === 'account_invite' || input.event === 'account_invite_reissued') && !links.claim) return 'failed';
   if (input.event === 'account_invite_reissued' && !/^[0-9a-f-]{36}$/.test(input.issuanceId ?? '')) return 'failed';
   if ((input.event === 'arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
-  if (input.event === 'rescheduled' && (typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 1)) return 'failed';
+  if (input.event === 'request_received' && !links.review) return 'failed';
+  if (input.event === 'time_suggested' && !links.suggestion) return 'failed';
+  const revisionNotice = input.event === 'rescheduled' || input.event === 'time_suggested';
+  if (revisionNotice && (typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 1)) return 'failed';
   try {
     const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');
     const outcomes = await Promise.allSettled(Object.entries(templates[input.event]).map(async ([audience, template]) => {
-      const eventKey = input.event === 'rescheduled' ? input.event + '-' + input.revision
+      const eventKey = revisionNotice ? input.event + '-' + input.revision
         : input.event === 'account_invite_reissued' ? input.event + '-' + input.issuanceId : input.event;
       const key = 'visit-test:' + input.reference + ':' + eventKey + ':' + audience;
       const content = await renderVisitEmail(template, links, true);

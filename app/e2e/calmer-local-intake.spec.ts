@@ -107,6 +107,22 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect(operation.data).toMatchObject({ status: 'succeeded', provider_reference: expect.stringMatching(/^fake-resend-/) });
     expect(JSON.stringify(operation.data)).not.toContain(claimPath!.split('.')[1]);
 
+    const visitAnchor = '#visit-' + receipt.reference;
+    const ownerReviewPath = '/admin/operations' + visitAnchor;
+    const customerReplyPath = '/my-visits' + visitAnchor;
+    async function expectFakeNotice(suffix: string, subject: string) {
+      const notice = await db.from('provider_operations').select('status,provider_reference,request_metadata')
+        .eq('provider', 'resend_transactional')
+        .eq('idempotency_key', 'visit-test:' + receipt.reference + ':' + suffix).single();
+      expect(notice.error).toBeNull();
+      expect(notice.data).toMatchObject({
+        status: 'succeeded', provider_reference: expect.stringMatching(/^fake-resend-/),
+        request_metadata: { subject: '[Test] ' + subject },
+      });
+      expect(JSON.stringify(notice.data)).not.toMatch(/#visit-|example\.invalid|<html/);
+    }
+    await expectFakeNotice('request_received:owner', 'A visit request needs review');
+
     async function attemptClaim(claimPage: typeof page, expectedStatus: number) {
       await claimPage.goto(claimPath!);
       await expect(claimPage.getByRole('heading', { name: 'Link your appointment' })).toBeVisible();
@@ -128,7 +144,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
 
     const anonymousPortal = await page.context().newPage();
     try {
-      await anonymousPortal.goto('/my-visits');
+      await anonymousPortal.goto(customerReplyPath);
       expect(new URL(anonymousPortal.url()).pathname).toBe('/login');
     } finally {
       await anonymousPortal.close();
@@ -158,7 +174,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
     expect((await linked.context.request.get(ownerRoute)).status()).toBe(403);
     await expectNoDirectRecord(receipt.reference, linked.token);
 
-    await unrelatedPage.goto('/my-visits');
+    await unrelatedPage.goto(customerReplyPath);
     await expect(unrelatedPage.getByText('No visits have been linked to this account.')).toBeVisible();
     await expect(unrelatedPage.getByRole('heading', { name: goals })).toHaveCount(0);
     expect((await unrelated.context.request.get(ownerRoute)).status()).toBe(403);
@@ -174,7 +190,7 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const operatorPage = await operator.context.newPage();
     await operatorPage.setViewportSize({ width: 390, height: 844 });
     await operatorPage.emulateMedia({ reducedMotion: 'reduce' });
-    await operatorPage.goto('/admin/operations');
+    await operatorPage.goto(ownerReviewPath);
     await expect(operatorPage.getByRole('heading', { name: 'Visit operations (local test)' })).toBeVisible();
     const nav = operatorPage.getByRole('complementary', { name: 'Admin navigation' });
     const openMenu = operatorPage.getByRole('button', { name: 'Open admin menu' });
@@ -195,6 +211,10 @@ test('persists a fictional mobile booking, links the verified account, and prote
     await expect(nav).toBeHidden();
     const panel = operatorPage.getByRole('article').filter({ has: operatorPage.getByRole('heading', { name: 'Fictional Browser Customer', exact: true }) });
     await expect(panel.getByText(goals, { exact: true })).toBeVisible();
+    await expect(panel).toHaveAttribute('id', visitAnchor.slice(1));
+    await expect(operatorPage).toHaveURL(new URL(ownerReviewPath, browserUrl).href);
+    expect((await db.from('projects').select('intake_context').eq('id', receipt.reference).single()).data?.intake_context?.workflow)
+      .toMatchObject({ state: 'received', revision: 0 });
 
     await expect(panel.getByText(address, { exact: false })).toBeVisible();
 
@@ -345,15 +365,28 @@ test('persists a fictional mobile booking, links the verified account, and prote
             const unreserved = await db.from('projects').select('visit_scheduled_start').eq('id', receipt.reference).single();
             expect(unreserved.error).toBeNull();
             expect(unreserved.data?.visit_scheduled_start).toBeNull();
-            await linkedPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
-            await linkedPage.getByRole('button', { name: 'This time works', exact: true }).click({ timeout: 8_000 });
+            await expectFakeNotice('time_suggested-2:customer', 'We suggested a different visit time');
+            const staleSuggestion = await operator.context.request.post(ownerRoute, {
+              timeout: 8_000, headers: { Origin: origin },
+              data: { action: 'suggest_time_test', reference: receipt.reference, revision: 1, date: scheduledDate, time: '10:00' },
+            });
+            expect(staleSuggestion.status()).toBe(409);
+            const premature = await db.from('provider_operations').select('id').eq('idempotency_key',
+              'visit-test:' + receipt.reference + ':accepted:customer').maybeSingle();
+            expect(premature.error).toBeNull();
+            expect(premature.data).toBeNull();
+            await linkedPage.goto(customerReplyPath, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+            await expect(linkedPage).toHaveURL(new URL(customerReplyPath, browserUrl).href);
+            expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
+            await linkedPage.locator(visitAnchor).getByRole('button', { name: 'This time works', exact: true }).click({ timeout: 8_000 });
             await expect(linkedPage.getByText('You said this time works. Wait for confirmation.')).toBeVisible();
             await operatorPage.reload({ waitUntil: 'domcontentloaded', timeout: 15_000 });
             await expect(panel.getByText(/Customer says this works/)).toBeVisible();
-          }, { timeout: 55_000 });
+          }, { timeout: 65_000 });
         }
         if (action === 'accept_test' || action === 'reschedule_test') await approveTestTerms(revision);
         if (action === 'accept_test') {
+          await expectFakeNotice('accepted:customer', 'Your visit is confirmed');
           await test.step('Request a different time from the linked customer account', async () => {
             await linkedPage.getByText('Need to change this visit?', { exact: true }).click({ timeout: 8_000 });
             await linkedPage.getByRole('button', { name: 'Request a new time (test)', exact: true }).click({ timeout: 8_000 });

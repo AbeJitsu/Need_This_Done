@@ -1,6 +1,6 @@
 import { render } from '@react-email/components';
 import { createElement } from 'react';
-import { isVisitClaimPath } from '@/lib/visit-link';
+import { isVisitClaimPath, visitPanelId, visitReference } from '@/lib/visit-link';
 import VisitUpdateEmail, { type VisitUpdateEmailProps } from '@/emails/VisitUpdateEmail';
 
 // Use one clear action per update. A receipt has its own durable event and
@@ -22,6 +22,12 @@ const messages = {
     title: 'Your visit is confirmed',
     body: 'We’ve agreed on a time to help. Sign in to check your appointment details.',
     action: { label: 'See my appointment', target: 'portal' },
+  },
+  customer_time_suggested: {
+    title: 'We suggested a different visit time',
+    body: 'Sign in to see the suggested time and tell us if it works. Your visit is not booked yet.',
+    action: { label: 'Review suggested time', target: 'suggestion' },
+    note: 'Use the account linked to this visit. If you need to sign in first, reopen this link afterward.',
   },
   customer_rescheduled: {
     title: 'Your visit time changed',
@@ -57,7 +63,8 @@ const messages = {
   owner_request: {
     title: 'A visit request needs review',
     body: 'Open Operations to review the request. This is not a confirmed appointment.',
-    action: { label: 'Review the request', target: 'owner' },
+    action: { label: 'Review request', target: 'review' },
+    note: 'Sign in as the owner. If prompted to sign in, reopen this link afterward.',
   },
   owner_card_ready: {
     title: 'A visit is marked ready for payment',
@@ -67,13 +74,18 @@ const messages = {
 } as const;
 
 export type VisitEmailKind = keyof typeof messages;
-export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner' | 'claim', string>>;
+export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner' | 'claim' | 'review' | 'suggestion', string>>;
 
-export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, claimPath?: string): VisitEmailLinks {
+export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, claimPath?: string, reference?: string): VisitEmailLinks {
   try {
     const url = new URL(siteUrl || 'http://localhost:3000');
     if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) return {};
+    const anchor = reference && visitReference.test(reference) ? '#' + visitPanelId(reference) : null;
     return {
+      ...(anchor ? {
+        review: new URL('/admin/operations' + anchor, url.origin).href,
+        suggestion: new URL('/my-visits' + anchor, url.origin).href,
+      } : {}),
       portal: new URL('/my-visits', url.origin).href,
       help: new URL('/visit', url.origin).href,
       owner: new URL('/admin/operations', url.origin).href,

@@ -5,7 +5,9 @@
 
 ## Latest change
 
-- 2026-12-04 UTC: Added an owner-suggested time and verified customer reply to the existing offline appointment flow. A proposed window is not reserved; confirmation rechecks capacity, daylight, drive and the separate break. Travel never changes the first paid hour. No new schema, notifications, hosted or billing changes. Exact walkthrough pending. Rollback: reviewed feature-branch revert.
+- 2026-12-04 UTC: Wired the existing fake owner alert to the selected request in Operations. A saved suggestion now simulates one separate notification per revision for the linked fictional customer. Both email links require normal sign-in and only navigate; guests retain status and account-claim access separately. No new endpoint, schema, live email or hosted writes. Exact browser run pending. Revert on the feature branch if necessary.
+
+- 2026-12-04 UTC: Added an owner-suggested time and verified customer reply to the existing offline appointment flow. A proposed window is not reserved; confirmation rechecks capacity, daylight, drive and the separate break. Travel never changes the first paid hour. No new schema, notifications, hosted or billing changes in that checkpoint. [Exact walkthrough passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47391026824). Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Added a local signed-in customer request for a new time or cancellation. It saves a pending choice for the owner without moving the agreed appointment, sending a message, changing consent or charging fees. Migration 122 is additive and has not been applied to hosted Supabase. Disposable migration and mobile verification passed on `ef107b1`. The route inventory check caught the missing authenticated endpoint entry; it is now classified with the existing integration evidence. [All five jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47313008006) on `3f93523`. Next decision: review the non-submitting preview or authorize the setup-only Stripe sandbox test. No production rollout approved. Rollback: reviewed branch revert; any future hosted correction is forward-only.
 
