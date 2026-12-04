@@ -18,4 +18,3 @@ export async function readSmallVisitJson(request: Request): Promise<unknown> {
   } catch { return null; }
   finally { void reader.cancel().catch(() => {}); }
 }
-

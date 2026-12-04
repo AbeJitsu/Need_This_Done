@@ -70,6 +70,12 @@ describe('HTTP capability manifest', () => {
         expect(source).toContain('if (!visitStatusRenewalTestEnabled()) return unavailable()');
         expect(source).toContain("eq('user_id', user.id)");
       }
+      if (entry.route === '/api/visit-requests/change') {
+        expect(entry.exposure).toBe('authenticated');
+        expect(source).toContain('if (!visitChangeRequestTestEnabled()) return unavailable()');
+        expect(source).toContain('isSameLocalVisitOrigin(request)');
+        expect(source).toContain("eq('user_id', auth.user.id)");
+      }
       if (entry.route === '/api/visit-billing/consent') {
         expect(source).toMatch(/if\s*\(!visitBillingConsentTestEnabled\(\)\)\s*return/);
       }
