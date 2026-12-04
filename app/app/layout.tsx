@@ -12,6 +12,7 @@ import { ServiceDetailModal } from '@/components/service-modal';
 import { Suspense } from 'react';
 import HeroPreviewDetector from '@/components/HeroPreviewDetector';
 import { PersonJsonLd, WebSiteJsonLd } from '@/components/seo/JsonLd';
+import { CALMER_ICON_REVISION, CALMER_MARK_URL } from '@/lib/calmer-public';
 import { calmerShareImage, seoConfig } from '@/lib/seo-config';
 import { PUBLIC_BRAND_TITLE, PUBLIC_CORE_PROMISE } from '@/lib/public-copy';
 import { validateEnvironmentVariables } from '@/lib/env-validation';
@@ -97,10 +98,10 @@ export const metadata: Metadata = {
   // Favicons
   icons: {
     icon: [
-      { url: '/favicon.svg', type: 'image/svg+xml' },
-      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/favicon.ico?v=' + CALMER_ICON_REVISION, sizes: 'any' },
+      { url: CALMER_MARK_URL, type: 'image/svg+xml' },
     ],
-    apple: '/apple-touch-icon.png',
+    apple: '/apple-touch-icon.png?v=' + CALMER_ICON_REVISION,
   },
 
   // Open Graph - for Facebook, LinkedIn, etc.

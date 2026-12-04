@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER house-and-checkmark logo
+
+The authorized, branding-only candidate replaces the public header monogram and browser/tab and home-screen icons with one shared design. Verify the accessible header, valid favicon formats, and served production icon after merge. No booking or billing change.
+
 ## CALMER metered informational preview
 
 Public copy and the shared non-submitting calculator use version 2 rates from one policy. A visitor can preview short work plus estimated travel; an illustrative quote never creates a booking or charge. The separate loopback-only legacy workflow remains on version 1 for regression evidence. Version 2 persisted consent, timing and settlement remain unproven. Exact informational candidate verification pending.

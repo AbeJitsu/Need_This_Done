@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: Abe approved the house-and-checkmark mark for the public header and browser tab. The isolated branding candidate shares one SVG and regenerates the browser and home screen fallbacks. No booking, rate, permission, provider, database or indexing change. Public deployment verification pending. Rollback is a reviewed forward revert.
+
 - 2026-12-04 UTC: Removed the $100 minimum from the public informational preview. Home, Booking, Pricing, FAQ, How It Works and Terms use the metered policy with separate work and sample travel amounts. Existing billing stays isolated to the loopback legacy test workflow; no customer agreement, provider, hosted database or actual charge changed. Owner approved a public informational release with booking disabled. Exact checks and public verification pending. Rollback: reviewed forward revert.
 
 - 2026-12-04 UTC: Added one compact illustrated asset shared by Home and Services, with an icon for each tile. Titles and examples remain text, illustrations are decorative and do not represent customer projects. No routing, pricing, submission or production changes. Exact browser proof pending. Rollback: reviewed feature-branch revert.

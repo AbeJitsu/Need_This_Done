@@ -23,6 +23,11 @@ test('public CALMER pages and their internal links resolve without dead fragment
   const png = await shareImage.body();
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
 
+  const icon = await page.request.get('/favicon.ico?v=calmer-house-1');
+  expect(icon.ok()).toBe(true);
+  const ico = await icon.body();
+  expect([ico.readUInt16LE(2), ico.readUInt16LE(4)]).toEqual([1, 3]);
+
   for (const route of publicRoutes) {
     const response = await page.goto(route, { waitUntil: 'domcontentloaded' });
     expect(response?.ok(), route).toBe(true);
@@ -30,6 +35,14 @@ test('public CALMER pages and their internal links resolve without dead fragment
     await expect(main.getByRole('heading', { level: 1 }), route).toHaveCount(1);
     await expect(main.getByRole('heading', { level: 1 }), route).toBeVisible();
     expect(new URL(page.url()).pathname, route).toBe(route);
+    if (route === '/') {
+      const mark = page.locator('header img.pf-wordmark-mark');
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveAttribute('src', '/favicon.svg?v=calmer-house-1');
+      await expect(mark).toHaveAttribute('alt', '');
+      await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute('href', '/favicon.svg?v=calmer-house-1');
+      await expect.poll(() => mark.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
     await expect(page.locator('meta[name="robots"]'), route).toHaveAttribute('content', /noindex/);
     if (customerRoutes.some((path) => path === route)) {
       // A root URL with or without a trailing slash is identical. Require
