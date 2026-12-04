@@ -4,11 +4,18 @@ import { NextRequest } from 'next/server';
 import { getAdminClient, getAnonClient } from '@/__tests__/lib/db-security-helpers';
 
 const { getSupabaseAdmin } = vi.hoisted(() => ({ getSupabaseAdmin: vi.fn() }));
+// The guarded route runs its real adapter and ledger against disposable
+// Supabase, but every Stripe call ends at this in-process double.
+const { stripeSdk } = vi.hoisted(() => ({ stripeSdk: vi.fn() }));
+vi.mock('stripe', () => ({ default: function () { return stripeSdk(); } }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }), RATE_LIMITS: { API_GENERAL: {} } }));
 import { POST } from '@/app/api/visit-requests/route';
 import { POST as claim } from '@/app/api/visit-claims/route';
+import { POST as recordConsent } from '@/app/api/visit-billing/consent/route';
+import { POST as cardSetup } from '@/app/api/visit-billing/sandbox-setup/route';
+import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { POST as status } from '@/app/api/visit-status/route';
 import { GET as ownerList, POST as ownerAction } from '@/app/api/visit-requests/owner/route';
@@ -286,6 +293,140 @@ describe('disposable local visit request persistence', () => {
       await db.auth.admin.deleteUser(user.id);
     }
   });
+  it('runs one fictional guarded Stripe visit from request to recovered arrival and receipt', async () => {
+    const db = getAdminClient();
+    const reference = randomUUID();
+    const email = `visit-sandbox-${reference}@example.invalid`;
+    const userResult = await db.auth.admin.createUser({ email, password: randomUUID() + 'n9', email_confirm: true });
+    expect(userResult.error).toBeNull();
+    const user = userResult.data.user!;
+    const savedEnv = new Map<string, string | undefined>();
+    const setEnv = (values: Record<string, string>) => {
+      for (const [name, value] of Object.entries(values)) {
+        if (!savedEnv.has(name)) savedEnv.set(name, process.env[name]);
+        vi.stubEnv(name, value);
+      }
+    };
+    const site = 'http://localhost';
+    const request = (path: string, body?: object) => new NextRequest(site + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: site },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const savedVisit = async () => {
+      const result = await db.from('projects').select('intake_context').eq('id', reference).single();
+      expect(result.error).toBeNull();
+      return result.data!.intake_context;
+    };
+    const readLedger = () => db.from('provider_operations')
+      .select('operation_type,status,provider_reference,request_metadata')
+      .like('idempotency_key', 'visit-billing:sandbox:' + reference + ':%');
+    try {
+      setEnv({
+        NEXT_PUBLIC_SITE_URL: site, VISIT_BILLING_CONSENT_TEST_MODE: 'true', OFFLINE_ASSEMBLY_PROOF: 'true',
+        STRIPE_INVOICE_PROVIDER: 'disabled', TRANSACTIONAL_RESEND_PROVIDER: 'disabled', SKIP_CACHE: 'true', SKIP_EMAILS: 'true',
+      });
+      verifyAdmin.mockResolvedValue({ user: { id: 'local-test-operator' } });
+      verifyAuth.mockResolvedValue({ user });
+      expect((await submit({ ...fixture, requestId: reference, minutes: 120, email })).status).toBe(201);
+      expect((await db.from('projects').update({ user_id: user.id }).eq('id', reference)).error).toBeNull();
+      expect((await act(reference, 'review', 0)).status).toBe(200);
+      expect((await act(reference, 'accept_test', 1, site, { date: upcomingDate(9), time: '10:00' })).status).toBe(200);
+      expect((await recordConsent(request('/api/visit-billing/consent', {
+        reference, approvalRevision: 2, termsVersion: 'visit-labor-v1', accepted: true,
+      }))).status).toBe(200);
+      const { agreementId } = (await savedVisit()).billingConsentHistory[0];
+      const customer = 'cus_Disposable';
+      const method = 'pm_Disposable';
+      const sessionId = 'cs_test_Disposable';
+      const setupId = 'seti_Disposable';
+      const checkoutUrl = 'https://checkout.stripe.com/c/pay/' + sessionId;
+      const tags = { visit_id: reference, visit_agreement_id: agreementId, visit_payment_purpose: 'setup' };
+      const session = {
+        id: sessionId, object: 'checkout.session', livemode: false, mode: 'setup', status: 'open',
+        amount_total: null, payment_intent: null, payment_status: 'no_payment_required', customer,
+        client_reference_id: reference, setup_intent: null, metadata: tags, url: checkoutUrl,
+      };
+      const intents = new Map<string, Record<string, unknown>>();
+      const create = vi.fn(async (params: { metadata: { visit_payment_purpose: string }; confirm: boolean }) => {
+        expect(params.confirm).toBe(false);
+        const id = params.metadata.visit_payment_purpose === 'arrival' ? 'pi_DisposableArrival' : 'pi_DisposableCheckout';
+        const intent = { ...params, id, object: 'payment_intent', livemode: false, status: 'requires_confirmation', amount_received: 0 };
+        intents.set(id, intent);
+        return intent;
+      });
+      const confirm = vi.fn(async (id: string) => {
+        const draft = intents.get(id)!;
+        const paid = { ...draft, status: 'succeeded', amount_received: draft.amount };
+        intents.set(id, paid);
+        if (id === 'pi_DisposableArrival') throw new Error('Fictional timeout after successful confirmation');
+        return paid;
+      });
+      const retrieve = vi.fn(async (id: string) => intents.get(id));
+      stripeSdk.mockReturnValue({
+        checkout: { sessions: { create: vi.fn().mockResolvedValue(session),
+          retrieve: vi.fn().mockResolvedValue({ ...session, status: 'complete', setup_intent: setupId, url: null }) } },
+        setupIntents: { retrieve: vi.fn().mockResolvedValue({
+          id: setupId, object: 'setup_intent', livemode: false, status: 'succeeded',
+          customer, payment_method: method, usage: 'off_session', metadata: tags,
+        }) },
+        paymentIntents: { create, confirm, retrieve },
+      });
+      setEnv({
+        OFFLINE_ASSEMBLY_PROOF: 'false', VISIT_STRIPE_SANDBOX_MODE: 'approved-test',
+        VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_SDKDoubleOnly', VISIT_STRIPE_SANDBOX_VISIT_ID: reference,
+        VISIT_STRIPE_SANDBOX_AGREEMENT_ID: agreementId, VISIT_STRIPE_SANDBOX_CUSTOMER_ID: customer,
+        VISIT_STRIPE_SANDBOX_SETTLEMENT_MODE: 'approved-test', VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION: 'approved-test',
+        VISIT_STRIPE_SANDBOX_CHECKOUT_EXECUTION: 'approved-test',
+      });
+      expect((await act(reference, 'card_ready_test', 3)).status).toBe(409);
+      expect(await (await cardSetup(request('/api/visit-billing/sandbox-setup?action=start'))).json()).toEqual({ checkoutUrl });
+      expect(await (await cardSetup(request('/api/visit-billing/sandbox-setup?action=verify'))).json()).toEqual({ setup: 'verified' });
+      expect(create).not.toHaveBeenCalled();
+      expect((await act(reference, 'card_ready_test', 3)).status).toBe(200);
+      expect((await act(reference, 'arrive_test', 4)).status).toBe(503);
+      const interrupted = await savedVisit();
+      expect(interrupted.workflow).toMatchObject({ state: 'card_ready', revision: 4 });
+      expect(interrupted.workflow.startedAt).toBeUndefined();
+      expect(interrupted.billingArrivalClaim).toBe(agreementId);
+      expect((await readLedger()).data).toContainEqual(expect.objectContaining({
+        operation_type: 'visit_arrival_charge_sandbox', status: 'pending', provider_reference: 'pi_DisposableArrival',
+      }));
+      expect((await act(reference, 'arrive_test', 4)).status).toBe(200);
+      expect((await act(reference, 'arrive_test', 4)).status).toBe(409);
+      const startedAt = (await savedVisit()).workflow.startedAt;
+      expect(typeof startedAt).toBe('string');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(Date.parse(startedAt) + 75 * 60_000));
+      expect((await act(reference, 'checkout_test', 5)).status).toBe(200);
+      expect((await act(reference, 'checkout_test', 5)).status).toBe(409);
+      const completed = await savedVisit();
+      expect(completed.workflow).toMatchObject({ state: 'completed', revision: 6 });
+      expect(readTestVisitReceipt(completed.testReceipt, completed.workflow)).toMatchObject({
+        laborCents: 11500, arrivalCents: 10000, finalCents: 1500, billableMinutes: 75,
+      });
+      const ledger = await readLedger();
+      expect(ledger.error).toBeNull();
+      expect(ledger.data).toHaveLength(4);
+      for (const [phase, amount, providerId] of [['arrival', 10000, 'pi_DisposableArrival'], ['checkout', 1500, 'pi_DisposableCheckout']]) {
+        expect(ledger.data).toContainEqual(expect.objectContaining({
+          operation_type: 'visit_' + phase + '_charge_sandbox', status: 'succeeded', provider_reference: providerId,
+          request_metadata: expect.objectContaining({ amount_cents: amount, sandbox: true }),
+        }));
+      }
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(sendVisitTestNotifications).mock.calls.filter(([notice]) => notice.reference === reference
+        && ['card_ready', 'arrived', 'receipt'].includes(notice.event))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      stripeSdk.mockReset();
+      for (const [name, original] of savedEnv) vi.stubEnv(name, original);
+      await db.from('provider_operations').delete().like('idempotency_key', 'visit-billing:sandbox:' + reference + ':%');
+      await db.from('projects').delete().eq('id', reference);
+      await db.auth.admin.deleteUser(user.id);
+    }
+  }, 20_000);
+
   it('fails closed outside local test mode', async () => {
     vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'false');
     expect((await submit(fixture)).status).toBe(503);
