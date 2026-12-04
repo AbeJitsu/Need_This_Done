@@ -492,7 +492,8 @@ describe('disposable local visit request persistence', () => {
         startsAt: new Date(saved.visit_scheduled_start!).toISOString(),
         endsAt: new Date(saved.visit_scheduled_end!).toISOString(),
       };
-      expect(Date.parse(meteredBillingOffer.endsAt) - Date.parse(meteredBillingOffer.startsAt)).toBe(35 * 60_000);
+      expect(Date.parse(meteredBillingOffer.endsAt) - Date.parse(meteredBillingOffer.startsAt)).toBe(60 * 60_000);
+      expect(meteredBillingOffer.capMinutes.work).toBe(35);
       expect(saved.intake_context.meteredBillingOffer).toEqual(meteredBillingOffer);
       vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'false');
       expect((await record(choice)).status).toBe(404);

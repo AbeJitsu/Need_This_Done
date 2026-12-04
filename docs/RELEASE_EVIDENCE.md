@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-04 UTC
 
+## CALMER short-visit reservation and customer quote
+
+The [owner offer candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47441722346) passed code but returned 503 in the disposable case: the existing database constraint requires a 60-minute slot. The fix preserves that reservation minimum and keeps the quote and work cap independent; reserved time is not billed. The existing verified customer screen shows separate estimated travel, work and maximum totals from the saved rates, and accepts those exact terms only in the offline lane. Exact disposable recheck and complete browser proof pending.
+
 ## CALMER fictional owner offer bound to the visit
 
 The previous guarded consent candidate passed [exact GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47437261927). This follow-up removes direct offer seeding from the disposable test: the existing owner API writes the server-priced offer and reserved appointment in one revision-checked update, then the linked customer accepts it. The test exercises a 35-minute reservation, mismatched caps, and fresh agreement after a move. Exact candidate CI pending. No owner-facing form, customer screen, v2 timer or live provider is enabled.

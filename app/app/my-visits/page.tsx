@@ -3,9 +3,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { verifyAuth } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { visitBillingConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled, visitStatusRenewalTestEnabled } from '@/lib/visit-request-test-mode';
+import { visitBillingConsentTestEnabled, visitChangeRequestTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled, visitStatusRenewalTestEnabled } from '@/lib/visit-request-test-mode';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-import { matchingTestVisitConsent, testVisitBillingOffer } from '@/lib/visit-billing-consent';
+import { matchingTestMeteredConsent, matchingTestVisitConsent, readTestMeteredOffer, testVisitBillingOffer } from '@/lib/visit-billing-consent';
 import RenewVisitStatusLink from '@/components/public/RenewVisitStatusLink';
 import { activeVisitTracking, verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import VisitSandboxCardSetup from '@/components/public/VisitSandboxCardSetup';
@@ -33,6 +33,7 @@ export default async function MyVisitsPage() {
   // explicitly bound user UUID only, never infer ownership from email.
   const rows = await getSupabaseAdmin().from('projects').select('id,email,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request').eq('service', 'visit-request').eq('user_id', auth.user.id).limit(100);
   const showTestBilling = visitBillingConsentTestEnabled();
+  const showMeteredBilling = visitMeteredConsentTestEnabled();
   const sandboxFixture = readVisitSandboxFixture();
   const user = auth.user;
   const verifiedEmail = verifiedVisitTrackingEmail(user);
@@ -41,9 +42,13 @@ export default async function MyVisitsPage() {
     const c = row.intake_context;
     const w = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !w.success) return [];
+    const metered = c.meteredBillingOffer !== undefined || c.meteredBillingConsentHistory !== undefined;
+    const meteredOffer = showMeteredBilling && verifiedEmail !== null && row.email === verifiedEmail && w.data.state === 'accepted'
+      ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
     const offer = showTestBilling && ['accepted', 'card_ready'].includes(w.data.state)
       ? testVisitBillingOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
-    return [{ id: row.id, goals: String(c.goals), estimate: Number(c.estimatedLaborCents), state: w.data.state,
+    return [{ id: row.id, goals: String(c.goals), estimate: metered ? null : Number(c.estimatedLaborCents), state: w.data.state,
+      metered, meteredOffer, meteredRecorded: Boolean(meteredOffer && matchingTestMeteredConsent(c.meteredBillingConsentHistory, user.id, meteredOffer)),
       suggestion: visitChangeRequestTestEnabled() && verifiedEmail !== null && verifiedEmail === row.email
         && w.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null,
       scheduledStart: row.visit_scheduled_start,
@@ -61,7 +66,10 @@ export default async function MyVisitsPage() {
         recorded: Boolean(matchingTestVisitConsent(c.billingConsentHistory, user.id, offer)) } : null,
     }];
   });
-  return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Local test only. Only visits linked to this account appear here.</p>{rows.error ? <p role="alert">Appointments could not be loaded.</p> : visits.length ? visits.map(v => <article key={v.id} id={visitPanelId(v.id)}><h2>{v.goals}</h2><p>Status: {v.state.replace(/_/g, ' ')}. Estimated labor: {usd.format(v.estimate / 100)}</p>{v.scheduledStart && <p>Confirmed start (test): {formatVisitStart(v.scheduledStart)}</p>}
+  return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Local test only. Only visits linked to this account appear here.</p>{rows.error ? <p role="alert">Appointments could not be loaded.</p> : visits.length ? visits.map(v => <article key={v.id} id={visitPanelId(v.id)}><h2>{v.goals}</h2><p>Status: {v.metered && v.state === 'accepted' && !v.meteredRecorded ? 'awaiting agreement' : v.state.replace(/_/g, ' ')}.{v.estimate !== null && <> Estimated labor: {usd.format(v.estimate / 100)}</>}</p>
+    {v.scheduledStart && <p>{v.metered && !v.meteredRecorded ? 'Proposed' : 'Confirmed'} start (test): {formatVisitStart(v.scheduledStart)}</p>}
+    {v.meteredOffer && <VisitBillingConsent key={v.meteredOffer.approvalRevision} reference={v.id}
+      approvalRevision={v.meteredOffer.approvalRevision} meteredOffer={v.meteredOffer} recorded={v.meteredRecorded} />}
     {v.consent && (v.consent.recorded
       ? <p role="status">Test payment consent saved. No card or payment was collected.</p>
       : <VisitBillingConsent key={v.consent.approvalRevision} reference={v.id} approvalRevision={v.consent.approvalRevision} maximumLaborCents={v.consent.maximumLaborCents} />)}

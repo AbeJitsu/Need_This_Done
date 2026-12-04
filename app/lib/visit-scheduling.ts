@@ -24,10 +24,9 @@ export function formatVisitStart(stamp: string): string {
 
 // The browser sends the owner's intended Eastern wall time, not its
 // own time zone. Accept only a unique round trip; DST gaps/folds fail.
-export function buildVisitWindow(date: string, time: string, minutes: unknown, now: number, durationPolicy: 'legacy' | 'metered' = 'legacy') {
+export function buildVisitWindow(date: string, time: string, minutes: unknown, now: number) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return null;
-  const minimumMinutes = durationPolicy === 'metered' ? 1 : 60;
-  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < minimumMinutes || minutes > 480) return null;
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < MIN_VISIT_RESERVATION_MINUTES || minutes > 480) return null;
   const provisional = Date.parse(`${date}T${time}:00.000Z`);
   if (!Number.isFinite(provisional) || !Number.isFinite(now)) return null;
   const candidates = [4, 5].map(offset => provisional + offset * 3_600_000).filter(stamp => {
@@ -41,6 +40,7 @@ export function buildVisitWindow(date: string, time: string, minutes: unknown, n
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
 }
 
+export const MIN_VISIT_RESERVATION_MINUTES = 60;
 export const VISIT_NOTICE_HOURS = 24;
 export const VISIT_BREAK_MINUTES = 30;
 export const MAX_DRIVE_MINUTES = 180;

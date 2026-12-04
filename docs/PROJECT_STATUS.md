@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-04 UTC: Fixed a disposable database failure: the 60-minute minimum is reserved calendar space, not a price or work minimum. A 30-minute quote with a 35-minute cap saves against the existing 60-minute reservation. The verified fictional customer can review and accept the itemized quote, with no card collection. Next: owner controls to enter the quote and a browser proof. No schema or production change. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: The existing owner scheduling endpoint now prepares the fictional metered offer and saves it atomically with the reserved slot. The work cap reserves the slot, so a short visit does not inherit the historical 60-minute planning minimum in this test lane. Rescheduling requires fresh terms and consent; the adjacent-visit travel check remains separate. Next: expose the owner inputs and the linked customer quote. No public or provider changes. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: The existing fictional consent endpoint can record metered agreement snapshots for a verified linked customer using a slot-bound offer and the existing revision check. A separate local-only switch with providers disabled gates this path. A metered visit cannot enter the historical arrival-payment lane. Next: prepare the offer through the owner workflow and show it in the customer portal. The disposable test uses a seeded offer; this is not an end-to-end booking or a hosted change. Rollback: reviewed feature-branch revert.

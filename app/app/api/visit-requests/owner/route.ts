@@ -5,7 +5,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
-import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 import { matchingTestVisitConsent, prepareTestMeteredOffer, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
@@ -284,8 +284,11 @@ export async function POST(request: NextRequest) {
     if (action === 'reschedule_test' && meteredVisit !== Boolean(meteredQuote)) {
       return response({ error: 'Keep this visit’s pricing model and review a fresh offer when changing the time.' }, 409);
     }
+    // The existing scheduling constraint reserves at least an hour; a shorter
+    // metered quote keeps its own lower work cap and never bills the reservation.
+    const reservedMinutes = meteredQuote ? Math.max(MIN_VISIT_RESERVATION_MINUTES, meteredQuote.capMinutes.work) : context.estimatedMinutes;
     const window = needsSlot(action)
-      ? buildVisitWindow(date ?? '', time ?? '', meteredQuote?.capMinutes.work ?? context.estimatedMinutes, now, meteredQuote ? 'metered' : 'legacy')
+      ? buildVisitWindow(date ?? '', time ?? '', reservedMinutes, now)
       : null;
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
     if (action === 'accept_test' && previousSuggestion
