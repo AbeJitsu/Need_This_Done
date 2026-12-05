@@ -1,6 +1,6 @@
 import { visitClaimPrefix } from '@/lib/visit-link';
 import { NextRequest, NextResponse } from 'next/server';
-import { visitRequestSchema, meteredVisitRequestSchema, buildVisitRequestContext, requestOnlyRehearsalMode } from '@/lib/visit-request';
+import { visitRequestSchema, meteredVisitRequestSchema, requestOnlyVisitRequestSchema, buildVisitRequestContext, requestOnlyRehearsalMode } from '@/lib/visit-request';
 import { isSameLocalVisitOrigin, visitMeteredConsentTestEnabled, visitRequestTestEnabled, visitRequestOnlyRehearsalEnabled, visitRequestOnlyRehearsalRequested } from '@/lib/visit-request-test-mode';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
@@ -39,14 +39,12 @@ export async function POST(request: NextRequest) {
     let input: unknown;
     try { input = JSON.parse(raw); } catch { return response({ error: 'Invalid JSON.' }, 400); }
     const metered = requestOnly || visitMeteredConsentTestEnabled();
-    const parsed = (metered ? meteredVisitRequestSchema : visitRequestSchema).safeParse(input);
+    const schema = requestOnly ? requestOnlyVisitRequestSchema : metered ? meteredVisitRequestSchema : visitRequestSchema;
+    const parsed = schema.safeParse(input);
     if (!parsed.success) return response({ error: 'Check your visit details and try again.' }, 400);
     const value = parsed.data;
     // Synthetic local fixtures only, not real customer email.
     if (!value.email.endsWith('.invalid')) return response({ error: 'Use a fictional email ending in .invalid for local testing.' }, 400);
-    if (requestOnly && (value.serviceAddress || value.phone || value.smsConsent)) {
-      return response({ error: 'For this rehearsal, provide only a ZIP code and a fictional email for follow-up.' }, 400);
-    }
     const context = { ...buildVisitRequestContext(value, metered),
       ...(requestOnly ? { requestMode: requestOnlyRehearsalMode } : {}),
     };

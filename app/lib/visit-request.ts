@@ -10,7 +10,7 @@ const preferredDate = z.string().refine(value => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 });
 
-export const meteredVisitRequestSchema = z.object({
+const visitRequestFields = z.object({
   requestId: z.string().uuid(),
   categories: z.array(z.string().refine(value => categoryIds.has(value))).max(4).transform(values => [...new Set(values)].sort()),
   goals: z.string().trim().min(3).max(1000),
@@ -24,7 +24,16 @@ export const meteredVisitRequestSchema = z.object({
   email: z.string().trim().max(254).email().transform(value => value.toLowerCase()),
   phone: z.string().trim().max(30).regex(/^[0-9+() .-]*$/),
   smsConsent: z.boolean(),
-}).strict().refine(value => !value.smsConsent || value.phone.replace(/\D/g, '').length >= 10, { path: ['phone'], message: 'A mobile number is needed for text updates.' });
+});
+
+export const meteredVisitRequestSchema = visitRequestFields.strict().refine(value => !value.smsConsent || value.phone.replace(/\D/g, '').length >= 10, { path: ['phone'], message: 'A mobile number is needed for text updates.' });
+
+// The first contact requires an email and ZIP, never an address or number.
+const requestOnlyExcluded = { serviceAddress: true, phone: true, smsConsent: true } as const;
+const requestOnlyFields = visitRequestFields.omit(requestOnlyExcluded).strict();
+export const requestOnlyVisitRequestSchema = requestOnlyFields.transform(value => ({
+  ...value, serviceAddress: undefined, phone: '', smsConsent: false,
+}));
 
 export const visitRequestSchema = meteredVisitRequestSchema.refine(request => request.minutes >= CALMER_RATES.includedMinutes, { path: ['minutes'] });
 export type VisitRequest = z.infer<typeof meteredVisitRequestSchema>;

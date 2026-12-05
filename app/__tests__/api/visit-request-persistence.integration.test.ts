@@ -62,8 +62,9 @@ describe('disposable local visit request persistence', () => {
     const db = getAdminClient();
     const reference = randomUUID();
     const email = `pilot-${reference}@example.invalid`;
-    const input = { ...fixture, requestId: reference, email, minutes: 30 };
-    const submitPilot = (body = input, origin = 'http://localhost') => POST(new NextRequest('http://localhost/api/visit-requests', {
+    const { categories, goals, date, block, participation, zip, name } = fixture;
+    const input = { categories, goals, date, block, participation, zip, name, requestId: reference, email, minutes: 30 };
+    const submitPilot = (body: object = input, origin = 'http://localhost') => POST(new NextRequest('http://localhost/api/visit-requests', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body),
     }));
     const env = { VISIT_REQUEST_ONLY_REHEARSAL: 'true', VISIT_METERED_CONSENT_TEST_MODE: 'false',
@@ -75,7 +76,9 @@ describe('disposable local visit request persistence', () => {
       expect((await submitPilot()).status).toBe(503);
       vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
       expect((await submitPilot(input, 'https://other.invalid')).status).toBe(403);
-      expect((await submitPilot({ ...input, phone: '5555550106' })).status).toBe(400);
+      for (const extra of [{ phone: '' }, { serviceAddress: '123 Example Lane' }, { smsConsent: false }]) {
+        expect((await submitPilot({ ...input, ...extra })).status).toBe(400);
+      }
       const attempts = await Promise.all([submitPilot(), submitPilot()]);
       expect(attempts.map(r => r.status).sort()).toEqual([200, 201]);
       const receipt = { reference, status: 'received', estimatedLaborCents: 3000, rateVersion: visitMeteredRateVersion, requestOnly: true, testMode: true };
@@ -84,7 +87,7 @@ describe('disposable local visit request persistence', () => {
       const saved = await db.from('projects').select('email,user_id,visit_claim_digest,visit_scheduled_start,intake_context').eq('id', reference).single();
       expect(saved.error).toBeNull();
       expect(saved.data).toMatchObject({ email, user_id: null, visit_claim_digest: null, visit_scheduled_start: null,
-        intake_context: { requestMode: 'request_only_rehearsal', workflow: { state: 'received', revision: 0 } },
+        intake_context: { requestMode: 'request_only_rehearsal', phone: null, serviceAddress: null, smsConsent: false, workflow: { state: 'received', revision: 0 } },
       });
       expect(saved.data?.intake_context?.tracking).toBeUndefined();
       expect(saved.data?.intake_context?.arrivalTracking).toBeUndefined();

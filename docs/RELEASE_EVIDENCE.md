@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER minimal request-only contact fields
+
+The local form sends only the first-contact fields alongside the request details and estimate. The server rejects address, phone, SMS and payment fields rather than silently accepting them. Focused schema tests and the disposable request fixture cover the reduced input, with paid rehearsal paths unchanged. No hosted setting, service provider or production route was activated. Exact follow-up CI pending.
+
 ## CALMER request-only pilot handoff
 
 [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47508959793) passed for the exact-build staging guard at `0542c7f`. That commit is the code candidate for a protected rehearsal, not an approval to run it. The [manual handoff checklist](launch/LAUNCH_CHECKLIST.md#first-request-manual-handoff) records the customer receipt, the private owner review, and the single phone walkthrough for the later request-only pilot. No hosted sign-ins, settings, messages or data writes were performed.

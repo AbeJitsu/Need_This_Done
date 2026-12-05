@@ -47,9 +47,13 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
     setError("");
     try {
       requestKey.current ??= crypto.randomUUID();
+      const { categories, goals, minutes, date, block, participation, zip, name, email } = draft;
+      const payload = requestOnlyRehearsal
+        ? { requestId: requestKey.current, categories, goals, minutes, date, block, participation, zip, name, email }
+        : { ...draft, requestId: requestKey.current };
       const result = await fetch('/api/visit-requests', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...draft, requestId: requestKey.current }),
+        body: JSON.stringify(payload),
       });
       const body = await result.json();
       if (!result.ok || body.testMode !== true || body.status !== 'received' || typeof body.reference !== 'string' || !Number.isInteger(body.estimatedLaborCents)
@@ -108,7 +112,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>4. Example contact details</legend>
-          <p>Appointment updates are planned by email. Use fictional contact details for this preview. Do not enter passwords, payment information or sensitive personal information.</p>
+          <p>{requestOnlyRehearsal ? "A name, email and ZIP are enough to ask about a visit. Use fictional details here. Don’t include your street address or phone number." : "Appointment updates are planned by email. Use fictional contact details for this preview. Do not enter passwords, payment information or sensitive personal information."}</p>
           <div className="calmer-choice-grid">
             <div><label htmlFor="quote-name">Name</label><input id="quote-name" required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} placeholder="Example Customer" /></div>
             <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder={testSubmissionEnabled ? "example@example.invalid" : "example@example.com"} /></div>
