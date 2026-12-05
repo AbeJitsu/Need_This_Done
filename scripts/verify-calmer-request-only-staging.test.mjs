@@ -7,14 +7,20 @@ import { APPROVED_CLOUD_SUPABASE_URL, matchesRequestOnlyStagingPost, requestOnly
 
 const staging = 's'.repeat(20);
 const prod = 'p'.repeat(20);
+const branch = 'feature/calmer-fixture';
+const sha = 'a'.repeat(40);
 const settings = {
   VERCEL_ENV: 'preview',
-  VERCEL_URL: 'calmer-pilot-preview.vercel.app',
-  NEXT_PUBLIC_SITE_URL: 'https://calmer-pilot-preview.vercel.app',
+  VERCEL_URL: 'calmer-pilot-preview-commit.vercel.app',
+  VERCEL_BRANCH_URL: 'calmer-git-fixture-preview.vercel.app',
+  NEXT_PUBLIC_SITE_URL: 'https://calmer-git-fixture-preview.vercel.app',
+  CALMER_STAGING_GIT_REF: branch, VERCEL_GIT_COMMIT_REF: branch,
+  CALMER_STAGING_GIT_SHA: sha, VERCEL_GIT_COMMIT_SHA: sha,
   CALMER_STAGING_SUPABASE_REF: staging,
   CALMER_PRODUCTION_SUPABASE_REF: prod,
   NEXT_PUBLIC_SUPABASE_URL: 'https://' + staging + '.supabase.co',
   SKIP_EMAILS: 'true',
+  SKIP_CACHE: 'true',
   TRANSACTIONAL_RESEND_PROVIDER: 'disabled',
   PROSPECTING_RESEND_PROVIDER: 'disabled',
   STRIPE_INVOICE_PROVIDER: 'disabled',
@@ -38,6 +44,13 @@ test('rejects production, a local database, or a mismatch with the separately pi
 test('rejects unpinned public origins and any enabled provider or local-only booking path', () => {
   for (const [key, value] of Object.entries({
     VERCEL_URL: 'needthisdone.com',
+    VERCEL_BRANCH_URL: 'needthisdone.com',
+    VERCEL_PROJECT_PRODUCTION_URL: settings.VERCEL_BRANCH_URL,
+    VERCEL_GIT_COMMIT_REF: 'feature/different',
+    CALMER_STAGING_GIT_REF: 'production',
+    VERCEL_GIT_COMMIT_SHA: 'b'.repeat(40),
+    CALMER_STAGING_GIT_SHA: 'short',
+    SKIP_CACHE: 'false', REDIS_URL: 'rediss://fixture.example.invalid',
     NEXT_PUBLIC_SITE_URL: 'https://needthisdone.com',
     SKIP_EMAILS: 'false',
     TRANSACTIONAL_RESEND_PROVIDER: 'live',
@@ -48,7 +61,10 @@ test('rejects unpinned public origins and any enabled provider or local-only boo
     VISIT_REQUEST_ONLY_REHEARSAL: 'true',
     VISIT_BILLING_CONSENT_TEST_MODE: 'true',
     VISIT_METERED_CONSENT_TEST_MODE: 'true',
-  })) assert.ok(requestOnlyStagingConfigIssues({ ...settings, [key]: value }).includes(key));
+  })) {
+    const issue = key === 'VERCEL_PROJECT_PRODUCTION_URL' ? 'VERCEL_BRANCH_URL' : key;
+    assert.ok(requestOnlyStagingConfigIssues({ ...settings, [key]: value }).includes(issue), key);
+  }
 });
 
 test('fails without printing supplied project values or secret strings', () => {
@@ -88,4 +104,10 @@ test('the candidate POST envelope requires explicit staging, the verified config
     new Request(post.url, { method: 'POST', headers: { origin: 'https://needthisdone.com', 'x-forwarded-host': new URL(expected).host } }),
     new Request('https://needthisdone.com/canary', { method: 'POST', headers: { origin: expected } }),
   ]) assert.equal(matchesRequestOnlyStagingPost(config, request), false);
+});
+
+test('pins the stable branch host but rejects the same branch on a newer build', () => {
+  assert.deepEqual(requestOnlyStagingConfigIssues({ ...settings, VERCEL_URL: 'new-deployment-preview.vercel.app' }), []);
+  assert.ok(requestOnlyStagingConfigIssues({ ...settings, VERCEL_GIT_COMMIT_SHA: 'b'.repeat(40) }).includes('VERCEL_GIT_COMMIT_SHA'));
+  assert.ok(requestOnlyStagingConfigIssues({ ...settings, NEXT_PUBLIC_SITE_URL: 'https://' + settings.VERCEL_URL }).includes('NEXT_PUBLIC_SITE_URL'));
 });

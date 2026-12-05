@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The owner’s rehearsal screen passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47506190246). The staging settings now pin the stable Vercel branch URL and the exact reviewed commit so newer builds cannot inherit approval. Shared Redis stays disconnected. Added the [private setup sequence](launch/LAUNCH_CHECKLIST.md#prepare-the-private-request-rehearsal-not-approval-to-deploy); no hosted settings changed.
+
 - 2026-12-05 UTC: The private staging receipt passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47503553357). The follow-up adds a phone-friendly staging-only screen in the existing private Operations page, with explicit Save and Check buttons and no action on page load. Hosted setup and the physical-device walkthrough are still pending. No activation or production change.
 
 - 2026-12-05 UTC: The owner-only fictional write passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47501139000). The follow-up adds private readback for only the fixed receipt, without returning contact details or permitting a write. No hosted test or activation was performed. Next gate: reviewed protected preview and staging setup, followed by one separately approved fictional run.

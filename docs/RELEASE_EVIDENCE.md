@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER exact-build staging preflight
+
+The [owner rehearsal screen candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47506190246) passed Build Verification. This follow-up pins the branch preview URL and full reviewed SHA, rejects shared Redis, and documents the private setup sequence. Offline checks validate settings and boundaries only. Vercel protection, the isolated Supabase target and one fictional run are awaiting separately approved verification.
+
 ## CALMER owner rehearsal screen
 
 The [previous readback candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47503553357) passed Build Verification. The follow-up uses the existing private Operations page to expose the two bounded rehearsal actions only to the pinned owner in staging, with no default network request or write on page load. Browser component tests use fake responses and validate save, fresh readback, hidden stages and accessibility. Protected deployment, isolated database, and a real phone run remain separate. Rollback: keep staging disabled or revert this feature change.

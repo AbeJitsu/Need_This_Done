@@ -1,6 +1,8 @@
 // This is a settings check only. It does not load secrets, contact a service,
 // approve a deployment, or set the application's request-only switch.
 export const APPROVED_CLOUD_SUPABASE_URL = 'https://oxhjtmozsdstbokwtnwa.supabase.co';
+const commitSha = /^[a-f0-9]{40}$/;
+const pilotBranch = /^feature\/[a-z0-9][a-z0-9-]{1,80}$/;
 const projectRef = /^[a-z0-9]{20}$/;
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const previewHost = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/;
@@ -10,7 +12,7 @@ const providerSettings = [
 ];
 const disallowedSecrets = [
   'RESEND_API_KEY', 'PROSPECTING_RESEND_API_KEY', 'STRIPE_SECRET_KEY',
-  'STRIPE_WEBHOOK_SECRET', 'VISIT_STRIPE_SANDBOX_SECRET_KEY', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', 'GOOGLE_CLIENT_SECRET',
+  'STRIPE_WEBHOOK_SECRET', 'VISIT_STRIPE_SANDBOX_SECRET_KEY', 'REDIS_URL', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', 'GOOGLE_CLIENT_SECRET',
 ];
 const disabledTestFlags = [
   'VISIT_REQUEST_TEST_MODE', 'VISIT_REQUEST_ONLY_REHEARSAL',
@@ -23,11 +25,20 @@ export function requestOnlyStagingConfigIssues(env) {
   const issues = new Set();
   const staging = env.CALMER_STAGING_SUPABASE_REF ?? '';
   const production = env.CALMER_PRODUCTION_SUPABASE_REF ?? '';
-  const host = env.VERCEL_URL ?? '';
+  const host = env.VERCEL_BRANCH_URL ?? '';
+  const branch = env.CALMER_STAGING_GIT_REF ?? '';
+  const approvedSha = env.CALMER_STAGING_GIT_SHA ?? '';
 
   if (env.VERCEL_ENV !== 'preview') issues.add('VERCEL_ENV');
-  if (!previewHost.test(host)) issues.add('VERCEL_URL');
+  if (!previewHost.test(env.VERCEL_URL ?? '')) issues.add('VERCEL_URL');
+  if (!previewHost.test(host) || !host.includes('-git-') || host === env.VERCEL_PROJECT_PRODUCTION_URL) {
+    issues.add('VERCEL_BRANCH_URL');
+  }
   if (!previewHost.test(host) || env.NEXT_PUBLIC_SITE_URL !== 'https://' + host) issues.add('NEXT_PUBLIC_SITE_URL');
+  if (!pilotBranch.test(branch)) issues.add('CALMER_STAGING_GIT_REF');
+  if (!branch || env.VERCEL_GIT_COMMIT_REF !== branch) issues.add('VERCEL_GIT_COMMIT_REF');
+  if (!commitSha.test(approvedSha)) issues.add('CALMER_STAGING_GIT_SHA');
+  if (!approvedSha || env.VERCEL_GIT_COMMIT_SHA !== approvedSha) issues.add('VERCEL_GIT_COMMIT_SHA');
   if (!projectRef.test(staging) || staging === production) issues.add('CALMER_STAGING_SUPABASE_REF');
   if (!projectRef.test(production) || staging === production) issues.add('CALMER_PRODUCTION_SUPABASE_REF');
   if (!projectRef.test(staging) || staging === production
@@ -37,6 +48,7 @@ export function requestOnlyStagingConfigIssues(env) {
 
   for (const key of providerSettings) if (env[key] !== 'disabled') issues.add(key);
   if (env.SKIP_EMAILS !== 'true') issues.add('SKIP_EMAILS');
+  if (env.SKIP_CACHE !== 'true') issues.add('SKIP_CACHE');
   for (const key of disallowedSecrets) if (env[key]?.trim()) issues.add(key);
   for (const key of disabledTestFlags) if (env[key] && env[key] !== 'false') issues.add(key);
   return [...issues];

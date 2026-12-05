@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }
 
 import { GET, POST } from '@/app/api/visit-requests/staging-rehearsal/route';
 
-const preview = 'https://calmer-isolated-preview.vercel.app';
+const preview = 'https://calmer-git-isolated-preview.vercel.app';
 const ownerId = '00000000-0000-4000-8000-000000000001';
 const requestId = '00000000-0000-4000-8000-000000000002';
 const request = (origin = preview, body?: string, suffix = '') =>
@@ -29,11 +29,14 @@ beforeEach(() => {
   const staging = 's'.repeat(20);
   const envSettings = {
     ENV_TARGET: 'staging', CALMER_REQUEST_ONLY_STAGING: 'true', VERCEL_ENV: 'preview',
-    VERCEL_URL: new URL(preview).host, NEXT_PUBLIC_SITE_URL: preview,
+    VERCEL_URL: 'calmer-commit-preview.vercel.app', VERCEL_BRANCH_URL: new URL(preview).host,
+    NEXT_PUBLIC_SITE_URL: preview, VERCEL_PROJECT_PRODUCTION_URL: 'calmer-prod.vercel.app',
+    CALMER_STAGING_GIT_REF: 'feature/calmer-fixture', VERCEL_GIT_COMMIT_REF: 'feature/calmer-fixture',
+    CALMER_STAGING_GIT_SHA: 'a'.repeat(40), VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40),
     CALMER_STAGING_SUPABASE_REF: staging, CALMER_PRODUCTION_SUPABASE_REF: 'p'.repeat(20),
     NEXT_PUBLIC_SUPABASE_URL: 'https://' + staging + '.supabase.co',
     CALMER_STAGING_OWNER_ID: ownerId, CALMER_STAGING_REQUEST_ID: requestId,
-    SKIP_EMAILS: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'disabled',
+    SKIP_EMAILS: 'true', SKIP_CACHE: 'true', REDIS_URL: '', TRANSACTIONAL_RESEND_PROVIDER: 'disabled',
     PROSPECTING_RESEND_PROVIDER: 'disabled', STRIPE_INVOICE_PROVIDER: 'disabled', CALENDAR_PROVIDER: 'disabled',
     RESEND_API_KEY: '', PROSPECTING_RESEND_API_KEY: '', STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '',
     VISIT_STRIPE_SANDBOX_SECRET_KEY: '', NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: '', GOOGLE_CLIENT_SECRET: '',
