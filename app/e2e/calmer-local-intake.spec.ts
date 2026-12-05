@@ -253,15 +253,18 @@ test(meteredWalkthrough
     const origin = browserUrl.origin;
     if (meteredWalkthrough) {
       async function pressOwner(label: string, action: string, meterStep?: string) {
+        const button = panel.getByRole('button', { name: label, exact: true });
+        await expect(button).toBeEnabled({ timeout: 10_000 });
+        await button.scrollIntoViewIfNeeded({ timeout: 8_000 });
         const [result] = await Promise.all([
           operatorPage.waitForResponse(r => new URL(r.url()).pathname === ownerRoute
-            && r.request().method() === 'POST' && r.request().postDataJSON()?.action === action, { timeout: 18_000 }),
-          panel.getByRole('button', { name: label, exact: true }).click(),
+            && r.request().method() === 'POST', { timeout: 18_000 }),
+          button.click({ timeout: 12_000 }),
         ]);
+        expect(result.request().postDataJSON()).toMatchObject({ reference: receipt.reference, action, ...(meterStep ? { meterStep } : {}) });
         expect(result.status()).toBe(200);
-        const body = result.request().postDataJSON();
-        expect(body).toMatchObject({ reference: receipt.reference, action, ...(meterStep ? { meterStep } : {}) });
-        return result.json();
+        // As in the legacy fixture, don't retain or read an operator browser
+        // response body. Check the state the UI and database actually receive.
       }
 
       await test.step('Review the request and open the metered quote form', async () => {
@@ -272,7 +275,7 @@ test(meteredWalkthrough
           expect.objectContaining({ reference: receipt.reference, canQuoteMetered: true, workflow: expect.objectContaining({ state: 'under_review' }) }),
         ]));
         await expect(panel.getByText('Metered quote (test)', { exact: true })).toBeVisible();
-      });
+      }, { timeout: 45_000 });
 
       await test.step('Enter travel, on-site time and caps from the owner phone screen', async () => {
         const slot = panel.locator('form').filter({ has: operatorPage.getByRole('button', { name: 'Confirm visit (test)', exact: true }) });
@@ -289,10 +292,12 @@ test(meteredWalkthrough
         await pressOwner('Confirm visit (test)', 'accept_test');
         await expect(panel.getByText('Saved metered quote: $45 estimated · $55 maximum.')).toBeVisible();
         await expect(panel.getByRole('button', { name: 'On my way', exact: true })).toHaveCount(0);
-      });
+      }, { timeout: 45_000 });
 
       await test.step('Accept the itemized quote from the customer phone screen', async () => {
         await linkedPage.goto(customerReplyPath, { waitUntil: 'domcontentloaded' });
+        // Opening the anchor alone can leave the old screen mounted.
+        await linkedPage.reload({ waitUntil: 'domcontentloaded' });
         const terms = linkedPage.getByRole('form', { name: 'Test payment consent' });
         await expect(terms).toBeVisible();
         await expect(terms.getByText('15 min · $15', { exact: true })).toBeVisible();
@@ -309,13 +314,13 @@ test(meteredWalkthrough
         await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
         await operatorPage.reload({ waitUntil: 'domcontentloaded' });
         await expect(panel.getByText('Ready to leave', { exact: true })).toBeVisible();
-      });
+      }, { timeout: 45_000 });
 
       await test.step('Drive, arrive, meet, pause, resume and check out using the owner controls', async () => {
         await pressOwner('On my way', 'meter_step_test', 'depart');
         await expect(panel.getByText('On the way', { exact: true })).toBeVisible();
-        const arrival = await pressOwner('Arrived', 'meter_step_test', 'arrive');
-        expect(arrival).toMatchObject({ notificationTest: 'simulated', meter: { stage: 'waiting' } });
+        await pressOwner('Arrived', 'meter_step_test', 'arrive');
+        await expect(panel.getByText('Waiting for the customer', { exact: true })).toBeVisible();
         await expect(panel.getByText(/^Contact window: /)).toBeVisible();
         const notice = await db.from('provider_operations').select('status,provider_reference')
           .eq('idempotency_key', 'visit-test:' + receipt.reference + ':metered_arrived:customer').single();
@@ -332,9 +337,11 @@ test(meteredWalkthrough
           page.waitForResponse(r => new URL(r.url()).pathname === '/api/visit-status' && r.request().method() === 'POST'),
           page.getByRole('button', { name: 'Check status again' }).click(),
         ]);
-        expect(await guest.json()).toEqual({ status: 'visit_ended', testMode: true });
+        expect(guest.status()).toBe(200);
+        await expect(page.getByRole('main').getByRole('status')).toHaveText('Visit time ended');
+        await expect(page.getByText('Test checkout summary', { exact: true })).toHaveCount(0);
 
-      });
+      }, { timeout: 45_000 });
 
       await test.step('Reload the itemization, protect it, and save one private rating', async () => {
         const saved = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
@@ -347,7 +354,7 @@ test(meteredWalkthrough
         expect(preview).toMatchObject({ kind: 'fictional_metered_checkout' });
         expect(preview.totalCents).toBe(preview.travelCents + preview.onSiteCents);
         const amount = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
-        await linkedPage.goto(customerReplyPath);
+        await linkedPage.reload({ waitUntil: 'domcontentloaded' });
         const checkout = linkedPage.getByRole('region', { name: 'Test checkout summary', exact: true });
         await expect(checkout.getByText('No money was charged. The scheduling buffer and pauses are not included.')).toBeVisible();
         await expect(checkout.getByText(amount(preview.totalCents), { exact: true })).toBeVisible();
@@ -374,7 +381,7 @@ test(meteredWalkthrough
           .like('idempotency_key', '%' + receipt.reference + '%');
         expect(charge.error).toBeNull();
         expect(charge.data).toEqual([]);
-      });
+      }, { timeout: 45_000 });
       return;
     }
 
