@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER staging receipt readback
+
+The [previous owner-write candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47501139000) passed Build Verification. The follow-up permits the pinned owner to retrieve only the fixed fictional receipt in a fresh GET request. Local tests cover the scoped lookup, owner-only access and the non-write path. This is not evidence of hosted persistence or a completed phone rehearsal. The switch remains off; rollback is to keep it off or revert the feature commit.
+
 ## CALMER owner-only staging rehearsal
 
 The [staging request guard](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47498444578) passed GitHub Build Verification. The follow-up adds a separate, disabled-by-default owner endpoint. It refuses user data, writes one fixed fictional request, and shares duplicate reconciliation with the local request flow. The row remains in received state and has no customer token, notifications or calendar action. Focused tests use mocked auth and persistence; there is no hosted-write evidence. Rollback: keep the staging switch off or revert the feature commit.

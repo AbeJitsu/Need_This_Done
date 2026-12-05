@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The owner-only fictional write passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47501139000). The follow-up adds private readback for only the fixed receipt, without returning contact details or permitting a write. No hosted test or activation was performed. Next gate: reviewed protected preview and staging setup, followed by one separately approved fictional run.
+
 - 2026-12-05 UTC: The staging guard passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47498444578). The follow-up adds a disabled-by-default rehearsal endpoint that requires the exact pinned admin account and saves only a fixed fictional request through existing idempotent persistence. Public submission remains local-only. Actual preview protection and an isolated hosted write are unverified and require approval.
 
 - 2026-12-05 UTC: The staging preflight candidate passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47496003405). The CLI now shares its rules with a tested request-envelope guard that rejects the existing cloud database, requires explicit staging opt-in and checks the exact preview POST origin. No route uses it yet. Next: wire an owner-authenticated, fictional-only canary. No hosted data or production settings changed.

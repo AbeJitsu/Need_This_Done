@@ -3,16 +3,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const insertResult = vi.fn();
   const readResult = vi.fn();
-  const eq = vi.fn(() => ({ eq, maybeSingle: readResult }));
+  const is = vi.fn(() => ({ is, maybeSingle: readResult }));
+  const eq = vi.fn(() => ({ eq, is, maybeSingle: readResult }));
   const insert = vi.fn((_row: Record<string, unknown>) => ({ select: () => ({ single: insertResult }) }));
-  const from = vi.fn(() => ({ insert, select: () => ({ eq }) }));
-  return { auth: vi.fn(), insertResult, readResult, insert, from };
+  const select = vi.fn((_fields: string) => ({ eq }));
+  const from = vi.fn(() => ({ insert, select }));
+  return { auth: vi.fn(), insertResult, readResult, insert, from, select, eq, is };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 
-import { POST } from '@/app/api/visit-requests/staging-rehearsal/route';
+import { GET, POST } from '@/app/api/visit-requests/staging-rehearsal/route';
 
 const preview = 'https://calmer-isolated-preview.vercel.app';
 const ownerId = '00000000-0000-4000-8000-000000000001';
@@ -79,4 +81,46 @@ it('writes fixed fictional data with no customer capability, then reconciles a d
   mocks.insertResult.mockResolvedValueOnce({ data: null, error: { code: '23505' } });
   mocks.readResult.mockResolvedValueOnce({ data: { id: requestId, intake_context: { submissionFingerprint: 'unrelated' } }, error: null });
   expect((await POST(request())).status).toBe(409);
+});
+
+const readback = (headers?: HeadersInit, origin = preview, suffix = '') =>
+  new Request(origin + '/api/visit-requests/staging-rehearsal' + suffix, { headers });
+
+it('reads only the fixed receipt after a fresh request, with no contact fields or write', async () => {
+  mocks.readResult.mockResolvedValueOnce({ data: { id: requestId }, error: null });
+  const response = await GET(readback({ 'sec-fetch-site': 'same-origin' }));
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toEqual({ reference: requestId, status: 'received', requestOnly: true, testMode: true });
+  expect(mocks.select).toHaveBeenCalledExactlyOnceWith('id');
+  expect(mocks.eq).toHaveBeenCalledWith('id', requestId);
+  expect(mocks.eq).toHaveBeenCalledWith('intake_context->>requestMode', 'request_only_rehearsal');
+  expect(mocks.eq).toHaveBeenCalledWith('intake_context->workflow->>state', 'received');
+  expect(mocks.is).toHaveBeenCalledWith('visit_claim_digest', null);
+  expect(mocks.is).toHaveBeenCalledWith('visit_scheduled_start', null);
+  expect(mocks.insert).not.toHaveBeenCalled();
+});
+
+it('does not check the database for untrusted readbacks', async () => {
+  expect((await GET(readback({ 'sec-fetch-site': 'cross-site' }))).status).toBe(403);
+  expect((await GET(readback({ origin: 'https://example.invalid' }))).status).toBe(403);
+  expect((await GET(readback(undefined, 'https://needthisdone.com'))).status).toBe(403);
+  expect((await GET(readback(undefined, preview, '?reference=another-row'))).status).toBe(400);
+  expect(mocks.auth).not.toHaveBeenCalled();
+  mocks.auth.mockResolvedValueOnce({ error: { status: 401 } })
+    .mockResolvedValueOnce({ error: { status: 403 } })
+    .mockResolvedValueOnce({ user: { id: 'another-admin' } });
+  for (const status of [401, 403, 403]) expect((await GET(readback())).status).toBe(status);
+  expect(mocks.from).not.toHaveBeenCalled();
+});
+
+it('distinguishes a missing fixture from a read failure without leaking details', async () => {
+  mocks.readResult.mockResolvedValueOnce({ data: null, error: null })
+    .mockResolvedValueOnce({ data: { id: 'another-row' }, error: null })
+    .mockResolvedValueOnce({ data: null, error: { message: 'not for the response' } });
+  for (const status of [404, 404, 503]) {
+    const response = await GET(readback());
+    expect(response.status).toBe(status);
+    expect(await response.text()).not.toMatch(/not for the response|another-row/);
+  }
 });

@@ -66,3 +66,19 @@ export function matchesRequestOnlyStagingPost(env, request) {
   const expectedOrigin = env.NEXT_PUBLIC_SITE_URL;
   return new URL(request.url).origin === expectedOrigin && request.headers.get('origin') === expectedOrigin;
 }
+
+/**
+ * Same-origin browser GETs normally omit Origin. Do not accept a conflicting
+ * Origin or a browser request explicitly marked as cross-origin.
+ * @param {Record<string, string | undefined>} env
+ * @param {Request} request
+ */
+export function matchesRequestOnlyStagingRead(env, request) {
+  if (!requestOnlyStagingFixture(env) || request.method !== 'GET') return false;
+  const origin = request.headers.get('origin');
+  const fetchSite = request.headers.get('sec-fetch-site');
+  const expectedOrigin = env.NEXT_PUBLIC_SITE_URL;
+  return new URL(request.url).origin === expectedOrigin
+    && (origin === null || origin === expectedOrigin)
+    && (fetchSite === null || fetchSite === 'same-origin' || fetchSite === 'none');
+}
