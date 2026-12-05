@@ -10,7 +10,7 @@ const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
-export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean }) {
+export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean }) {
   const legacyTest = testSubmissionEnabled && !meteredTestSubmission;
   const previewDraft = { ...initial, minutes: legacyTest ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
   const [draft, setDraft] = useState<Draft>(previewDraft);
@@ -53,7 +53,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
       });
       const body = await result.json();
       if (!result.ok || body.testMode !== true || body.status !== 'received' || typeof body.reference !== 'string' || !Number.isInteger(body.estimatedLaborCents)
-        || (meteredTestSubmission && body.rateVersion !== visitMeteredRates.version)) {
+        || (meteredTestSubmission && body.rateVersion !== visitMeteredRates.version) || (requestOnlyRehearsal && body.requestOnly !== true)) {
         setError(typeof body.error === 'string' ? body.error : 'Could not verify receipt. Retry the same draft.');
         return;
       }
@@ -103,7 +103,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
             <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
             <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
           </div>
-          {testSubmissionEnabled && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
+          {testSubmissionEnabled && !requestOnlyRehearsal && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
           <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
@@ -131,7 +131,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
           <dt>Example contact</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
         </dl>
-        {testSubmissionEnabled ? <><p>Test request only. No real confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>Test request saved.</strong><p>Reference: {receipt.reference}</p><p>{meteredTestSubmission ? <>On-site estimate saved: {money(receipt.estimatedLaborCents)}. Travel and the final quote are not confirmed.</> : <>Server estimate: {money(receipt.estimatedLaborCents)}. Not confirmed.</>}</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}{receipt.simulatedClaimPath && <p><a href={receipt.simulatedClaimPath}>Open link from simulated invitation</a></p>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitTestRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
+        {testSubmissionEnabled ? <><p>Test request only. No real confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>{requestOnlyRehearsal ? "Test request received. You’re not booked yet." : "Test request saved."}</strong>{requestOnlyRehearsal && <p>For the pilot, Abe reviews each request and follows up personally. This rehearsal sends no email.</p>}<p>Reference: {receipt.reference}</p><p>{meteredTestSubmission ? <>On-site estimate saved: {money(receipt.estimatedLaborCents)}. Travel and the final quote are not confirmed.</> : <>Server estimate: {money(receipt.estimatedLaborCents)}. Not confirmed.</>}</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}{receipt.simulatedClaimPath && <p><a href={receipt.simulatedClaimPath}>Open link from simulated invitation</a></p>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitTestRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
         <button type="button" className="pf-button pf-button--green" disabled={busy || receipt !== null} onClick={() => { setReview(false); form.current?.querySelector("textarea")?.focus(); }}>Edit request</button>
       </section>
     </div>

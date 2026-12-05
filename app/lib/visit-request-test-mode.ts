@@ -8,6 +8,19 @@ export function visitRequestTestEnabled(): boolean {
     && process.env.NEXT_PUBLIC_SUPABASE_URL === 'http://127.0.0.1:54321';
 }
 
+export function visitRequestOnlyRehearsalRequested(): boolean {
+  return process.env.VISIT_REQUEST_ONLY_REHEARSAL === 'true';
+}
+
+export function visitRequestOnlyRehearsalEnabled(): boolean {
+  return visitRequestOnlyRehearsalRequested() && visitRequestTestEnabled()
+    && process.env.OFFLINE_ASSEMBLY_PROOF === 'true'
+    && process.env.SKIP_EMAILS === 'true'
+    && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled'
+    && process.env.VISIT_METERED_CONSENT_TEST_MODE !== 'true';
+}
+
 export function visitBillingConsentTestEnabled(): boolean {
   return visitRequestTestEnabled()
     && process.env.VISIT_BILLING_CONSENT_TEST_MODE === 'true'

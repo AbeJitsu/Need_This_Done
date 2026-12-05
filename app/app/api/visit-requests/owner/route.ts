@@ -1,4 +1,5 @@
 import { isMeteredVisitRecord } from '@/lib/visit-pricing';
+import { requestOnlyRehearsalMode } from '@/lib/visit-request';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -43,10 +44,16 @@ export async function GET() {
   const fixtureId = process.env.VISIT_STRIPE_SANDBOX_VISIT_ID;
   const rows = await getSupabaseAdmin().from('projects').select('id,name,email,created_at,intake_context,visit_scheduled_start,visit_scheduled_end,user_id,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('service', 'visit-request').order('created_at', { ascending: false }).limit(100);
   if (rows.error) return response({ error: 'Could not load test visits.' }, 503);
-  return response({ visits: (rows.data || []).flatMap(row => {
+  return response({ visits: (rows.data || []).flatMap<Record<string, unknown>>(row => {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
+    if (c.requestMode === requestOnlyRehearsalMode) return [{
+      reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents,
+      preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip,
+      serviceAddress: null, scheduledStart: null, scheduledEnd: null, workflow: parsed.data, actions: [],
+      requestOnly: true, replyEmail: row.email,
+    }];
     const metered = isMeteredVisitRecord(c);
     const sandboxPayment = fixtureId === row.id || typeof c.billingSandboxAgreement === 'string';
     const canQuoteMetered = visitMeteredConsentTestEnabled() && row.email?.endsWith('.invalid') === true && !sandboxPayment;
@@ -83,6 +90,7 @@ export async function POST(request: NextRequest) {
     const context = row.data?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
+    if (context.requestMode === requestOnlyRehearsalMode) return response({ error: 'Request-only rehearsal records cannot be booked or sent.' }, 409);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
     if (action === 'meter_step_test') {
       if (!visitMeteredConsentTestEnabled() || !row.data?.email?.endsWith('.invalid') || !meterStep

@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER request-only rehearsal
+
+The [drive and break copy candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47489448732) passed all five GitHub jobs at `d749845`. This follow-up adds a separate loopback request-only rehearsal. The disposable fixture exercises one saved request on retry, owner-only readback, rejection of calendar actions, and no customer token or provider operation. Actual staging, a real-phone run, and rollout approval remain separate. Exact CI pending.
+
 ## CALMER visit spacing clarity
 
 The owner-entered drive time plus the separately unpaid 30-minute break is explicit in the public journey and estimate. Existing server and disposable database rules already reject a slot without enough space, including a zero-minute drive. Focused scheduling tests cover a 30-minute gap for zero drive and 45 minutes for a 15-minute drive; the public browser spec checks that the 15-minute drive still displays $15 and the break does not add cost. Exact candidate CI pending. No hosted or GPS change.

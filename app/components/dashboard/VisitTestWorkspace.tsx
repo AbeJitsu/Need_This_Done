@@ -20,6 +20,8 @@ type Visit = {
   name: string;
   goals: string;
   estimatedLaborCents: number | null;
+  requestOnly?: boolean;
+  replyEmail?: string;
   metered?: boolean;
   meter?: VisitMeterSample | null;
   canQuoteMetered?: boolean;
@@ -286,6 +288,7 @@ export default function VisitTestWorkspace() {
         <article className="calmer-request-panel scroll-mt-20" key={visit.reference} id={visitPanelId(visit.reference)}>
           <h2>{visit.name}</h2>
           <p>{visit.goals}</p>
+          {visit.requestOnly && <p>Request received, not booked. Manual follow-up: {visit.replyEmail}</p>}
           <p>Service location: {visit.serviceAddress ? visit.serviceAddress + ' · ' : ''}{visit.serviceZip}</p>
           <p>Requested: {visit.preferredDate || 'Flexible'} · {visit.preferredBlock}</p>
           <p>{visit.estimatedLaborCents !== null && <>Estimate: {money(visit.estimatedLaborCents)} · </>}{visit.workflow.state.replace(/_/g, ' ')}</p>

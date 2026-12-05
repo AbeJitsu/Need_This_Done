@@ -28,6 +28,7 @@ export const meteredVisitRequestSchema = z.object({
 
 export const visitRequestSchema = meteredVisitRequestSchema.refine(request => request.minutes >= CALMER_RATES.includedMinutes, { path: ['minutes'] });
 export type VisitRequest = z.infer<typeof meteredVisitRequestSchema>;
+export const requestOnlyRehearsalMode = 'request_only_rehearsal';
 
 // No client-supplied price, status, customer identity or provider metadata.
 export function buildVisitRequestContext(request: VisitRequest, metered = false) {

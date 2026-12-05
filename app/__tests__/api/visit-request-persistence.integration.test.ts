@@ -58,6 +58,58 @@ describe('disposable local visit request persistence', () => {
     await db.from('projects').delete().eq('id', id);
     vi.unstubAllEnvs();
   });
+  it('rehearses a private request without creating any appointment, token or provider operation', async () => {
+    const db = getAdminClient();
+    const reference = randomUUID();
+    const email = `pilot-${reference}@example.invalid`;
+    const input = { ...fixture, requestId: reference, email, minutes: 30 };
+    const submitPilot = (body = input, origin = 'http://localhost') => POST(new NextRequest('http://localhost/api/visit-requests', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body),
+    }));
+    const env = { VISIT_REQUEST_ONLY_REHEARSAL: 'true', VISIT_METERED_CONSENT_TEST_MODE: 'false',
+      TRANSACTIONAL_RESEND_PROVIDER: 'disabled', STRIPE_INVOICE_PROVIDER: 'disabled', SKIP_EMAILS: 'true' };
+    const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+    try {
+      Object.entries(env).forEach(([key, value]) => vi.stubEnv(key, value));
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
+      expect((await submitPilot()).status).toBe(503);
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+      expect((await submitPilot(input, 'https://other.invalid')).status).toBe(403);
+      expect((await submitPilot({ ...input, phone: '5555550106' })).status).toBe(400);
+      const attempts = await Promise.all([submitPilot(), submitPilot()]);
+      expect(attempts.map(r => r.status).sort()).toEqual([200, 201]);
+      const receipt = { reference, status: 'received', estimatedLaborCents: 3000, rateVersion: visitMeteredRateVersion, requestOnly: true, testMode: true };
+      for (const r of attempts) expect(await r.json()).toEqual(receipt);
+
+      const saved = await db.from('projects').select('email,user_id,visit_claim_digest,visit_scheduled_start,intake_context').eq('id', reference).single();
+      expect(saved.error).toBeNull();
+      expect(saved.data).toMatchObject({ email, user_id: null, visit_claim_digest: null, visit_scheduled_start: null,
+        intake_context: { requestMode: 'request_only_rehearsal', workflow: { state: 'received', revision: 0 } },
+      });
+      expect(saved.data?.intake_context?.tracking).toBeUndefined();
+      expect(saved.data?.intake_context?.arrivalTracking).toBeUndefined();
+      const anon = await getAnonClient().from('projects').select('id').eq('id', reference);
+      expect(anon.error || anon.data?.length === 0).toBeTruthy();
+      verifyAdmin.mockResolvedValueOnce({ error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) });
+      expect((await ownerList()).status).toBe(403);
+      verifyAdmin.mockResolvedValueOnce({ user: { id: 'local-test-owner' } });
+      const owner = await ownerList();
+      expect(owner.status).toBe(200);
+      const visits = (await owner.json()).visits;
+      expect(visits.find((item: { reference: string }) => item.reference === reference)).toMatchObject({
+        requestOnly: true, replyEmail: email, actions: [], scheduledStart: null,
+      });
+      verifyAdmin.mockResolvedValueOnce({ user: { id: 'local-test-owner' } });
+      expect((await act(reference, 'review', 0)).status).toBe(409);
+      const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
+      expect(operations.error).toBeNull();
+      expect(operations.data).toEqual([]);
+    } finally {
+      await db.from('projects').delete().eq('id', reference);
+      Object.entries(before).forEach(([key, value]) => vi.stubEnv(key, value));
+    }
+  });
+
   it('stores once, returns authoritative estimate, rejects tampering and denies anonymous access', async () => {
     const created = await submit(fixture);
     expect(created.status).toBe(201);

@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: Added a loopback-only request rehearsal using the existing quote form and owner view. It accepts fictional contact details, returns a not-booked receipt, and keeps the manual reply address behind owner sign-in. It never issues a tracking/claim token, schedules a visit, or contacts a provider. Disposable CI pending; no hosted intake was enabled.
+
 - 2026-12-05 UTC: Clarified on Home, How It Works and the shared pricing/booking estimator that the next appointment needs estimated drive time plus an unpaid 30-minute break after the previous visit. Existing application and database spacing both already enforce the same gap. No GPS, routing provider, database migration or payment change; feature-branch browser verification pending.
 
 - 2026-12-05 UTC: The quote-ready and confirmed distinction passed the fictional phone walkthrough. Abe-only public display was independently released and verified. Request-only staging is the next operational gate; paid bookings, live email and hosted writes remain disabled or require separate approval.
