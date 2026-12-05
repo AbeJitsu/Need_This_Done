@@ -112,7 +112,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     const about = source('app/about/page.tsx');
     expect(howItWorks).toContain('CALMER_STEPS');
     expect(howItWorks).toContain('{CALMER_REQUEST_MESSAGE}');
-    expect(about).toContain('Meet Abe Reyes.');
+    expect(about).toContain('Meet Abe.');
     expect(about).toContain('technology support');
     expect(about).toContain('href="/philosophy"');
     expect(CALMER_PRINCIPLES.map(principle => principle.letter).join('')).toBe('CALMER');

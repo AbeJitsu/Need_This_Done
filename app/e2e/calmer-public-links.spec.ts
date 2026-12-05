@@ -165,7 +165,7 @@ test('Visit Ideas gives customers examples without opening the historical portfo
 test('support pages distinguish trust, visit questions and draft policies', async ({ page }) => {
   await page.goto('/about');
   const main = page.getByRole('main');
-  await expect(main.getByRole('heading', { level: 1, name: /Meet Abe Reyes/ })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 1, name: /Meet Abe/ })).toBeVisible();
   await expect(main.getByRole('link', { name: 'See what I can help with' })).toHaveAttribute('href', '/services');
   await main.getByRole('link', { name: 'How I work: the CALMER principles' }).click();
   await expect(main.getByRole('heading', { name: 'What that looks like on a visit' })).toBeVisible();

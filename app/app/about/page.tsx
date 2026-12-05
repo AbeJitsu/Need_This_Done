@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CALMER_BRAND, CALMER_VISIT_ACTION, CALMER_VISIT_IDEAS } from "@/lib/calmer-public";
 
-export const metadata = calmerPageMetadata("/about", "About CALMER Home Services", "Meet Abe Reyes, the person behind CALMER Home Services.");
+export const metadata = calmerPageMetadata("/about", "About CALMER Home Services", "Meet Abe, the person behind CALMER Home Services.");
 
 export default function AboutPage() {
   return (
@@ -11,7 +11,7 @@ export default function AboutPage() {
       <section className="pf-page-intro pf-wrap pf-about-intro">
         <div>
           <p className="pf-eyebrow"><span /> The person behind {CALMER_BRAND.name}</p>
-          <h1>Meet Abe Reyes.<br /><em>Know who’s coming.</em></h1>
+          <h1>Meet Abe.<br /><em>Know who’s coming.</em></h1>
           <p className="pf-lead">I’m the person you’ll plan your visit with and the person who will show up. CALMER is an independent service I’m building for Citrus County.</p>
           <div className="pf-actions"><Link href="/services" className="pf-button pf-button--green">See what I can help with <ArrowRight size={17} aria-hidden="true" /></Link><Link href={CALMER_VISIT_IDEAS.href} className="pf-text-link">See visit ideas <ArrowRight size={17} aria-hidden="true" /></Link></div>
         </div>

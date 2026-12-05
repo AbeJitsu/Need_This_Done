@@ -62,8 +62,8 @@ describe('public language contract', () => {
     const about = readApp('app/about/page.tsx');
     const work = readApp('components/work/WorkPageClient.tsx');
     expect(home).toContain('One dependable person');
-    expect(home).toContain('Meet Abe Reyes');
-    expect(about).toContain('Abe Reyes');
+    expect(home).toContain('Meet Abe');
+    expect(about).toContain('Abe');
     expect(CALMER_OUTCOMES.find(({ id }) => id === 'technology')?.detail).toContain('websites');
     expect(CALMER_OUTCOMES.map(({ examples }) => examples.length)).toEqual([3, 3, 3, 3]);
     expect(work).toContain('NeedThisDone is my own project.');
