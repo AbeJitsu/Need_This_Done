@@ -104,6 +104,22 @@ describe('disposable local visit request persistence', () => {
       });
       verifyAdmin.mockResolvedValueOnce({ user: { id: 'local-test-owner' } });
       expect((await act(reference, 'review', 0)).status).toBe(409);
+      verifyAdmin.mockResolvedValueOnce({ error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) });
+      expect((await act(reference, 'record_manual_follow_up_test', 0)).status).toBe(403);
+      verifyAdmin.mockResolvedValueOnce({ user: { id: 'local-test-owner' } });
+      expect((await act(reference, 'record_manual_follow_up_test', 1)).status).toBe(409);
+      verifyAdmin.mockResolvedValueOnce({ user: { id: 'local-test-owner' } });
+      const recorded = await act(reference, 'record_manual_follow_up_test', 0);
+      expect(recorded.status).toBe(200);
+      const note = await recorded.json();
+      expect(note).toMatchObject({ manualFollowUpAt: expect.any(String), testMode: true });
+      verifyAdmin.mockResolvedValueOnce({ user: { id: 'local-test-owner' } });
+      expect(await (await act(reference, 'record_manual_follow_up_test', 0)).json()).toEqual(note);
+      const readback = await db.from('projects').select('visit_scheduled_start,intake_context').eq('id', reference).single();
+      expect(readback.error).toBeNull();
+      expect(readback.data).toMatchObject({ visit_scheduled_start: null, intake_context: {
+        manualFollowUpAt: note.manualFollowUpAt, workflow: { state: 'received', revision: 0 },
+      } });
       const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
       expect(operations.error).toBeNull();
       expect(operations.data).toEqual([]);

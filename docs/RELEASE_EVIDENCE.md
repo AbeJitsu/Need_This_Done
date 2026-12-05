@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER manual follow-up receipt
+
+The [manual reply draft candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47516544273) passed Build Verification. The follow-up adds an owner-only, loopback-only marker for a fictional manual follow-up. The same phone walkthrough now verifies the marker after refresh and no provider operation. Exact CI pending. No hosted data, automated message or calendar action.
+
 ## CALMER local owner reply draft
 
 [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47513877955) passed at `7328452`. The follow-up adds a manual reply draft in the local owner queue and extends the same phone-sized walkthrough. The quoted estimate excludes the 30-minute break; the draft does not confirm availability, send a message, book a visit or store a proposal. Exact candidate CI is pending; no hosted or production action.

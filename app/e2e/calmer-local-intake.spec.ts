@@ -118,8 +118,11 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
       await panel.getByLabel('Estimated drive (minutes)').fill('15');
       await expect(panel.getByText('Leave 45 minutes after the previous visit', { exact: false })).toBeVisible();
       await expect(panel.getByLabel('Reply draft')).toHaveValue(/for about \$45/);
+      await panel.getByRole('button', { name: 'Record manual follow-up (test)' }).click();
+      await expect(panel.getByText('Manual follow-up recorded (test). Still not booked.')).toBeVisible();
       await owner.reload({ waitUntil: 'domcontentloaded' });
       await expect(panel.getByText(goals, { exact: true })).toBeVisible();
+      await expect(panel.getByText('Manual follow-up recorded (test). Still not booked.')).toBeVisible();
       const operations = await db.from('provider_operations').select('id')
         .like('idempotency_key', '%' + saved.data!.id + '%').abortSignal(AbortSignal.timeout(10_000));
       expect(operations.error).toBeNull();

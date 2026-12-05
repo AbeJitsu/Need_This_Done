@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestOnlyRehearsalEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 import { matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
@@ -26,11 +26,16 @@ const response = (body: object, status = 200) => NextResponse.json(body, { statu
 const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional() }).strict()
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test', 'record_manual_follow_up_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional() }).strict()
   .refine(({ action, changeId }) => action === 'dismiss_change_test' ? changeId !== undefined : changeId === undefined)
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined)
   .refine(({ action, meteredQuote }) => !meteredQuote || action === 'accept_test' || action === 'reschedule_test')
   .refine(({ action, meterStep }) => (action === 'meter_step_test') === (meterStep !== undefined));
+
+const followUpStamp = (value: unknown) => {
+  const parsed = z.iso.datetime().safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
 
 function expiredTestInvitation(row: { email: string | null; user_id: string | null; visit_claim_digest: string | null; visit_claim_expires_at: string | null }) {
   return row.user_id === null && Boolean(row.visit_claim_digest && row.visit_claim_expires_at
@@ -53,6 +58,8 @@ export async function GET() {
       preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip,
       serviceAddress: null, scheduledStart: null, scheduledEnd: null, workflow: parsed.data, actions: [],
       requestOnly: true, replyEmail: row.email, estimatedMinutes: c.estimatedMinutes,
+      manualFollowUpAt: followUpStamp(c.manualFollowUpAt),
+      canRecordManualFollowUp: visitRequestOnlyRehearsalEnabled() && row.email?.endsWith('.invalid') === true,
     }];
     const metered = isMeteredVisitRecord(c);
     const sandboxPayment = fixtureId === row.id || typeof c.billingSandboxAgreement === 'string';
@@ -90,6 +97,26 @@ export async function POST(request: NextRequest) {
     const context = row.data?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
+    if (action === 'record_manual_follow_up_test') {
+      if (!visitRequestOnlyRehearsalEnabled() || context.requestMode !== requestOnlyRehearsalMode
+        || row.data?.email?.endsWith('.invalid') !== true || workflow.data.state !== 'received') {
+        return response({ error: 'Manual follow-up is unavailable for this request.' }, 409);
+      }
+      if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
+      const recorded = followUpStamp(context.manualFollowUpAt);
+      if (recorded) return response({ manualFollowUpAt: recorded, testMode: true });
+      // Note the owner's action without changing the visit state, sending a
+      // message or reserving a time. A repeat must not overwrite the timestamp.
+      const at = new Date().toISOString();
+      const saved = await db.from('projects').update({ intake_context: { ...context, manualFollowUpAt: at } })
+        .eq('id', reference).eq('service', 'visit-request')
+        .eq('intake_context->>requestMode', requestOnlyRehearsalMode)
+        .eq('intake_context->workflow->>revision', String(revision))
+        .is('intake_context->>manualFollowUpAt', null).select('id').maybeSingle();
+      if (saved.error) return response({ error: 'Could not record the follow-up.' }, 503);
+      if (!saved.data) return response({ error: 'That request changed. Refresh to see the recorded follow-up.' }, 409);
+      return response({ manualFollowUpAt: at, testMode: true });
+    }
     if (context.requestMode === requestOnlyRehearsalMode) return response({ error: 'Request-only rehearsal records cannot be booked or sent.' }, 409);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
     if (action === 'meter_step_test') {

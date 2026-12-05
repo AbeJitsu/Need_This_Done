@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The manual reply draft passed the [disposable phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47516544273). The owner can now record a manual follow-up in the local request-only rehearsal without moving the visit state, booking a slot or sending a message. The recorded time is kept on repeat. Exact follow-up CI pending; hosted staging remains off.
+
 - 2026-12-05 UTC: The smaller contact form passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47513877955). In the local owner request queue, a draft now separates travel, work and the free 30-minute break using the shared schedule and rates. It neither checks availability nor writes, books or sends. Hosted staging still awaits approval.
 
 - 2026-12-05 UTC: The request-only local form now sends the minimum contact fields (name, reply email and ZIP); the server rejects street address, phone and SMS fields even when blank. Existing paid rehearsal formats are unchanged and no hosted intake is enabled. The previously tested staging candidate remains pinned separately for review.

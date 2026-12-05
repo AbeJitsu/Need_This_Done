@@ -23,6 +23,8 @@ type Visit = {
   estimatedLaborCents: number | null;
   requestOnly?: boolean;
   estimatedMinutes?: number;
+  canRecordManualFollowUp?: boolean;
+  manualFollowUpAt?: string | null;
   replyEmail?: string;
   metered?: boolean;
   meter?: VisitMeterSample | null;
@@ -99,7 +101,7 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test' | 'meter_step_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote; meterStep?: VisitMeterAction }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test' | 'meter_step_test' | 'record_manual_follow_up_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote; meterStep?: VisitMeterAction }) {
     setBusy(true);
     setVisitError(null);
     setReissued(null);
@@ -293,6 +295,9 @@ export default function VisitTestWorkspace() {
           {visit.requestOnly && <>
             <p>Request received, not booked. Manual follow-up: {visit.replyEmail}</p>
             <ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} />
+            {visit.manualFollowUpAt ? <p>Manual follow-up recorded (test). Still not booked.</p>
+              : visit.canRecordManualFollowUp && <button type="button" className="pf-button" disabled={busy}
+                onClick={() => void action(visit, 'record_manual_follow_up_test')}>Record manual follow-up (test)</button>}
           </>}
           <p>Service location: {visit.serviceAddress ? visit.serviceAddress + ' · ' : ''}{visit.serviceZip}</p>
           <p>Requested: {visit.preferredDate || 'Flexible'} · {visit.preferredBlock}</p>
