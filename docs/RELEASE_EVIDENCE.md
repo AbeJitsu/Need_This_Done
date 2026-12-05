@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER existing-project schema preflight
+
+Read-only metadata from the existing Supabase project showed the private projects table and base request fields, but no scheduled-window or visit-claim columns. Hosted migration history does not include visit migrations 118–122. The [repeatable preflight](../scripts/calmer-hosted-visit-readiness.sql) reads no customer records and does not prove an application write. Hosted booking, checkout and tip are unverified; no migration or fixture was applied. The [bounded-reader candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47535645753) passed all five disposable build checks.
+
 ## CALMER bounded request body reader
 
 The quote request endpoint reuses the existing parser for visit actions, while retaining its existing byte limit and invalid-input responses. Focused local checks cover byte counting, malformed or missing JSON, stream cleanup at the whole-body deadline, and the existing request validations. Thirteen tests, targeted lint and type-check passed. Exact CI pending; no hosted test or activation.
