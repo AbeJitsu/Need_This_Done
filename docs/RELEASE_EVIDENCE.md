@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER request quota outage handling
+
+The [owner queue filters candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47521769258) passed Build Verification. The follow-up opts the request-only local flow into refusing writes when its rate limiter is unavailable. Offline tests simulate both the limit service failing and access being refused before persistence. This does not configure or verify shared hosted throttling, which is still required before customer rollout. Exact follow-up CI pending.
+
 ## CALMER request queue filters
 
 The [manual follow-up candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47519047273) passed Build Verification. The follow-up filters the local owner queue by whether a reply has been recorded. The same phone walkthrough now checks that a request moves out of Needs a reply and remains not booked. Request-only mode does not load other rehearsal records. Exact follow-up CI pending; no hosted action.

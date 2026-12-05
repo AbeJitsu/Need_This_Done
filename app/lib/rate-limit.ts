@@ -68,9 +68,16 @@ function checkLocalRateLimit(
 export async function checkRateLimit(
   identifier: string,
   limitConfig: { maxAttempts: number; windowSeconds: number },
-  context: string = 'request'
-): Promise<{ allowed: boolean; remaining: number; resetAt: Date }> {
+  context: string = 'request',
+  options: { denyWhenUnavailable?: boolean } = {},
+): Promise<{ allowed: boolean; remaining: number; resetAt: Date; unavailable?: true }> {
   const key = `${RATE_LIMIT_KEY_PREFIX}${identifier}`;
+  const onUnavailable = () => ({
+    allowed: !options.denyWhenUnavailable,
+    remaining: options.denyWhenUnavailable ? 0 : limitConfig.maxAttempts,
+    resetAt: new Date(Date.now() + limitConfig.windowSeconds * 1000),
+    ...(options.denyWhenUnavailable ? { unavailable: true as const } : {}),
+  });
 
   // Provider-free/local assembly deliberately has no Redis process. Preserve
   // rate limiting within this application process instead of connecting to a
@@ -82,13 +89,8 @@ export async function checkRateLimit(
   try {
     // Check if Redis circuit breaker is open
     if (redis.isCircuitBreakerOpen()) {
-      console.warn(`[RateLimit] Redis circuit breaker open for ${context} - allowing request`);
-      // When Redis is down, allow requests (fail open) rather than blocking all traffic
-      return {
-        allowed: true,
-        remaining: limitConfig.maxAttempts,
-        resetAt: new Date(Date.now() + limitConfig.windowSeconds * 1000),
-      };
+      console.warn(`[RateLimit] Redis circuit breaker open for ${context}`);
+      return onUnavailable();
     }
 
     // ATOMIC: Increment counter first to prevent race conditions
@@ -129,24 +131,17 @@ export async function checkRateLimit(
 
     return { allowed, remaining, resetAt };
   } catch (error) {
-    // Handle timeout errors
+    if (options.denyWhenUnavailable) {
+      console.warn(`[RateLimit] Unable to verify quota for ${context}`);
+      return onUnavailable();
+    }
     if (error instanceof TimeoutError) {
       console.error(`[RateLimit] Timeout on ${context}:`, error.message);
-      // Fail open - allow the request when Redis is slow
-      return {
-        allowed: true,
-        remaining: limitConfig.maxAttempts,
-        resetAt: new Date(Date.now() + limitConfig.windowSeconds * 1000),
-      };
+    } else {
+      console.error(`[RateLimit] Error checking rate limit for ${context}:`, error);
     }
-
-    console.error(`[RateLimit] Error checking rate limit for ${context}:`, error);
-    // Fail open - allow the request on errors
-    return {
-      allowed: true,
-      remaining: limitConfig.maxAttempts,
-      resetAt: new Date(Date.now() + limitConfig.windowSeconds * 1000),
-    };
+    // Preserve the existing availability behavior for other routes.
+    return onUnavailable();
   }
 }
 

@@ -17,7 +17,9 @@ export async function POST(request: NextRequest) {
   if (visitRequestOnlyRehearsalRequested() && !requestOnly) return response({ error: 'Booking is not open yet.' }, 503);
   if (requestOnly && !isSameLocalVisitOrigin(request)) return response({ error: 'Invalid request origin.' }, 403);
   try {
-    const limit = await checkRateLimit('local-visit-request-test', RATE_LIMITS.API_GENERAL, 'local visit request');
+    const limit = await checkRateLimit('local-visit-request-test', RATE_LIMITS.API_GENERAL, 'local visit request',
+      requestOnly ? { denyWhenUnavailable: true } : undefined);
+    if (limit.unavailable) return response({ error: 'Request not saved. Please try the same draft again shortly.' }, 503);
     if (!limit.allowed) return response({ error: 'Too many requests. Try again shortly.' }, 429);
     if (!request.headers.get('content-type')?.startsWith('application/json')) return response({ error: 'Invalid request format.' }, 415);
     // Limit actual streamed bytes rather than trusting a Content-Length header.
