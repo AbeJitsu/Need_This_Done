@@ -85,3 +85,26 @@ export function readVisitMeter(events: readonly MeterEvent[], nowMs: number) {
     elapsedSeconds: Math.floor((travelMs + onSiteMs) / 1000),
   };
 }
+
+export type VisitMeterAction = typeof visitMeterActions[number];
+export type VisitMeterSample = NonNullable<ReturnType<typeof readVisitMeter>> & { sampledAtMs: number };
+
+// UI time is an estimate between server samples. It shows available controls
+// but the server independently authorizes and timestamps every transition.
+export function visitMeterDisplay(sample: VisitMeterSample, sinceSampleMs: number) {
+  const delta = Math.max(0, sinceSampleMs);
+  const untilContact = sample.contactByMs === null ? null : Math.max(0, sample.contactByMs - sample.sampledAtMs);
+  const contactRemainingSeconds = untilContact === null ? null : Math.ceil(Math.max(0, untilContact - delta) / 1000);
+  const actions: VisitMeterAction[] = [];
+  const running = ['travel', 'waiting', 'with_customer'].includes(sample.stage);
+  if (sample.stage === 'ready') actions.push('depart');
+  else if (contactRemainingSeconds === 0 && sample.stage === 'waiting') actions.push('no_answer');
+  else if (running) {
+    if (sample.stage === 'travel') actions.push('arrive');
+    if (sample.stage === 'waiting') actions.push('with_customer');
+    if (sample.stage === 'with_customer') actions.push('checkout');
+    actions.push(sample.paused ? 'resume' : 'pause');
+  }
+  const advance = running && !sample.paused ? Math.floor(Math.min(delta, untilContact ?? delta) / 1000) : 0;
+  return { elapsedSeconds: sample.elapsedSeconds + advance, contactRemainingSeconds, actions };
+}

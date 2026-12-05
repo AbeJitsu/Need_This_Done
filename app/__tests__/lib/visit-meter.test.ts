@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readVisitMeter, VISIT_CONTACT_WAIT_MINUTES } from '@/lib/visit-meter';
+import { readVisitMeter, visitMeterDisplay, VISIT_CONTACT_WAIT_MINUTES } from '@/lib/visit-meter';
 
 type Events = Parameters<typeof readVisitMeter>[0];
 const minute = 60_000;
@@ -42,5 +42,30 @@ describe('offline visit meter', () => {
       [...waiting, ...timeline(['with_customer', 50], ['checkout', 55], ['pause', 56])],
     ];
     for (const invalid of cases) expect(readVisitMeter(invalid, 80 * minute)).toBeNull();
+  });
+});
+
+describe('owner meter display', () => {
+  it('does not restart finished or paused clocks between server samples', () => {
+    const start = 30 * minute;
+    const paused = readVisitMeter(timeline(['depart', 29], ['pause', 30]), start)!;
+    expect(visitMeterDisplay({ ...paused, sampledAtMs: start }, minute)).toMatchObject({
+      elapsedSeconds: 60, actions: ['arrive', 'resume'],
+    });
+    const finished = readVisitMeter(timeline(['depart', 20], ['arrive', 23], ['with_customer', 24], ['checkout', 28]), start)!;
+    expect(visitMeterDisplay({ ...finished, sampledAtMs: start }, 5 * minute)).toMatchObject({
+      elapsedSeconds: 480, actions: [],
+    });
+  });
+
+  it('switches to no-answer when the independent contact window ends', () => {
+    const start = 30 * minute;
+    const waiting = readVisitMeter(timeline(['depart', 29], ['arrive', 30]), start)!;
+    expect(visitMeterDisplay({ ...waiting, sampledAtMs: start }, minute)).toMatchObject({
+      contactRemainingSeconds: 19 * 60, elapsedSeconds: 120, actions: ['with_customer', 'pause'],
+    });
+    expect(visitMeterDisplay({ ...waiting, sampledAtMs: start }, 25 * minute)).toMatchObject({
+      contactRemainingSeconds: 0, elapsedSeconds: 21 * 60, actions: ['no_answer'],
+    });
   });
 });

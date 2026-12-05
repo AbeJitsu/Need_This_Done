@@ -7,6 +7,7 @@ import type { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import type { VisitChangeKind } from '@/lib/visit-change-request';
 import { testMeteredQuoteMinutes, type readTestMeteredOffer } from '@/lib/visit-billing-consent';
 import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
+import { visitMeterDisplay, type VisitMeterAction, type VisitMeterSample } from '@/lib/visit-meter';
 import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
 import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 
@@ -20,6 +21,7 @@ type Visit = {
   goals: string;
   estimatedLaborCents: number | null;
   metered?: boolean;
+  meter?: VisitMeterSample | null;
   canQuoteMetered?: boolean;
   meteredOffer?: ReturnType<typeof readTestMeteredOffer>;
   preferredDate: string | null;
@@ -39,6 +41,16 @@ type Visit = {
   actions: VisitAction[];
 };
 type MeteredQuote = Parameters<typeof import('@/lib/visit-billing-consent').prepareTestMeteredOffer>[0];
+const meterLabels: Record<VisitMeterAction, string> = {
+  depart: 'On my way', arrive: 'Arrived', with_customer: 'With customer',
+  pause: 'Pause', resume: 'Resume', checkout: 'Check out', no_answer: 'No answer',
+};
+const meterStatus: Record<VisitMeterSample['stage'], string> = {
+  ready: 'Ready to leave', travel: 'On the way', waiting: 'Waiting for the customer',
+  with_customer: 'With customer', checked_out: 'Checked out', no_answer: 'Visit ended: no answer',
+};
+const clockText = (seconds: number) => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+
 const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
 export default function VisitTestWorkspace() {
@@ -52,11 +64,14 @@ export default function VisitTestWorkspace() {
   const [dates, setDates] = useState<Record<string, string>>({});
   const [drives, setDrives] = useState<Record<string, string>>({});
   const [now, setNow] = useState(Date.now());
+  const [meterLoadedAt, setMeterLoadedAt] = useState(0);
   const openedVisit = useRef<string | null>(null);
   const load = useCallback(async () => {
     const result = await fetch('/api/visit-requests/owner', { cache: 'no-store' });
     if (!result.ok) throw new Error('Could not load test visits.');
-    setVisits((await result.json()).visits);
+    const body = await result.json();
+    setMeterLoadedAt(Date.now());
+    setVisits(body.visits);
   }, []);
 
   useEffect(() => { void load().catch(() => setError('Could not load test visits.')); }, [load]);
@@ -80,7 +95,7 @@ export default function VisitTestWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test' | 'meter_step_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote; meterStep?: VisitMeterAction }) {
     setBusy(true);
     setVisitError(null);
     setReissued(null);
@@ -214,6 +229,25 @@ export default function VisitTestWorkspace() {
     );
   }
 
+  function meterPanel(visit: Visit) {
+    const sample = visit.meter;
+    if (!sample) return null;
+    const display = visitMeterDisplay(sample, now - meterLoadedAt);
+    return <fieldset className="my-4 rounded border p-3" disabled={busy}>
+      <legend className="font-semibold">Visit timer (test)</legend>
+      <p role="status">{meterStatus[sample.stage]}{sample.paused ? ' · Paused' : ''}</p>
+      <p>Elapsed visit time: {clockText(display.elapsedSeconds)}</p>
+      {display.contactRemainingSeconds !== null && (
+        <p>{display.contactRemainingSeconds === 0 ? 'Contact window ended.' : 'Contact window: ' + clockText(display.contactRemainingSeconds) + ' remaining.'}</p>
+      )}
+      <p>No card, charge or message is sent from these controls.</p>
+      <div className="flex flex-wrap gap-2">
+        {display.actions.map(next => <button key={next} type="button" className="pf-button pf-button--green"
+          onClick={() => { void action(visit, 'meter_step_test', { meterStep: next }); }}>{meterLabels[next]}</button>)}
+      </div>
+    </fieldset>;
+  }
+
   const visibleVisits = visits.filter(visit =>
     (!statusFilter || visit.workflow.state === statusFilter)
     && (!dayFilter || (visit.scheduledStart && easternVisitDate(visit.scheduledStart) === dayFilter)),
@@ -253,6 +287,7 @@ export default function VisitTestWorkspace() {
           {visit.scheduledStart && visit.scheduledEnd && (
             <p>Confirmed window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
           )}
+          {meterPanel(visit)}
           {visit.workflow.events.length > 0 && (
             <details className="my-3">
               <summary className="cursor-pointer font-semibold">Visit history</summary>

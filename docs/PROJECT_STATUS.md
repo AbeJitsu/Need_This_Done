@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The test owner workspace now shows stage, elapsed time, and context-appropriate meter controls. No answer appears only when the separate contact countdown expires. The screen reloads the server clock and uses the existing revision-checked action flow; no card, notification, receipt, or production change. Next: prove the browser flow and expose only safe status to the right customer. Rollback: reviewed feature-branch revert.
+
 - 2026-12-05 UTC: The existing owner API can save fictional metered events and reload the elapsed time after the linked customer accepts the exact quote. Events use server time and the existing revision check, cannot restart a frozen meter and cannot discard measured time by moving or canceling the booking. No status link, provider, payment, receipt, or hosted change. Next: wire owner buttons to this path and verify the consolidated disposable proof. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Added test-only quote fields to existing owner scheduling and the agreed-time path. The owner enters estimated travel and on-site minutes independently from calendar spacing and may specify caps. The owner list shows the saved quote instead of the retired minimum and hides legacy payment controls for metered visits. Customer review was already wired. Next: consolidate browser proof and persist metered lifecycle events. No live changes. Rollback: reviewed feature-branch revert.
