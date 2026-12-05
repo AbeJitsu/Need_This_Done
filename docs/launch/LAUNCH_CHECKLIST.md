@@ -24,11 +24,20 @@ The [build checklist](../../ROADMAP.md#build-checklist) is the active work queue
 
 - [ ] Record the Git commit and preview URL, rollout scope, decision date, owner approval and rollback owner.
 - [ ] Confirm required checks passed at that commit: full code/build, desktop and mobile browser, migration and row-level access rehearsal, production dependency audit, and a disposable booking journey appropriate to the release scope.
-- [ ] For operational booking, prove the [version 2 walkthrough](../../ROADMAP.md#the-one-release-walkthrough): one itemized checkout charge within frozen rates and caps; no departure or arrival charge, no billed buffer. Prior version 1 sandbox or test-double results do not satisfy this gate.
+- [ ] For paid operational booking, prove the [version 2 walkthrough](../../ROADMAP.md#the-one-release-walkthrough): one itemized checkout charge within frozen rates and caps; no departure or arrival charge, no billed buffer. Prior version 1 sandbox or test-double results do not satisfy this gate.
 - [ ] Verify on a physical iPhone. If the approved scope is informational only, keep booking, customer claims, notifications and payments inaccessible; use honest public copy and an approved contact path. If operational, require real test-account ownership and the sandbox booking-to-receipt evidence from the roadmap.
 - [ ] Verify service scope, privacy, terms, access controls, and recovery plan. Capture the prior known-good deployment. No production access shortcuts or check bypasses.
 - [ ] For any database change, record the reviewed migration stage, protected backup and dry-run evidence, and obtain approval before application. Confirm afterward with bounded checks; hosted database rollback is forward-only.
 - [ ] Obtain separate approval for production promotion and each provider activation. After promotion, verify the expected build, public routes and scoped smoke checks; stop and follow the approved rollback plan if results differ.
+
+### Request-only pilot (first launch)
+
+A request is not a reservation, confirmed visit, or obligation to pay. Abe checks incoming requests privately and agrees on scope, travel and a time manually. Do not reuse the fictional-only gate to open hosted intake.
+
+- [ ] Reuse the existing request form and server validation; add a narrowly scoped, default-off hosted intake switch. Keep live scheduling, public status/invite tokens, automated mail, Stripe, tips, and routing disabled for the pilot. Retain only the details needed to respond.
+- [ ] In the explicitly approved staging project, prove that one fictional request saves once, survives reload, is visible to the authorized owner and is not readable by an anonymous or unrelated user. Verify spam protection, clear retry copy and a way to shut off intake without losing requests. No hosted migration or write is authorized by this document.
+- [ ] Have Abe approve the service area, work offered, contact/reply path and published privacy and fee wording. Verify real iPhone Safari and Android Chrome for the form and the owner’s view. Confirm the public receipt only says “Request received” and explains the next step.
+- [ ] Review the exact candidate and current sitemap/links; obtain approval to open request-only intake. Confirm the previous deployment and rollback steps. After any approved release, verify approved public URLs and one approved bounded smoke request. Keep payment and email activation separate.
 
 ### Next decision for CALMER
 

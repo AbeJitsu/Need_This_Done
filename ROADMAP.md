@@ -2,11 +2,11 @@
 
 Updated: 2026-12-05 UTC
 Working branch: `feature/calmer-home-services-2026-12-04`
-Status: **Informational site is live; operational booking and payments remain NO-GO.** On the dated branch, the improved travel estimate at `d65a3ac` passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47423812871), including cross-browser quoting and the disposable legacy workflow. It does not prove version 2 booking or charges.
+Status: **Informational site is live; hosted intake and paid bookings remain off.** The dated branch passed the [fictional request-to-feedback walkthrough and all required checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667). This is disposable evidence, not a hosted or paid launch.
 
 ## Build checklist
 
-**Open next:** Keep the first request and the later quote on the same per-minute pricing model, then prepare a request-only pilot with manual confirmation. The [phone-sized fictional walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47477860603) passed from request through meter, itemization, and feedback. No real email, routing, hosted database changes or payment activation.
+**Open next:** Build the smallest [request-only pilot](docs/launch/LAUNCH_CHECKLIST.md#request-only-pilot-first-launch), with a hosted, private request record and manual confirmation. Prove readback and privacy in approved staging before asking to open intake. Paid bookings, provider activation, live routing and customer ride requests are separate.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 

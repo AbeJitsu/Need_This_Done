@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER name cleanup and pilot checkpoint
+
+The public display-only update was deployed from [PR 57](https://github.com/AbeJitsu/Need_This_Done/pull/57) at `a7b9154`. Direct production responses confirmed Abe-only site copy and the updated share asset; obsolete screenshots are no longer served. This did not enable hosted intake, mail, or billing. The dated feature branch `a83274a` passed [all five checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667), including the separate quote-ready and confirmed milestone in the disposable walkthrough. The request-only pilot remains an unapproved follow-up.
+
 ## CALMER quote approval boundary
 
-The shared per-minute 30-minute request estimate passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47483219537) at `5eb10ec`, including the phone-sized flow. This follow-up distinguishes a proposed quote from a customer-confirmed visit. The new simulated notices use separate revision-scoped keys. The phone fixture checks no confirmation record exists before assent, and the guest link sees only the waiting status. Exact follow-up CI pending.
+The shared per-minute 30-minute request estimate passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47483219537) at `5eb10ec`, including the phone-sized flow. This follow-up distinguishes a proposed quote from a customer-confirmed visit. The new simulated notices use separate revision-scoped keys. The phone fixture checks no confirmation record exists before assent, and the guest link sees only the waiting status. Exact candidate `bc3f8da` passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47485853934).
 
 ## CALMER consistent fictional request estimate
 
