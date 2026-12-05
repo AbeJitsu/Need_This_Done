@@ -1,0 +1,42 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings, visitMeteredRates } from '@/lib/visit-pricing';
+import { minutesBetweenVisits, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
+
+export default function ManualVisitProposal({ customerName, requestedMinutes }: { customerName: string; requestedMinutes?: number }) {
+  const heading = useId();
+  const [task, setTask] = useState('');
+  const [time, setTime] = useState('');
+  const [drive, setDrive] = useState('');
+  const [work, setWork] = useState(String(requestedMinutes ?? visitEstimateSettings.defaultWorkMinutes));
+  const driveMinutes = drive === '' ? NaN : Number(drive);
+  const workMinutes = work === '' ? NaN : Number(work);
+  const gap = minutesBetweenVisits(driveMinutes);
+  const estimate = gap !== null && workMinutes >= 1 && workMinutes <= visitEstimateSettings.maxWorkMinutes
+    ? estimateMeteredVisit(visitMeteredRates, { travel: driveMinutes, work: workMinutes }) : null;
+  const firstName = customerName.trim().split(/\s+/)[0];
+  const draft = estimate && task.trim() && time.trim()
+    ? `Hi ${firstName || 'there'}, I can help with ${task.trim()}. Would ${time.trim()} work? I estimate ${driveMinutes} minutes of driving (${formatVisitPrice(estimate.travelCents)}) and ${workMinutes} minutes on site (${formatVisitPrice(estimate.workCents)}), for about ${formatVisitPrice(estimate.totalCents)}. My break between visits is not billed. Reply if that works for you, and I’ll confirm the visit. Thanks, Abe`
+    : '';
+
+  return (
+    <details className="my-4 rounded-lg border border-gray-300 p-4">
+      <summary id={heading} className="cursor-pointer font-semibold">Draft a manual reply</summary>
+      <section aria-labelledby={heading} className="mt-3 space-y-3">
+        <p>Check your calendar before proposing a time. This draft doesn’t check availability, send an email, or book a visit.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1">Work to propose<input type="text" maxLength={180} value={task} onChange={e => setTask(e.target.value)} placeholder="Organizing a closet" /></label>
+          <label className="grid gap-1">Proposed day and time (Eastern)<input type="text" maxLength={100} value={time} onChange={e => setTime(e.target.value)} placeholder="Tuesday at 10 a.m." /></label>
+          <label className="grid gap-1">Estimated drive (minutes)<input type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} value={drive} onChange={e => setDrive(e.target.value)} /></label>
+          <label className="grid gap-1">Estimated work (minutes)<input type="number" min={1} max={visitEstimateSettings.maxWorkMinutes} step={1} value={work} onChange={e => setWork(e.target.value)} /></label>
+        </div>
+        <div aria-live="polite">
+          {gap !== null && <p>Leave {gap} minutes after the previous visit: {driveMinutes} minutes driving + a free {VISIT_BREAK_MINUTES}-minute break.</p>}
+          {estimate && <p>Estimated total: {formatVisitPrice(estimate.totalCents)} ({formatVisitPrice(estimate.travelCents)} travel + {formatVisitPrice(estimate.workCents)} work).</p>}
+        </div>
+        {draft && <label className="grid gap-1">Reply draft<textarea readOnly rows={6} value={draft} /></label>}
+      </section>
+    </details>
+  );
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import ManualVisitProposal from '@/components/dashboard/ManualVisitProposal';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { visitRatingLabels, type VisitRating } from '@/lib/visit-feedback';
 import { visitPanelId, visitReference } from '@/lib/visit-link';
@@ -21,6 +22,7 @@ type Visit = {
   goals: string;
   estimatedLaborCents: number | null;
   requestOnly?: boolean;
+  estimatedMinutes?: number;
   replyEmail?: string;
   metered?: boolean;
   meter?: VisitMeterSample | null;
@@ -288,7 +290,10 @@ export default function VisitTestWorkspace() {
         <article className="calmer-request-panel scroll-mt-20" key={visit.reference} id={visitPanelId(visit.reference)}>
           <h2>{visit.name}</h2>
           <p>{visit.goals}</p>
-          {visit.requestOnly && <p>Request received, not booked. Manual follow-up: {visit.replyEmail}</p>}
+          {visit.requestOnly && <>
+            <p>Request received, not booked. Manual follow-up: {visit.replyEmail}</p>
+            <ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} />
+          </>}
           <p>Service location: {visit.serviceAddress ? visit.serviceAddress + ' · ' : ''}{visit.serviceZip}</p>
           <p>Requested: {visit.preferredDate || 'Flexible'} · {visit.preferredBlock}</p>
           <p>{visit.estimatedLaborCents !== null && <>Estimate: {money(visit.estimatedLaborCents)} · </>}{visit.workflow.state.replace(/_/g, ' ')}</p>

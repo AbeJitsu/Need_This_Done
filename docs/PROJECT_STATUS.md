@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The smaller contact form passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47513877955). In the local owner request queue, a draft now separates travel, work and the free 30-minute break using the shared schedule and rates. It neither checks availability nor writes, books or sends. Hosted staging still awaits approval.
+
 - 2026-12-05 UTC: The request-only local form now sends the minimum contact fields (name, reply email and ZIP); the server rejects street address, phone and SMS fields even when blank. Existing paid rehearsal formats are unchanged and no hosted intake is enabled. The previously tested staging candidate remains pinned separately for review.
 
 - 2026-12-05 UTC: The exact-build staging guard passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47508959793). Protected staging setup is awaiting approval. The [manual request handoff](launch/LAUNCH_CHECKLIST.md#first-request-manual-handoff) now documents what customers see, how Abe proposes a slot without automatic booking, and the single phone walkthrough to prove the pilot. No hosted services were changed.

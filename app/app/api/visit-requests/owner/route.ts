@@ -52,7 +52,7 @@ export async function GET() {
       reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents,
       preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip,
       serviceAddress: null, scheduledStart: null, scheduledEnd: null, workflow: parsed.data, actions: [],
-      requestOnly: true, replyEmail: row.email,
+      requestOnly: true, replyEmail: row.email, estimatedMinutes: c.estimatedMinutes,
     }];
     const metered = isMeteredVisitRecord(c);
     const sandboxPayment = fixtureId === row.id || typeof c.billingSandboxAgreement === 'string';

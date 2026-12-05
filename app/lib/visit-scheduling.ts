@@ -45,14 +45,18 @@ export const VISIT_NOTICE_HOURS = 24;
 export const VISIT_BREAK_MINUTES = 30;
 export const MAX_DRIVE_MINUTES = 180;
 
+export function minutesBetweenVisits(driveMinutes: number): number | null {
+  return Number.isInteger(driveMinutes) && driveMinutes >= 0 && driveMinutes <= MAX_DRIVE_MINUTES
+    ? driveMinutes + VISIT_BREAK_MINUTES : null;
+}
+
 // This is only the spacing around one adjacent appointment. The schedule
 // still has to pass daylight, notice, capacity, and a fresh database check.
 export function visitTravelWindow(neighbor: { start: string; end: string }, driveMinutes: number) {
   const start = Date.parse(neighbor.start);
   const end = Date.parse(neighbor.end);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start
-    || !Number.isInteger(driveMinutes) || driveMinutes < 0 || driveMinutes > MAX_DRIVE_MINUTES) return null;
-  const totalMinutes = driveMinutes + VISIT_BREAK_MINUTES;
+  const totalMinutes = minutesBetweenVisits(driveMinutes);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || totalMinutes === null) return null;
   const gap = totalMinutes * 60_000;
   return {
     totalMinutes,

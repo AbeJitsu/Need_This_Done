@@ -112,6 +112,12 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
       await expect(panel.getByRole('heading', { name: 'Fictional Browser Customer' })).toBeVisible();
       await expect(panel.getByText('Request received, not booked. Manual follow-up: ' + email)).toBeVisible();
       await expect(panel.getByRole('button', { name: /^(?:Review|Offer visit \(test\)|Confirm visit \(test\)|On my way|Check out|Simulate saved card)$/ })).toHaveCount(0);
+      await panel.getByText('Draft a manual reply', { exact: true }).click();
+      await panel.getByLabel('Work to propose').fill('organizing a shelf');
+      await panel.getByLabel('Proposed day and time (Eastern)').fill('Tuesday at 10 a.m.');
+      await panel.getByLabel('Estimated drive (minutes)').fill('15');
+      await expect(panel.getByText('Leave 45 minutes after the previous visit', { exact: false })).toBeVisible();
+      await expect(panel.getByLabel('Reply draft')).toHaveValue(/for about \$45/);
       await owner.reload({ waitUntil: 'domcontentloaded' });
       await expect(panel.getByText(goals, { exact: true })).toBeVisible();
       const operations = await db.from('provider_operations').select('id')

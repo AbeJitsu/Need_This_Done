@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER local owner reply draft
+
+[Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47513877955) passed at `7328452`. The follow-up adds a manual reply draft in the local owner queue and extends the same phone-sized walkthrough. The quoted estimate excludes the 30-minute break; the draft does not confirm availability, send a message, book a visit or store a proposal. Exact candidate CI is pending; no hosted or production action.
+
 ## CALMER minimal request-only contact fields
 
 The local form sends only the first-contact fields alongside the request details and estimate. The server rejects address, phone, SMS and payment fields rather than silently accepting them. Focused schema tests and the disposable request fixture cover the reduced input, with paid rehearsal paths unchanged. No hosted setting, service provider or production route was activated. Exact follow-up CI pending.
