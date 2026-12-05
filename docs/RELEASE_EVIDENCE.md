@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER request-only pilot handoff
+
+[Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47508959793) passed for the exact-build staging guard at `0542c7f`. That commit is the code candidate for a protected rehearsal, not an approval to run it. The [manual handoff checklist](launch/LAUNCH_CHECKLIST.md#first-request-manual-handoff) records the customer receipt, the private owner review, and the single phone walkthrough for the later request-only pilot. No hosted sign-ins, settings, messages or data writes were performed.
+
 ## CALMER exact-build staging preflight
 
 The [owner rehearsal screen candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47506190246) passed Build Verification. This follow-up pins the branch preview URL and full reviewed SHA, rejects shared Redis, and documents the private setup sequence. Offline checks validate settings and boundaries only. Vercel protection, the isolated Supabase target and one fictional run are awaiting separately approved verification.

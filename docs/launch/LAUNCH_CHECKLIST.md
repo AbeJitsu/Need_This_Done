@@ -41,6 +41,20 @@ A request is not a reservation, confirmed visit, or obligation to pay. Abe check
 - [ ] Have Abe approve the service area, work offered, contact/reply path and published privacy and fee wording. Verify real iPhone Safari and Android Chrome for the form and the owner’s view. Confirm the public receipt only says “Request received” and explains the next step.
 - [ ] Review the exact candidate and current sitemap/links; obtain approval to open request-only intake. Confirm the previous deployment and rollback steps. After any approved release, verify approved public URLs and one approved bounded smoke request. Keep payment and email activation separate.
 
+### First request: manual handoff
+
+This is the initial customer flow to build and prove after the private rehearsal. It must not depend on receiving an automated email.
+
+1. The customer shares only their name, reply email, ZIP code, what they need and a preferred time. The receipt gives a reference and says **Request received. You’re not booked yet. Abe will follow up by email. No payment was taken.**
+2. Abe opens the private request queue, reviews the scope and picks a time only if the schedule has room for the estimated drive and a separate 30-minute break after the previous visit. The break is never charged. Do not disclose a previous customer’s location.
+3. Abe uses the approved reply channel to propose one time and a plain estimate. Each proposal names the work and travel separately and says nothing is booked until both sides agree. If the preferred time won’t work, propose a different one. Don’t auto-send, reserve a slot, or collect payment from this intake.
+
+Draft reply for Abe to review, not an approved or automated send:
+
+> Hi [first name], I can help with [task]. Would [day and time] work? I estimate [travel minutes] minutes of driving ($[travel]) and [work minutes] minutes on site ($[work]), for about $[total]. There’s no charge for the break I leave between appointments. Reply if that works for you, and I’ll confirm the visit. Thanks, Abe
+
+**One phone walkthrough:** Submit a fictional request and retry once; verify the same reference and no duplicate. Check the matching request after an owner reload, verify a signed-out or unrelated account cannot see it, and prepare one manual proposal without sending it. Confirm the selected slot leaves the full drive-plus-break gap. Finish by checking that no visit, email, link token or payment was created.
+
 ### Next decision for CALMER
 
 | Decision | What is included | What stays off |

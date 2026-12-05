@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The exact-build staging guard passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47508959793). Protected staging setup is awaiting approval. The [manual request handoff](launch/LAUNCH_CHECKLIST.md#first-request-manual-handoff) now documents what customers see, how Abe proposes a slot without automatic booking, and the single phone walkthrough to prove the pilot. No hosted services were changed.
+
 - 2026-12-05 UTC: The owner’s rehearsal screen passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47506190246). The staging settings now pin the stable Vercel branch URL and the exact reviewed commit so newer builds cannot inherit approval. Shared Redis stays disconnected. Added the [private setup sequence](launch/LAUNCH_CHECKLIST.md#prepare-the-private-request-rehearsal-not-approval-to-deploy); no hosted settings changed.
 
 - 2026-12-05 UTC: The private staging receipt passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47503553357). The follow-up adds a phone-friendly staging-only screen in the existing private Operations page, with explicit Save and Check buttons and no action on page load. Hosted setup and the physical-device walkthrough are still pending. No activation or production change.
