@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The private rating passed disposable persistence checks. Added a single phone-sized metered walkthrough to the existing browser fixture, from request and linked login through quote, driving, arrival, pause, checkout, and private feedback. The old fixture remains unchanged when the metered switch is off. Exact browser CI is pending. Rollback: reviewed feature-branch revert.
+
 - 2026-12-05 UTC: The fictional customer can now save a private rating after verified metered checkout. The existing optional tip preview uses on-site labor only and never charges. The existing owner workspace shows the saved rating. No hosted change, schema migration, or provider action. Rollback: reviewed feature-branch revert. Next: disposable CI and the unified phone-sized browser walkthrough.
 
 - 2026-12-05 UTC: Fictional checkout now freezes an itemized no-charge preview against the accepted rates and caps and shows it only to the linked verified customer. No-answer visits do not get an inferred price. There is no Stripe operation, payment claim, or paid receipt. Next: verify the test summary and finish the fictional feedback flow. Rollback: reviewed feature-branch revert.

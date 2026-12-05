@@ -132,6 +132,9 @@ jobs:
           NEXTAUTH_SECRET="$(openssl rand -hex 32)"
           export NEXTAUTH_SECRET
           npm run test:calmer-intake
+          # Keep the legacy regression intact; exercise the metered UI in a fresh
+          # loopback server and seed a different fictional request.
+          VISIT_METERED_CONSENT_TEST_MODE=true PLAYWRIGHT_NEXT_DIST_DIR=.next-calmer-metered npm run test:calmer-intake
 
       - name: Verify manifest and rehearsal controls
         id: rehearsal-controls

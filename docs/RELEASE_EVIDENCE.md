@@ -4,7 +4,7 @@
 
 ## CALMER metered feedback candidate
 
-The previous no-charge checkout commit `61871c2` passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47466960434). This change extends the same disposable fixture through authorized, duplicate-safe rating and owner readback. The tip choices are a no-payment preview based on on-site labor only. Exact candidate CI and the unified browser walkthrough are pending.
+The previous no-charge checkout commit `61871c2` passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47466960434). This change extends the same disposable fixture through authorized, duplicate-safe rating and owner readback. The tip choices are a no-payment preview based on on-site labor only. [All five jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47469736645) at `0adbf66`, including durable feedback, owner readback and no additional billing operation. A separate phone-sized browser variant now exercises the visible flow on loopback with a new fictional request. Its exact CI result is pending; the matrix does not establish hosted, physical-device, real email, or payment readiness.
 
 ## CALMER no-charge itemized checkout candidate
 

@@ -6,7 +6,11 @@ import { createClient } from '@supabase/supabase-js';
 // app server would compete with the ordinary five-attempt login limit.
 test.describe.configure({ retries: 0 });
 
-test('persists a fictional mobile booking, links the verified account, and protects guest and owner access', async ({ page, browser, baseURL }) => {
+const meteredWalkthrough = process.env.VISIT_METERED_CONSENT_TEST_MODE === 'true';
+
+test(meteredWalkthrough
+  ? 'walks a fictional mobile booking through the metered visit and optional feedback'
+  : 'persists a fictional mobile booking, links the verified account, and protects guest and owner access', async ({ page, browser, baseURL }) => {
   test.setTimeout(210_000);
   const browserUrl = new URL(baseURL ?? '');
   expect(browserUrl.hostname).toMatch(/^(?:127\.0\.0\.1|localhost)$/);
@@ -243,6 +247,113 @@ test('persists a fictional mobile booking, links the verified account, and prote
     const scheduledDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     const consentRoute = '/api/visit-billing/consent';
     const origin = browserUrl.origin;
+    if (meteredWalkthrough) {
+      async function pressOwner(label: string, action: string, meterStep?: string) {
+        const [result] = await Promise.all([
+          operatorPage.waitForResponse(r => new URL(r.url()).pathname === ownerRoute
+            && r.request().method() === 'POST' && r.request().postDataJSON()?.action === action, { timeout: 18_000 }),
+          panel.getByRole('button', { name: label, exact: true }).click(),
+        ]);
+        expect(result.status()).toBe(200);
+        const body = result.request().postDataJSON();
+        expect(body).toMatchObject({ reference: receipt.reference, action, ...(meterStep ? { meterStep } : {}) });
+        return result.json();
+      }
+
+      await test.step('Quote and agree to the visit from two signed-in phone screens', async () => {
+        await pressOwner('Review', 'review');
+        const slot = panel.getByRole('group', { name: 'Confirm the agreed time (Eastern)' });
+        await slot.getByLabel('Visit date', { exact: true }).fill(scheduledDate);
+        await slot.getByLabel('Start time (Eastern)', { exact: true }).fill('10:00');
+        await slot.getByLabel('Travel estimate (minutes)', { exact: true }).fill('15');
+        await slot.getByLabel('On-site estimate (minutes)', { exact: true }).fill('30');
+        await slot.getByLabel('Travel maximum (minutes)', { exact: true }).fill('20');
+        await slot.getByLabel('On-site maximum (minutes)', { exact: true }).fill('35');
+        await pressOwner('Confirm visit (test)', 'accept_test');
+        await expect(panel.getByText('Saved metered quote: $45 estimated · $55 maximum.')).toBeVisible();
+        await expect(panel.getByRole('button', { name: 'On my way', exact: true })).toHaveCount(0);
+        await linkedPage.goto(customerReplyPath);
+        await expect(linkedPage.getByText('15 min · $15', { exact: true })).toBeVisible();
+        await expect(linkedPage.getByText('30 min · $30', { exact: true })).toBeVisible();
+        await expect(linkedPage.getByText('$55 (20 travel min + 35 on-site min)', { exact: true })).toBeVisible();
+        await linkedPage.getByRole('checkbox', { name: 'I agree to these test payment terms.' }).check();
+        const [accepted] = await Promise.all([
+          linkedPage.waitForResponse(r => new URL(r.url()).pathname === consentRoute && r.request().method() === 'POST'),
+          linkedPage.getByRole('button', { name: 'Save test payment consent', exact: true }).click(),
+        ]);
+        expect(accepted.status()).toBe(200);
+        await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
+        await operatorPage.reload({ waitUntil: 'domcontentloaded' });
+        await expect(panel.getByText('Ready to leave', { exact: true })).toBeVisible();
+      });
+
+      await test.step('Drive, arrive, meet, pause, resume and check out using the owner controls', async () => {
+        await pressOwner('On my way', 'meter_step_test', 'depart');
+        await expect(panel.getByText('On the way', { exact: true })).toBeVisible();
+        const arrival = await pressOwner('Arrived', 'meter_step_test', 'arrive');
+        expect(arrival).toMatchObject({ notificationTest: 'simulated', meter: { stage: 'waiting' } });
+        await expect(panel.getByText(/^Contact window: /)).toBeVisible();
+        const notice = await db.from('provider_operations').select('status,provider_reference')
+          .eq('idempotency_key', 'visit-test:' + receipt.reference + ':metered_arrived:customer').single();
+        expect(notice.error).toBeNull();
+        expect(notice.data).toMatchObject({ status: 'succeeded', provider_reference: expect.stringMatching(/^fake-resend-/) });
+        await pressOwner('With customer', 'meter_step_test', 'with_customer');
+        await expect(panel.getByText(/^Contact window: /)).toHaveCount(0);
+        await pressOwner('Pause', 'meter_step_test', 'pause');
+        await expect(panel.getByText('With customer · Paused', { exact: true })).toBeVisible();
+        await pressOwner('Resume', 'meter_step_test', 'resume');
+        await pressOwner('Check out', 'meter_step_test', 'checkout');
+        await expect(panel.getByText('Checked out', { exact: true })).toBeVisible();
+        const [guest] = await Promise.all([
+          page.waitForResponse(r => new URL(r.url()).pathname === '/api/visit-status' && r.request().method() === 'POST'),
+          page.getByRole('button', { name: 'Check status again' }).click(),
+        ]);
+        expect(await guest.json()).toEqual({ status: 'visit_ended', testMode: true });
+
+      });
+
+      await test.step('Reload the itemization, protect it, and save one private rating', async () => {
+        const saved = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
+        expect(saved.error).toBeNull();
+        const context = saved.data?.intake_context;
+        expect(context?.meteredVisitClock?.events?.map((event: { action: string }) => event.action))
+          .toEqual(['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout']);
+        expect(context?.testReceipt).toBeUndefined();
+        const preview = context?.meteredCheckoutPreview;
+        expect(preview).toMatchObject({ kind: 'fictional_metered_checkout' });
+        expect(preview.totalCents).toBe(preview.travelCents + preview.onSiteCents);
+        const amount = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+        await linkedPage.goto(customerReplyPath);
+        const checkout = linkedPage.getByRole('region', { name: 'Test checkout summary', exact: true });
+        await expect(checkout.getByText('No money was charged. The scheduling buffer and pauses are not included.')).toBeVisible();
+        await expect(checkout.getByText(amount(preview.totalCents), { exact: true })).toBeVisible();
+        await checkout.getByText('Optional tip preview (test only)', { exact: true }).click();
+        await expect(checkout.getByRole('radio', { name: 'No tip' })).toBeChecked();
+        for (const percent of [5, 10, 20]) {
+          await expect(checkout.getByRole('radio', { name: percent + '% (' + amount(Math.round(preview.onSiteCents * percent / 100)) + ')', exact: true })).toBeVisible();
+        }
+        await checkout.getByRole('radio', { name: /^10% / }).check();
+        await expect(checkout.getByRole('button', { name: 'Meh', exact: true })).toBeVisible();
+        await expect(checkout.getByRole('button', { name: 'Unhappy', exact: true })).toBeVisible();
+        const [rated] = await Promise.all([
+          linkedPage.waitForResponse(r => new URL(r.url()).pathname === '/api/visit-requests/feedback' && r.request().method() === 'POST'),
+          checkout.getByRole('button', { name: 'Happy', exact: true }).click(),
+        ]);
+        expect(rated.status()).toBe(201);
+        await linkedPage.reload({ waitUntil: 'domcontentloaded' });
+        await expect(checkout.getByText('Thanks for your feedback: Happy.')).toBeVisible();
+        await operatorPage.reload({ waitUntil: 'domcontentloaded' });
+        await expect(panel.getByText('Test visit feedback: Happy.')).toBeVisible();
+        await unrelatedPage.goto(customerReplyPath);
+        await expect(unrelatedPage.getByRole('heading', { name: 'Test checkout summary', exact: true })).toHaveCount(0);
+        const charge = await db.from('provider_operations').select('id').eq('provider', 'stripe')
+          .like('idempotency_key', '%' + receipt.reference + '%');
+        expect(charge.error).toBeNull();
+        expect(charge.data).toEqual([]);
+      });
+      return;
+    }
+
     let firstApprovalRevision: number | undefined;
     async function readFakeSetupOperations() {
       const result = await db.from('provider_operations')
