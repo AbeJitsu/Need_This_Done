@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER owner rehearsal screen
+
+The [previous readback candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47503553357) passed Build Verification. The follow-up uses the existing private Operations page to expose the two bounded rehearsal actions only to the pinned owner in staging, with no default network request or write on page load. Browser component tests use fake responses and validate save, fresh readback, hidden stages and accessibility. Protected deployment, isolated database, and a real phone run remain separate. Rollback: keep staging disabled or revert this feature change.
+
 ## CALMER staging receipt readback
 
 The [previous owner-write candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47501139000) passed Build Verification. The follow-up permits the pinned owner to retrieve only the fixed fictional receipt in a fresh GET request. Local tests cover the scoped lookup, owner-only access and the non-write path. This is not evidence of hosted persistence or a completed phone rehearsal. The switch remains off; rollback is to keep it off or revert the feature commit.

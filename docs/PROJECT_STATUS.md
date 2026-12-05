@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The private staging receipt passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47503553357). The follow-up adds a phone-friendly staging-only screen in the existing private Operations page, with explicit Save and Check buttons and no action on page load. Hosted setup and the physical-device walkthrough are still pending. No activation or production change.
+
 - 2026-12-05 UTC: The owner-only fictional write passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47501139000). The follow-up adds private readback for only the fixed receipt, without returning contact details or permitting a write. No hosted test or activation was performed. Next gate: reviewed protected preview and staging setup, followed by one separately approved fictional run.
 
 - 2026-12-05 UTC: The staging guard passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47498444578). The follow-up adds a disabled-by-default rehearsal endpoint that requires the exact pinned admin account and saves only a fixed fictional request through existing idempotent persistence. Public submission remains local-only. Actual preview protection and an isolated hosted write are unverified and require approval.
