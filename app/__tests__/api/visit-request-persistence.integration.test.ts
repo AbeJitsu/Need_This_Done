@@ -19,6 +19,7 @@ import { visitMeteredRateVersion, visitMeteredRates } from '@/lib/visit-pricing'
 import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { issueTestTracking, issueTestVisitClaim, visitClaimDigest } from '@/lib/visit-tracking';
 import { POST as status } from '@/app/api/visit-status/route';
+import { POST as leaveFeedback } from '@/app/api/visit-requests/feedback/route';
 import { POST as changeVisit } from '@/app/api/visit-requests/change/route';
 import { POST as renewStatus } from '@/app/api/visit-status/renew/route';
 import { GET as ownerList, POST as ownerAction } from '@/app/api/visit-requests/owner/route';
@@ -469,6 +470,10 @@ describe('disposable local visit request persistence', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' },
       body: JSON.stringify({ reference, revision, action: 'meter_step_test', meterStep }),
     }));
+    const feedback = (rating: string) => leaveFeedback(new NextRequest('http://localhost/api/visit-requests/feedback', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' },
+      body: JSON.stringify({ reference, rating }),
+    }));
     const savedVisit = async () => {
       const row = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
       expect(row.error).toBeNull();
@@ -559,6 +564,7 @@ describe('disposable local visit request persistence', () => {
         expect(await (await trackMeter(token)).json()).toEqual({ status: 'arrived', testMode: true });
         expect(await (await trackMeter(timerToken)).json()).toEqual({ status: 'arrived', testMode: true, elapsedMinutes: 5 });
 
+        expect((await feedback('happy')).status).toBe(404);
         expect((await step(7, 'no_answer')).status).toBe(409);
         expect((await step(7, 'with_customer')).status).toBe(200);
         clock.mockReturnValue(epoch + 15 * 60_000);
@@ -592,6 +598,23 @@ describe('disposable local visit request persistence', () => {
         expect((await act(reference, 'revoke_tracking_test', 11)).status).toBe(200);
         expect((await trackMeter(timerToken)).status).toBe(404);
         expect((await trackMeter(token)).status).toBe(404);
+
+        verifyAuth.mockResolvedValueOnce({ user: { ...user, id: randomUUID() } });
+        expect((await feedback('happy')).status).toBe(404);
+        vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'false');
+        expect((await feedback('happy')).status).toBe(404);
+        vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'true');
+        const ratings = await Promise.all([feedback('happy'), feedback('happy')]);
+        expect(ratings.map(result => result.status).sort()).toEqual([200, 201]);
+        expect((await feedback('unhappy')).status).toBe(409);
+        const reloaded = (await savedVisit()).intake_context;
+        expect(reloaded.visitFeedback).toMatchObject({ rating: 'happy' });
+        expect(reloaded.meteredCheckoutPreview).toEqual(final.meteredCheckoutPreview);
+        const shown = (await (await ownerList()).json()).visits.find((visit: { reference: string }) => visit.reference === reference);
+        expect(shown.feedback).toBe('happy');
+        const afterFeedback = await db.from('provider_operations').select('idempotency_key').like('idempotency_key', '%' + reference + '%');
+        expect(afterFeedback.error).toBeNull();
+        expect(afterFeedback.data).toEqual(operations.data);
       } finally { clock.mockRestore(); }
 
 

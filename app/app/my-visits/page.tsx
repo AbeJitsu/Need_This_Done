@@ -44,7 +44,7 @@ export default async function MyVisitsPage() {
     const w = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !w.success) return [];
     const metered = c.meteredBillingOffer !== undefined || c.meteredBillingConsentHistory !== undefined;
-    const meteredOffer = showMeteredBilling && verifiedEmail !== null && row.email === verifiedEmail && w.data.state === 'accepted'
+    const meteredOffer = showMeteredBilling && verifiedEmail?.endsWith('.invalid') && row.email === verifiedEmail && w.data.state === 'accepted'
       ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
     const agreement = meteredOffer ? matchingTestMeteredConsent(c.meteredBillingConsentHistory, user.id, meteredOffer) : undefined;
     const meter = readTestVisitCustomerMeter(c, user.id, meteredOffer, Date.now());
@@ -91,6 +91,7 @@ export default async function MyVisitsPage() {
         <div><dt>On site</dt><dd>{v.meteredCheckout.onSiteMinutes} min · {usd.format(v.meteredCheckout.onSiteCents / 100)}</dd></div>
         <div><dt>Test total</dt><dd>{usd.format(v.meteredCheckout.totalCents / 100)}</dd></div>
       </dl>
+      {v.feedbackAllowed && <VisitFeedback reference={v.id} initialRating={v.feedback} laborCents={v.meteredCheckout.onSiteCents} />}
     </section>}
     {v.receipt && (
       <section id={'receipt-' + v.id} aria-labelledby={'receipt-heading-' + v.id} className="my-4">

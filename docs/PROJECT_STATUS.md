@@ -1,9 +1,11 @@
 # NeedThisDone — Project Status
 
 **Branch:** `feature/calmer-home-services-2026-12-04` (informational production baseline `a17d6fd`; includes the approved production branding).
-**Last updated:** 2026-12-04 UTC
+**Last updated:** 2026-12-05 UTC
 
 ## Latest change
+
+- 2026-12-05 UTC: The fictional customer can now save a private rating after verified metered checkout. The existing optional tip preview uses on-site labor only and never charges. The existing owner workspace shows the saved rating. No hosted change, schema migration, or provider action. Rollback: reviewed feature-branch revert. Next: disposable CI and the unified phone-sized browser walkthrough.
 
 - 2026-12-05 UTC: Fictional checkout now freezes an itemized no-charge preview against the accepted rates and caps and shows it only to the linked verified customer. No-answer visits do not get an inferred price. There is no Stripe operation, payment claim, or paid receipt. Next: verify the test summary and finish the fictional feedback flow. Rollback: reviewed feature-branch revert.
 

@@ -1,12 +1,12 @@
 # CALMER Home Services — Master Roadmap
 
-Updated: 2026-12-04 UTC
+Updated: 2026-12-05 UTC
 Working branch: `feature/calmer-home-services-2026-12-04`
 Status: **Informational site is live; operational booking and payments remain NO-GO.** On the dated branch, the improved travel estimate at `d65a3ac` passed [all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47423812871), including cross-browser quoting and the disposable legacy workflow. It does not prove version 2 booking or charges.
 
 ## Build checklist
 
-**Open next:** Reuse the existing accepted consent and revision-protected workflow to persist a version 2 fictional visit. [Section D](#d-finish-timekeeping-and-payments-maintainer--abe) covers the offline meter and the path to one booking-to-tip walkthrough. No real email, routing, database changes or payment activation.
+**Open next:** Prove the existing fictional booking, meter, checkout and optional rating/tip-preview screens in one phone-sized browser walkthrough. The [itemized checkout passed all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47466960434) with disposable data. No real email, routing, hosted database changes or payment activation.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 

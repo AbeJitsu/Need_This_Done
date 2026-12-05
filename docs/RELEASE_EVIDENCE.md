@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER metered feedback candidate
+
+The previous no-charge checkout commit `61871c2` passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47466960434). This change extends the same disposable fixture through authorized, duplicate-safe rating and owner readback. The tip choices are a no-payment preview based on on-site labor only. Exact candidate CI and the unified browser walkthrough are pending.
+
 ## CALMER no-charge itemized checkout candidate
 
 The [separate arrival timer candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47463859284) passed full CI. This follow-up freezes a private test checkout summary alongside the owner transition; it recomputes saved amounts from the exact frozen agreement and capped clock, and charges nothing. The disposable fixture checks a $5 travel plus $15 on-site example with a ten-minute pause excluded and no payment operation. Exact candidate CI, customer feedback, real provider approval, no-show pricing and final rounding policy remain open.
