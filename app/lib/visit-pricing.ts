@@ -1,5 +1,13 @@
 // Candidate pricing only. No clock, database, or payment operations.
 export const visitMeteredRateVersion = 'visit-travel-work-v2';
+
+// Older fixtures become metered only when a quote or assent has been stored.
+export function isMeteredVisitRecord(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return record.rateVersion === visitMeteredRateVersion
+    || record.meteredBillingOffer !== undefined || record.meteredBillingConsentHistory !== undefined;
+}
 export const visitMeteredRates = Object.freeze({
   version: visitMeteredRateVersion,
   travelRateCentsPerMinute: 100,

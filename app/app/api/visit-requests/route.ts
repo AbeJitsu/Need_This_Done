@@ -2,8 +2,8 @@ import { visitClaimPrefix } from '@/lib/visit-link';
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { visitRequestSchema, buildVisitRequestContext } from '@/lib/visit-request';
-import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { visitRequestSchema, meteredVisitRequestSchema, buildVisitRequestContext } from '@/lib/visit-request';
+import { visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
@@ -37,12 +37,14 @@ export async function POST(request: NextRequest) {
     } catch { void reader.cancel(); return response({ error: 'Invalid request body.' }, 400); }
     let input: unknown;
     try { input = JSON.parse(raw); } catch { return response({ error: 'Invalid JSON.' }, 400); }
-    const parsed = visitRequestSchema.safeParse(input);
+    const metered = visitMeteredConsentTestEnabled();
+    const parsed = (metered ? meteredVisitRequestSchema : visitRequestSchema).safeParse(input);
     if (!parsed.success) return response({ error: 'Check your visit details and try again.' }, 400);
     const value = parsed.data;
     // Synthetic local fixtures only, not real customer email.
     if (!value.email.endsWith('.invalid')) return response({ error: 'Use a fictional email ending in .invalid for local testing.' }, 400);
-    const context = buildVisitRequestContext(value);
+    const context = buildVisitRequestContext(value, metered);
+    const pricing = { estimatedLaborCents: context.estimatedLaborCents, ...(metered ? { rateVersion: context.rateVersion } : {}) };
     const fingerprint = createHash('sha256').update(JSON.stringify({ name: value.name, email: value.email, context })).digest('hex');
     const admin = getSupabaseAdmin();
     const tracking = issueTestTracking();
@@ -59,7 +61,7 @@ export async function POST(request: NextRequest) {
       const previous = await withTimeout(Promise.resolve(admin.from('projects').select('id,intake_context').eq('id', value.requestId).eq('service', 'visit-request').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Reconcile test visit retry');
       if (previous.error) return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
       if (!previous.data || previous.data.intake_context?.submissionFingerprint !== fingerprint) return response({ error: 'This request key is already in use with different details. Review your original submission.' }, 409);
-      return response({ reference: previous.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true }, 200);
+      return response({ reference: previous.data.id, status: 'received', ...pricing, testMode: true }, 200);
     }
     if (!saved.data?.id) return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
     const trackingPath = '/visit#' + saved.data.id + '.' + tracking.token;
@@ -70,7 +72,7 @@ export async function POST(request: NextRequest) {
     ]);
     // The fake provider never stores message bodies. The fictional local preview
     // opens this copy of its link only after the durable fake email succeeds.
-    return response({ reference: saved.data.id, status: 'received', estimatedLaborCents: context.estimatedLaborCents, testMode: true, trackingPath, notificationTest, ...(claimNotice === 'simulated' ? { simulatedClaimPath: claimPath } : {}) }, 201);
+    return response({ reference: saved.data.id, status: 'received', ...pricing, testMode: true, trackingPath, notificationTest, ...(claimNotice === 'simulated' ? { simulatedClaimPath: claimPath } : {}) }, 201);
   } catch {
     return response({ error: 'Could not verify request. Retry the same draft.' }, 503);
   }

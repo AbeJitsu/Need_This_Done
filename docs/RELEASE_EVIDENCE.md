@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER consistent fictional request estimate
+
+The [departure and arrival notice candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47480651771) passed all five jobs at `3cb131d`. This follow-up reuses the same metered estimate on the first request and later quote. The disposable fixtures check a 30-minute request at $30 on site, show sample travel separately, and reject old-style approval before a metered quote. Exact browser and database CI pending. No hosted change.
+
 ## CALMER fictional phone walkthrough
 
 [Build Verification 47477860603](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47477860603) passed all five jobs at `53ff469`. One Chromium phone-sized run exercised request, automatic fictional invitation, linked sign-in, owner quote, customer agreement, travel, arrival, pause/resume, checkout, optional tip preview and private rating through the real application server and disposable Supabase. The legacy browser fixture passed separately. This does not establish hosted behavior, physical-device approval, real mail or settlement.

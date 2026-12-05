@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { calculateCalmerLaborCents, CALMER_RATES } from '@/lib/calmer-public';
 import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
-import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates, visitMeteredRateVersion } from '@/lib/visit-pricing';
+import { isMeteredVisitRecord, estimateMeteredVisit, visitEstimateSettings, visitMeteredRates, visitMeteredRateVersion } from '@/lib/visit-pricing';
 
 export const visitBillingTermsVersion = 'visit-labor-v1';
 export const visitBillingAuthorization = 'arrival-and-final-labor';
@@ -31,6 +31,7 @@ export const testVisitConsentHistory = z.array(consentRecord).max(maxTestConsent
 export type TestVisitConsent = z.infer<typeof consentRecord>;
 
 export function testVisitBillingOffer(context: unknown, start: unknown, end: unknown) {
+  if (isMeteredVisitRecord(context)) return null;
   const candidate = z.object({
     kind: z.literal('visit_request'),
     goals: z.string().min(3).max(1000),

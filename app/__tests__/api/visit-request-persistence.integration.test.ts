@@ -483,11 +483,21 @@ describe('disposable local visit request persistence', () => {
       Object.entries(env).forEach(([key, value]) => vi.stubEnv(key, value));
       verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
       verifyAuth.mockResolvedValue({ user });
-      const intake = await submit({ ...fixture, requestId: reference, minutes: 60, email });
+      const intake = await submit({ ...fixture, requestId: reference, minutes: 30, email });
       expect(intake.status).toBe(201);
-      const token = (await intake.json()).trackingPath.split('.')[1];
+      const received = await intake.json();
+      expect(received).toMatchObject({ estimatedLaborCents: 3000, rateVersion: visitMeteredRateVersion });
+      expect((await savedVisit()).intake_context).toMatchObject({
+        estimatedMinutes: 30, estimatedLaborCents: 3000, rateVersion: visitMeteredRateVersion,
+      });
+      const retry = await submit({ ...fixture, requestId: reference, minutes: 30, email });
+      expect(retry.status).toBe(200);
+      expect(await retry.json()).toMatchObject({ estimatedLaborCents: 3000, rateVersion: visitMeteredRateVersion });
+      const token = received.trackingPath.split('.')[1];
       expect((await db.from('projects').update({ user_id: user.id }).eq('id', reference)).error).toBeNull();
       expect((await act(reference, 'review', 0)).status).toBe(200);
+      expect((await act(reference, 'accept_test', 1, 'http://localhost', { date: upcomingDate(13), time: '10:00' })).status).toBe(409);
+      expect((await savedVisit()).intake_context.workflow).toMatchObject({ state: 'under_review', revision: 1 });
       const meteredQuote = { estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 35 } };
       const slot = { date: upcomingDate(13), time: '10:00', meteredQuote };
       const path = 'http://localhost';

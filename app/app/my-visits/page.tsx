@@ -1,3 +1,4 @@
+import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -43,7 +44,7 @@ export default async function MyVisitsPage() {
     const c = row.intake_context;
     const w = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !w.success) return [];
-    const metered = c.meteredBillingOffer !== undefined || c.meteredBillingConsentHistory !== undefined;
+    const metered = isMeteredVisitRecord(c);
     const meteredOffer = showMeteredBilling && verifiedEmail?.endsWith('.invalid') && row.email === verifiedEmail && w.data.state === 'accepted'
       ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
     const agreement = meteredOffer ? matchingTestMeteredConsent(c.meteredBillingConsentHistory, user.id, meteredOffer) : undefined;

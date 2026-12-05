@@ -76,13 +76,21 @@ test(meteredWalkthrough
     const form = page.getByRole('form', { name: 'Preview visit request' });
     await expect(page.getByText('Local database test only.')).toBeVisible();
     await form.getByLabel('Your goals or tasks').fill(goals);
-    await form.getByRole('button', { name: '2 hours', exact: true }).click();
+    if (meteredWalkthrough) {
+      await form.getByRole('button', { name: '30 min work', exact: true }).click();
+      await form.getByLabel('Example drive time', { exact: true }).fill('15');
+    } else await form.getByRole('button', { name: '2 hours', exact: true }).click();
     await form.getByLabel('Service ZIP code').fill('34442');
     await form.getByLabel('Fictional service address (optional)').fill(address);
     await form.getByLabel('Name', { exact: true }).fill('Fictional Browser Customer');
     await form.getByLabel('Email', { exact: true }).fill(email);
     await form.getByRole('button', { name: 'Review quote request' }).click();
-    await expect(page.getByText('2h 0m · $160.00', { exact: true })).toBeVisible();
+    if (meteredWalkthrough) {
+      const review = page.getByRole('region', { name: '5. Review your draft' });
+      await expect(review.getByText('15 min · $15.00', { exact: true })).toBeVisible();
+      await expect(review.getByText('30 min · $30.00', { exact: true })).toBeVisible();
+      await expect(review.getByText('$45.00', { exact: true })).toBeVisible();
+    } else await expect(page.getByText('2h 0m · $160.00', { exact: true })).toBeVisible();
 
     const saved = page.waitForResponse(response =>
       new URL(response.url()).pathname === '/api/visit-requests' && response.request().method() === 'POST');
@@ -90,19 +98,24 @@ test(meteredWalkthrough
     const response = await saved;
     expect(response.status()).toBe(201);
     const receipt = await response.json();
-    expect(receipt).toMatchObject({ status: 'received', estimatedLaborCents: 16000, testMode: true, notificationTest: 'simulated' });
+    const intakeLabor = meteredWalkthrough ? 3000 : 16000;
+    expect(receipt).toMatchObject({ status: 'received', estimatedLaborCents: intakeLabor, testMode: true, notificationTest: 'simulated',
+      ...(meteredWalkthrough ? { rateVersion: 'visit-travel-work-v2' } : {}),
+    });
     const trackingPath = await page.getByRole('link', { name: 'Open private test status link' }).getAttribute('href');
     expect(trackingPath).toBe(receipt.trackingPath);
     expect(trackingPath).toMatch(/^\/visit#[a-f0-9-]+\.[A-Za-z0-9_-]+$/);
     expect(receipt.reference).toMatch(/^[0-9a-f-]{36}$/);
     await expect(page.getByText('Test request saved.', { exact: true })).toBeVisible();
-    await expect(page.getByText('Server estimate: $160.00. Not confirmed.')).toBeVisible();
+    await expect(page.getByText(meteredWalkthrough
+      ? 'On-site estimate saved: $30.00. Travel and the final quote are not confirmed.'
+      : 'Server estimate: $160.00. Not confirmed.')).toBeVisible();
 
     const record = await db.from('projects').select('id,email,service,status,intake_context').eq('email', email).single();
     expect(record.error).toBeNull();
     expect(record.data).toMatchObject({
       id: receipt.reference, email, service: 'visit-request', status: 'submitted',
-      intake_context: { kind: 'visit_request', serviceAddress: address, estimatedMinutes: 120, estimatedLaborCents: 16000, workflow: { state: 'received' } },
+      intake_context: { kind: 'visit_request', serviceAddress: address, estimatedMinutes: meteredWalkthrough ? 30 : 120, estimatedLaborCents: intakeLabor, workflow: { state: 'received' } },
     });
 
     const claimPath = await page.getByRole('link', { name: 'Open link from simulated invitation' }).getAttribute('href');
@@ -177,7 +190,7 @@ test(meteredWalkthrough
     try { await attemptClaim(replay, 404); } finally { await replay.close(); }
 
     await expect(linkedPage.getByRole('heading', { name: goals })).toBeVisible();
-    await expect(linkedPage.getByText('Status: received. Estimated labor: $160.00', { exact: true })).toBeVisible();
+    await expect(linkedPage.getByText(meteredWalkthrough ? 'Status: received.' : 'Status: received. Estimated labor: $160.00', { exact: true })).toBeVisible();
     await expect(linkedPage.getByText(email, { exact: true })).toHaveCount(0);
     expect((await linked.context.request.get(ownerRoute)).status()).toBe(403);
     expect((await linked.context.request.post('/api/visit-requests/feedback', {
@@ -197,7 +210,7 @@ test(meteredWalkthrough
     const ownerList = await operator.context.request.get(ownerRoute);
     expect(ownerList.status()).toBe(200);
     expect((await ownerList.json()).visits).toEqual(expect.arrayContaining([
-      expect.objectContaining({ reference: receipt.reference, goals, estimatedLaborCents: 16000 }),
+      expect.objectContaining({ reference: receipt.reference, goals, estimatedLaborCents: meteredWalkthrough ? null : intakeLabor }),
     ]));
     const operatorPage = await operator.context.newPage();
     await operatorPage.setViewportSize({ width: 390, height: 844 });

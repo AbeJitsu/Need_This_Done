@@ -1,3 +1,4 @@
+import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -46,7 +47,7 @@ export async function GET() {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
     if (c?.kind !== 'visit_request' || !parsed.success) return [];
-    const metered = c.meteredBillingOffer !== undefined || c.meteredBillingConsentHistory !== undefined;
+    const metered = isMeteredVisitRecord(c);
     const sandboxPayment = fixtureId === row.id || typeof c.billingSandboxAgreement === 'string';
     const canQuoteMetered = visitMeteredConsentTestEnabled() && row.email?.endsWith('.invalid') === true && !sandboxPayment;
     const meteredOffer = canQuoteMetered ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
@@ -59,7 +60,7 @@ export async function GET() {
         ? readVisitMeter(history.data.events, nowMs) : null;
     const actions = availableVisitActions(parsed.data.state).filter(action => !metered
       || (!['card_ready_test', 'arrive_test', 'checkout_test'].includes(action)
-        && (action !== 'reschedule_test' || canQuoteMetered)
+        && (!['accept_test', 'reschedule_test'].includes(action) || canQuoteMetered)
         && (c.meteredVisitClock === undefined || !['reschedule_test', 'cancel_test'].includes(action))));
     return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: metered ? null : c.estimatedLaborCents,
       metered, canQuoteMetered, meteredOffer, meter: meter ? { ...meter, sampledAtMs: nowMs } : null, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && (metered ? assent && readTestMeteredCheckout(c.meteredCheckoutPreview, assent, meter) : parsed.data.state === 'completed') ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
@@ -205,7 +206,7 @@ export async function POST(request: NextRequest) {
     const previousSuggestion = readTimeSuggestion(context.timeSuggestion);
     const consentEnabled = visitBillingConsentTestEnabled();
     const isPayment = action === 'card_ready_test' || action === 'arrive_test' || action === 'checkout_test';
-    if (isPayment && (context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined)) {
+    if (isPayment && isMeteredVisitRecord(context)) {
       return response({ error: 'Legacy billing is unavailable for metered test visits.' }, 409);
     }
     const fixture = readVisitSandboxFixture();
@@ -344,17 +345,18 @@ export async function POST(request: NextRequest) {
     }
     // Start the timer only after the matching test payment is durable.
     const now = checkoutAt ? Date.parse(checkoutAt) : Date.now();
-    const meteredVisit = context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined;
+    const meteredVisit = isMeteredVisitRecord(context);
     if (meteredQuote && (!visitMeteredConsentTestEnabled() || !row.data?.email?.endsWith('.invalid')
       || reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID || context.billingSandboxAgreement !== undefined)) {
       return response({ error: 'Metered offers are unavailable.' }, 404);
     }
-    if (action === 'reschedule_test' && meteredVisit !== Boolean(meteredQuote)) {
-      return response({ error: 'Keep this visit’s pricing model and review a fresh offer when changing the time.' }, 409);
+    if ((action === 'accept_test' && meteredVisit && !meteredQuote) || (action === 'reschedule_test' && meteredVisit !== Boolean(meteredQuote))) {
+      return response({ error: 'Keep this visit’s pricing model and provide a metered quote when confirming or changing the time.' }, 409);
     }
     // The existing scheduling constraint reserves at least an hour; a shorter
     // metered quote keeps its own lower work cap and never bills the reservation.
-    const reservedMinutes = meteredQuote ? Math.max(MIN_VISIT_RESERVATION_MINUTES, meteredQuote.capMinutes.work) : context.estimatedMinutes;
+    const reservedMinutes = meteredQuote ? Math.max(MIN_VISIT_RESERVATION_MINUTES, meteredQuote.capMinutes.work)
+      : meteredVisit ? Math.max(MIN_VISIT_RESERVATION_MINUTES, context.estimatedMinutes) : context.estimatedMinutes;
     const window = needsSlot(action)
       ? buildVisitWindow(date ?? '', time ?? '', reservedMinutes, now)
       : null;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { CALMER_OUTCOMES, calculateCalmerLaborCents } from '@/lib/calmer-public';
+import { CALMER_OUTCOMES, CALMER_RATES, calculateCalmerLaborCents } from '@/lib/calmer-public';
+import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from '@/lib/visit-pricing';
 
 const categoryIds: ReadonlySet<string> = new Set(CALMER_OUTCOMES.map(outcome => outcome.id));
 const preferredDate = z.string().refine(value => {
@@ -9,11 +10,11 @@ const preferredDate = z.string().refine(value => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 });
 
-export const visitRequestSchema = z.object({
+export const meteredVisitRequestSchema = z.object({
   requestId: z.string().uuid(),
   categories: z.array(z.string().refine(value => categoryIds.has(value))).max(4).transform(values => [...new Set(values)].sort()),
   goals: z.string().trim().min(3).max(1000),
-  minutes: z.number().int().min(60).max(480),
+  minutes: z.number().int().min(1).max(visitEstimateSettings.maxWorkMinutes),
   date: preferredDate,
   block: z.enum(['Flexible', 'Morning', 'Afternoon', 'Full day']),
   participation: z.enum(['Flexible', 'Work together', 'Delegate agreed tasks']),
@@ -25,12 +26,15 @@ export const visitRequestSchema = z.object({
   smsConsent: z.boolean(),
 }).strict().refine(value => !value.smsConsent || value.phone.replace(/\D/g, '').length >= 10, { path: ['phone'], message: 'A mobile number is needed for text updates.' });
 
-export type VisitRequest = z.infer<typeof visitRequestSchema>;
+export const visitRequestSchema = meteredVisitRequestSchema.refine(request => request.minutes >= CALMER_RATES.includedMinutes, { path: ['minutes'] });
+export type VisitRequest = z.infer<typeof meteredVisitRequestSchema>;
 
 // No client-supplied price, status, customer identity or provider metadata.
-export function buildVisitRequestContext(request: VisitRequest) {
-  const estimate = calculateCalmerLaborCents(request.minutes * 60);
-  if (estimate === null) throw new Error('Unsupported visit duration');
+export function buildVisitRequestContext(request: VisitRequest, metered = false) {
+  // Travel is an example in the browser until the owner quotes the route.
+  const estimate = metered ? estimateMeteredVisit(visitMeteredRates, { travel: 0, work: request.minutes })?.workCents
+    : calculateCalmerLaborCents(request.minutes * 60);
+  if (estimate == null) throw new Error('Unsupported visit duration');
   return {
     kind: 'visit_request',
     version: 1,
@@ -38,7 +42,7 @@ export function buildVisitRequestContext(request: VisitRequest) {
     goals: request.goals,
     estimatedMinutes: request.minutes,
     estimatedLaborCents: estimate,
-    rateVersion: '2026-12-02',
+    rateVersion: metered ? visitMeteredRates.version : '2026-12-02',
     preferredDate: request.date || null,
     preferredBlock: request.block,
     participation: request.participation,

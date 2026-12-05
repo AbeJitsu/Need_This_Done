@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The simulated departure and arrival notices passed all five CI jobs. The metered test request now saves its on-site estimate using the same shared price as the owner quote and accepts sub-hour requests. Example travel is never saved as an agreed price. The saved rate version blocks any legacy price agreement or payment path. Hosted booking and real charges remain off; exact pricing-candidate CI pending.
+
 - 2026-12-05 UTC: The phone-sized fictional request-to-feedback walkthrough and all five GitHub jobs passed at `53ff469`. The follow-up adds a simulated on-the-way notice after the saved departure and uses distinct arrival copy when the clock is already running. Each notice is guarded, private and duplicate-safe. Exact follow-up CI pending. No hosted or provider change; rollback is a reviewed feature-branch revert.
 
 - 2026-12-05 UTC: The narrowed phone run still stalled at the owner review action. The working legacy test deliberately avoids reading the operator browser response body, so the metered variant now reuses that approach and proves success from the refreshed screen and durable state. It also reloads the linked customer screen to avoid stale anchor-only navigation. Browser rerun pending; no product or hosted changes.

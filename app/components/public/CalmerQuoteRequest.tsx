@@ -10,8 +10,9 @@ const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
-export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { testSubmissionEnabled?: boolean }) {
-  const previewDraft = { ...initial, minutes: testSubmissionEnabled ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
+export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean }) {
+  const legacyTest = testSubmissionEnabled && !meteredTestSubmission;
+  const previewDraft = { ...initial, minutes: legacyTest ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
   const [draft, setDraft] = useState<Draft>(previewDraft);
   const [travel, setTravel] = useState<number>(visitEstimateSettings.defaultTravelMinutes);
   const [review, setReview] = useState(false);
@@ -23,8 +24,8 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
   const form = useRef<HTMLFormElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
-  const metered = testSubmissionEnabled ? null : estimateMeteredVisit(visitMeteredRates, { travel, work: draft.minutes });
-  const estimate = testSubmissionEnabled ? calculateCalmerLaborCents(draft.minutes * 60) : metered?.totalCents ?? null;
+  const metered = legacyTest ? null : estimateMeteredVisit(visitMeteredRates, { travel, work: draft.minutes });
+  const estimate = legacyTest ? calculateCalmerLaborCents(draft.minutes * 60) : metered?.totalCents ?? null;
   const duration = Math.floor(draft.minutes / 60) + "h " + draft.minutes % 60 + "m";
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -51,7 +52,8 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
         body: JSON.stringify({ ...draft, requestId: requestKey.current }),
       });
       const body = await result.json();
-      if (!result.ok || body.testMode !== true || body.status !== 'received' || typeof body.reference !== 'string' || !Number.isInteger(body.estimatedLaborCents)) {
+      if (!result.ok || body.testMode !== true || body.status !== 'received' || typeof body.reference !== 'string' || !Number.isInteger(body.estimatedLaborCents)
+        || (meteredTestSubmission && body.rateVersion !== visitMeteredRates.version)) {
         setError(typeof body.error === 'string' ? body.error : 'Could not verify receipt. Retry the same draft.');
         return;
       }
@@ -82,8 +84,8 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>2. How much time would you like to start with?</legend>
-          <p>{testSubmissionEnabled ? LEGACY_CALMER_RATE_MESSAGE : CALMER_RATE_MESSAGE}</p>
-          {testSubmissionEnabled ? <>
+          <p>{legacyTest ? LEGACY_CALMER_RATE_MESSAGE : CALMER_RATE_MESSAGE}</p>
+          {legacyTest ? <>
           <div className="calmer-quick-times">
             {[60, 120, 240, 480].map(minutes => <button className="calmer-duration-option" key={minutes} type="button" aria-pressed={draft.minutes === minutes} onClick={() => change("minutes", minutes)}>{minutes / 60} {minutes === 60 ? "hour" : "hours"}</button>)}
           </div>
@@ -124,12 +126,12 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
           {metered ? <>
             <dt>Example travel</dt><dd>{travel} min · {money(metered.travelCents)}</dd>
             <dt>Estimated work</dt><dd>{draft.minutes} min · {money(metered.workCents)}</dd>
-            <dt>Estimated total</dt><dd>{money(metered.totalCents)}</dd>
+            <dt>{meteredTestSubmission ? "Example total" : "Estimated total"}</dt><dd>{money(metered.totalCents)}</dd>
           </> : <><dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd></>}
           <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
           <dt>Example contact</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
         </dl>
-        {testSubmissionEnabled ? <><p>Test request only. No real confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>Test request saved.</strong><p>Reference: {receipt.reference}</p><p>Server estimate: {money(receipt.estimatedLaborCents)}. Not confirmed.</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}{receipt.simulatedClaimPath && <p><a href={receipt.simulatedClaimPath}>Open link from simulated invitation</a></p>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitTestRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
+        {testSubmissionEnabled ? <><p>Test request only. No real confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>Test request saved.</strong><p>Reference: {receipt.reference}</p><p>{meteredTestSubmission ? <>On-site estimate saved: {money(receipt.estimatedLaborCents)}. Travel and the final quote are not confirmed.</> : <>Server estimate: {money(receipt.estimatedLaborCents)}. Not confirmed.</>}</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}{receipt.simulatedClaimPath && <p><a href={receipt.simulatedClaimPath}>Open link from simulated invitation</a></p>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitTestRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
         <button type="button" className="pf-button pf-button--green" disabled={busy || receipt !== null} onClick={() => { setReview(false); form.current?.querySelector("textarea")?.focus(); }}>Edit request</button>
       </section>
     </div>

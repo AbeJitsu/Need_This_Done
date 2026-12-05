@@ -1,3 +1,4 @@
+import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
@@ -53,7 +54,7 @@ export async function POST(request: Request) {
       consentUpdate = { meteredBillingConsentHistory: [...existing.data, record] };
     } else {
       // Never use the old arrival-payment agreement for a metered test visit.
-      if (context?.meteredBillingOffer !== undefined || context?.meteredBillingConsentHistory !== undefined) return changed();
+      if (isMeteredVisitRecord(context)) return changed();
       const offer = testVisitBillingOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end);
       if (!offer || !['accepted', 'card_ready'].includes(workflow.data.state) || offer.approvalRevision !== choice.data.approvalRevision) return changed();
       const existing = testVisitConsentHistory.safeParse(context.billingConsentHistory ?? []);

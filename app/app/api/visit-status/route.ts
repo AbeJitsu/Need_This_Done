@@ -1,3 +1,4 @@
+import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
@@ -29,7 +30,7 @@ export async function POST(request: NextRequest) {
     const now = Date.now();
     const timerLink = validTracking(row.data.intake_context.arrivalTracking, input.data.token, now);
     if (!timerLink && !validTracking(row.data.intake_context.tracking, input.data.token, now)) return unavailable();
-    if (context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined) {
+    if (isMeteredVisitRecord(context)) {
       const meter = visitMeteredConsentTestEnabled() && workflow.data.state === 'accepted'
         ? readTestVisitCustomerMeter(context, row.data.user_id,
           readTestMeteredOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end), now)

@@ -1,3 +1,4 @@
+import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
     const context = selected.data?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (context?.kind !== 'visit_request' || !workflow.success) return unavailable();
-    const isMetered = context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined;
+    const isMetered = isMeteredVisitRecord(context);
     if (isMetered) {
       if (!visitMeteredConsentTestEnabled() || !email.endsWith('.invalid') || workflow.data.state !== 'accepted') return unavailable();
       const offer = readTestMeteredOffer(context, selected.data?.visit_scheduled_start, selected.data?.visit_scheduled_end);
