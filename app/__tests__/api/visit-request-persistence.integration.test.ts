@@ -542,8 +542,12 @@ describe('disposable local visit request persistence', () => {
       const clock = vi.spyOn(Date, 'now').mockReturnValue(epoch);
       try {
         expect((await step(5, 'arrive')).status).toBe(409);
+        vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
         const departures = await Promise.all([step(5, 'depart'), step(5, 'depart')]);
         expect(departures.map(result => result.status).sort()).toEqual([200, 409]);
+        expect(await departures.find(result => result.status === 200)!.json()).toMatchObject({ notificationTest: 'simulated' });
+        const departureNotices = vi.mocked(sendVisitTestNotifications).mock.calls.filter(([notice]) => notice.reference === reference && notice.event === 'metered_departed');
+        expect(departureNotices).toEqual([[{ reference, email, event: 'metered_departed' }]]);
         const trackMeter = (candidate: string) => status(new NextRequest('http://localhost/api/visit-status', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token: candidate }),
         }));
@@ -552,7 +556,6 @@ describe('disposable local visit request persistence', () => {
 
         expect((await act(reference, 'reschedule_test', 6, path, { ...slot, time: '13:00' })).status).toBe(409);
         clock.mockReturnValue(epoch + 5 * 60_000);
-        vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
         const arrival = await step(6, 'arrive');
         expect(arrival.status).toBe(200);
         expect(await arrival.json()).toMatchObject({ revision: 7, notificationTest: 'simulated', meter: { stage: 'waiting', contactByMs: epoch + 25 * 60_000 } });
@@ -591,7 +594,11 @@ describe('disposable local visit request persistence', () => {
         });
         const operations = await db.from('provider_operations').select('idempotency_key').like('idempotency_key', '%' + reference + '%');
         expect(operations.error).toBeNull();
-        expect(operations.data).toEqual([{ idempotency_key: 'visit-test:' + reference + ':metered_arrived:customer' }]);
+        expect(operations.data).toHaveLength(2);
+        expect(operations.data).toEqual(expect.arrayContaining([
+          { idempotency_key: 'visit-test:' + reference + ':metered_departed:customer' },
+          { idempotency_key: 'visit-test:' + reference + ':metered_arrived:customer' },
+        ]));
         expect(final.workflow.simulatedFinalCents).toBeUndefined();
         expect(JSON.stringify(final)).not.toContain(timerToken);
         expect(await (await trackMeter(timerToken)).json()).toEqual({ status: 'visit_ended', testMode: true, elapsedMinutes: 20 });
@@ -614,7 +621,8 @@ describe('disposable local visit request persistence', () => {
         expect(shown.feedback).toBe('happy');
         const afterFeedback = await db.from('provider_operations').select('idempotency_key').like('idempotency_key', '%' + reference + '%');
         expect(afterFeedback.error).toBeNull();
-        expect(afterFeedback.data).toEqual(operations.data);
+        expect(afterFeedback.data).toHaveLength(2);
+        expect(afterFeedback.data).toEqual(expect.arrayContaining(operations.data ?? []));
       } finally { clock.mockRestore(); }
 
 

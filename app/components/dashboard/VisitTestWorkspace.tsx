@@ -113,10 +113,12 @@ export default function VisitTestWorkspace() {
         });
       } else if (next === 'reissue_claim_test') {
         setReissued(visit.reference);
-      } else if (next === 'meter_step_test' && details?.meterStep === 'arrive') {
+      } else if (next === 'meter_step_test' && (details?.meterStep === 'arrive' || details?.meterStep === 'depart')) {
         const body = await result.json();
         if (body.notificationTest === 'failed') setVisitError({
-          reference: visit.reference, message: 'Arrival saved, but the test timer notice failed.',
+          reference: visit.reference, message: details.meterStep === 'arrive'
+            ? 'Arrival saved, but the test timer notice failed.'
+            : 'Departure saved, but the test on-the-way notice failed.',
         });
       } else if (next === 'suggest_time_test') {
         const body = await result.json();
@@ -245,7 +247,7 @@ export default function VisitTestWorkspace() {
       {display.contactRemainingSeconds !== null && (
         <p>{display.contactRemainingSeconds === 0 ? 'Contact window ended.' : 'Contact window: ' + clockText(display.contactRemainingSeconds) + ' remaining.'}</p>
       )}
-      <p>No card or charge. Arrival may record a simulated notice.</p>
+      <p>No card or charge. Departure and arrival may record simulated notices.</p>
       <div className="flex flex-wrap gap-2">
         {display.actions.map(next => <button key={next} type="button" className="pf-button pf-button--green"
           onClick={() => { void action(visit, 'meter_step_test', { meterStep: next }); }}>{meterLabels[next]}</button>)}

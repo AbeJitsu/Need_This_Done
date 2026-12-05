@@ -124,6 +124,8 @@ export async function POST(request: NextRequest) {
       const notificationTest = arrival ? await sendVisitTestNotifications({
         reference, email: row.data.email, event: 'metered_arrived',
         trackingPath: '/visit#' + reference + '.' + arrival.token,
+      }) : meterStep === 'depart' ? await sendVisitTestNotifications({
+        reference, email: row.data.email, event: 'metered_departed',
       }) : 'disabled';
       return response({ revision: revision + 1, meter, testMode: true, notificationTest });
     }

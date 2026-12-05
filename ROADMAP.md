@@ -6,7 +6,7 @@ Status: **Informational site is live; operational booking and payments remain NO
 
 ## Build checklist
 
-**Open next:** Prove the existing fictional booking, meter, checkout and optional rating/tip-preview screens in one phone-sized browser walkthrough. The [itemized checkout passed all five GitHub jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47466960434) with disposable data. No real email, routing, hosted database changes or payment activation.
+**Open next:** Keep the first request and the later quote on the same per-minute pricing model, then prepare a request-only pilot with manual confirmation. The [phone-sized fictional walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47477860603) passed from request through meter, itemization, and feedback. No real email, routing, hosted database changes or payment activation.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 

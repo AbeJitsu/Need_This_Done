@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The phone-sized fictional request-to-feedback walkthrough and all five GitHub jobs passed at `53ff469`. The follow-up adds a simulated on-the-way notice after the saved departure and uses distinct arrival copy when the clock is already running. Each notice is guarded, private and duplicate-safe. Exact follow-up CI pending. No hosted or provider change; rollback is a reviewed feature-branch revert.
+
 - 2026-12-05 UTC: The narrowed phone run still stalled at the owner review action. The working legacy test deliberately avoids reading the operator browser response body, so the metered variant now reuses that approach and proves success from the refreshed screen and durable state. It also reloads the linked customer screen to avoid stale anchor-only navigation. Browser rerun pending; no product or hosted changes.
 
 - 2026-12-05 UTC: The first phone-sized metered run timed out during quote and agreement while the legacy browser flow and disposable database test passed. Split owner quote and customer consent into individually bounded steps and verified the server returned the expected metered gate before touching the form. The replacement run is pending. No operational behavior changed. Rollback: reviewed feature-branch revert.

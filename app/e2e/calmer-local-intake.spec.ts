@@ -319,13 +319,11 @@ test(meteredWalkthrough
       await test.step('Drive, arrive, meet, pause, resume and check out using the owner controls', async () => {
         await pressOwner('On my way', 'meter_step_test', 'depart');
         await expect(panel.getByText('On the way', { exact: true })).toBeVisible();
+        await expectFakeNotice('metered_departed:customer', 'We’re on the way');
         await pressOwner('Arrived', 'meter_step_test', 'arrive');
         await expect(panel.getByText('Waiting for the customer', { exact: true })).toBeVisible();
         await expect(panel.getByText(/^Contact window: /)).toBeVisible();
-        const notice = await db.from('provider_operations').select('status,provider_reference')
-          .eq('idempotency_key', 'visit-test:' + receipt.reference + ':metered_arrived:customer').single();
-        expect(notice.error).toBeNull();
-        expect(notice.data).toMatchObject({ status: 'succeeded', provider_reference: expect.stringMatching(/^fake-resend-/) });
+        await expectFakeNotice('metered_arrived:customer', 'We’ve arrived');
         await pressOwner('With customer', 'meter_step_test', 'with_customer');
         await expect(panel.getByText(/^Contact window: /)).toHaveCount(0);
         await pressOwner('Pause', 'meter_step_test', 'pause');

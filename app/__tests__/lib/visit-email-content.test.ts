@@ -16,6 +16,8 @@ describe('visit email templates', () => {
     ['customer_rescheduled', 'See the new time'],
     ['customer_canceled', 'See my appointments'],
     ['customer_arrived', 'See time so far'],
+    ['customer_on_the_way', 'See my appointment'],
+    ['customer_metered_arrived', 'See time so far'],
     ['customer_completed', 'See my appointment'],
     ['customer_declined', 'Visit status help'],
     ['customer_receipt', 'View my receipt'],
@@ -42,6 +44,19 @@ describe('visit email templates', () => {
       expect((await renderVisitEmail(kind, links, true)).html).not.toContain(path);
     }
     expect((await renderVisitEmail('customer_completed', links, true)).subject).not.toContain('receipt');
+  });
+
+  it('keeps departure status behind sign-in and arrival time in its separate private link', async () => {
+    const departed = await renderVisitEmail('customer_on_the_way', links, true);
+    const arrived = await renderVisitEmail('customer_metered_arrived', links, true);
+    for (const field of ['html', 'text'] as const) {
+      expect(departed[field]).toContain(origin + '/my-visits');
+      expect(departed[field]).not.toContain(path);
+      expect(departed[field]).not.toContain(claimPath);
+      expect(arrived[field]).toContain(origin + path);
+    }
+    expect(departed.text).toContain('Travel time starts when we leave');
+    expect(arrived.text).toContain('since departure');
   });
 
   it('keeps the one-use invitation separate from status and timer messages', async () => {

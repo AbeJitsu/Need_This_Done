@@ -39,6 +39,17 @@ const messages = {
     body: 'The appointment is no longer booked. If you still need help, you can make a new request when booking is open.',
     action: { label: 'See my appointments', target: 'portal' },
   },
+  customer_on_the_way: {
+    title: 'We’re on the way',
+    body: 'Travel time starts when we leave. Sign in to see your appointment status.',
+    action: { label: 'See my appointment', target: 'portal' },
+  },
+  customer_metered_arrived: {
+    title: 'We’ve arrived',
+    body: 'Open your private link to see the time recorded since departure.',
+    action: { label: 'See time so far', target: 'tracking' },
+    note: 'No sign-in needed. Keep this link private.',
+  },
   customer_arrived: {
     title: 'Your visit has started',
     body: 'Open your private link to see the visit time recorded so far.',

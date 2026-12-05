@@ -2,6 +2,12 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER fictional phone walkthrough
+
+[Build Verification 47477860603](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47477860603) passed all five jobs at `53ff469`. One Chromium phone-sized run exercised request, automatic fictional invitation, linked sign-in, owner quote, customer agreement, travel, arrival, pause/resume, checkout, optional tip preview and private rating through the real application server and disposable Supabase. The legacy browser fixture passed separately. This does not establish hosted behavior, physical-device approval, real mail or settlement.
+
+The follow-up adds a single simulated departure notice after the saved meter event and shorter metered arrival copy. The departure links only to the signed-in appointment list; arrival still uses its own private timer link. Focused tests exercise both templates; exact follow-up browser and database CI pending.
+
 ## CALMER metered feedback candidate
 
 The previous no-charge checkout commit `61871c2` passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47466960434). This change extends the same disposable fixture through authorized, duplicate-safe rating and owner readback. The tip choices are a no-payment preview based on on-site labor only. [All five jobs passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47469736645) at `0adbf66`, including durable feedback, owner readback and no additional billing operation. A separate phone-sized browser variant now exercises the visible flow on loopback with a new fictional request. The [first browser run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47472569210) timed out before completing quote and agreement; the earlier integration test and legacy browser run both passed. The narrowed retry uses bounded browser actions, separate owner/customer steps and server readback to isolate the failing control. The [second attempt](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47475418753) narrowed the stall to the owner review action; the metered browser variant now follows the green legacy fixture by using status, UI, and database evidence instead of reading the operator browser response body. The replacement run is pending. The matrix does not establish hosted, physical-device, real email, or payment readiness.
