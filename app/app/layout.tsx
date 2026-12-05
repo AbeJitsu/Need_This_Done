@@ -78,8 +78,8 @@ export const metadata: Metadata = {
   },
   description: seoConfig.description,
   keywords: seoConfig.keywords,
-  authors: [{ name: 'Abe Reyes' }],
-  creator: 'Abe Reyes',
+  authors: [{ name: 'Abe' }],
+  creator: 'Abe',
   publisher: seoConfig.siteName,
 
   // Feature preview: keep noindex until launch is explicitly approved.
