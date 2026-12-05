@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER hosted backup connection preflight
+
+The [credential-free GitHub preflight](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47573398624) resolved and reached Supabase’s shared Session pooler on PostgreSQL’s port. The runner stopped before authentication because it did not trust the server certificate. An [attempt to fetch the CA from a public URL](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47576185281) returned 404; use the [CA downloaded from Database Settings](https://supabase.com/docs/guides/platform/ssl-enforcement) and keep full hostname verification enabled. This proves reachability only. No credential, record, dump, restore or hosted change was involved. A recoverable backup is still required before hosted migration review.
+
 ## CALMER existing-project schema preflight
 
 Read-only metadata from the existing Supabase project showed the private projects table and base request fields, but no scheduled-window or visit-claim columns. Hosted migration history does not include visit migrations 118–122. The [repeatable preflight](../scripts/calmer-hosted-visit-readiness.sql) reads no customer records and does not prove an application write. Hosted booking, checkout and tip are unverified; no migration or fixture was applied. The [bounded-reader candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47535645753) passed all five disposable build checks.
