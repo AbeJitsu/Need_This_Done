@@ -7,6 +7,10 @@ import { createClient } from '@supabase/supabase-js';
 test.describe.configure({ retries: 0 });
 
 const meteredWalkthrough = process.env.VISIT_METERED_CONSENT_TEST_MODE === 'true';
+// Identify the exact missing control instead of spending the whole visit timeout
+// on a single element on the simulated phone.
+if (meteredWalkthrough) test.use({ actionTimeout: 9_000, navigationTimeout: 18_000 });
+
 
 test(meteredWalkthrough
   ? 'walks a fictional mobile booking through the metered visit and optional feedback'
@@ -260,26 +264,46 @@ test(meteredWalkthrough
         return result.json();
       }
 
-      await test.step('Quote and agree to the visit from two signed-in phone screens', async () => {
+      await test.step('Review the request and open the metered quote form', async () => {
         await pressOwner('Review', 'review');
-        const slot = panel.getByRole('group', { name: 'Confirm the agreed time (Eastern)' });
-        await slot.getByLabel('Visit date', { exact: true }).fill(scheduledDate);
-        await slot.getByLabel('Start time (Eastern)', { exact: true }).fill('10:00');
-        await slot.getByLabel('Travel estimate (minutes)', { exact: true }).fill('15');
-        await slot.getByLabel('On-site estimate (minutes)', { exact: true }).fill('30');
-        await slot.getByLabel('Travel maximum (minutes)', { exact: true }).fill('20');
-        await slot.getByLabel('On-site maximum (minutes)', { exact: true }).fill('35');
+        const result = await operator.context.request.get(ownerRoute, { timeout: 8_000 });
+        expect(result.status()).toBe(200);
+        expect((await result.json()).visits).toEqual(expect.arrayContaining([
+          expect.objectContaining({ reference: receipt.reference, canQuoteMetered: true, workflow: expect.objectContaining({ state: 'under_review' }) }),
+        ]));
+        await expect(panel.getByText('Metered quote (test)', { exact: true })).toBeVisible();
+      });
+
+      await test.step('Enter travel, on-site time and caps from the owner phone screen', async () => {
+        const slot = panel.locator('form').filter({ has: operatorPage.getByRole('button', { name: 'Confirm visit (test)', exact: true }) });
+        await expect(slot).toBeVisible();
+        for (const [field, value] of Object.entries({
+          date: scheduledDate, time: '10:00', meteredTravel: '15', meteredWork: '30',
+          meteredTravelCap: '20', meteredWorkCap: '35',
+        })) {
+          const input = slot.locator('input[name="' + field + '"]');
+          await expect(input, 'Owner quote field: ' + field).toBeVisible();
+          await input.fill(value);
+          await expect(input).toHaveValue(value);
+        }
         await pressOwner('Confirm visit (test)', 'accept_test');
         await expect(panel.getByText('Saved metered quote: $45 estimated · $55 maximum.')).toBeVisible();
         await expect(panel.getByRole('button', { name: 'On my way', exact: true })).toHaveCount(0);
-        await linkedPage.goto(customerReplyPath);
-        await expect(linkedPage.getByText('15 min · $15', { exact: true })).toBeVisible();
-        await expect(linkedPage.getByText('30 min · $30', { exact: true })).toBeVisible();
-        await expect(linkedPage.getByText('$55 (20 travel min + 35 on-site min)', { exact: true })).toBeVisible();
-        await linkedPage.getByRole('checkbox', { name: 'I agree to these test payment terms.' }).check();
+      });
+
+      await test.step('Accept the itemized quote from the customer phone screen', async () => {
+        await linkedPage.goto(customerReplyPath, { waitUntil: 'domcontentloaded' });
+        const terms = linkedPage.getByRole('form', { name: 'Test payment consent' });
+        await expect(terms).toBeVisible();
+        await expect(terms.getByText('15 min · $15', { exact: true })).toBeVisible();
+        await expect(terms.getByText('30 min · $30', { exact: true })).toBeVisible();
+        await expect(terms.getByText('$55 (20 travel min + 35 on-site min)', { exact: true })).toBeVisible();
+        const agree = terms.getByRole('checkbox');
+        await expect(agree).toHaveAccessibleName('I agree to these test payment terms.');
+        await agree.check();
         const [accepted] = await Promise.all([
-          linkedPage.waitForResponse(r => new URL(r.url()).pathname === consentRoute && r.request().method() === 'POST'),
-          linkedPage.getByRole('button', { name: 'Save test payment consent', exact: true }).click(),
+          linkedPage.waitForResponse(r => new URL(r.url()).pathname === consentRoute && r.request().method() === 'POST', { timeout: 18_000 }),
+          terms.getByRole('button', { name: 'Save test payment consent', exact: true }).click(),
         ]);
         expect(accepted.status()).toBe(200);
         await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();

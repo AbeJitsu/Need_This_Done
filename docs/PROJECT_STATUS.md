@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The first phone-sized metered run timed out during quote and agreement while the legacy browser flow and disposable database test passed. Split owner quote and customer consent into individually bounded steps and verified the server returned the expected metered gate before touching the form. The replacement run is pending. No operational behavior changed. Rollback: reviewed feature-branch revert.
+
 - 2026-12-05 UTC: The private rating passed disposable persistence checks. Added a single phone-sized metered walkthrough to the existing browser fixture, from request and linked login through quote, driving, arrival, pause, checkout, and private feedback. The old fixture remains unchanged when the metered switch is off. Exact browser CI is pending. Rollback: reviewed feature-branch revert.
 
 - 2026-12-05 UTC: The fictional customer can now save a private rating after verified metered checkout. The existing optional tip preview uses on-site labor only and never charges. The existing owner workspace shows the saved rating. No hosted change, schema migration, or provider action. Rollback: reviewed feature-branch revert. Next: disposable CI and the unified phone-sized browser walkthrough.
