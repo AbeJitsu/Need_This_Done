@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { visitCustomerMeterLabels } from '@/lib/visit-meter';
 
 const labels: Record<string, string> = {
+  ...visitCustomerMeterLabels,
   received: 'Request received',
   under_review: 'Under review',
   declined: 'Declined',

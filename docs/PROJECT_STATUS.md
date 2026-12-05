@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The existing private status link and linked customer portal show the fictional metered milestone. The token response remains status-only, with no GPS, price, precise time, or elapsed timer. Verified ownership still governs account detail. Next: separately scoped timer link, simulated notice, and itemized fictional settlement. No hosted or provider change. Rollback: reviewed feature-branch revert.
+
 - 2026-12-05 UTC: The test owner workspace now shows stage, elapsed time, and context-appropriate meter controls. No answer appears only when the separate contact countdown expires. The screen reloads the server clock and uses the existing revision-checked action flow; no card, notification, receipt, or production change. Next: prove the browser flow and expose only safe status to the right customer. Rollback: reviewed feature-branch revert.
 
 - 2026-12-05 UTC: The existing owner API can save fictional metered events and reload the elapsed time after the linked customer accepts the exact quote. Events use server time and the existing revision check, cannot restart a frozen meter and cannot discard measured time by moving or canceling the booking. No status link, provider, payment, receipt, or hosted change. Next: wire owner buttons to this path and verify the consolidated disposable proof. Rollback: reviewed feature-branch revert.

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { trackingInputSchema, validTracking } from '@/lib/visit-tracking';
+import { readTestMeteredOffer, readTestVisitCustomerMeter } from '@/lib/visit-billing-consent';
+import { visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
@@ -19,13 +21,23 @@ export async function POST(request: NextRequest) {
     if (raw.length > 1024) return unavailable();
     const input = trackingInputSchema.safeParse(JSON.parse(raw));
     if (!input.success) return unavailable();
-    const row = await getSupabaseAdmin().from('projects').select('intake_context').eq('id', input.data.reference).eq('service', 'visit-request').maybeSingle();
+    const row = await getSupabaseAdmin().from('projects').select('intake_context,user_id,visit_scheduled_start,visit_scheduled_end').eq('id', input.data.reference).eq('service', 'visit-request').maybeSingle();
     if (row.error || !row.data || row.data.intake_context?.kind !== 'visit_request') return unavailable();
-    const workflow = workflowSchema.safeParse(row.data.intake_context.workflow);
+    const context = row.data.intake_context;
+    const workflow = workflowSchema.safeParse(context.workflow);
     if (!workflow.success) return unavailable();
     const now = Date.now();
     const timerLink = validTracking(row.data.intake_context.arrivalTracking, input.data.token, now);
     if (!timerLink && !validTracking(row.data.intake_context.tracking, input.data.token, now)) return unavailable();
+    if (context.meteredBillingOffer !== undefined || context.meteredBillingConsentHistory !== undefined) {
+      const meter = visitMeteredConsentTestEnabled() && workflow.data.state === 'accepted'
+        ? readTestVisitCustomerMeter(context, row.data.user_id,
+          readTestMeteredOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end), now)
+        : null;
+      // The request link exposes no clock, date, location, or price. A
+      // separately scoped v2 timer link can be wired in a future slice.
+      return response({ status: visitCustomerMeterStatus(meter) ?? workflow.data.state, testMode: true }, 200);
+    }
     // Fixed projection; a separate arrival link may also show whole elapsed
     // minutes. No exact timestamps, amounts, customer details or token.
     const { state, startedAt, endedAt } = workflow.data;

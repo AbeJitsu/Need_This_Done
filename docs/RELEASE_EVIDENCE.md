@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER fictional customer milestones
+
+The owner timer controls passed [exact GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47457057472). The follow-up exercises the original status token against the saved clock: on the way, paused, and visit time ended are exact status-only responses, and an unrelated token is rejected. The linked account uses the same safe read. No separate timer link or delivery is issued, and clock end does not imply payment. Exact follow-up CI pending.
+
 ## CALMER owner timer controls
 
 The prior meter persistence candidate passed [exact CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47453654838), including concurrent start, pauses, frozen checkout, and reload from disposable Supabase. The follow-up wires those actions to the owner page after customer assent and adds focused display tests for frozen time and the no-answer countdown. Exact CI and an entire v2 browser walkthrough remain pending. No live payment, email or data change.

@@ -539,6 +539,12 @@ describe('disposable local visit request persistence', () => {
         expect((await step(5, 'arrive')).status).toBe(409);
         const departures = await Promise.all([step(5, 'depart'), step(5, 'depart')]);
         expect(departures.map(result => result.status).sort()).toEqual([200, 409]);
+        const trackMeter = (candidate: string) => status(new NextRequest('http://localhost/api/visit-status', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token: candidate }),
+        }));
+        expect(await (await trackMeter(token)).json()).toEqual({ status: 'on_my_way', testMode: true });
+        expect((await trackMeter('A'.repeat(43))).status).toBe(404);
+
         expect((await act(reference, 'reschedule_test', 6, path, { ...slot, time: '13:00' })).status).toBe(409);
         clock.mockReturnValue(epoch + 5 * 60_000);
         const arrival = await step(6, 'arrive');
@@ -548,6 +554,7 @@ describe('disposable local visit request persistence', () => {
         expect((await step(7, 'with_customer')).status).toBe(200);
         clock.mockReturnValue(epoch + 15 * 60_000);
         expect((await step(8, 'pause')).status).toBe(200);
+        expect(await (await trackMeter(token)).json()).toEqual({ status: 'paused', testMode: true });
         clock.mockReturnValue(epoch + 25 * 60_000);
         expect((await step(9, 'resume')).status).toBe(200);
         clock.mockReturnValue(epoch + 30 * 60_000);
@@ -555,6 +562,7 @@ describe('disposable local visit request persistence', () => {
         expect(checkout.status).toBe(200);
         expect(await checkout.json()).toMatchObject({ revision: 11, meter: { stage: 'checked_out', elapsedSeconds: 1200 } });
         expect((await step(10, 'checkout')).status).toBe(409);
+        expect(await (await trackMeter(token)).json()).toEqual({ status: 'visit_ended', testMode: true });
         clock.mockReturnValue(epoch + 40 * 60_000);
         const ownerAfterReload = (await (await ownerList()).json()).visits.find((visit: { reference: string }) => visit.reference === reference);
         expect(ownerAfterReload.meter).toMatchObject({ stage: 'checked_out', elapsedSeconds: 1200 });

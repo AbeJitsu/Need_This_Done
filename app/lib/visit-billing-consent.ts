@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { calculateCalmerLaborCents, CALMER_RATES } from '@/lib/calmer-public';
+import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
 import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates, visitMeteredRateVersion } from '@/lib/visit-pricing';
 
 export const visitBillingTermsVersion = 'visit-labor-v1';
@@ -157,4 +158,22 @@ export function readTestMeteredOffer(context: unknown, start: unknown, end: unkn
   if (offer.approvalRevision !== row.data.billingApprovalRevision || offer.scope !== row.data.goals
     || Date.parse(start) !== Date.parse(offer.startsAt) || Date.parse(end) !== Date.parse(offer.endsAt)) return null;
   return offer;
+}
+
+export const savedTestVisitMeter = z.object({
+  agreementId: z.uuid(),
+  events: z.array(z.object({ action: z.enum(visitMeterActions), atMs: z.number().int().nonnegative(),
+    actorId: z.string().min(1).max(128) }).strict()).min(1).max(128),
+}).strict();
+
+// Both customer views use this same read boundary. No clock can appear for an
+// unlinked or stale agreement, and callers only serialize a safe milestone.
+export function readTestVisitCustomerMeter(context: {
+  meteredBillingConsentHistory?: unknown; meteredVisitClock?: unknown;
+}, userId: unknown, offer: ReturnType<typeof readTestMeteredOffer>, nowMs: number) {
+  if (typeof userId !== 'string' || !offer) return null;
+  const agreement = matchingTestMeteredConsent(context.meteredBillingConsentHistory, userId, offer);
+  const clock = savedTestVisitMeter.safeParse(context.meteredVisitClock);
+  return agreement && clock.success && clock.data.agreementId === agreement.agreementId
+    ? readVisitMeter(clock.data.events, nowMs) : null;
 }

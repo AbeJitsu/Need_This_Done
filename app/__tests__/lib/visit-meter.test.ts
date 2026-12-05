@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readVisitMeter, visitMeterDisplay, VISIT_CONTACT_WAIT_MINUTES } from '@/lib/visit-meter';
+import { readVisitMeter, visitCustomerMeterStatus, visitMeterDisplay, VISIT_CONTACT_WAIT_MINUTES } from '@/lib/visit-meter';
 
 type Events = Parameters<typeof readVisitMeter>[0];
 const minute = 60_000;
@@ -68,4 +68,12 @@ describe('owner meter display', () => {
       contactRemainingSeconds: 0, elapsedSeconds: 21 * 60, actions: ['no_answer'],
     });
   });
+});
+
+it('projects only a customer milestone and does not treat a stopped clock as paid', () => {
+  const events = timeline(['depart', 2], ['arrive', 7], ['with_customer', 8], ['pause', 10], ['checkout', 11]);
+  expect(visitCustomerMeterStatus(readVisitMeter(events.slice(0, 1), 15 * minute))).toBe('on_my_way');
+  expect(visitCustomerMeterStatus(readVisitMeter(events.slice(0, 4), 15 * minute))).toBe('paused');
+  expect(visitCustomerMeterStatus(readVisitMeter(events, 15 * minute))).toBe('visit_ended');
+  expect(visitCustomerMeterStatus(readVisitMeter([], 15 * minute))).toBeNull();
 });

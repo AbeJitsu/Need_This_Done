@@ -6,7 +6,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
-import { matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
+import { matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
@@ -30,13 +30,6 @@ const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number
   .refine(({ action, meteredQuote }) => !meteredQuote || action === 'accept_test' || action === 'reschedule_test')
   .refine(({ action, meterStep }) => (action === 'meter_step_test') === (meterStep !== undefined));
 
-const maxMeterEvents = 128;
-const savedVisitMeter = z.object({
-  agreementId: z.uuid(),
-  events: z.array(z.object({ action: z.enum(visitMeterActions), atMs: z.number().int().nonnegative(),
-    actorId: z.string().min(1).max(128) }).strict()).min(1).max(maxMeterEvents),
-}).strict();
-
 function expiredTestInvitation(row: { email: string | null; user_id: string | null; visit_claim_digest: string | null; visit_claim_expires_at: string | null }) {
   return row.user_id === null && Boolean(row.visit_claim_digest && row.visit_claim_expires_at
     && Date.parse(row.visit_claim_expires_at) <= Date.now()) && visitTestCanSimulateEmail(row.email ?? '');
@@ -59,7 +52,7 @@ export async function GET() {
     const meteredOffer = canQuoteMetered ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
     const assent = parsed.data.state === 'accepted' && row.user_id && meteredOffer
       ? matchingTestMeteredConsent(c.meteredBillingConsentHistory, row.user_id, meteredOffer) : undefined;
-    const history = savedVisitMeter.safeParse(c.meteredVisitClock);
+    const history = savedTestVisitMeter.safeParse(c.meteredVisitClock);
     const nowMs = Date.now();
     const meter = assent && c.meteredVisitClock === undefined ? readVisitMeter([], nowMs)
       : assent && history.success && history.data.agreementId === assent.agreementId
@@ -100,13 +93,13 @@ export async function POST(request: NextRequest) {
       const agreement = workflow.data.state === 'accepted' && userId && offer
         ? matchingTestMeteredConsent(context.meteredBillingConsentHistory, userId, offer) : undefined;
       if (!agreement || !userId) return response({ error: 'The customer must agree to the current test quote first.' }, 409);
-      const previous = savedVisitMeter.safeParse(context.meteredVisitClock);
+      const previous = savedTestVisitMeter.safeParse(context.meteredVisitClock);
       if (context.meteredVisitClock !== undefined && (!previous.success || previous.data.agreementId !== agreement.agreementId)) {
         return response({ error: 'The saved meter could not be verified.' }, 409);
       }
       const prior = previous.success ? previous.data.events : [];
       const atMs = Date.now();
-      const candidate = savedVisitMeter.safeParse({
+      const candidate = savedTestVisitMeter.safeParse({
         agreementId: agreement.agreementId, events: [...prior, { action: meterStep, atMs, actorId: auth.user.id }],
       });
       if (!candidate.success) return response({ error: 'The test meter event could not be recorded.' }, 409);

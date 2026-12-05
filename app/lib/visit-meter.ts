@@ -108,3 +108,21 @@ export function visitMeterDisplay(sample: VisitMeterSample, sinceSampleMs: numbe
   const advance = running && !sample.paused ? Math.floor(Math.min(delta, untilContact ?? delta) / 1000) : 0;
   return { elapsedSeconds: sample.elapsedSeconds + advance, contactRemainingSeconds, actions };
 }
+
+export const visitCustomerMeterLabels = {
+  on_my_way: 'On the way',
+  arrived: 'Arrived',
+  with_customer: 'Visit in progress',
+  paused: 'Visit paused',
+  visit_ended: 'Visit time ended',
+  no_answer: 'Visit ended. We couldn’t connect.',
+} as const;
+
+export function visitCustomerMeterStatus(meter: ReturnType<typeof readVisitMeter>): keyof typeof visitCustomerMeterLabels | null {
+  if (!meter || meter.stage === 'ready') return null;
+  if (meter.stage === 'checked_out') return 'visit_ended';
+  if (meter.stage === 'no_answer') return 'no_answer';
+  if (meter.paused) return 'paused';
+  if (meter.stage === 'travel') return 'on_my_way';
+  return meter.stage === 'waiting' ? 'arrived' : 'with_customer';
+}
