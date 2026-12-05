@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER request-only staging preflight
+
+The [request-only phone-sized walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47493395252) passed all five jobs at `3fea153`. The customer request was visible only after signed-in owner readback; no calendar or provider operation was created. This follow-up adds an offline settings check with distinct project pins, preview-only origin and disabled providers. It tests configuration only; it does not contact the host, verify a credential, open intake, or authorize a write.
+
 ## CALMER request-only rehearsal
 
 The [drive and break copy candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47489448732) passed all five GitHub jobs at `d749845`. This follow-up adds a separate loopback request-only rehearsal. The disposable fixture exercises one saved request on retry, owner-only readback, rejection of calendar actions, and no customer token or provider operation. The [first run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47490913666) passed the disposable database job but failed the code manifest’s explicit local route guard check. The follow-up preserves that first guard and adds a dedicated phone-sized request-only variant with owner sign-in and reload, separate from the billing variants. Exact follow-up CI pending. Actual staging, a real-phone run, and rollout approval remain separate.

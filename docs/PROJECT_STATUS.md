@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The request-only phone-sized browser run passed in disposable Supabase. Added a no-network preflight that requires distinct staging and production project pins, an exact preview origin, disabled providers and no local-only test switches. No hosted service was contacted. The current app still needs a narrowly scoped preview-only runtime path before any approved hosted test.
+
 - 2026-12-05 UTC: The request-only save, duplicate handling, private readback and no-provider checks passed in disposable Supabase. The full code gate flagged a changed test-route guard shape; the server now retains the original explicit local check before the stricter rehearsal check. Added a dedicated phone-sized request-only browser variant using the existing test fixture. Exact follow-up CI and physical-device/hosted verification remain pending.
 
 - 2026-12-05 UTC: Added a loopback-only request rehearsal using the existing quote form and owner view. It accepts fictional contact details, returns a not-booked receipt, and keeps the manual reply address behind owner sign-in. It never issues a tracking/claim token, schedules a visit, or contacts a provider. Disposable CI pending; no hosted intake was enabled.
