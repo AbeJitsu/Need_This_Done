@@ -1,6 +1,6 @@
 import DashboardWorkspace from '@/components/dashboard/DashboardWorkspace';
 import VisitTestWorkspace from '@/components/dashboard/VisitTestWorkspace';
-import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { visitRequestOnlyRehearsalEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { requireOperator } from '@/lib/operator-access';
 import VisitStagingRehearsal from '@/components/dashboard/VisitStagingRehearsal';
 import { requestOnlyStagingFixture } from '@/lib/request-only-staging-profile.mjs';
@@ -23,5 +23,5 @@ export default async function OperationsPage() {
     return <VisitStagingRehearsal />;
   }
   await requireOperator();
-  return visitRequestTestEnabled() ? <VisitTestWorkspace /> : <DashboardWorkspace />;
+  return visitRequestTestEnabled() ? <VisitTestWorkspace requestOnlyQueue={visitRequestOnlyRehearsalEnabled()} /> : <DashboardWorkspace />;
 }

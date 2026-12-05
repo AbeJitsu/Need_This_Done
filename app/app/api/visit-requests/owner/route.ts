@@ -47,7 +47,10 @@ export async function GET() {
   const auth = await verifyAdmin();
   if (auth.error) return auth.error;
   const fixtureId = process.env.VISIT_STRIPE_SANDBOX_VISIT_ID;
-  const rows = await getSupabaseAdmin().from('projects').select('id,name,email,created_at,intake_context,visit_scheduled_start,visit_scheduled_end,user_id,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('service', 'visit-request').order('created_at', { ascending: false }).limit(100);
+  const requestOnly = visitRequestOnlyRehearsalEnabled();
+  const query = getSupabaseAdmin().from('projects').select('id,name,email,created_at,intake_context,visit_scheduled_start,visit_scheduled_end,user_id,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('service', 'visit-request');
+  const scoped = requestOnly ? query.eq('intake_context->>requestMode', requestOnlyRehearsalMode) : query;
+  const rows = await scoped.order('created_at', { ascending: false }).limit(100);
   if (rows.error) return response({ error: 'Could not load test visits.' }, 503);
   return response({ visits: (rows.data || []).flatMap<Record<string, unknown>>(row => {
     const c = row.intake_context;
@@ -59,7 +62,7 @@ export async function GET() {
       serviceAddress: null, scheduledStart: null, scheduledEnd: null, workflow: parsed.data, actions: [],
       requestOnly: true, replyEmail: row.email, estimatedMinutes: c.estimatedMinutes,
       manualFollowUpAt: followUpStamp(c.manualFollowUpAt),
-      canRecordManualFollowUp: visitRequestOnlyRehearsalEnabled() && row.email?.endsWith('.invalid') === true,
+      canRecordManualFollowUp: requestOnly && row.email?.endsWith('.invalid') === true,
     }];
     const metered = isMeteredVisitRecord(c);
     const sandboxPayment = fixtureId === row.id || typeof c.billingSandboxAgreement === 'string';

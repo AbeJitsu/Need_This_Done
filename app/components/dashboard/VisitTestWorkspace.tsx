@@ -59,10 +59,11 @@ const clockText = (seconds: number) => Math.floor(seconds / 60) + ':' + String(s
 
 const money = (value: number) => (value / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
-export default function VisitTestWorkspace() {
+export default function VisitTestWorkspace({ requestOnlyQueue = false }: { requestOnlyQueue?: boolean }) {
   const [visits, setVisits] = useState<Visit[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [dayFilter, setDayFilter] = useState('');
+  const [followUpFilter, setFollowUpFilter] = useState('');
   const [error, setError] = useState('');
   const [visitError, setVisitError] = useState<{ reference: string; message: string } | null>(null);
   const [reissued, setReissued] = useState<string | null>(null);
@@ -261,33 +262,50 @@ export default function VisitTestWorkspace() {
     </fieldset>;
   }
 
-  const visibleVisits = visits.filter(visit =>
-    (!statusFilter || visit.workflow.state === statusFilter)
-    && (!dayFilter || (visit.scheduledStart && easternVisitDate(visit.scheduledStart) === dayFilter)),
-  );
+  const visibleVisits = requestOnlyQueue
+    ? visits.filter(visit => visit.requestOnly && (followUpFilter === ''
+      || (followUpFilter === 'needs-reply' ? !visit.manualFollowUpAt : Boolean(visit.manualFollowUpAt))))
+    : visits.filter(visit =>
+      (!statusFilter || visit.workflow.state === statusFilter)
+      && (!dayFilter || (visit.scheduledStart && easternVisitDate(visit.scheduledStart) === dayFilter)),
+    );
 
   return (
     <section className="pf-wrap pf-feature-section">
-      <h1>Visit operations (local test)</h1>
-      <p>Fictional records only. Metered quotes reserve a slot and wait for the customer to agree. No real charges or messages.</p>
+      <h1>{requestOnlyQueue ? 'Visit requests (local test)' : 'Visit operations (local test)'}</h1>
+      <p>{requestOnlyQueue
+        ? 'Review fictional requests and track who needs a reply. Nothing here books a visit or sends a message.'
+        : 'Fictional records only. Metered quotes reserve a slot and wait for the customer to agree. No real charges or messages.'}</p>
       {error && <p role="alert">{error}</p>}
       <button type="button" disabled={busy} onClick={() => { void load().catch(() => setError('Could not refresh.')); }}>Refresh</button>
-      <fieldset className="my-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-        <legend className="font-semibold">Filter test visits</legend>
-        <div className="min-w-0">
-          <label htmlFor="visit-test-status">Visit status</label>
-          <select id="visit-test-status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="block min-h-11 w-full rounded border p-2">
-            <option value="">All statuses</option>
-            {visitStates.map(state => <option key={state} value={state}>{state.replace(/_/g, ' ')}</option>)}
+      {requestOnlyQueue ? (
+        <fieldset className="my-4 max-w-sm">
+          <legend className="font-semibold">Filter requests</legend>
+          <label htmlFor="visit-request-follow-up">Follow-up status</label>
+          <select id="visit-request-follow-up" value={followUpFilter} onChange={event => setFollowUpFilter(event.target.value)} className="block min-h-11 w-full rounded border p-2">
+            <option value="">All requests</option>
+            <option value="needs-reply">Needs a reply</option>
+            <option value="recorded">Follow-up recorded</option>
           </select>
-        </div>
-        <div className="min-w-0">
-          <label htmlFor="visit-test-date">Confirmed date (Eastern)</label>
-          <input id="visit-test-date" type="date" value={dayFilter} onChange={event => setDayFilter(event.target.value)} className="block min-h-11 w-full min-w-0 rounded border p-2" />
-        </div>
-        {(statusFilter || dayFilter) && <button type="button" className="pf-button" onClick={() => { setStatusFilter(''); setDayFilter(''); }}>Clear filters</button>}
-      </fieldset>
-      {visibleVisits.length === 0 && <p>{statusFilter || dayFilter ? 'No loaded test visits match these filters.' : 'No test requests.'}</p>}
+        </fieldset>
+      ) : (
+        <fieldset className="my-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+          <legend className="font-semibold">Filter test visits</legend>
+          <div className="min-w-0">
+            <label htmlFor="visit-test-status">Visit status</label>
+            <select id="visit-test-status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)} className="block min-h-11 w-full rounded border p-2">
+              <option value="">All statuses</option>
+              {visitStates.map(state => <option key={state} value={state}>{state.replace(/_/g, ' ')}</option>)}
+            </select>
+          </div>
+          <div className="min-w-0">
+            <label htmlFor="visit-test-date">Confirmed date (Eastern)</label>
+            <input id="visit-test-date" type="date" value={dayFilter} onChange={event => setDayFilter(event.target.value)} className="block min-h-11 w-full min-w-0 rounded border p-2" />
+          </div>
+          {(statusFilter || dayFilter) && <button type="button" className="pf-button" onClick={() => { setStatusFilter(''); setDayFilter(''); }}>Clear filters</button>}
+        </fieldset>
+      )}
+      {visibleVisits.length === 0 && <p role="status">{statusFilter || dayFilter || followUpFilter ? 'No loaded requests match this filter.' : 'No test requests.'}</p>}
       {visibleVisits.map(visit => (
         <article className="calmer-request-panel scroll-mt-20" key={visit.reference} id={visitPanelId(visit.reference)}>
           <h2>{visit.name}</h2>

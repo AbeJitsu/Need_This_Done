@@ -99,6 +99,7 @@ describe('disposable local visit request persistence', () => {
       const owner = await ownerList();
       expect(owner.status).toBe(200);
       const visits = (await owner.json()).visits;
+      expect(visits.every((item: { requestOnly?: boolean }) => item.requestOnly === true)).toBe(true);
       expect(visits.find((item: { reference: string }) => item.reference === reference)).toMatchObject({
         requestOnly: true, replyEmail: email, actions: [], scheduledStart: null,
       });

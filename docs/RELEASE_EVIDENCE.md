@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER request queue filters
+
+The [manual follow-up candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47519047273) passed Build Verification. The follow-up filters the local owner queue by whether a reply has been recorded. The same phone walkthrough now checks that a request moves out of Needs a reply and remains not booked. Request-only mode does not load other rehearsal records. Exact follow-up CI pending; no hosted action.
+
 ## CALMER manual follow-up receipt
 
 The [manual reply draft candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47516544273) passed Build Verification. The follow-up adds an owner-only, loopback-only marker for a fictional manual follow-up. The same phone walkthrough now verifies the marker after refresh and no provider operation. Exact CI pending. No hosted data, automated message or calendar action.

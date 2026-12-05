@@ -118,7 +118,12 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
       await panel.getByLabel('Estimated drive (minutes)').fill('15');
       await expect(panel.getByText('Leave 45 minutes after the previous visit', { exact: false })).toBeVisible();
       await expect(panel.getByLabel('Reply draft')).toHaveValue(/for about \$45/);
+      const followUp = owner.getByLabel('Follow-up status');
+      await followUp.selectOption({ label: 'Needs a reply' });
+      await expect(panel).toBeVisible();
       await panel.getByRole('button', { name: 'Record manual follow-up (test)' }).click();
+      await expect(panel).toHaveCount(0);
+      await followUp.selectOption({ label: 'Follow-up recorded' });
       await expect(panel.getByText('Manual follow-up recorded (test). Still not booked.')).toBeVisible();
       await owner.reload({ waitUntil: 'domcontentloaded' });
       await expect(panel.getByText(goals, { exact: true })).toBeVisible();
