@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER no-charge itemized checkout candidate
+
+The [separate arrival timer candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47463859284) passed full CI. This follow-up freezes a private test checkout summary alongside the owner transition; it recomputes saved amounts from the exact frozen agreement and capped clock, and charges nothing. The disposable fixture checks a $5 travel plus $15 on-site example with a ten-minute pause excluded and no payment operation. Exact candidate CI, customer feedback, real provider approval, no-show pricing and final rounding policy remain open.
+
 ## CALMER separate metered arrival timer link
 
 The [status-only candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47460436988) passed full CI. The new candidate issues one digest-backed timer link only after the saved fictional arrival and only through the fake provider, reusing the receipt and notice infrastructure without sending real email. The disposable case checks both links, stale retries, whole elapsed minutes after checkout, digest-only storage and owner revocation. Exact follow-up CI is pending. Payment, departure notice and full v2 browser proof remain open.

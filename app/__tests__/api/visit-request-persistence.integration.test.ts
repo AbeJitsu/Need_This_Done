@@ -578,6 +578,14 @@ describe('disposable local visit request persistence', () => {
         const final = (await savedVisit()).intake_context;
         expect(final.meteredVisitClock.events).toHaveLength(6);
         expect(final.testReceipt).toBeUndefined();
+        expect(final.meteredCheckoutPreview).toEqual({
+          kind: 'fictional_metered_checkout', agreementId: final.meteredBillingConsentHistory[1].agreementId,
+          endedAtMs: epoch + 30 * 60_000, travelMinutes: 5, onSiteMinutes: 15,
+          travelCents: 500, onSiteCents: 1500, totalCents: 2000,
+        });
+        const operations = await db.from('provider_operations').select('idempotency_key').like('idempotency_key', '%' + reference + '%');
+        expect(operations.error).toBeNull();
+        expect(operations.data).toEqual([{ idempotency_key: 'visit-test:' + reference + ':metered_arrived:customer' }]);
         expect(final.workflow.simulatedFinalCents).toBeUndefined();
         expect(JSON.stringify(final)).not.toContain(timerToken);
         expect(await (await trackMeter(timerToken)).json()).toEqual({ status: 'visit_ended', testMode: true, elapsedMinutes: 20 });

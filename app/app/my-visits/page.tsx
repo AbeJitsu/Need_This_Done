@@ -11,7 +11,7 @@ import { activeVisitTracking, verifiedVisitTrackingEmail } from '@/lib/visit-tra
 import VisitSandboxCardSetup from '@/components/public/VisitSandboxCardSetup';
 import { matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
-import { readTestVisitReceipt } from '@/lib/visit-test-receipt';
+import { readTestMeteredCheckout, readTestVisitReceipt } from '@/lib/visit-test-receipt';
 import RespondToVisitTime from '@/components/public/RespondToVisitTime';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import RequestVisitChange from '@/components/public/RequestVisitChange';
@@ -46,11 +46,14 @@ export default async function MyVisitsPage() {
     const metered = c.meteredBillingOffer !== undefined || c.meteredBillingConsentHistory !== undefined;
     const meteredOffer = showMeteredBilling && verifiedEmail !== null && row.email === verifiedEmail && w.data.state === 'accepted'
       ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
-    const meterStatus = visitCustomerMeterStatus(readTestVisitCustomerMeter(c, user.id, meteredOffer, Date.now()));
+    const agreement = meteredOffer ? matchingTestMeteredConsent(c.meteredBillingConsentHistory, user.id, meteredOffer) : undefined;
+    const meter = readTestVisitCustomerMeter(c, user.id, meteredOffer, Date.now());
+    const meterStatus = visitCustomerMeterStatus(meter);
+    const meteredCheckout = agreement ? readTestMeteredCheckout(c.meteredCheckoutPreview, agreement, meter) : null;
     const offer = showTestBilling && ['accepted', 'card_ready'].includes(w.data.state)
       ? testVisitBillingOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
     return [{ id: row.id, goals: String(c.goals), estimate: metered ? null : Number(c.estimatedLaborCents), state: w.data.state,
-      metered, meteredOffer, meterStatus, meteredRecorded: Boolean(meteredOffer && matchingTestMeteredConsent(c.meteredBillingConsentHistory, user.id, meteredOffer)),
+      metered, meteredOffer, meterStatus, meteredCheckout, meteredRecorded: Boolean(agreement),
       suggestion: visitChangeRequestTestEnabled() && verifiedEmail !== null && verifiedEmail === row.email
         && w.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null,
       scheduledStart: row.visit_scheduled_start,
@@ -80,6 +83,15 @@ export default async function MyVisitsPage() {
       id={v.suggestion.id} start={v.suggestion.start} initialReply={v.suggestion.reply} />}
     {v.canRequestChange && v.scheduledStart && <RequestVisitChange key={v.scheduledStart} reference={v.id} scheduledStart={v.scheduledStart} initialPending={v.pendingChange} />}
     {v.canRenewStatus && <RenewVisitStatusLink reference={v.id} />}
+    {v.meteredCheckout && <section aria-labelledby={'checkout-heading-' + v.id} className="my-4">
+      <h3 id={'checkout-heading-' + v.id}>Test checkout summary</h3>
+      <p>No money was charged. The scheduling buffer and pauses are not included.</p>
+      <dl>
+        <div><dt>Travel</dt><dd>{v.meteredCheckout.travelMinutes} min · {usd.format(v.meteredCheckout.travelCents / 100)}</dd></div>
+        <div><dt>On site</dt><dd>{v.meteredCheckout.onSiteMinutes} min · {usd.format(v.meteredCheckout.onSiteCents / 100)}</dd></div>
+        <div><dt>Test total</dt><dd>{usd.format(v.meteredCheckout.totalCents / 100)}</dd></div>
+      </dl>
+    </section>}
     {v.receipt && (
       <section id={'receipt-' + v.id} aria-labelledby={'receipt-heading-' + v.id} className="my-4">
         <h3 id={'receipt-heading-' + v.id}>Test receipt</h3>

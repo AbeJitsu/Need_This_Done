@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: Fictional checkout now freezes an itemized no-charge preview against the accepted rates and caps and shows it only to the linked verified customer. No-answer visits do not get an inferred price. There is no Stripe operation, payment claim, or paid receipt. Next: verify the test summary and finish the fictional feedback flow. Rollback: reviewed feature-branch revert.
+
 - 2026-12-05 UTC: Fictional arrival can now issue a separate expiring timer link through the existing simulated email. It shows whole elapsed minutes and freezes at checkout. The original status link remains status-only. No coordinates, exact timestamps, or prices are included, and the existing owner revocation covers both links. No real send, payment, or hosted change. Rollback: reviewed feature-branch revert.
 
 - 2026-12-05 UTC: The existing private status link and linked customer portal show the fictional metered milestone. The token response remains status-only, with no GPS, price, precise time, or elapsed timer. Verified ownership still governs account detail. Next: separately scoped timer link, simulated notice, and itemized fictional settlement. No hosted or provider change. Rollback: reviewed feature-branch revert.

@@ -8,7 +8,7 @@ import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, 
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 import { matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
-import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
+import { buildTestMeteredCheckout, buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import { settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
@@ -105,6 +105,10 @@ export async function POST(request: NextRequest) {
       if (!candidate.success) return response({ error: 'The test meter event could not be recorded.' }, 409);
       const meter = readVisitMeter(candidate.data.events, atMs);
       if (!meter) return response({ error: 'This meter action is not available.' }, 409);
+      const meteredCheckoutPreview = meterStep === 'checkout' ? buildTestMeteredCheckout(agreement, meter) : null;
+      if (meterStep === 'checkout' && !meteredCheckoutPreview) {
+        return response({ error: 'The test checkout total could not be verified.' }, 409);
+      }
       const arrival = meterStep === 'arrive' && visitTestCanSimulateEmail(row.data.email)
         ? issueTestTracking(new Date(atMs)) : null;
       // Save only the digest in the same winning write as the arrival. A retry
@@ -112,6 +116,7 @@ export async function POST(request: NextRequest) {
       const saved = await db.from('projects').update({ intake_context: {
         ...context, meteredVisitClock: candidate.data, workflow: { ...workflow.data, revision: revision + 1 },
         ...(arrival ? { arrivalTracking: arrival.record } : {}),
+        ...(meteredCheckoutPreview ? { meteredCheckoutPreview } : {}),
       } }).eq('id', reference).eq('service', 'visit-request').eq('user_id', userId)
         .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
       if (saved.error) return response({ error: 'Could not save the test meter.' }, 503);

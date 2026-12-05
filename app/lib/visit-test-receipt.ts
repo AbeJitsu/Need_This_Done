@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import type { snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
+import type { readVisitMeter } from '@/lib/visit-meter';
+import { calculateMeteredVisit } from '@/lib/visit-pricing';
 import { calculateVisitSettlement, type VisitWorkflow } from '@/lib/visit-workflow';
 
 const receiptSchema = z.object({
@@ -29,4 +32,42 @@ export function readTestVisitReceipt(value: unknown, workflow: VisitWorkflow) {
   if (!expected || expected.endedAt !== receipt.data.endedAt
     || expected.billableMinutes !== receipt.data.billableMinutes || expected.laborCents !== receipt.data.laborCents) return null;
   return receipt.data;
+}
+
+
+const checkoutPreviewSchema = z.object({
+  kind: z.literal('fictional_metered_checkout'),
+  agreementId: z.uuid(),
+  endedAtMs: z.number().int().nonnegative(),
+  travelMinutes: z.number().int().nonnegative(),
+  onSiteMinutes: z.number().int().nonnegative(),
+  travelCents: z.number().int().nonnegative(),
+  onSiteCents: z.number().int().nonnegative(),
+  totalCents: z.number().int().nonnegative(),
+}).strict();
+
+type MeteredAgreement = NonNullable<ReturnType<typeof snapshotTestMeteredConsent>>;
+
+// An explicitly no-charge preview, not a paid receipt or provider operation.
+// No-answer pricing is deliberately not inferred from a finished visit.
+export function buildTestMeteredCheckout(agreement: MeteredAgreement, meter: ReturnType<typeof readVisitMeter>) {
+  if (!meter || meter.stage !== 'checked_out' || meter.endedAtMs === null) return null;
+  const quote = calculateMeteredVisit(agreement.rates, agreement.capMinutes, {
+    travelSeconds: meter.travelSeconds, workSeconds: meter.onSiteSeconds,
+  });
+  if (!quote) return null;
+  const preview = checkoutPreviewSchema.safeParse({
+    kind: 'fictional_metered_checkout', agreementId: agreement.agreementId, endedAtMs: meter.endedAtMs,
+    travelMinutes: quote.minutes.travel, onSiteMinutes: quote.minutes.work,
+    travelCents: quote.travelCents, onSiteCents: quote.workCents, totalCents: quote.totalCents,
+  });
+  return preview.success ? preview.data : null;
+}
+
+export function readTestMeteredCheckout(value: unknown, agreement: MeteredAgreement, meter: ReturnType<typeof readVisitMeter>) {
+  const saved = checkoutPreviewSchema.safeParse(value);
+  const expected = buildTestMeteredCheckout(agreement, meter);
+  if (!saved.success || !expected) return null;
+  const keys = Object.keys(expected) as Array<keyof typeof expected>;
+  return keys.every(key => saved.data[key] === expected[key]) ? saved.data : null;
 }
