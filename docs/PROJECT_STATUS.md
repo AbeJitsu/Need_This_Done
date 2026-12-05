@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The request-only save, duplicate handling, private readback and no-provider checks passed in disposable Supabase. The full code gate flagged a changed test-route guard shape; the server now retains the original explicit local check before the stricter rehearsal check. Added a dedicated phone-sized request-only browser variant using the existing test fixture. Exact follow-up CI and physical-device/hosted verification remain pending.
+
 - 2026-12-05 UTC: Added a loopback-only request rehearsal using the existing quote form and owner view. It accepts fictional contact details, returns a not-booked receipt, and keeps the manual reply address behind owner sign-in. It never issues a tracking/claim token, schedules a visit, or contacts a provider. Disposable CI pending; no hosted intake was enabled.
 
 - 2026-12-05 UTC: Clarified on Home, How It Works and the shared pricing/booking estimator that the next appointment needs estimated drive time plus an unpaid 30-minute break after the previous visit. Existing application and database spacing both already enforce the same gap. No GPS, routing provider, database migration or payment change; feature-branch browser verification pending.

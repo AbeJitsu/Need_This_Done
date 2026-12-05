@@ -4,7 +4,7 @@
 
 ## CALMER request-only rehearsal
 
-The [drive and break copy candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47489448732) passed all five GitHub jobs at `d749845`. This follow-up adds a separate loopback request-only rehearsal. The disposable fixture exercises one saved request on retry, owner-only readback, rejection of calendar actions, and no customer token or provider operation. Actual staging, a real-phone run, and rollout approval remain separate. Exact CI pending.
+The [drive and break copy candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47489448732) passed all five GitHub jobs at `d749845`. This follow-up adds a separate loopback request-only rehearsal. The disposable fixture exercises one saved request on retry, owner-only readback, rejection of calendar actions, and no customer token or provider operation. The [first run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47490913666) passed the disposable database job but failed the code manifest’s explicit local route guard check. The follow-up preserves that first guard and adds a dedicated phone-sized request-only variant with owner sign-in and reload, separate from the billing variants. Exact follow-up CI pending. Actual staging, a real-phone run, and rollout approval remain separate.
 
 ## CALMER visit spacing clarity
 

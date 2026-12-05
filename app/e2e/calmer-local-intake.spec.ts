@@ -7,13 +7,14 @@ import { createClient } from '@supabase/supabase-js';
 test.describe.configure({ retries: 0 });
 
 const meteredWalkthrough = process.env.VISIT_METERED_CONSENT_TEST_MODE === 'true';
+const requestOnlyWalkthrough = process.env.VISIT_REQUEST_ONLY_REHEARSAL === 'true';
 // Identify the exact missing control instead of spending the whole visit timeout
 // on a single element on the simulated phone.
-if (meteredWalkthrough) test.use({ actionTimeout: 9_000, navigationTimeout: 18_000 });
+if (meteredWalkthrough || requestOnlyWalkthrough) test.use({ actionTimeout: 9_000, navigationTimeout: 18_000 });
 
 
-test(meteredWalkthrough
-  ? 'walks a fictional mobile booking through the metered visit and optional feedback'
+test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow-up without booking or sending'
+  : meteredWalkthrough ? 'walks a fictional mobile booking through the metered visit and optional feedback'
   : 'persists a fictional mobile booking, links the verified account, and protects guest and owner access', async ({ page, browser, baseURL }) => {
   test.setTimeout(210_000);
   const browserUrl = new URL(baseURL ?? '');
@@ -21,7 +22,7 @@ test(meteredWalkthrough
   expect(process.env.ENV_TARGET).toBe('local');
   expect(process.env.VISIT_REQUEST_TEST_MODE).toBe('true');
   expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321');
-  expect(process.env.TRANSACTIONAL_RESEND_PROVIDER).toBe('fake');
+  expect(process.env.TRANSACTIONAL_RESEND_PROVIDER).toBe(requestOnlyWalkthrough ? 'disabled' : 'fake');
   expect(process.env.OFFLINE_ASSEMBLY_PROOF).toBe('true');
   expect(process.env.STRIPE_INVOICE_PROVIDER).toBe('disabled');
   expect(process.env.VISIT_BILLING_CONSENT_TEST_MODE).toBe('true');
@@ -72,6 +73,53 @@ test(meteredWalkthrough
   }
 
   try {
+    if (requestOnlyWalkthrough) {
+      await page.goto('/booking');
+      const form = page.getByRole('form', { name: 'Preview visit request' });
+      await expect(form.getByLabel('Fictional service address (optional)')).toHaveCount(0);
+      await form.getByLabel('Your goals or tasks').fill(goals);
+      await form.getByRole('button', { name: '30 min work', exact: true }).click();
+      await form.getByLabel('Service ZIP code').fill('34442');
+      await form.getByLabel('Name', { exact: true }).fill('Fictional Browser Customer');
+      await form.getByLabel('Email', { exact: true }).fill(email);
+      await form.getByRole('button', { name: 'Review quote request' }).click();
+      const [result] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/api/visit-requests' && r.request().method() === 'POST', { timeout: 18_000 }),
+        page.getByRole('button', { name: 'Save fictional test request' }).click(),
+      ]);
+      expect(result.status()).toBe(201);
+      await expect(page.getByText('Test request received. You’re not booked yet.', { exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Open private test status link' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Open link from simulated invitation' })).toHaveCount(0);
+      const saved = await db.from('projects').select('id,email,user_id,visit_claim_digest,visit_scheduled_start,intake_context')
+        .eq('email', email).eq('service', 'visit-request').abortSignal(AbortSignal.timeout(10_000)).single();
+      expect(saved.error).toBeNull();
+      expect(saved.data).toMatchObject({ email, user_id: null, visit_claim_digest: null, visit_scheduled_start: null,
+        intake_context: { requestMode: 'request_only_rehearsal', estimatedLaborCents: 3000, workflow: { state: 'received' } },
+      });
+      expect(saved.data?.intake_context?.tracking).toBeUndefined();
+      await expectNoDirectRecord(saved.data!.id);
+      expect((await page.request.get(ownerRoute, { timeout: 8_000 })).status()).toBe(401);
+
+      const customer = await createFixtureLogin('request-only-customer', email);
+      expect((await customer.context.request.get(ownerRoute, { timeout: 8_000 })).status()).toBe(403);
+      const operator = await createFixtureLogin('request-only-owner');
+      expect((await db.from('user_roles').upsert({ user_id: operator.id, role: 'admin' }, { onConflict: 'user_id' })).error).toBeNull();
+      const owner = await operator.context.newPage();
+      await owner.setViewportSize({ width: 390, height: 844 });
+      await owner.goto('/admin/operations#visit-' + saved.data!.id);
+      const panel = owner.locator('#visit-' + saved.data!.id);
+      await expect(panel.getByRole('heading', { name: 'Fictional Browser Customer' })).toBeVisible();
+      await expect(panel.getByText('Request received, not booked. Manual follow-up: ' + email)).toBeVisible();
+      await expect(panel.getByRole('button', { name: /^(?:Review|Offer visit \(test\)|Confirm visit \(test\)|On my way|Check out|Simulate saved card)$/ })).toHaveCount(0);
+      await owner.reload({ waitUntil: 'domcontentloaded' });
+      await expect(panel.getByText(goals, { exact: true })).toBeVisible();
+      const operations = await db.from('provider_operations').select('id')
+        .like('idempotency_key', '%' + saved.data!.id + '%').abortSignal(AbortSignal.timeout(10_000));
+      expect(operations.error).toBeNull();
+      expect(operations.data).toEqual([]);
+      return;
+    }
     await page.goto('/booking');
     const form = page.getByRole('form', { name: 'Preview visit request' });
     await expect(page.getByText('Local database test only.')).toBeVisible();

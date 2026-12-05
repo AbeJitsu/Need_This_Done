@@ -14,10 +14,9 @@ export const dynamic = 'force-dynamic';
 const response = (body: object, status: number) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(request: NextRequest) {
+  if (!visitRequestTestEnabled()) return response({ error: 'Booking is not open yet.' }, 503);
   const requestOnly = visitRequestOnlyRehearsalEnabled();
-  if (!visitRequestTestEnabled() || (visitRequestOnlyRehearsalRequested() && !requestOnly)) {
-    return response({ error: 'Booking is not open yet.' }, 503);
-  }
+  if (visitRequestOnlyRehearsalRequested() && !requestOnly) return response({ error: 'Booking is not open yet.' }, 503);
   if (requestOnly && !isSameLocalVisitOrigin(request)) return response({ error: 'Invalid request origin.' }, 403);
   try {
     const limit = await checkRateLimit('local-visit-request-test', RATE_LIMITS.API_GENERAL, 'local visit request');

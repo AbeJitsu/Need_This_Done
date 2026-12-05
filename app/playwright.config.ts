@@ -22,10 +22,11 @@ dotenv.config({ path: path.resolve(__dirname, '../.env.local') });
 const playwrightPort = Number(process.env.PLAYWRIGHT_PORT || '3100');
 const baseURL = process.env.BASE_URL || `http://127.0.0.1:${playwrightPort}`;
 const useBuiltIntakeServer = process.env.CALMER_INTAKE_BUILT_SERVER === 'true';
+const requestOnlyRehearsal = process.env.VISIT_REQUEST_ONLY_REHEARSAL === 'true';
 if (useBuiltIntakeServer && (process.env.ENV_TARGET !== 'local'
   || process.env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321'
   || process.env.STRIPE_INVOICE_PROVIDER !== 'disabled'
-  || process.env.TRANSACTIONAL_RESEND_PROVIDER !== 'fake'
+  || process.env.TRANSACTIONAL_RESEND_PROVIDER !== (requestOnlyRehearsal ? 'disabled' : 'fake')
   || process.env.OFFLINE_ASSEMBLY_PROOF !== 'true')) {
   throw new Error('The built intake test requires loopback Supabase and provider-free fixtures.');
 }
