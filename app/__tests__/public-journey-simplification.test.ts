@@ -99,7 +99,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(CALMER_SERVICE_GROUPS.every(group => group.examples.length >= 3)).toBe(true);
     expect(services).not.toContain('PUBLIC_OFFERS');
     expect(work).toContain('NeedThisDone is my own project.');
-    expect(work).toContain('portfolio-examples.webp');
+    expect(work).toContain('interface-craft.webp');
     expect(work.match(/<article\b/g)).toHaveLength(1);
     expect(work).toContain('The separate agent-execution experiment is paused');
     expect(work).toContain('EXAMPLE_SOURCE');
