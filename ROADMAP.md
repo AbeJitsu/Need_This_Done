@@ -43,7 +43,7 @@ Evidence: [Build Verification 47028044834](https://github.com/AbeJitsu/Need_This
 
 **Customer paths in the current preview:** Home and Services help someone decide if the work fits; Pricing gives an estimate; How It Works explains the steps; About, Philosophy and Work build trust without presenting visit ideas as completed jobs; FAQ and Contact guide the next decision. Booking is the single quote flow; Visit Status Help explains where the private email link will come from. Privacy and Terms explain this preview and stay out of indexing pending owner review. No parallel contact form, live booking, or provider calls are enabled.
 
-**Keep the eventual flow simple:** Request → private status link → accept a time and estimate → no-charge test card setup → On my way → Arrived → With customer → Check out → private receipt → optional rating and tip. The 30-minute scheduling buffer is free, and guest links never reveal a precise location. See Section D.
+**Keep the eventual flow simple:** Request → private status link → accept a time and estimate → no-charge test card setup → On my way → Arrived → With customer → Check out → private receipt → optional rating and tip. After each appointment, leave estimated drive time plus a separate 30-minute break before the next appointment. The break is never billed, including when the drive is short or zero. Use an owner-entered drive time first; do not track live GPS or reveal the previous stop to customers. See Section D.
 
 ### Public page purpose pass: CALMER
 

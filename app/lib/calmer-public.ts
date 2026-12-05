@@ -1,6 +1,7 @@
 /** Public presentation data for the CALMER feature branch. No intake or provider actions. */
 import { visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
 import { completedVisitMinutes } from "@/lib/visit-pricing";
+import { VISIT_BREAK_MINUTES } from "@/lib/visit-scheduling";
 
 // Keep the visible mark and tab icon on the same source, and refresh old tab caches.
 export const CALMER_ICON_REVISION = 'calmer-house-1';
@@ -29,6 +30,7 @@ export const CALMER_CHECK_VISIT = { href: "/visit", label: "Check your visit" } 
 export const CALMER_STATUS_HELP = { href: "/visit", label: "Visit status help" } as const;
 export const CALMER_OWNER_ACCESS = { href: "/login?next=/admin/operations", label: "Owner sign-in" } as const;
 export const CALMER_REQUEST_MESSAGE = "A request is not a confirmed appointment.";
+export const CALMER_VISIT_SPACING_MESSAGE = `After each appointment, we set aside time to drive plus a separate ${VISIT_BREAK_MINUTES}-minute break before the next visit. You never pay for the break.`;
 export const CALMER_PREVIEW_MESSAGE = "This preview doesn’t send requests or take payments.";
 export const CALMER_EXTRA_TIME_MESSAGE = "We can keep going only if we both agree and the schedule allows.";
 export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
@@ -41,7 +43,7 @@ export const CALMER_OUTCOMES = [
 
 export const CALMER_STEPS = [
   { title: "Tell us what you need", detail: "Use your own words. Pick how much time you’d like to start with. A rough estimate is fine." },
-  { title: "Agree on a time", detail: "Agree with us on the work, time and cost before you have an appointment." },
+  { title: "Agree on a time", detail: `Agree with us on the work, time and cost before you have an appointment. ${CALMER_VISIT_SPACING_MESSAGE}` },
   { title: "Follow your visit", detail: "Check your status from a private email link. At arrival, a separate email link shows elapsed work time. No sign-in needed for either." },
   { title: "Review and pay", detail: "See travel and work separately. The plan is one itemized payment at checkout, not a charge when we arrive." },
 ] as const;

@@ -121,7 +121,8 @@ test('a new customer can move from services to a clear price and the shared quot
 
   await expect(main.getByText('$50', { exact: true })).toBeVisible();
   await main.getByLabel('Example drive time').fill('15');
-  await expect(main.getByText('45 min after Abe is available, including a free 30-min buffer', { exact: true })).toBeVisible();
+  await expect(main.getByText('45 min total: 15 min driving + a free 30-min break', { exact: true })).toBeVisible();
+  await expect(main.getByText(/After each appointment, we set aside time to drive plus a separate 30-minute break.*You never pay for the break/)).toBeVisible();
   await expect(main.getByText('$15', { exact: true })).toBeVisible();
   await expect(main.getByText('$45', { exact: true })).toBeVisible();
   await main.getByLabel('Example drive time').fill('20');

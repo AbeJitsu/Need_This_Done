@@ -64,7 +64,12 @@ describe('manual drive-and-break spacing', () => {
       latestFinishBefore: '2026-07-02T13:05:00.000Z',
       earliestStartAfter: '2026-07-02T15:55:00.000Z',
     });
-    expect(visitTravelWindow(existing, 0)?.totalMinutes).toBe(30);
+    expect(visitTravelWindow(existing, 0)).toMatchObject({
+      totalMinutes: 30, earliestStartAfter: '2026-07-02T15:30:00.000Z',
+    });
+    expect(visitTravelWindow(existing, 15)).toMatchObject({
+      totalMinutes: 45, earliestStartAfter: '2026-07-02T15:45:00.000Z',
+    });
   });
   it('does not show a window for missing, out-of-range, fractional, or invalid estimates', () => {
     for (const minutes of [NaN, -1, 7.25, 181]) expect(visitTravelWindow(existing, minutes)).toBeNull();

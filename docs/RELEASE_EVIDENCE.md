@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER visit spacing clarity
+
+The owner-entered drive time plus the separately unpaid 30-minute break is explicit in the public journey and estimate. Existing server and disposable database rules already reject a slot without enough space, including a zero-minute drive. Focused scheduling tests cover a 30-minute gap for zero drive and 45 minutes for a 15-minute drive; the public browser spec checks that the 15-minute drive still displays $15 and the break does not add cost. Exact candidate CI pending. No hosted or GPS change.
+
 ## CALMER name cleanup and pilot checkpoint
 
 The public display-only update was deployed from [PR 57](https://github.com/AbeJitsu/Need_This_Done/pull/57) at `a7b9154`. Direct production responses confirmed Abe-only site copy and the updated share asset; obsolete screenshots are no longer served. This did not enable hosted intake, mail, or billing. The dated feature branch `a83274a` passed [all five checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667), including the separate quote-ready and confirmed milestone in the disposable walkthrough. The request-only pilot remains an unapproved follow-up.

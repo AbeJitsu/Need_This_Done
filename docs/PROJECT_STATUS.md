@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: Clarified on Home, How It Works and the shared pricing/booking estimator that the next appointment needs estimated drive time plus an unpaid 30-minute break after the previous visit. Existing application and database spacing both already enforce the same gap. No GPS, routing provider, database migration or payment change; feature-branch browser verification pending.
+
 - 2026-12-05 UTC: The quote-ready and confirmed distinction passed the fictional phone walkthrough. Abe-only public display was independently released and verified. Request-only staging is the next operational gate; paid bookings, live email and hosted writes remain disabled or require separate approval.
 
 - 2026-12-05 UTC: The 30-minute per-minute request passed all five GitHub jobs, including disposable persistence and the phone-sized walkthrough. This follow-up separates a proposed quote from a confirmed appointment on owner and guest screens. The simulated confirmation is recorded only after the linked customer agrees. Exact follow-up CI is pending; no live email or booking.
