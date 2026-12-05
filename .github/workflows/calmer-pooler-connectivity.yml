@@ -1,0 +1,25 @@
+name: CALMER Supabase network preflight
+on:
+  push:
+    branches: [feature/calmer-home-services-2026-12-04]
+    paths: ['.github/workflows/calmer-pooler-connectivity.yml']
+permissions: {}
+jobs:
+  postgres-tls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check public shared pooler without authenticating
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=aws-0-us-west-2.pooler.supabase.com
+          if ! timeout 10 getent ahostsv4 "$host" >/dev/null; then
+            echo "::error::The runner could not resolve the public shared pooler."
+            exit 1
+          fi
+          echo "DNS resolved."
+          timeout 15 openssl s_client -starttls postgres \
+            -connect "$host:5432" -servername "$host" \
+            -verify_hostname "$host" -verify_return_error -brief </dev/null
+          echo "Verified the TLS connection without database authentication."
