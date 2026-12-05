@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER bounded request body reader
+
+The quote request endpoint reuses the existing parser for visit actions, while retaining its existing byte limit and invalid-input responses. Focused local checks cover byte counting, malformed or missing JSON, stream cleanup at the whole-body deadline, and the existing request validations. Thirteen tests, targeted lint and type-check passed. Exact CI pending; no hosted test or activation.
+
 ## CALMER request quota outage handling
 
 The [owner queue filters candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47521769258) passed Build Verification. The follow-up opts the request-only local flow into refusing writes when its rate limiter is unavailable. Offline tests simulate both the limit service failing and access being refused before persistence. All five [Build Verification jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47524317880) passed on `8939db6`. This does not configure or verify shared hosted throttling, which is still required before customer rollout.
