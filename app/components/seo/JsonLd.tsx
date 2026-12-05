@@ -16,9 +16,9 @@ interface JsonLdProps {
 export function PersonJsonLd() {
   const person = {
     '@context': 'https://schema.org', '@type': 'Person',
-    '@id': `${seoConfig.baseUrl}/about#abe-reyes`,
-    name: 'Abe Reyes', url: `${seoConfig.baseUrl}/about`,
-    description: 'Abe Reyes has experience in technology support and software development and is building CALMER Home Services.',
+    '@id': `${seoConfig.baseUrl}/about#abe`,
+    name: 'Abe', url: `${seoConfig.baseUrl}/about`,
+    description: 'Abe has experience in technology support and software development and is building CALMER Home Services.',
     sameAs: ['https://github.com/AbeJitsu'],
   };
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(person).replace(/</g, '\\u003c') }} />;

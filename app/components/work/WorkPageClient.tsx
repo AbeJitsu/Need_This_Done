@@ -132,10 +132,10 @@ export default function WorkPageClient() {
                 </div>
                 <div className="studio-browser-image">
                   <Image
-                    src="/images/work/portfolio-examples.webp"
-                    alt="The working examples page, showing the interactive React task board and its accessible controls"
-                    width={1440}
-                    height={1000}
+                    src="/images/public/interface-craft.webp"
+                    alt="Illustration of a website layout on a laptop beside design sketches"
+                    width={1536}
+                    height={1024}
                     sizes="(min-width: 1200px) 1100px, 100vw"
                     unoptimized
                   />

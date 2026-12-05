@@ -99,7 +99,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(CALMER_SERVICE_GROUPS.every(group => group.examples.length >= 3)).toBe(true);
     expect(services).not.toContain('PUBLIC_OFFERS');
     expect(work).toContain('NeedThisDone is my own project.');
-    expect(work).toContain('portfolio-examples.webp');
+    expect(work).toContain('interface-craft.webp');
     expect(work.match(/<article\b/g)).toHaveLength(1);
     expect(work).toContain('The separate agent-execution experiment is paused');
     expect(work).toContain('EXAMPLE_SOURCE');
@@ -112,7 +112,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     const about = source('app/about/page.tsx');
     expect(howItWorks).toContain('CALMER_STEPS');
     expect(howItWorks).toContain('{CALMER_REQUEST_MESSAGE}');
-    expect(about).toContain('Meet Abe Reyes.');
+    expect(about).toContain('Meet Abe.');
     expect(about).toContain('technology support');
     expect(about).toContain('href="/philosophy"');
     expect(CALMER_PRINCIPLES.map(principle => principle.letter).join('')).toBe('CALMER');

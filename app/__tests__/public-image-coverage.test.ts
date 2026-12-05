@@ -9,7 +9,7 @@ const appRoot = resolve(__dirname, '..');
 const publicPageCoverage = [
   { route: '/', source: 'components/home/HomePageClient.tsx', marker: 'calmer-list-card', image: null },
   { route: '/examples', source: 'app/examples/page.tsx', marker: 'ImportInspector', image: null },
-  { route: '/work', source: 'components/work/WorkPageClient.tsx', marker: '/images/work/portfolio-examples.webp', image: '/images/work/portfolio-examples.webp' },
+  { route: '/work', source: 'components/work/WorkPageClient.tsx', marker: '/images/public/interface-craft.webp', image: '/images/public/interface-craft.webp' },
   { route: '/services', source: 'components/services/ServicesPageClient.tsx', marker: 'calmer-outcome-grid', image: null },
   { route: '/about', source: 'app/about/page.tsx', marker: 'pf-person-card', image: null },
   { route: '/website-fix', source: 'app/website-fix/page.tsx', marker: 'visualKind="website-fix"', image: '/images/public/website-fix.webp' },

@@ -188,7 +188,7 @@
   readiness must be checked against this change's final committed SHA.
   Rollback is a forward Git revert of this copy-and-build-guard commit.
 
-- On 2026-10-02, the public site was rebuilt as Abe Reyes's developer
+- On 2026-10-02, the public site was rebuilt as Abe's developer
   portfolio for hiring managers. A lighter paper/green design, personal
   navigation, and a compact homepage lead to working examples, one independent
   project, the development approach, experience, Notes, and contact. The
@@ -1020,7 +1020,7 @@
   operating model. `repository-documentation.test.ts` passed (3 tests) after
   the reset; historical documentation remains recoverable in Git.
 - The MacBook's independent OpenClaw proof passed on 2026-09-02. The redacted
-  bundle at `/Users/abiezerreyes/Documents/NeedThisDone Backups/2026-09-01-openclaw-luna-max/macbook-8/summary.json`
+  bundle at `$HOME/Documents/NeedThisDone Backups/2026-09-01-openclaw-luna-max/macbook-8/summary.json`
   records the exact resolved model, OAuth-vs-key profile counts, redacted quota
   windows, account-scoped catalog, exact direct and loopback Gateway Luna/max
   responses, bounded public-web research with HTTPS citations, the effective
@@ -1037,7 +1037,7 @@
   worker for a separately approved MacBook rehearsal; it does not authorize
   launchd, persistence, a Gateway start, or any live bridge action.
 - Artifact retirement checks passed on 2026-08-25: the external resume manifest
-  at `/Users/abiezerreyes/Documents/NeedThisDone Backups/2026-08-25-pre-doc-cleanup/`
+  at `$HOME/Documents/NeedThisDone Backups/2026-08-25-pre-doc-cleanup/`
   verifies all three copied files; type-check, lint, five focused public/content
   tests, production build, `git diff --check`, and final reference scans passed.
 - Retired-local-tooling checks passed on 2026-08-25: type-check, the focused
