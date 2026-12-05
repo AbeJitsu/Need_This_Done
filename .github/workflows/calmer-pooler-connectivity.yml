@@ -19,7 +19,12 @@ jobs:
             exit 1
           fi
           echo "DNS resolved."
+          ca="$(mktemp)"
+          trap 'rm -f "$ca"' EXIT
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 15 \
+            https://supabase.com/downloads/prod-ca-2021.crt --output "$ca"
+          openssl x509 -in "$ca" -noout -subject | grep -F "Supabase Root 2021 CA"
           timeout 15 openssl s_client -starttls postgres \
             -connect "$host:5432" -servername "$host" \
-            -verify_hostname "$host" -verify_return_error -brief </dev/null
+            -CAfile "$ca" -verify_hostname "$host" -verify_return_error -brief </dev/null
           echo "Verified the TLS connection without database authentication."
