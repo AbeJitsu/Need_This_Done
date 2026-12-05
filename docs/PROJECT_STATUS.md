@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: All five [Build Verification jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47524317880) passed for `8939db6`, including the disposable request-and-owner walkthrough and tests for refusing a write when the spam limit is unavailable. The protected preview and isolated test database still await approval. No hosted settings, providers or production changed.
+
 - 2026-12-05 UTC: The owner filters passed the [disposable phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47521769258). The request-only rehearsal now pauses without saving when its request quota cannot be checked. Other rate limiter callers keep their existing behavior. Hosted throttling and intake are not configured or enabled.
 
 - 2026-12-05 UTC: Manual follow-up tracking passed the [disposable phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47519047273). The local owner queue now separates requests needing a reply from ones with a follow-up recorded and excludes other rehearsal types at the API. No calendar, email, payment or hosted change. Exact follow-up CI pending.

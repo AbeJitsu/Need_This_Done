@@ -4,7 +4,7 @@
 
 ## CALMER request quota outage handling
 
-The [owner queue filters candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47521769258) passed Build Verification. The follow-up opts the request-only local flow into refusing writes when its rate limiter is unavailable. Offline tests simulate both the limit service failing and access being refused before persistence. This does not configure or verify shared hosted throttling, which is still required before customer rollout. Exact follow-up CI pending.
+The [owner queue filters candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47521769258) passed Build Verification. The follow-up opts the request-only local flow into refusing writes when its rate limiter is unavailable. Offline tests simulate both the limit service failing and access being refused before persistence. All five [Build Verification jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47524317880) passed on `8939db6`. This does not configure or verify shared hosted throttling, which is still required before customer rollout.
 
 ## CALMER request queue filters
 

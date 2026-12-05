@@ -6,7 +6,7 @@ Status: **Informational site is live; hosted intake and paid bookings remain off
 
 ## Build checklist
 
-**Open next:** Build the smallest [request-only pilot](docs/launch/LAUNCH_CHECKLIST.md#request-only-pilot-first-launch), with a hosted, private request record and manual confirmation. Prove readback and privacy in approved staging before asking to open intake. Paid bookings, provider activation, live routing and customer ride requests are separate.
+**Open next:** Obtain approval for the protected preview and separate test database. The local request form and owner follow-up [passed Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47524317880); the next proof is a fictional save and private readback in approved staging. That rehearsal does not open the [request-only pilot](docs/launch/LAUNCH_CHECKLIST.md#request-only-pilot-first-launch). Before accepting customer requests, separately review the exact pilot build, its shared spam limits, service area and public copy. Paid bookings, provider activation, live routing and customer ride requests remain separate.
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
