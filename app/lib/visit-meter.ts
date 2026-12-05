@@ -3,8 +3,8 @@
 export const VISIT_CONTACT_WAIT_MINUTES = 20;
 const contactWaitMs = VISIT_CONTACT_WAIT_MINUTES * 60_000;
 
-const meterActions = ['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout', 'no_answer'] as const;
-type MeterEvent = { action: typeof meterActions[number]; atMs: number };
+export const visitMeterActions = ['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout', 'no_answer'] as const;
+type MeterEvent = { action: typeof visitMeterActions[number]; atMs: number };
 type MeterStage = 'ready' | 'travel' | 'waiting' | 'with_customer' | 'checked_out' | 'no_answer';
 
 const isTime = (value: number) => Number.isSafeInteger(value) && value >= 0

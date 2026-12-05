@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The existing owner API can save fictional metered events and reload the elapsed time after the linked customer accepts the exact quote. Events use server time and the existing revision check, cannot restart a frozen meter and cannot discard measured time by moving or canceling the booking. No status link, provider, payment, receipt, or hosted change. Next: wire owner buttons to this path and verify the consolidated disposable proof. Rollback: reviewed feature-branch revert.
+
 - 2026-12-04 UTC: Added test-only quote fields to existing owner scheduling and the agreed-time path. The owner enters estimated travel and on-site minutes independently from calendar spacing and may specify caps. The owner list shows the saved quote instead of the retired minimum and hides legacy payment controls for metered visits. Customer review was already wired. Next: consolidate browser proof and persist metered lifecycle events. No live changes. Rollback: reviewed feature-branch revert.
 
 - 2026-12-04 UTC: Fixed a disposable database failure: the 60-minute minimum is reserved calendar space, not a price or work minimum. A 30-minute quote with a 35-minute cap saves against the existing 60-minute reservation. The verified fictional customer can review and accept the itemized quote, with no card collection. Next: owner controls to enter the quote and a browser proof. No schema or production change. Rollback: reviewed feature-branch revert.

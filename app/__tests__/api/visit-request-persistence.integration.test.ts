@@ -451,7 +451,7 @@ describe('disposable local visit request persistence', () => {
       vi.stubEnv('SKIP_CACHE', oldCache);
     }
   });
-  it('records metered assent once in the linked fictional visit and never starts legacy billing', async () => {
+  it('records metered assent and owner clock events in the linked fictional visit without billing', async () => {
     const db = getAdminClient();
     const reference = randomUUID();
     const email = `metered-${reference}@example.invalid`;
@@ -464,6 +464,10 @@ describe('disposable local visit request persistence', () => {
     const choice = { reference, approvalRevision: 2, termsVersion: visitMeteredRateVersion, accepted: true };
     const record = (body: object, origin = 'http://localhost') => recordConsent(new NextRequest('http://localhost/api/visit-billing/consent', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body),
+    }));
+    const step = (revision: number, meterStep: string) => ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' },
+      body: JSON.stringify({ reference, revision, action: 'meter_step_test', meterStep }),
     }));
     const savedVisit = async () => {
       const row = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
@@ -509,6 +513,7 @@ describe('disposable local visit request persistence', () => {
       expect((await record({ ...choice, termsVersion: 'visit-labor-v1' })).status).toBe(409);
       verifyAuth.mockResolvedValueOnce({ user: { ...user, id: randomUUID() } });
       expect((await record(choice)).status).toBe(404);
+      expect((await step(2, 'depart')).status).toBe(409);
       const competing = await Promise.all([record(choice), record(choice)]);
       expect(competing.some(result => result.status === 200)).toBe(true);
       expect(competing.every(result => [200, 409].includes(result.status))).toBe(true);
@@ -528,6 +533,37 @@ describe('disposable local visit request persistence', () => {
       expect((await record(choice)).status).toBe(409);
       expect((await record({ ...choice, approvalRevision: 4 })).status).toBe(200);
       expect((await savedVisit()).intake_context.meteredBillingConsentHistory).toHaveLength(2);
+      const epoch = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(epoch);
+      try {
+        expect((await step(5, 'arrive')).status).toBe(409);
+        const departures = await Promise.all([step(5, 'depart'), step(5, 'depart')]);
+        expect(departures.map(result => result.status).sort()).toEqual([200, 409]);
+        expect((await act(reference, 'reschedule_test', 6, path, { ...slot, time: '13:00' })).status).toBe(409);
+        clock.mockReturnValue(epoch + 5 * 60_000);
+        const arrival = await step(6, 'arrive');
+        expect(arrival.status).toBe(200);
+        expect(await arrival.json()).toMatchObject({ revision: 7, meter: { stage: 'waiting', contactByMs: epoch + 25 * 60_000 } });
+        expect((await step(7, 'no_answer')).status).toBe(409);
+        expect((await step(7, 'with_customer')).status).toBe(200);
+        clock.mockReturnValue(epoch + 15 * 60_000);
+        expect((await step(8, 'pause')).status).toBe(200);
+        clock.mockReturnValue(epoch + 25 * 60_000);
+        expect((await step(9, 'resume')).status).toBe(200);
+        clock.mockReturnValue(epoch + 30 * 60_000);
+        const checkout = await step(10, 'checkout');
+        expect(checkout.status).toBe(200);
+        expect(await checkout.json()).toMatchObject({ revision: 11, meter: { stage: 'checked_out', elapsedSeconds: 1200 } });
+        expect((await step(10, 'checkout')).status).toBe(409);
+        clock.mockReturnValue(epoch + 40 * 60_000);
+        const ownerAfterReload = (await (await ownerList()).json()).visits.find((visit: { reference: string }) => visit.reference === reference);
+        expect(ownerAfterReload.meter).toMatchObject({ stage: 'checked_out', elapsedSeconds: 1200 });
+        const final = (await savedVisit()).intake_context;
+        expect(final.meteredVisitClock.events).toHaveLength(6);
+        expect(final.testReceipt).toBeUndefined();
+        expect(final.workflow.simulatedFinalCents).toBeUndefined();
+      } finally { clock.mockRestore(); }
+
 
     } finally {
       await db.from('projects').delete().eq('id', reference);

@@ -6,7 +6,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
 import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
-import { matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
+import { matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestVisitReceipt } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
@@ -15,6 +15,7 @@ import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { readPendingVisitChange } from '@/lib/visit-change-request';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { visitClaimPrefix } from '@/lib/visit-link';
+import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
 import { readVisitRating } from '@/lib/visit-feedback';
 import { sendVisitTestNotifications, visitTestCanSimulateEmail, type VisitTestNotice } from '@/lib/visit-notifications';
 
@@ -23,10 +24,18 @@ const response = (body: object, status = 200) => NextResponse.json(body, { statu
 const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional() }).strict()
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional() }).strict()
   .refine(({ action, changeId }) => action === 'dismiss_change_test' ? changeId !== undefined : changeId === undefined)
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined)
-  .refine(({ action, meteredQuote }) => !meteredQuote || action === 'accept_test' || action === 'reschedule_test');
+  .refine(({ action, meteredQuote }) => !meteredQuote || action === 'accept_test' || action === 'reschedule_test')
+  .refine(({ action, meterStep }) => (action === 'meter_step_test') === (meterStep !== undefined));
+
+const maxMeterEvents = 128;
+const savedVisitMeter = z.object({
+  agreementId: z.uuid(),
+  events: z.array(z.object({ action: z.enum(visitMeterActions), atMs: z.number().int().nonnegative(),
+    actorId: z.string().min(1).max(128) }).strict()).min(1).max(maxMeterEvents),
+}).strict();
 
 function expiredTestInvitation(row: { email: string | null; user_id: string | null; visit_claim_digest: string | null; visit_claim_expires_at: string | null }) {
   return row.user_id === null && Boolean(row.visit_claim_digest && row.visit_claim_expires_at
@@ -48,11 +57,19 @@ export async function GET() {
     const sandboxPayment = fixtureId === row.id || typeof c.billingSandboxAgreement === 'string';
     const canQuoteMetered = visitMeteredConsentTestEnabled() && row.email?.endsWith('.invalid') === true && !sandboxPayment;
     const meteredOffer = canQuoteMetered ? readTestMeteredOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
+    const assent = parsed.data.state === 'accepted' && row.user_id && meteredOffer
+      ? matchingTestMeteredConsent(c.meteredBillingConsentHistory, row.user_id, meteredOffer) : undefined;
+    const history = savedVisitMeter.safeParse(c.meteredVisitClock);
+    const nowMs = Date.now();
+    const meter = assent && c.meteredVisitClock === undefined ? readVisitMeter([], nowMs)
+      : assent && history.success && history.data.agreementId === assent.agreementId
+        ? readVisitMeter(history.data.events, nowMs) : null;
     const actions = availableVisitActions(parsed.data.state).filter(action => !metered
       || (!['card_ready_test', 'arrive_test', 'checkout_test'].includes(action)
-        && (action !== 'reschedule_test' || canQuoteMetered)));
+        && (action !== 'reschedule_test' || canQuoteMetered)
+        && (c.meteredVisitClock === undefined || !['reschedule_test', 'cancel_test'].includes(action))));
     return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: metered ? null : c.estimatedLaborCents,
-      metered, canQuoteMetered, meteredOffer, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && parsed.data.state === 'completed' ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
+      metered, canQuoteMetered, meteredOffer, meter, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && parsed.data.state === 'completed' ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -65,7 +82,7 @@ export async function POST(request: NextRequest) {
     if (raw.length > 1024) return response({ error: 'Invalid request.' }, 400);
     const parsed = actionSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
-    const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote } = parsed.data;
+    const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote, meterStep } = parsed.data;
     const db = getSupabaseAdmin();
     const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
@@ -73,6 +90,41 @@ export async function POST(request: NextRequest) {
     const workflow = workflowSchema.safeParse(context?.workflow);
     if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
+    if (action === 'meter_step_test') {
+      if (!visitMeteredConsentTestEnabled() || !row.data?.email?.endsWith('.invalid') || !meterStep
+        || reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID || context.billingSandboxAgreement !== undefined) {
+        return response({ error: 'The test meter is unavailable.' }, 404);
+      }
+      const offer = readTestMeteredOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end);
+      const userId = row.data.user_id;
+      const agreement = workflow.data.state === 'accepted' && userId && offer
+        ? matchingTestMeteredConsent(context.meteredBillingConsentHistory, userId, offer) : undefined;
+      if (!agreement || !userId) return response({ error: 'The customer must agree to the current test quote first.' }, 409);
+      const previous = savedVisitMeter.safeParse(context.meteredVisitClock);
+      if (context.meteredVisitClock !== undefined && (!previous.success || previous.data.agreementId !== agreement.agreementId)) {
+        return response({ error: 'The saved meter could not be verified.' }, 409);
+      }
+      const prior = previous.success ? previous.data.events : [];
+      const atMs = Date.now();
+      const candidate = savedVisitMeter.safeParse({
+        agreementId: agreement.agreementId, events: [...prior, { action: meterStep, atMs, actorId: auth.user.id }],
+      });
+      if (!candidate.success) return response({ error: 'The test meter event could not be recorded.' }, 409);
+      const meter = readVisitMeter(candidate.data.events, atMs);
+      if (!meter) return response({ error: 'This meter action is not available.' }, 409);
+      // Only the fictional clock + revision change here. No external or fake
+      // payment operation, receipt, notification or customer status mutation.
+      const saved = await db.from('projects').update({ intake_context: {
+        ...context, meteredVisitClock: candidate.data, workflow: { ...workflow.data, revision: revision + 1 },
+      } }).eq('id', reference).eq('service', 'visit-request').eq('user_id', userId)
+        .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
+      if (saved.error) return response({ error: 'Could not save the test meter.' }, 503);
+      if (!saved.data) return response({ error: 'The visit changed. Refresh before trying again.' }, 409);
+      return response({ revision: revision + 1, meter, testMode: true });
+    }
+    if (context.meteredVisitClock !== undefined && (action === 'reschedule_test' || action === 'cancel_test')) {
+      return response({ error: 'A visit with recorded time can no longer be rescheduled or canceled.' }, 409);
+    }
     if (action === 'dismiss_change_test') {
       if (!visitChangeRequestTestEnabled() || !row.data?.email?.endsWith('.invalid')) return response({ error: 'Test changes are unavailable.' }, 404);
       const pending = readPendingVisitChange(row.data.visit_change_request);

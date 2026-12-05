@@ -1,6 +1,10 @@
 # NeedThisDone — Release Evidence
 
-**Last updated:** 2026-12-04 UTC
+**Last updated:** 2026-12-05 UTC
+
+## CALMER fictional event persistence candidate
+
+The [owner quote form candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47449663341) passed full CI. This follow-up adds protected event persistence and a disposable check for consent, concurrent departure, arrival, pause and resume, checkout, reload, and no payment or receipt. It reuses the same visit and optimistic revision. The new test has not run on the exact candidate yet. The owner buttons, public-safe tracking and settlement are not connected.
 
 ## CALMER owner quote form
 
