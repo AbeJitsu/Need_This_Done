@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The staging preflight candidate passed [GitHub Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47496003405). The CLI now shares its rules with a tested request-envelope guard that rejects the existing cloud database, requires explicit staging opt-in and checks the exact preview POST origin. No route uses it yet. Next: wire an owner-authenticated, fictional-only canary. No hosted data or production settings changed.
+
 - 2026-12-05 UTC: The request-only phone-sized browser run passed in disposable Supabase. Added a no-network preflight that requires distinct staging and production project pins, an exact preview origin, disabled providers and no local-only test switches. No hosted service was contacted. The current app still needs a narrowly scoped preview-only runtime path before any approved hosted test.
 
 - 2026-12-05 UTC: The request-only save, duplicate handling, private readback and no-provider checks passed in disposable Supabase. The full code gate flagged a changed test-route guard shape; the server now retains the original explicit local check before the stricter rehearsal check. Added a dedicated phone-sized request-only browser variant using the existing test fixture. Exact follow-up CI and physical-device/hosted verification remain pending.

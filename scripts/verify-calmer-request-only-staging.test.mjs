@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { requestOnlyStagingConfigIssues } from './verify-calmer-request-only-staging.mjs';
+import { APPROVED_CLOUD_SUPABASE_URL, matchesRequestOnlyStagingPost, requestOnlyStagingConfigIssues }
+  from '../app/lib/request-only-staging-profile.mjs';
 
 const staging = 's'.repeat(20);
 const prod = 'p'.repeat(20);
@@ -58,4 +59,30 @@ test('fails without printing supplied project values or secret strings', () => {
   assert.match(result.stderr, /STRIPE_SECRET_KEY/);
   assert.ok(!result.stderr.includes(secret));
   assert.ok(!result.stderr.includes(staging));
+});
+
+test('rejects the existing cloud project even if settings label it staging', () => {
+  const ref = new URL(APPROVED_CLOUD_SUPABASE_URL).hostname.split('.')[0];
+  const wrong = { ...settings, CALMER_STAGING_SUPABASE_REF: ref, NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL };
+  assert.ok(requestOnlyStagingConfigIssues(wrong).includes('NEXT_PUBLIC_SUPABASE_URL'));
+});
+
+test('the candidate POST envelope requires explicit staging, the verified configuration, and exact origin', () => {
+  const config = { ...settings, ENV_TARGET: 'staging', CALMER_REQUEST_ONLY_STAGING: 'true' };
+  const expected = config.NEXT_PUBLIC_SITE_URL;
+  const post = new Request(expected + '/canary', { method: 'POST', headers: { origin: expected } });
+  assert.equal(matchesRequestOnlyStagingPost(config, post), true);
+  for (const overrides of [
+    { ENV_TARGET: 'cloud' }, { VERCEL_ENV: 'production' },
+    { CALMER_REQUEST_ONLY_STAGING: undefined }, { CALMER_REQUEST_ONLY_STAGING: 'false' },
+    { STRIPE_INVOICE_PROVIDER: 'live' },
+  ]) assert.equal(matchesRequestOnlyStagingPost({ ...config, ...overrides }, post), false);
+
+  for (const request of [
+    new Request(post.url, { headers: { origin: expected } }),
+    new Request(post.url, { method: 'POST' }),
+    new Request(post.url, { method: 'POST', headers: { origin: 'null' } }),
+    new Request(post.url, { method: 'POST', headers: { origin: 'https://needthisdone.com', 'x-forwarded-host': new URL(expected).host } }),
+    new Request('https://needthisdone.com/canary', { method: 'POST', headers: { origin: expected } }),
+  ]) assert.equal(matchesRequestOnlyStagingPost(config, request), false);
 });

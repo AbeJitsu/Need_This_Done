@@ -10,6 +10,8 @@
 // - Vector search silently disabled without warning
 // - Redis fallback silently used when production Redis is required
 
+import { APPROVED_CLOUD_SUPABASE_URL } from './request-only-staging-profile.mjs';
+
 interface EnvValidationRule {
   name: string;
   required: boolean;
@@ -17,7 +19,6 @@ interface EnvValidationRule {
   errorMessage?: string;
 }
 
-const APPROVED_CLOUD_SUPABASE_URL = 'https://oxhjtmozsdstbokwtnwa.supabase.co';
 const LOCAL_SUPABASE_URL = 'http://127.0.0.1:54321';
 
 function isApprovedSupabaseUrl(value: string, target: string | undefined): boolean {

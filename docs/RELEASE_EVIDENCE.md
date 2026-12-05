@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER staging request guard
+
+The [previous staging preflight candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47496003405) passed Build Verification. The CLI and proposed route now share one configuration policy, with a separate exact-origin POST guard. Focused offline tests cover disabled-by-default behavior, wrong origins, and the existing cloud target being mislabeled as staging. No route is enabled. Staff authentication, deployment protection, an approved isolated project and an approved fictional write are separate checks. Rollback is a feature-branch revert.
+
 ## CALMER request-only staging preflight
 
 The [request-only phone-sized walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47493395252) passed all five jobs at `3fea153`. The customer request was visible only after signed-in owner readback; no calendar or provider operation was created. This follow-up adds an offline settings check with distinct project pins, preview-only origin and disabled providers. It tests configuration only; it does not contact the host, verify a credential, open intake, or authorize a write.
