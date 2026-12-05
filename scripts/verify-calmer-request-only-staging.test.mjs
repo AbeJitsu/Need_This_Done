@@ -68,7 +68,9 @@ test('rejects the existing cloud project even if settings label it staging', () 
 });
 
 test('the candidate POST envelope requires explicit staging, the verified configuration, and exact origin', () => {
-  const config = { ...settings, ENV_TARGET: 'staging', CALMER_REQUEST_ONLY_STAGING: 'true' };
+  const config = { ...settings, ENV_TARGET: 'staging', CALMER_REQUEST_ONLY_STAGING: 'true',
+    CALMER_STAGING_OWNER_ID: '00000000-0000-4000-8000-000000000001',
+    CALMER_STAGING_REQUEST_ID: '00000000-0000-4000-8000-000000000002' };
   const expected = config.NEXT_PUBLIC_SITE_URL;
   const post = new Request(expected + '/canary', { method: 'POST', headers: { origin: expected } });
   assert.equal(matchesRequestOnlyStagingPost(config, post), true);
@@ -76,6 +78,7 @@ test('the candidate POST envelope requires explicit staging, the verified config
     { ENV_TARGET: 'cloud' }, { VERCEL_ENV: 'production' },
     { CALMER_REQUEST_ONLY_STAGING: undefined }, { CALMER_REQUEST_ONLY_STAGING: 'false' },
     { STRIPE_INVOICE_PROVIDER: 'live' },
+    { CALMER_STAGING_REQUEST_ID: undefined }, { CALMER_STAGING_OWNER_ID: 'not-a-uuid' },
   ]) assert.equal(matchesRequestOnlyStagingPost({ ...config, ...overrides }, post), false);
 
   for (const request of [

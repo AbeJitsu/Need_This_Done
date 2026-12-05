@@ -2,6 +2,7 @@
 // approve a deployment, or set the application's request-only switch.
 export const APPROVED_CLOUD_SUPABASE_URL = 'https://oxhjtmozsdstbokwtnwa.supabase.co';
 const projectRef = /^[a-z0-9]{20}$/;
+const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const previewHost = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/;
 const providerSettings = [
   'TRANSACTIONAL_RESEND_PROVIDER', 'PROSPECTING_RESEND_PROVIDER',
@@ -9,7 +10,7 @@ const providerSettings = [
 ];
 const disallowedSecrets = [
   'RESEND_API_KEY', 'PROSPECTING_RESEND_API_KEY', 'STRIPE_SECRET_KEY',
-  'STRIPE_WEBHOOK_SECRET', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', 'GOOGLE_CLIENT_SECRET',
+  'STRIPE_WEBHOOK_SECRET', 'VISIT_STRIPE_SANDBOX_SECRET_KEY', 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', 'GOOGLE_CLIENT_SECRET',
 ];
 const disabledTestFlags = [
   'VISIT_REQUEST_TEST_MODE', 'VISIT_REQUEST_ONLY_REHEARSAL',
@@ -41,6 +42,18 @@ export function requestOnlyStagingConfigIssues(env) {
   return [...issues];
 }
 
+// A single preselected fixture ID makes repeat runs idempotent. Scoping the
+// write to a preselected user does not replace the app's admin role check.
+/** @param {Record<string, string | undefined>} env */
+export function requestOnlyStagingFixture(env) {
+  const ownerId = env.CALMER_STAGING_OWNER_ID ?? '';
+  const requestId = env.CALMER_STAGING_REQUEST_ID ?? '';
+  if (env.ENV_TARGET !== 'staging' || env.CALMER_REQUEST_ONLY_STAGING !== 'true'
+    || requestOnlyStagingConfigIssues(env).length !== 0
+    || !uuidV4.test(ownerId) || !uuidV4.test(requestId) || ownerId === requestId) return null;
+  return { ownerId, requestId };
+}
+
 // This proves only the configuration and same-origin request envelope. It is
 // not a permission check, cannot prove Vercel protection and opens no routes.
 // A future caller must independently verify the owner's authenticated session.
@@ -49,8 +62,7 @@ export function requestOnlyStagingConfigIssues(env) {
  * @param {Request} request
  */
 export function matchesRequestOnlyStagingPost(env, request) {
-  if (env.ENV_TARGET !== 'staging' || env.CALMER_REQUEST_ONLY_STAGING !== 'true'
-    || requestOnlyStagingConfigIssues(env).length !== 0 || request.method !== 'POST') return false;
+  if (!requestOnlyStagingFixture(env) || request.method !== 'POST') return false;
   const expectedOrigin = env.NEXT_PUBLIC_SITE_URL;
   return new URL(request.url).origin === expectedOrigin && request.headers.get('origin') === expectedOrigin;
 }

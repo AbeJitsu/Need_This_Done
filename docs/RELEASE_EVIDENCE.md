@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER owner-only staging rehearsal
+
+The [staging request guard](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47498444578) passed GitHub Build Verification. The follow-up adds a separate, disabled-by-default owner endpoint. It refuses user data, writes one fixed fictional request, and shares duplicate reconciliation with the local request flow. The row remains in received state and has no customer token, notifications or calendar action. Focused tests use mocked auth and persistence; there is no hosted-write evidence. Rollback: keep the staging switch off or revert the feature commit.
+
 ## CALMER staging request guard
 
 The [previous staging preflight candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47496003405) passed Build Verification. The CLI and proposed route now share one configuration policy, with a separate exact-origin POST guard. Focused offline tests cover disabled-by-default behavior, wrong origins, and the existing cloud target being mislabeled as staging. No route is enabled. Staff authentication, deployment protection, an approved isolated project and an approved fictional write are separate checks. Rollback is a feature-branch revert.

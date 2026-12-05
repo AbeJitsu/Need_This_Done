@@ -10,7 +10,7 @@
 // - Vector search silently disabled without warning
 // - Redis fallback silently used when production Redis is required
 
-import { APPROVED_CLOUD_SUPABASE_URL } from './request-only-staging-profile.mjs';
+import { APPROVED_CLOUD_SUPABASE_URL, requestOnlyStagingFixture } from './request-only-staging-profile.mjs';
 
 interface EnvValidationRule {
   name: string;
@@ -24,6 +24,8 @@ const LOCAL_SUPABASE_URL = 'http://127.0.0.1:54321';
 function isApprovedSupabaseUrl(value: string, target: string | undefined): boolean {
   if (target === 'local') return value === LOCAL_SUPABASE_URL;
   if (target === 'cloud') return value === APPROVED_CLOUD_SUPABASE_URL;
+  if (target === 'staging') return Boolean(requestOnlyStagingFixture(process.env))
+    && value === process.env.NEXT_PUBLIC_SUPABASE_URL;
   return false;
 }
 
@@ -81,8 +83,8 @@ export function validateEnvironmentVariables(): void {
     ENV_TARGET: {
       name: 'ENV_TARGET',
       required: true,
-      validate: (v) => v === 'local' || v === 'cloud',
-      errorMessage: 'Must be exactly local or cloud',
+      validate: (v) => v === 'local' || v === 'cloud' || (v === 'staging' && Boolean(requestOnlyStagingFixture(process.env))),
+      errorMessage: 'Must be local, cloud or an isolated request-only staging fixture',
     },
     // Supabase (critical - required for auth and database)
     NEXT_PUBLIC_SUPABASE_URL: {
