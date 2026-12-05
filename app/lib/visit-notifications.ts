@@ -8,6 +8,8 @@ const templates = {
   account_invite_reissued: { customer: 'customer_account_invite' },
   accepted: { customer: 'customer_confirmed' },
   time_suggested: { customer: 'customer_time_suggested' },
+  metered_quote_ready: { customer: 'customer_quote_ready' },
+  metered_confirmed: { customer: 'customer_confirmed' },
   rescheduled: { customer: 'customer_rescheduled' },
   canceled: { customer: 'customer_canceled' },
   card_ready: { owner: 'owner_card_ready' },
@@ -38,7 +40,7 @@ export async function sendVisitTestNotifications(input: {
 }): Promise<'simulated' | 'disabled' | 'failed'> {
   if (!visitTestCanSimulateEmail(input.email)) return 'disabled';
   const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath, input.reference);
-  if ((input.event === 'metered_departed' || input.event === 'metered_arrived') && !visitMeteredConsentTestEnabled()) return 'disabled';
+  if (input.event.startsWith('metered_') && !visitMeteredConsentTestEnabled()) return 'disabled';
   if (input.event === 'metered_departed' && !links.portal) return 'failed';
   if (input.event === 'receipt') {
     if (!visitBillingConsentTestEnabled()) return 'disabled';
@@ -49,8 +51,9 @@ export async function sendVisitTestNotifications(input: {
   if (input.event === 'account_invite_reissued' && !/^[0-9a-f-]{36}$/.test(input.issuanceId ?? '')) return 'failed';
   if ((input.event === 'arrived' || input.event === 'metered_arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
   if (input.event === 'request_received' && !links.review) return 'failed';
-  if (input.event === 'time_suggested' && !links.suggestion) return 'failed';
-  const revisionNotice = input.event === 'rescheduled' || input.event === 'time_suggested';
+  if ((input.event === 'time_suggested' || input.event === 'metered_quote_ready' || input.event === 'metered_confirmed') && !links.suggestion) return 'failed';
+  if (input.event === 'metered_confirmed') links.portal = links.suggestion;
+  const revisionNotice = ['rescheduled', 'time_suggested', 'metered_quote_ready', 'metered_confirmed'].includes(input.event);
   if (revisionNotice && (typeof input.revision !== 'number' || !Number.isSafeInteger(input.revision) || input.revision < 1)) return 'failed';
   try {
     const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');

@@ -181,7 +181,7 @@ export default function VisitTestWorkspace() {
     return (
       <form onSubmit={event => saveTime(event, visit, slotAction)} className="my-4">
         <fieldset disabled={busy} className="min-w-0 space-y-3">
-          <legend className="font-semibold">{suggesting ? 'Suggest a time (Eastern)' : reschedule ? 'Choose the new time (Eastern)' : 'Confirm the agreed time (Eastern)'}</legend>
+          <legend className="font-semibold">{suggesting ? 'Suggest a time (Eastern)' : reschedule ? 'Choose the new time (Eastern)' : meteredQuote ? 'Offer a time (Eastern)' : 'Confirm the agreed time (Eastern)'}</legend>
           <p>Choose a time at least 24 hours ahead. The estimated visit must finish in daylight. No real confirmation is sent.</p>
           {daylight && <p>Estimated daylight booking window: {formatVisitStart(daylight.start)} to {formatVisitStart(daylight.end)}</p>}
           {fixed ? <p>Time accepted by the customer: {formatVisitStart(fixed.start)}
@@ -230,7 +230,7 @@ export default function VisitTestWorkspace() {
                 defaultValue={visit.meteredOffer?.capMinutes.work} className="block min-h-11 w-full rounded border p-2" /></label>
             </div>
           </fieldset>}
-          <button type="submit" className="pf-button pf-button--green">{suggesting ? 'Save suggestion (test)' : reschedule ? 'Save new time (test)' : 'Confirm visit (test)'}</button>
+          <button type="submit" className="pf-button pf-button--green">{suggesting ? 'Save suggestion (test)' : reschedule ? 'Save new time (test)' : meteredQuote ? 'Offer visit (test)' : 'Confirm visit (test)'}</button>
         </fieldset>
       </form>
     );
@@ -292,7 +292,7 @@ export default function VisitTestWorkspace() {
           {visit.meteredOffer && <p>Saved metered quote: {formatVisitPrice(estimateMeteredVisit(visit.meteredOffer.rates, visit.meteredOffer.estimateMinutes)?.totalCents ?? 0)}
             {' estimated · '}{formatVisitPrice(estimateMeteredVisit(visit.meteredOffer.rates, visit.meteredOffer.capMinutes)?.totalCents ?? 0)} maximum.</p>}
           {visit.scheduledStart && visit.scheduledEnd && (
-            <p>Confirmed window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
+            <p>{visit.metered && !visit.meter ? 'Proposed' : 'Confirmed'} window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
           )}
           {meterPanel(visit)}
           {visit.workflow.events.length > 0 && (

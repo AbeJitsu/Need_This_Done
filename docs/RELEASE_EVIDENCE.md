@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER quote approval boundary
+
+The shared per-minute 30-minute request estimate passed [all five jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47483219537) at `5eb10ec`, including the phone-sized flow. This follow-up distinguishes a proposed quote from a customer-confirmed visit. The new simulated notices use separate revision-scoped keys. The phone fixture checks no confirmation record exists before assent, and the guest link sees only the waiting status. Exact follow-up CI pending.
+
 ## CALMER consistent fictional request estimate
 
 The [departure and arrival notice candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47480651771) passed all five jobs at `3cb131d`. This follow-up reuses the same metered estimate on the first request and later quote. The disposable fixtures check a 30-minute request at $30 on site, show sample travel separately, and reject old-style approval before a metered quote. Exact browser and database CI pending. No hosted change.

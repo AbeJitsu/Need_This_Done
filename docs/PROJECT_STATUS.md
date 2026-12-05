@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-05 UTC: The 30-minute per-minute request passed all five GitHub jobs, including disposable persistence and the phone-sized walkthrough. This follow-up separates a proposed quote from a confirmed appointment on owner and guest screens. The simulated confirmation is recorded only after the linked customer agrees. Exact follow-up CI is pending; no live email or booking.
+
 - 2026-12-05 UTC: The simulated departure and arrival notices passed all five CI jobs. The metered test request now saves its on-site estimate using the same shared price as the owner quote and accepts sub-hour requests. Example travel is never saved as an agreed price. The saved rate version blocks any legacy price agreement or payment path. Hosted booking and real charges remain off; exact pricing-candidate CI pending.
 
 - 2026-12-05 UTC: The phone-sized fictional request-to-feedback walkthrough and all five GitHub jobs passed at `53ff469`. The follow-up adds a simulated on-the-way notice after the saved departure and uses distinct arrival copy when the clock is already running. Each notice is guarded, private and duplicate-safe. Exact follow-up CI pending. No hosted or provider change; rollback is a reviewed feature-branch revert.

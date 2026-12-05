@@ -519,6 +519,10 @@ describe('disposable local visit request persistence', () => {
       expect(owned).toMatchObject({ metered: true, canQuoteMetered: true, meteredOffer: meteredBillingOffer, estimatedLaborCents: null });
       expect(owned.actions).not.toContain('card_ready_test');
 
+      const awaiting = await status(new NextRequest('http://localhost/api/visit-status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token }),
+      }));
+      expect(await awaiting.json()).toEqual({ status: 'quote_ready', testMode: true });
       vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'false');
       expect((await record(choice)).status).toBe(404);
       vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'true');

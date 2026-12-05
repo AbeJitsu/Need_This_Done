@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   under_review: 'Under review',
   declined: 'Declined',
   accepted: 'Accepted (test)',
+  quote_ready: 'Quote ready. Waiting for approval.',
   card_ready: 'Ready for visit (test)',
   in_progress: 'In progress (test)',
   completed: 'Completed (test)',

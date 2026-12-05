@@ -23,6 +23,11 @@ const messages = {
     body: 'We’ve agreed on a time to help. Sign in to check your appointment details.',
     action: { label: 'See my appointment', target: 'portal' },
   },
+  customer_quote_ready: {
+    title: 'Your visit quote is ready',
+    body: 'Review the proposed time and price. The visit isn’t confirmed until you agree.',
+    action: { label: 'Review my quote', target: 'suggestion' },
+  },
   customer_time_suggested: {
     title: 'We suggested a different visit time',
     body: 'Sign in to see the suggested time and tell us if it works. Your visit is not booked yet.',

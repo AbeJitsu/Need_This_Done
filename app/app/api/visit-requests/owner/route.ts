@@ -462,7 +462,8 @@ export async function POST(request: NextRequest) {
     if (updated.error) return response({ error: 'Could not save test visit.' }, 503);
     if (!updated.data) return response({ error: 'Visit changed. Refresh before trying again.' }, 409);
     const notifyStates: readonly VisitTestNotice[] = ['accepted', 'canceled', 'card_ready', 'completed', 'declined'];
-    const notice: VisitTestNotice | null = testReceipt ? 'receipt' : arrival ? 'arrived' : action === 'reschedule_test' ? 'rescheduled' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
+    const notice: VisitTestNotice | null = meteredBillingOffer ? row.data?.user_id ? 'metered_quote_ready' : null
+      : testReceipt ? 'receipt' : arrival ? 'arrived' : action === 'reschedule_test' ? 'rescheduled' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
       ? next.state as VisitTestNotice : null;
     const notificationTest = !sandboxLane && notice && typeof row.data?.email === 'string'
       ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, revision: next.revision, trackingPath: arrival ? '/visit#' + reference + '.' + arrival.token : undefined })

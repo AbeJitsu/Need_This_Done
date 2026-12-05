@@ -11,6 +11,7 @@ import { matchingTestMeteredConsent, snapshotTestMeteredConsent, testMeteredCons
 import { visitMeteredRateVersion } from '@/lib/visit-pricing';
 import { z } from 'zod';
 import { workflowSchema } from '@/lib/visit-workflow';
+import { sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status: number) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -71,6 +72,13 @@ export async function POST(request: Request) {
     } }).eq('id', choice.data.reference).eq('service', 'visit-request').eq('user_id', auth.user.id)
       .eq('intake_context->workflow->>revision', String(workflow.data.revision)).select('id').maybeSingle();
     if (result.error) return response({ error: 'Could not record test consent.' }, 503);
-    return result.data ? response({ recorded: true }, 200) : response({ error: 'The visit changed. Refresh before trying again.' }, 409);
+    if (!result.data) return changed();
+    // The winning write, not a proposed slot or a replay, authorizes the
+    // simulated confirmation. The notification helper can never send live.
+    if (metered) await sendVisitTestNotifications({
+      reference: choice.data.reference, email: row.data.email,
+      event: 'metered_confirmed', revision: choice.data.approvalRevision,
+    });
+    return response({ recorded: true }, 200);
   } catch { return response({ error: 'Could not record test consent.' }, 503); }
 }

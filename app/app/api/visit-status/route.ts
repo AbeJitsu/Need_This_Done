@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { trackingInputSchema, validTracking } from '@/lib/visit-tracking';
-import { readTestMeteredOffer, readTestVisitCustomerMeter } from '@/lib/visit-billing-consent';
+import { matchingTestMeteredConsent, readTestMeteredOffer, readTestVisitCustomerMeter } from '@/lib/visit-billing-consent';
 import { visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
@@ -31,15 +31,16 @@ export async function POST(request: NextRequest) {
     const timerLink = validTracking(row.data.intake_context.arrivalTracking, input.data.token, now);
     if (!timerLink && !validTracking(row.data.intake_context.tracking, input.data.token, now)) return unavailable();
     if (isMeteredVisitRecord(context)) {
-      const meter = visitMeteredConsentTestEnabled() && workflow.data.state === 'accepted'
-        ? readTestVisitCustomerMeter(context, row.data.user_id,
-          readTestMeteredOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end), now)
-        : null;
+      const offer = visitMeteredConsentTestEnabled() && workflow.data.state === 'accepted'
+        ? readTestMeteredOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end) : null;
+      const agreed = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, row.data.user_id, offer);
+      const meter = readTestVisitCustomerMeter(context, row.data.user_id, offer, now);
+      const requestedStatus = workflow.data.state === 'accepted' && !agreed ? 'quote_ready' : workflow.data.state;
       const milestone = visitCustomerMeterStatus(meter);
       if (timerLink && (!meter || !milestone)) return unavailable();
       // Only the separate arrival token includes whole elapsed minutes. No
       // address, timestamps, rate, or other customer's data goes here.
-      return response({ status: milestone ?? workflow.data.state, testMode: true,
+      return response({ status: milestone ?? requestedStatus, testMode: true,
         ...(timerLink && meter ? { elapsedMinutes: Math.floor(meter.elapsedSeconds / 60) } : {}),
       }, 200);
     }

@@ -12,6 +12,7 @@ describe('visit email templates', () => {
     ['customer_received', 'Check request status'],
     ['customer_account_invite', 'Link my visit'],
     ['customer_confirmed', 'See my appointment'],
+    ['customer_quote_ready', 'Review my quote'],
     ['customer_time_suggested', 'Review suggested time'],
     ['customer_rescheduled', 'See the new time'],
     ['customer_canceled', 'See my appointments'],
@@ -44,6 +45,17 @@ describe('visit email templates', () => {
       expect((await renderVisitEmail(kind, links, true)).html).not.toContain(path);
     }
     expect((await renderVisitEmail('customer_completed', links, true)).subject).not.toContain('receipt');
+  });
+
+  it('emails a proposed quote without a private token or claiming confirmation', async () => {
+    const offer = await renderVisitEmail('customer_quote_ready', links, true);
+    expect(offer.subject).toBe('[Test] Your visit quote is ready');
+    expect(offer.text).toContain('until you agree');
+    for (const field of ['html', 'text'] as const) {
+      expect(offer[field]).toContain(origin + '/my-visits#visit-' + reference);
+      expect(offer[field]).not.toContain(path);
+      expect(offer[field]).not.toContain(claimPath);
+    }
   });
 
   it('keeps departure status behind sign-in and arrival time in its separate private link', async () => {
