@@ -17,7 +17,7 @@ export function visitBillingConsentTestEnabled(): boolean {
 
 export function visitMeteredConsentTestEnabled(): boolean {
   return visitBillingConsentTestEnabled() && process.env.VISIT_METERED_CONSENT_TEST_MODE === 'true'
-    && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    && ['fake', 'disabled'].includes(process.env.TRANSACTIONAL_RESEND_PROVIDER ?? '')
     && process.env.SKIP_EMAILS === 'true';
 }
 

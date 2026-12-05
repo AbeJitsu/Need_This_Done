@@ -12,6 +12,7 @@ const templates = {
   canceled: { customer: 'customer_canceled' },
   card_ready: { owner: 'owner_card_ready' },
   arrived: { customer: 'customer_arrived' },
+  metered_arrived: { customer: 'customer_arrived' },
   completed: { customer: 'customer_completed' },
   receipt: { customer: 'customer_receipt' },
   declined: { customer: 'customer_declined' },
@@ -43,7 +44,7 @@ export async function sendVisitTestNotifications(input: {
   }
   if ((input.event === 'account_invite' || input.event === 'account_invite_reissued') && !links.claim) return 'failed';
   if (input.event === 'account_invite_reissued' && !/^[0-9a-f-]{36}$/.test(input.issuanceId ?? '')) return 'failed';
-  if ((input.event === 'arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
+  if ((input.event === 'arrived' || input.event === 'metered_arrived' || input.event === 'request_received') && !links.tracking) return 'failed';
   if (input.event === 'request_received' && !links.review) return 'failed';
   if (input.event === 'time_suggested' && !links.suggestion) return 'failed';
   const revisionNotice = input.event === 'rescheduled' || input.event === 'time_suggested';

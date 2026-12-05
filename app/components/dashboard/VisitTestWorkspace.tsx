@@ -113,6 +113,11 @@ export default function VisitTestWorkspace() {
         });
       } else if (next === 'reissue_claim_test') {
         setReissued(visit.reference);
+      } else if (next === 'meter_step_test' && details?.meterStep === 'arrive') {
+        const body = await result.json();
+        if (body.notificationTest === 'failed') setVisitError({
+          reference: visit.reference, message: 'Arrival saved, but the test timer notice failed.',
+        });
       } else if (next === 'suggest_time_test') {
         const body = await result.json();
         if (body.notificationTest === 'failed') setVisitError({
@@ -240,7 +245,7 @@ export default function VisitTestWorkspace() {
       {display.contactRemainingSeconds !== null && (
         <p>{display.contactRemainingSeconds === 0 ? 'Contact window ended.' : 'Contact window: ' + clockText(display.contactRemainingSeconds) + ' remaining.'}</p>
       )}
-      <p>No card, charge or message is sent from these controls.</p>
+      <p>No card or charge. Arrival may record a simulated notice.</p>
       <div className="flex flex-wrap gap-2">
         {display.actions.map(next => <button key={next} type="button" className="pf-button pf-button--green"
           onClick={() => { void action(visit, 'meter_step_test', { meterStep: next }); }}>{meterLabels[next]}</button>)}

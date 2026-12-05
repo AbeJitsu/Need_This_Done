@@ -34,9 +34,13 @@ export async function POST(request: NextRequest) {
         ? readTestVisitCustomerMeter(context, row.data.user_id,
           readTestMeteredOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end), now)
         : null;
-      // The request link exposes no clock, date, location, or price. A
-      // separately scoped v2 timer link can be wired in a future slice.
-      return response({ status: visitCustomerMeterStatus(meter) ?? workflow.data.state, testMode: true }, 200);
+      const milestone = visitCustomerMeterStatus(meter);
+      if (timerLink && (!meter || !milestone)) return unavailable();
+      // Only the separate arrival token includes whole elapsed minutes. No
+      // address, timestamps, rate, or other customer's data goes here.
+      return response({ status: milestone ?? workflow.data.state, testMode: true,
+        ...(timerLink && meter ? { elapsedMinutes: Math.floor(meter.elapsedSeconds / 60) } : {}),
+      }, 200);
     }
     // Fixed projection; a separate arrival link may also show whole elapsed
     // minutes. No exact timestamps, amounts, customer details or token.

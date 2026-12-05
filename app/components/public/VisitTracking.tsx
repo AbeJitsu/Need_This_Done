@@ -75,7 +75,7 @@ export default function VisitTracking() {
           setMessage(labels[body.status]);
           const minutes = Number.isInteger(body.elapsedMinutes) && body.elapsedMinutes >= 0 ? body.elapsedMinutes : null;
           setElapsedMinutes(minutes);
-          if (body.status === 'in_progress' && minutes !== null) timer = setTimeout(() => { void check(); }, 30_000);
+          if (['in_progress', 'on_my_way', 'arrived', 'with_customer', 'paused'].includes(body.status) && minutes !== null) timer = setTimeout(() => { void check(); }, 30_000);
         } else {
           setElapsedMinutes(null);
           setMessage('This tracking link is unavailable.');
@@ -102,7 +102,7 @@ export default function VisitTracking() {
       <p>Local fictional-data test. No actual appointment or payment.</p>
       <p role="status">{checking ? 'Checking status...' : message}</p>
       {elapsedMinutes !== null && (
-        <p><strong>{message === 'Completed (test)' ? 'Total time:' : 'Time so far:'}</strong> {elapsedMinutes === 0 ? 'Less than a minute' : elapsedMinutes + (elapsedMinutes === 1 ? ' minute' : ' minutes')}</p>
+        <p><strong>{['Completed (test)', visitCustomerMeterLabels.visit_ended, visitCustomerMeterLabels.no_answer].includes(message) ? 'Total time:' : 'Time so far:'}</strong> {elapsedMinutes === 0 ? 'Less than a minute' : elapsedMinutes + (elapsedMinutes === 1 ? ' minute' : ' minutes')}</p>
       )}
       {hasLink && (
         <button

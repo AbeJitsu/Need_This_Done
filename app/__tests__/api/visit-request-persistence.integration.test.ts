@@ -459,7 +459,7 @@ describe('disposable local visit request persistence', () => {
     expect(error).toBeNull();
     const user = data.user!;
     const env = { VISIT_BILLING_CONSENT_TEST_MODE: 'true', VISIT_METERED_CONSENT_TEST_MODE: 'true',
-      STRIPE_INVOICE_PROVIDER: 'disabled', TRANSACTIONAL_RESEND_PROVIDER: 'disabled', SKIP_EMAILS: 'true' };
+      STRIPE_INVOICE_PROVIDER: 'disabled', TRANSACTIONAL_RESEND_PROVIDER: 'disabled', SKIP_EMAILS: 'true', NEXT_PUBLIC_SITE_URL: 'http://localhost' };
     const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
     const choice = { reference, approvalRevision: 2, termsVersion: visitMeteredRateVersion, accepted: true };
     const record = (body: object, origin = 'http://localhost') => recordConsent(new NextRequest('http://localhost/api/visit-billing/consent', {
@@ -547,9 +547,18 @@ describe('disposable local visit request persistence', () => {
 
         expect((await act(reference, 'reschedule_test', 6, path, { ...slot, time: '13:00' })).status).toBe(409);
         clock.mockReturnValue(epoch + 5 * 60_000);
+        vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
         const arrival = await step(6, 'arrive');
         expect(arrival.status).toBe(200);
-        expect(await arrival.json()).toMatchObject({ revision: 7, meter: { stage: 'waiting', contactByMs: epoch + 25 * 60_000 } });
+        expect(await arrival.json()).toMatchObject({ revision: 7, notificationTest: 'simulated', meter: { stage: 'waiting', contactByMs: epoch + 25 * 60_000 } });
+        expect((await step(6, 'arrive')).status).toBe(409);
+        const notices = vi.mocked(sendVisitTestNotifications).mock.calls.filter(([notice]) => notice.reference === reference && notice.event === 'metered_arrived');
+        expect(notices).toHaveLength(1);
+        const timerToken = notices[0][0].trackingPath!.split('.')[1];
+        expect(timerToken).not.toBe(token);
+        expect(await (await trackMeter(token)).json()).toEqual({ status: 'arrived', testMode: true });
+        expect(await (await trackMeter(timerToken)).json()).toEqual({ status: 'arrived', testMode: true, elapsedMinutes: 5 });
+
         expect((await step(7, 'no_answer')).status).toBe(409);
         expect((await step(7, 'with_customer')).status).toBe(200);
         clock.mockReturnValue(epoch + 15 * 60_000);
@@ -570,10 +579,21 @@ describe('disposable local visit request persistence', () => {
         expect(final.meteredVisitClock.events).toHaveLength(6);
         expect(final.testReceipt).toBeUndefined();
         expect(final.workflow.simulatedFinalCents).toBeUndefined();
+        expect(JSON.stringify(final)).not.toContain(timerToken);
+        expect(await (await trackMeter(timerToken)).json()).toEqual({ status: 'visit_ended', testMode: true, elapsedMinutes: 20 });
+        expect((await act(reference, 'revoke_tracking_test', 11)).status).toBe(200);
+        expect((await trackMeter(timerToken)).status).toBe(404);
+        expect((await trackMeter(token)).status).toBe(404);
       } finally { clock.mockRestore(); }
 
 
     } finally {
+      const operations = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-test:' + reference + ':%');
+      const operationIds = (operations.data ?? []).map(row => row.id);
+      if (operationIds.length) {
+        await db.from('resend_transactional_messages').delete().in('operation_id', operationIds);
+        await db.from('provider_operations').delete().in('id', operationIds);
+      }
       await db.from('projects').delete().eq('id', reference);
       await db.auth.admin.deleteUser(user.id);
       Object.entries(before).forEach(([key, value]) => vi.stubEnv(key, value));

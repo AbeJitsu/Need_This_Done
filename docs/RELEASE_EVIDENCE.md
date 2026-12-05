@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-05 UTC
 
+## CALMER separate metered arrival timer link
+
+The [status-only candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47460436988) passed full CI. The new candidate issues one digest-backed timer link only after the saved fictional arrival and only through the fake provider, reusing the receipt and notice infrastructure without sending real email. The disposable case checks both links, stale retries, whole elapsed minutes after checkout, digest-only storage and owner revocation. Exact follow-up CI is pending. Payment, departure notice and full v2 browser proof remain open.
+
 ## CALMER fictional customer milestones
 
 The owner timer controls passed [exact GitHub verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47457057472). The follow-up exercises the original status token against the saved clock: on the way, paused, and visit time ended are exact status-only responses, and an unrelated token is rejected. The linked account uses the same safe read. No separate timer link or delivery is issued, and clock end does not imply payment. Exact follow-up CI pending.

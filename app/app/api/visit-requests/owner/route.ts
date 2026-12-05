@@ -105,15 +105,22 @@ export async function POST(request: NextRequest) {
       if (!candidate.success) return response({ error: 'The test meter event could not be recorded.' }, 409);
       const meter = readVisitMeter(candidate.data.events, atMs);
       if (!meter) return response({ error: 'This meter action is not available.' }, 409);
-      // Only the fictional clock + revision change here. No external or fake
-      // payment operation, receipt, notification or customer status mutation.
+      const arrival = meterStep === 'arrive' && visitTestCanSimulateEmail(row.data.email)
+        ? issueTestTracking(new Date(atMs)) : null;
+      // Save only the digest in the same winning write as the arrival. A retry
+      // cannot issue a second link or invoke a provider on a stale revision.
       const saved = await db.from('projects').update({ intake_context: {
         ...context, meteredVisitClock: candidate.data, workflow: { ...workflow.data, revision: revision + 1 },
+        ...(arrival ? { arrivalTracking: arrival.record } : {}),
       } }).eq('id', reference).eq('service', 'visit-request').eq('user_id', userId)
         .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
       if (saved.error) return response({ error: 'Could not save the test meter.' }, 503);
       if (!saved.data) return response({ error: 'The visit changed. Refresh before trying again.' }, 409);
-      return response({ revision: revision + 1, meter, testMode: true });
+      const notificationTest = arrival ? await sendVisitTestNotifications({
+        reference, email: row.data.email, event: 'metered_arrived',
+        trackingPath: '/visit#' + reference + '.' + arrival.token,
+      }) : 'disabled';
+      return response({ revision: revision + 1, meter, testMode: true, notificationTest });
     }
     if (context.meteredVisitClock !== undefined && (action === 'reschedule_test' || action === 'cancel_test')) {
       return response({ error: 'A visit with recorded time can no longer be rescheduled or canceled.' }, 409);

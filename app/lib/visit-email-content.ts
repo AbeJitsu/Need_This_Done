@@ -41,7 +41,7 @@ const messages = {
   },
   customer_arrived: {
     title: 'Your visit has started',
-    body: 'The timer is running. Open your private link to see how long the visit has been going.',
+    body: 'Open your private link to see the visit time recorded so far.',
     action: { label: 'See time so far', target: 'tracking' },
     note: 'No sign-in needed. Keep this link private.',
   },
