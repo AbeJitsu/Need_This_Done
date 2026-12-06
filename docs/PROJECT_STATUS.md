@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-06 UTC: The [joined review-to-booking test](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47672315604) passed on disposable Supabase with simulated authentication. The new revision-bound test terms save preserves the booked estimate and schedule. Exact terms CI and customer agreement remain open. Hosted rehearsal is still off.
+- 2026-12-06 UTC: The [initial test-terms build](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47675495813) failed TypeScript branch narrowing. The follow-up uses explicit action tags and adds a separate, explicit customer assent endpoint with stale-revision checks. Exact CI and the customer terms screen remain open. Hosted rehearsal is still off.
 
 
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.

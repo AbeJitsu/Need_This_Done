@@ -1,6 +1,6 @@
 import { permitsExistingVisitRehearsalAction } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { bookingTimeIssue, buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
-import { bookedTermsSource, prepareTestMeteredOffer } from '@/lib/visit-billing-consent';
+import { bookedTermsSource, matchingTestMeteredConsent, prepareTestMeteredOffer, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredConsentHistory } from '@/lib/visit-billing-consent';
 import { buildSuggestedVisitEstimate, buildVisitTimeSuggestion, readPendingRehearsalQuote, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { advanceTestVisit, workflowSchema } from '@/lib/visit-workflow';
 
@@ -13,7 +13,7 @@ type Input = Pick<GuardInput, 'request' | 'session'> & {
   expectedRevision: number;
 };
 
-function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'offer_terms',
+function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'offer_terms' | 'consent',
   state: 'received' | 'under_review' | 'accepted') {
   const visitId = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
   const { request, session, fixture, expectedRevision } = input;
@@ -40,7 +40,7 @@ export function planExistingRehearsalReview(env: Record<string, string | undefin
   if (!plan.ok) return plan;
   const next = advanceTestVisit(plan.workflow, 'review', input.reviewedAt, plan.session.userId);
   if (!next) return { ok: false, status: 409 } as const;
-  return { ok: true, match: plan.match, workflow: next } as const;
+  return { ok: true, action: 'review', match: plan.match, workflow: next } as const;
 }
 
 // A proposal is not a reservation. It cannot touch the appointment calendar
@@ -58,7 +58,7 @@ export function planExistingRehearsalProposal(env: Record<string, string | undef
     ...(input.driveMinutes === undefined ? {} : { driveMinutes: input.driveMinutes }) },
     { travel: input.quotedTravelMinutes, work });
   if (!suggestion) return { ok: false, status: 400 } as const;
-  return { ok: true, match: plan.match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
+  return { ok: true, action: 'propose', match: plan.match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
     timeSuggestion: suggestion } as const;
 }
 
@@ -142,6 +142,46 @@ export function planExistingRehearsalTerms(env: Record<string, string | undefine
   const offer = prepareTestMeteredOffer({ estimateMinutes: { travel, work }, capMinutes: input.caps },
     { revision: workflow.revision, scope: context.goals, start: suggestion.start, end: suggestion.end });
   if (!offer) return { ok: false, status: 400 } as const;
-  return { ok: true, workflow, offer, match: { ...plan.match, suggestionId: suggestion.id,
+  return { ok: true, action: 'offer_terms', workflow, offer, match: { ...plan.match, suggestionId: suggestion.id,
     scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end } } as const;
+}
+
+// Bind explicit assent to the exact offer saved on the booked fictional visit.
+// The adapter must still compare-and-write the pinned row. No card or timer
+// activity, payment authorization, or outbound message follows from this plan.
+export function planExistingRehearsalConsent(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
+  fixture: BookedFixture | null;
+  approvalRevision: number;
+  agreed: boolean;
+  agreementId: string;
+  now: number;
+}) {
+  const plan = privateTransition(env, input, 'consent', 'accepted');
+  if (!plan.ok) return plan;
+  const row = input.fixture;
+  const context = row?.intake_context;
+  if (!input.agreed || !row || !context || !Number.isFinite(input.now)
+    || context.billingSandboxAgreement !== undefined || context.billingArrivalClaim !== undefined
+    || context.meteredVisitClock !== undefined || row.visit_change_request !== null || !row.visit_scheduled_start
+    || !row.visit_scheduled_end) return { ok: false, status: 409 } as const;
+  const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
+  const booked = readTimeSuggestion(context.timeSuggestion);
+  if (!offer || !booked?.priceEstimate || booked.reply !== 'works' || context.customerBookedSuggestionId !== booked.id
+    || offer.startsAt !== booked.start || offer.endsAt !== booked.end || Date.parse(offer.startsAt) <= input.now
+    || offer.estimateMinutes.travel !== booked.priceEstimate.travelMinutes
+    || offer.estimateMinutes.work !== booked.priceEstimate.workMinutes
+    || offer.approvalRevision !== input.approvalRevision) return { ok: false, status: 409 } as const;
+
+  const history = testMeteredConsentHistory.safeParse(context.meteredBillingConsentHistory ?? []);
+  if (!history.success) return { ok: false, status: 409 } as const;
+  if (matchingTestMeteredConsent(history.data, plan.session.userId, offer)) return { ok: true, recorded: true } as const;
+  // One offer, one fictional assent. Do not rewrite a different history.
+  if (history.data.length) return { ok: false, status: 409 } as const;
+  const record = snapshotTestMeteredConsent(offer, {
+    agreementId: input.agreementId, userId: plan.session.userId, consentedAt: new Date(input.now).toISOString(),
+  });
+  if (!record) return { ok: false, status: 409 } as const;
+  return { ok: true, recorded: false, history: [record], workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
+    match: { ...plan.match, suggestionId: booked.id, scheduledStart: row.visit_scheduled_start,
+      scheduledEnd: row.visit_scheduled_end, approvalRevision: offer.approvalRevision } } as const;
 }

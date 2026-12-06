@@ -15,6 +15,7 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
 
 import { GET as receipt } from '@/app/api/visit-requests/existing-rehearsal/route';
 import { POST as review } from '@/app/api/visit-requests/existing-rehearsal/review/route';
+import { POST as consent } from '@/app/api/visit-requests/existing-rehearsal/consent/route';
 import { POST as decide } from '@/app/api/visit-requests/existing-rehearsal/decide/route';
 
 const host = 'calmer-exact-rehearsal.vercel.app';
@@ -112,14 +113,25 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     expect(offered.status).toBe(200);
     expect(await offered.json()).toEqual({ state: 'accepted', revision: 6, offered: true, testMode: true });
     expect((await review(post('review', { ...terms, revision: 6 }))).status).toBe(409);
+    const limits = { revision: 6, approvalRevision: 6, agreed: true };
+    expect((await consent(post('consent', limits))).status).toBe(404);
+    verifyAuth.mockResolvedValue({ user: linked });
+    expect((await consent(post('consent', { ...limits, agreed: false }))).status).toBe(400);
+    expect((await consent(post('consent', { ...limits, approvalRevision: 5 }))).status).toBe(409);
+    const assent = await consent(post('consent', limits));
+    expect(assent.status).toBe(200);
+    expect(await assent.json()).toEqual({ recorded: true, testMode: true });
+    expect((await consent(post('consent', { ...limits, revision: 7 }))).status).toBe(200);
     const final = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
     expect(final.error).toBeNull();
     expect(Date.parse(final.data?.visit_scheduled_start)).toBe(Date.parse(latest.quote.start));
     expect(Date.parse(final.data?.visit_scheduled_end) - Date.parse(latest.quote.start)).toBe(60 * 60_000);
-    expect(final.data?.intake_context).toMatchObject({ customerBookedSuggestionId: latest.quote.id, workflow: { state: 'accepted', revision: 6 },
+    expect(final.data?.intake_context).toMatchObject({ customerBookedSuggestionId: latest.quote.id, workflow: { state: 'accepted', revision: 7 },
       meteredBillingOffer: { approvalRevision: 6, startsAt: latest.quote.start,
         estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 } } });
-    expect(final.data?.intake_context).not.toHaveProperty('meteredBillingConsentHistory');
+    expect(final.data?.intake_context?.meteredBillingConsentHistory).toEqual([expect.objectContaining({
+      userId: linked.id, approvalRevision: 6, capMinutes: { travel: 20, work: 45 },
+    })]);
     expect(final.data?.intake_context).not.toHaveProperty('meteredVisitClock');
     expect(final.data?.intake_context).not.toHaveProperty('billingSandboxAgreement');
     const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');

@@ -76,8 +76,8 @@ export async function POST(request: Request) {
     if (!plan.ok) return plan.status === 404 ? unavailable() : plan.status === 409 ? conflict()
       : privateResponse({ error: input.data.action === 'offer_terms' ? 'Each test limit must cover the matching estimate.'
         : 'Choose a valid future Eastern time and travel estimate.' }, 400);
-    const terms = 'offer' in plan ? plan : null;
-    const timeSuggestion = 'timeSuggestion' in plan ? plan.timeSuggestion : null;
+    const terms = plan.action === 'offer_terms' ? plan : null;
+    const timeSuggestion = plan.action === 'propose' ? plan.timeSuggestion : null;
     // Match both revision and the observed updated_at to avoid replacing an
     // unrelated concurrent change to the fictional record's JSON.
     const write = db.from('projects')

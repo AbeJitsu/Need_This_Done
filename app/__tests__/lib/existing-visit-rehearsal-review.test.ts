@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planExistingRehearsalDecision, planExistingRehearsalProposal, planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalConsent, planExistingRehearsalTerms, planExistingRehearsalDecision, planExistingRehearsalProposal, planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
@@ -31,7 +31,7 @@ const input = { request, session: { isAdmin: true, userId: env.CALMER_EXISTING_R
 
 describe('single-record private rehearsal review plan', () => {
   it('reuses the existing transition and binds the draft to the exact pre-update record', () => {
-    expect(planExistingRehearsalReview(env, input)).toEqual({ ok: true,
+    expect(planExistingRehearsalReview(env, input)).toEqual({ ok: true, action: 'review',
       match: { id: fixture.id, service: fixture.service, email: fixture.email, userId: fixture.user_id,
         requestMode: existingVisitRehearsalMode, revision: 0, state: 'received' },
       workflow: { state: 'under_review', revision: 1, events: [...workflow.events,
@@ -103,6 +103,30 @@ describe('one protected customer decision', () => {
     expect(result).toMatchObject({ ok: true, action: 'decline', workflow: { state: 'under_review', revision: 3 },
       timeSuggestion: { reply: 'different', priceEstimate } });
     expect(result).not.toHaveProperty('window');
+  });
+
+  it('records only separate explicit assent to the current booked test limits', () => {
+    const booked = { ...row, visit_scheduled_start: timeSuggestion.start, visit_scheduled_end: timeSuggestion.end,
+      intake_context: { ...row.intake_context, customerBookedSuggestionId: suggestionId, goals: 'Fictional shelf',
+        timeSuggestion: { ...timeSuggestion, reply: 'works' }, workflow: { ...workflow, state: 'accepted', revision: 3 } } };
+    const offer = planExistingRehearsalTerms(env, { ...decision, session: input.session,
+      fixture: booked, expectedRevision: 3, caps: { travel: 20, work: 45 } });
+    expect(offer.ok).toBe(true);
+    if (!offer.ok) throw new Error('Expected test offer.');
+    const consent = { ...decision, fixture: { ...booked, intake_context: { ...booked.intake_context,
+      meteredBillingOffer: offer.offer, billingApprovalRevision: 4, workflow: offer.workflow } }, expectedRevision: 4,
+      approvalRevision: 4, agreed: true, agreementId: '00000000-0000-4000-8000-000000000005' };
+    expect(planExistingRehearsalConsent(env, { ...consent, agreed: false })).toEqual({ ok: false, status: 409 });
+    expect(planExistingRehearsalConsent(env, { ...consent, approvalRevision: 3 })).toEqual({ ok: false, status: 409 });
+    expect(planExistingRehearsalConsent(env, { ...consent, session: input.session })).toEqual({ ok: false, status: 404 });
+    const planned = planExistingRehearsalConsent(env, consent);
+    expect(planned).toMatchObject({ ok: true, recorded: false, workflow: { state: 'accepted', revision: 5 },
+      history: [{ userId: fixture.user_id, capMinutes: { travel: 20, work: 45 }, approvalRevision: 4 }] });
+    if (!planned.ok || planned.recorded) throw new Error('Expected separate assent.');
+    const replay = { ...consent, expectedRevision: 5, fixture: { ...consent.fixture, intake_context: {
+      ...consent.fixture.intake_context, meteredBillingConsentHistory: planned.history, workflow: planned.workflow,
+    } } };
+    expect(planExistingRehearsalConsent(env, replay)).toEqual({ ok: true, recorded: true });
   });
 
   it('refuses unverified price, late acceptance and any legacy billing lane', () => {
