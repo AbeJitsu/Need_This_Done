@@ -1,3 +1,5 @@
+import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import type { VisitState } from '@/lib/visit-workflow';
 import { z } from 'zod';
 import { calculateCalmerLaborCents, CALMER_RATES } from '@/lib/calmer-public';
 import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
@@ -177,4 +179,19 @@ export function readTestVisitCustomerMeter(context: {
   const clock = savedTestVisitMeter.safeParse(context.meteredVisitClock);
   return agreement && clock.success && clock.data.agreementId === agreement.agreementId
     ? readVisitMeter(clock.data.events, nowMs) : null;
+}
+
+// Shared boundary for creating terms from a customer-booked quote.
+export function bookedTermsSource(context: Record<string, unknown>, state: VisitState, row: {
+  visit_scheduled_start: string | null; visit_scheduled_end: string | null; visit_change_request: unknown;
+}, now: number) {
+  const suggestion = readTimeSuggestion(context.timeSuggestion);
+  if (state !== 'accepted' || !suggestion?.priceEstimate || suggestion.reply !== 'works'
+    || context.customerBookedSuggestionId !== suggestion.id || context.billingArrivalClaim !== undefined
+    || context.billingApprovalRevision !== undefined || context.meteredBillingOffer !== undefined
+    || context.meteredBillingConsentHistory !== undefined || context.meteredVisitClock !== undefined
+    || row.visit_change_request !== null || !row.visit_scheduled_start || !row.visit_scheduled_end
+    || Date.parse(row.visit_scheduled_start) !== Date.parse(suggestion.start)
+    || Date.parse(row.visit_scheduled_end) !== Date.parse(suggestion.end) || Date.parse(suggestion.start) <= now) return null;
+  return { ...suggestion, priceEstimate: suggestion.priceEstimate };
 }

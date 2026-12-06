@@ -17,7 +17,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify the protected customer decision adapter with a fresh availability recheck, a single qualified reservation, and no reservation on Decline in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47663321597).
 - [x] Verify the pinned customer screen reuses the quote display, sends only the current proposal and revision, and displays the saved decision in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47666396650).
 - [x] Verify Abe’s protected Operations form reviews and saves an unreserved manual drive quote in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47669354706).
-- [ ] Prove the exact review, quote, decline, replacement and booking adapters together against disposable Supabase. This uses simulated authentication; the private hosted walkthrough remains gated separately.
+- [x] Prove review, quote, decline, replacement and booking with the exact adapters and simulated authentication in [disposable Supabase CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47672315604).
+- [ ] Verify separate owner test limits against the booked travel and work estimates, then require explicit customer agreement before any meter action.
 
 ### Already proven in test
 

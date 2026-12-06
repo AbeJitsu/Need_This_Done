@@ -9,7 +9,7 @@ import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredCon
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
 import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 import { checkVisitReservation, visitDayFull, visitWindowOverlap } from '@/lib/visit-reservation-check';
-import { matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
+import { bookedTermsSource, matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestMeteredCheckout, buildTestVisitReceipt, readTestMeteredCheckout } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
@@ -41,20 +41,6 @@ const followUpStamp = (value: unknown) => {
 function expiredTestInvitation(row: { email: string | null; user_id: string | null; visit_claim_digest: string | null; visit_claim_expires_at: string | null }) {
   return row.user_id === null && Boolean(row.visit_claim_digest && row.visit_claim_expires_at
     && Date.parse(row.visit_claim_expires_at) <= Date.now()) && visitTestCanSimulateEmail(row.email ?? '');
-}
-
-function bookedTermsSource(context: Record<string, unknown>, state: VisitState, row: {
-  visit_scheduled_start: string | null; visit_scheduled_end: string | null; visit_change_request: unknown;
-}, now: number) {
-  const suggestion = readTimeSuggestion(context.timeSuggestion);
-  if (state !== 'accepted' || !suggestion?.priceEstimate || suggestion.reply !== 'works'
-    || context.customerBookedSuggestionId !== suggestion.id || context.billingArrivalClaim !== undefined
-    || context.billingApprovalRevision !== undefined || context.meteredBillingOffer !== undefined
-    || context.meteredBillingConsentHistory !== undefined || context.meteredVisitClock !== undefined
-    || row.visit_change_request !== null || !row.visit_scheduled_start || !row.visit_scheduled_end
-    || Date.parse(row.visit_scheduled_start) !== Date.parse(suggestion.start)
-    || Date.parse(row.visit_scheduled_end) !== Date.parse(suggestion.end) || Date.parse(suggestion.start) <= now) return null;
-  return { ...suggestion, priceEstimate: suggestion.priceEstimate };
 }
 
 export async function GET() {

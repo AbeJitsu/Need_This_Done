@@ -6,7 +6,7 @@ export const existingVisitRehearsalMode = 'existing_visit_rehearsal';
 export const existingVisitRehearsalEmail = 'private-visit-rehearsal@example.invalid';
 
 const operationRole = new Map([
-  ['owner_read', 'owner'], ['review', 'owner'], ['propose', 'owner'], ['meter', 'owner'],
+  ['owner_read', 'owner'], ['review', 'owner'], ['propose', 'owner'], ['offer_terms', 'owner'], ['meter', 'owner'],
   ['customer_read', 'customer'], ['decide', 'customer'], ['consent', 'customer'],
   ['feedback', 'customer'], ['simulated_tip', 'customer'],
 ]);

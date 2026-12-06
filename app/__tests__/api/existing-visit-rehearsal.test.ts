@@ -30,7 +30,7 @@ const owner = '00000000-0000-4000-8000-000000000001';
 const visit = '00000000-0000-4000-8000-000000000002';
 const customer = '00000000-0000-4000-8000-000000000003';
 const fixture = { id: visit, service: 'visit-request', email: existingVisitRehearsalEmail, user_id: customer,
-  updated_at: '2026-12-06T12:00:00Z',
+  updated_at: '2026-12-06T12:00:00Z', visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null,
   intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode,
     workflow: { state: 'received', revision: 0, events: [] }, goals: 'Fictional detail' } };
 const make = (payload: object = { action: 'review', revision: 0 }, origin = preview) =>

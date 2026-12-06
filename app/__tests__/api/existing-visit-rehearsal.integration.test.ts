@@ -50,7 +50,7 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     expect((await db.from('projects').insert({
       id: reference, service: 'visit-request', name: 'Fictional visit', email: existingVisitRehearsalEmail,
       message: 'Disposable walkthrough only', user_id: linked.id,
-      intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode, estimatedMinutes: 30,
+      intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode, estimatedMinutes: 30, goals: 'Organize one fictional shelf',
         workflow: initialVisitWorkflow(new Date().toISOString()) },
     })).error).toBeNull();
 
@@ -106,11 +106,21 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     verifyAuth.mockResolvedValue({ user: owner.data.user });
     expect(await (await receipt(new Request(route))).json()).toEqual(confirmed);
 
+    const terms = { action: 'offer_terms', revision: 5, caps: { travel: 20, work: 45 } };
+    expect((await review(post('review', { ...terms, caps: { travel: 14, work: 45 } }))).status).toBe(400);
+    const offered = await review(post('review', terms));
+    expect(offered.status).toBe(200);
+    expect(await offered.json()).toEqual({ state: 'accepted', revision: 6, offered: true, testMode: true });
+    expect((await review(post('review', { ...terms, revision: 6 }))).status).toBe(409);
     const final = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
     expect(final.error).toBeNull();
     expect(Date.parse(final.data?.visit_scheduled_start)).toBe(Date.parse(latest.quote.start));
     expect(Date.parse(final.data?.visit_scheduled_end) - Date.parse(latest.quote.start)).toBe(60 * 60_000);
-    expect(final.data?.intake_context).toMatchObject({ customerBookedSuggestionId: latest.quote.id, workflow: { state: 'accepted', revision: 5 } });
+    expect(final.data?.intake_context).toMatchObject({ customerBookedSuggestionId: latest.quote.id, workflow: { state: 'accepted', revision: 6 },
+      meteredBillingOffer: { approvalRevision: 6, startsAt: latest.quote.start,
+        estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 } } });
+    expect(final.data?.intake_context).not.toHaveProperty('meteredBillingConsentHistory');
+    expect(final.data?.intake_context).not.toHaveProperty('meteredVisitClock');
     expect(final.data?.intake_context).not.toHaveProperty('billingSandboxAgreement');
     const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
     expect(operations.error).toBeNull();

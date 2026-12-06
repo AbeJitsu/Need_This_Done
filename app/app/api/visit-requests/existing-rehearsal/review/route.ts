@@ -10,7 +10,8 @@ import {
   matchesExistingVisitRehearsalOrigin,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
-import { planExistingRehearsalProposal, planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalProposal, planExistingRehearsalReview, planExistingRehearsalTerms } from '@/lib/existing-visit-rehearsal-review';
+import { testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
 import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 import { proposedTravelMinutes } from '@/lib/visit-time-suggestion';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
@@ -26,6 +27,7 @@ const failed = () => privateResponse({ error: 'Rehearsal could not be verified.'
 const revision = z.number().int().nonnegative();
 const operatorInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('review'), revision }).strict(),
+  z.object({ action: z.literal('offer_terms'), revision, caps: testMeteredQuoteMinutes.shape.capMinutes }).strict(),
   z.object({ action: z.literal('propose'), revision, date: z.string().length(10), time: z.string().length(5),
     quotedTravelMinutes: proposedTravelMinutes,
     driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict(),
@@ -53,10 +55,10 @@ export async function POST(request: Request) {
     const customerId = env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID ?? '';
     const db = getSupabaseAdmin();
     const loaded = await withTimeout(Promise.resolve(db.from('projects')
-      .select('id,service,email,user_id,updated_at,intake_context')
+      .select('id,service,email,user_id,updated_at,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request')
       .eq('id', visitId).eq('service', 'visit-request').eq('email', existingVisitRehearsalEmail)
       .eq('user_id', customerId).eq('intake_context->>requestMode', existingVisitRehearsalMode)
-      .is('visit_scheduled_start', null).is('visit_scheduled_end', null).maybeSingle()),
+      .maybeSingle()),
     TIMEOUT_LIMITS.DATABASE, 'Read fixture for private owner action');
     if (loaded.error) return failed();
     const row = loaded.data;
@@ -64,27 +66,38 @@ export async function POST(request: Request) {
     const base = { request, fixture: row, session: { userId: auth.user.id, isAdmin: true },
       expectedRevision: input.data.revision };
     const now = Date.now();
+    if (input.data.action !== 'offer_terms' && (row.visit_scheduled_start !== null || row.visit_scheduled_end !== null)) {
+      return conflict();
+    }
     const plan = input.data.action === 'review'
       ? planExistingRehearsalReview(env, { ...base, reviewedAt: new Date(now).toISOString() })
+      : input.data.action === 'offer_terms' ? planExistingRehearsalTerms(env, { ...base, fixture: row, caps: input.data.caps, now })
       : planExistingRehearsalProposal(env, { ...base, ...input.data, suggestionId: randomUUID(), now });
     if (!plan.ok) return plan.status === 404 ? unavailable() : plan.status === 409 ? conflict()
-      : privateResponse({ error: 'Choose a valid future Eastern time and travel estimate.' }, 400);
+      : privateResponse({ error: input.data.action === 'offer_terms' ? 'Each test limit must cover the matching estimate.'
+        : 'Choose a valid future Eastern time and travel estimate.' }, 400);
+    const terms = 'offer' in plan ? plan : null;
     const timeSuggestion = 'timeSuggestion' in plan ? plan.timeSuggestion : null;
     // Match both revision and the observed updated_at to avoid replacing an
     // unrelated concurrent change to the fictional record's JSON.
-    const saved = await withTimeout(Promise.resolve(db.from('projects')
+    const write = db.from('projects')
       .update({ intake_context: { ...row.intake_context, workflow: plan.workflow,
-        ...(timeSuggestion ? { timeSuggestion } : {}) } })
+        ...(timeSuggestion ? { timeSuggestion } : {}),
+        ...(terms ? { billingApprovalRevision: terms.offer.approvalRevision, meteredBillingOffer: terms.offer } : {}) } })
       .eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email)
       .eq('user_id', plan.match.userId).eq('intake_context->>requestMode', existingVisitRehearsalMode)
       .eq('intake_context->>kind', 'visit_request').eq('updated_at', row.updated_at)
       .eq('intake_context->workflow->>revision', String(plan.match.revision))
-      .eq('intake_context->workflow->>state', plan.match.state)
-      .is('visit_scheduled_start', null).is('visit_scheduled_end', null)
-      .select('id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save one fictional owner action');
+      .eq('intake_context->workflow->>state', plan.match.state);
+    const scoped = terms ? write.eq('visit_scheduled_start', terms.match.scheduledStart)
+      .eq('visit_scheduled_end', terms.match.scheduledEnd).eq('intake_context->>customerBookedSuggestionId', terms.match.suggestionId)
+      .is('visit_change_request', null).is('intake_context->>meteredBillingOffer', null)
+      : write.is('visit_scheduled_start', null).is('visit_scheduled_end', null);
+    const saved = await withTimeout(Promise.resolve(scoped.select('id').maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Save one fictional owner action');
     if (saved.error) return failed();
     if (!saved.data) return conflict();
-    return privateResponse({ state: plan.workflow.state, revision: plan.workflow.revision, ...(timeSuggestion ? { proposed: true } : {}), testMode: true }, 200);
+    return privateResponse({ state: plan.workflow.state, revision: plan.workflow.revision, ...(timeSuggestion ? { proposed: true } : {}), ...(terms ? { offered: true } : {}), testMode: true }, 200);
   } catch {
     return failed();
   }

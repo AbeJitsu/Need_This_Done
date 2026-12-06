@@ -1,6 +1,7 @@
 import { permitsExistingVisitRehearsalAction } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { bookingTimeIssue, buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
-import { buildVisitTimeSuggestion, readPendingRehearsalQuote, readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { bookedTermsSource, prepareTestMeteredOffer } from '@/lib/visit-billing-consent';
+import { buildSuggestedVisitEstimate, buildVisitTimeSuggestion, readPendingRehearsalQuote, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { advanceTestVisit, workflowSchema } from '@/lib/visit-workflow';
 
 type GuardInput = Parameters<typeof permitsExistingVisitRehearsalAction>[1];
@@ -12,8 +13,8 @@ type Input = Pick<GuardInput, 'request' | 'session'> & {
   expectedRevision: number;
 };
 
-function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide',
-  state: 'received' | 'under_review') {
+function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'offer_terms',
+  state: 'received' | 'under_review' | 'accepted') {
   const visitId = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
   const { request, session, fixture, expectedRevision } = input;
   if (env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED !== 'true'
@@ -111,4 +112,36 @@ export function planExistingRehearsalDecision(env: Record<string, string | undef
   return { ok: true, action: 'book', match, workflow: next, date: suggestion.date, window,
     timeSuggestion: { ...suggestion, reply: 'works' },
   } as const;
+}
+
+type BookedFixture = DecisionFixture & {
+  intake_context: DecisionFixture['intake_context'] & Record<string, unknown>;
+};
+
+// A priced booking is not customer consent. Create only a test offer bound to
+// the current persisted booking; never alter the schedule or start the clock.
+export function planExistingRehearsalTerms(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
+  fixture: BookedFixture | null;
+  caps: Parameters<typeof prepareTestMeteredOffer>[0]['capMinutes'];
+  now: number;
+}) {
+  const plan = privateTransition(env, input, 'offer_terms', 'accepted');
+  if (!plan.ok) return plan;
+  const row = input.fixture;
+  if (!row || !Number.isFinite(input.now) || row.intake_context.billingSandboxAgreement !== undefined) {
+    return { ok: false, status: 409 } as const;
+  }
+  const context = row.intake_context;
+  const suggestion = bookedTermsSource(context, plan.workflow.state, row, input.now);
+  if (!suggestion || !row.visit_scheduled_start || !row.visit_scheduled_end) return { ok: false, status: 409 } as const;
+  const { travelMinutes: travel, workMinutes: work, travelCents, workCents } = suggestion.priceEstimate;
+  const estimate = buildSuggestedVisitEstimate(travel, work);
+  if (!estimate || estimate.travelCents !== travelCents || estimate.workCents !== workCents
+    || work !== context.estimatedMinutes) return { ok: false, status: 409 } as const;
+  const workflow = { ...plan.workflow, revision: plan.workflow.revision + 1 };
+  const offer = prepareTestMeteredOffer({ estimateMinutes: { travel, work }, capMinutes: input.caps },
+    { revision: workflow.revision, scope: context.goals, start: suggestion.start, end: suggestion.end });
+  if (!offer) return { ok: false, status: 400 } as const;
+  return { ok: true, workflow, offer, match: { ...plan.match, suggestionId: suggestion.id,
+    scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end } } as const;
 }

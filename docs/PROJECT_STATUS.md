@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-06 UTC: The [protected Operations form](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47669354706) passed. The next candidate runs owner review, manual quote, customer decline, replacement, and booking against a disposable database with the same protected adapters. Exact integration CI is pending; hosted rehearsal is still off.
+- 2026-12-06 UTC: The [joined review-to-booking test](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47672315604) passed on disposable Supabase with simulated authentication. The new revision-bound test terms save preserves the booked estimate and schedule. Exact terms CI and customer agreement remain open. Hosted rehearsal is still off.
 
 
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.
