@@ -359,7 +359,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
           {visit.suggestedTime && (
             <div className="my-4 rounded border p-3">
               <p>Suggested: {formatVisitStart(visit.suggestedTime.start)}. {visit.suggestedTime.reply === 'works' ? 'Customer says this works.' : visit.suggestedTime.reply === 'different' ? 'Customer needs a different time.' : 'Waiting for customer reply.'} Not confirmed yet.</p>
-              {visit.suggestedTime.reply === 'works' && (visit.canQuoteMetered ? slotForm(visit, 'accept_test') : <button type="button" className="pf-button pf-button--green" disabled={busy}
+              {visit.suggestedTime.reply === 'works' && !visit.suggestedTime.priceEstimate && (visit.canQuoteMetered ? slotForm(visit, 'accept_test') : <button type="button" className="pf-button pf-button--green" disabled={busy}
                 onClick={() => { const slot = visit.suggestedTime; if (slot) void action(visit, 'accept_test', { date: slot.date, time: slot.time, driveMinutes: slot.driveMinutes }); }}>Confirm suggested time (test)</button>)}
             </div>
           )}

@@ -1,6 +1,10 @@
 # NeedThisDone — Release Evidence
 
-**Last updated:** 2026-12-05 UTC
+**Last updated:** 2026-12-06 UTC
+
+## CALMER priced customer acceptance
+
+The [server-side candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47624734234) passed the disposable gates. A linked customer can accept the current priced proposal in the local rehearsal: the server rechecks availability and the database writes the slot and workflow revision together. A declined or stale proposal does not reserve the slot. The separate mobile wiring and accept/decline walkthrough remain pending verification. No hosted write, real payment or notification.
 
 ## CALMER hosted backup connection preflight
 

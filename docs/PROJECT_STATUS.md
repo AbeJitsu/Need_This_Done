@@ -1,9 +1,11 @@
 # NeedThisDone — Project Status
 
 **Branch:** `feature/calmer-home-services-2026-12-04` (informational production baseline `a17d6fd`; includes the approved production branding).
-**Last updated:** 2026-12-05 UTC
+**Last updated:** 2026-12-06 UTC
 
 ## Latest change
+
+- 2026-12-06 UTC: The verified customer acceptance route passed [disposable GitHub checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47624734234). A follow-up wires Book this time and Decline into the signed-in mobile view, with no payment consent or legacy billing. Mobile verification for that follow-up is pending. No hosted data, payment or email changed.
 
 - 2026-12-06 UTC: GitHub reached the shared Supabase Session pooler without credentials, but certificate verification is still blocked. The [connection evidence](RELEASE_EVIDENCE.md#calmer-hosted-backup-connection-preflight) records both runs. Next: verify with the CA certificate exported from Supabase Database Settings, then confirm a private backup and restore path before reviewing migrations 118–122 for hosted approval. No database changes; public intake and real providers remain off.
 

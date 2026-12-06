@@ -75,7 +75,10 @@ export async function GET() {
     const meter = assent && c.meteredVisitClock === undefined ? readVisitMeter([], nowMs)
       : assent && history.success && history.data.agreementId === assent.agreementId
         ? readVisitMeter(history.data.events, nowMs) : null;
-    const actions = availableVisitActions(parsed.data.state).filter(action => !metered
+    const bookedByCustomer = typeof c.customerBookedSuggestionId === 'string';
+    const actions = availableVisitActions(parsed.data.state)
+      .filter(action => !bookedByCustomer || action === 'cancel_test')
+      .filter(action => !metered
       || (!['card_ready_test', 'arrive_test', 'checkout_test'].includes(action)
         && (!['accept_test', 'reschedule_test'].includes(action) || canQuoteMetered)
         && (c.meteredVisitClock === undefined || !['reschedule_test', 'cancel_test'].includes(action))));
@@ -244,6 +247,9 @@ export async function POST(request: NextRequest) {
     const previousSuggestion = readTimeSuggestion(context.timeSuggestion);
     const consentEnabled = visitBillingConsentTestEnabled();
     const isPayment = action === 'card_ready_test' || action === 'arrive_test' || action === 'checkout_test';
+    if (typeof context.customerBookedSuggestionId === 'string' && (isPayment || action === 'reschedule_test')) {
+      return response({ error: 'This customer booking has no payment agreement. Legacy billing and owner rescheduling are unavailable.' }, 409);
+    }
     if (isPayment && isMeteredVisitRecord(context)) {
       return response({ error: 'Legacy billing is unavailable for metered test visits.' }, 409);
     }
@@ -399,6 +405,9 @@ export async function POST(request: NextRequest) {
       ? buildVisitWindow(date ?? '', time ?? '', reservedMinutes, now)
       : null;
     if (needsSlot(action) && !window) return response({ error: 'Choose a valid future Eastern date and time that fits the estimated visit.' }, 400);
+    if (action === 'accept_test' && previousSuggestion?.priceEstimate) {
+      return response({ error: 'Only the customer can book this priced suggestion.' }, 409);
+    }
     if (action === 'accept_test' && previousSuggestion
       && (previousSuggestion.reply !== 'works' || previousSuggestion.start !== window?.start)) {
       return response({ error: 'Wait for the customer to agree to the suggested time, or suggest a new time.' }, 409);

@@ -586,7 +586,6 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
             const slot = panel.getByRole('group', { name: 'Suggest a time (Eastern)' });
             await slot.getByLabel('Visit date', { exact: true }).fill(scheduledDate, { timeout: 8_000 });
             await slot.getByLabel('Start time (Eastern)', { exact: true }).fill('10:00', { timeout: 8_000 });
-            await slot.getByLabel('Estimated drive to customer (minutes)').fill('15', { timeout: 8_000 });
             await slot.getByRole('button', { name: 'Save suggestion (test)' }).click({ timeout: 8_000 });
             await expect(panel.getByText(/Waiting for customer reply/)).toBeVisible();
             expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
@@ -613,7 +612,6 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
               await expect(replyFromEmail).toHaveURL(new URL(customerReplyPath, browserUrl).href);
               expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
               const quotePanel = replyFromEmail.locator(visitAnchor);
-              await expect(quotePanel.getByText('$15 (15 min)', { exact: true })).toBeVisible();
               const reply = quotePanel.getByRole('button', { name: 'This time works', exact: true });
               await expect(reply).toBeVisible();
               await reply.click({ timeout: 8_000 });
@@ -811,6 +809,57 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
     } finally {
       await fromEmail.close();
     }
+    await test.step('Book a priced alternate time on the phone without an owner confirmation or a payment', async () => {
+      const reference = randomUUID();
+      const alternateDay = new Date(Date.parse(scheduledDate + 'T12:00:00Z') + 3 * 86400_000).toISOString().slice(0, 10);
+      const startContext = { kind: 'visit_request', goals: 'Fictional priced appointment', serviceZip: '34442',
+        estimatedMinutes: 60, estimatedLaborCents: 6000,
+        workflow: { state: 'under_review', revision: 1, events: [] } };
+      expect((await db.from('projects').insert({
+        id: reference, name: 'Fictional Priced Customer', email, user_id: linked.id, service: 'visit-request',
+        status: 'submitted', message: startContext.goals, intake_context: startContext,
+      })).error).toBeNull();
+      const proposalPath = '/my-visits#visit-' + reference;
+      const postProposal = (time: string, revision: number) => operator.context.request.post(ownerRoute, {
+        timeout: 10_000, headers: { Origin: origin }, data: {
+          action: 'suggest_time_test', reference, revision, date: alternateDay, time, quotedTravelMinutes: 15,
+        },
+      });
+      expect((await postProposal('10:00', 1)).status()).toBe(200);
+      const customer = await linked.context.newPage();
+      try {
+        await customer.setViewportSize({ width: 390, height: 844 });
+        await customer.goto(proposalPath, { waitUntil: 'domcontentloaded' });
+        const quote = customer.locator('#visit-' + reference);
+        await expect(quote.getByText('$15 (15 min)', { exact: true })).toBeVisible();
+        await quote.getByRole('button', { name: 'Decline', exact: true }).click();
+        await expect(quote.getByText('You declined this time. Nothing was booked.')).toBeVisible();
+        const declined = await db.from('projects').select('visit_scheduled_start').eq('id', reference).single();
+        expect(declined.error).toBeNull();
+        expect(declined.data?.visit_scheduled_start).toBeNull();
+
+        expect((await postProposal('11:00', 3)).status()).toBe(200);
+        await customer.reload({ waitUntil: 'domcontentloaded' });
+        await expect(quote.getByText(/isn’t booked yet/)).toBeVisible();
+        await quote.getByRole('button', { name: 'Book this time', exact: true }).click();
+        await expect(quote.getByText('Booked (test). No payment was collected.')).toBeVisible();
+        const saved = await db.from('projects').select('intake_context,visit_scheduled_start').eq('id', reference).single();
+        expect(saved.error).toBeNull();
+        expect(saved.data?.visit_scheduled_start).toBeTruthy();
+        expect(saved.data?.intake_context.workflow).toMatchObject({ state: 'accepted', revision: 5 });
+        expect(saved.data?.intake_context).not.toHaveProperty('billingApprovalRevision');
+        expect(saved.data?.intake_context).not.toHaveProperty('meteredBillingOffer');
+        await customer.reload({ waitUntil: 'domcontentloaded' });
+        await expect(quote.getByText(/Confirmed start \(test\):.*11:00 AM/)).toBeVisible();
+        await expect(quote.getByRole('button', { name: 'Book this time' })).toHaveCount(0);
+        const ownerBilling = await operator.context.request.post(ownerRoute, {
+          timeout: 10_000, headers: { Origin: origin }, data: { reference, revision: 5, action: 'card_ready_test' },
+        });
+        expect(ownerBilling.status()).toBe(409);
+      } finally {
+        await customer.close();
+      }
+    }, { timeout: 60_000 });
   } finally {
     const closed = Promise.allSettled(contexts.map(context => context.close()));
     const fixtures = await db.from('projects').select('id').eq('service', 'visit-request').eq('email', email);

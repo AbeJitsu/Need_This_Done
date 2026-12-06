@@ -93,6 +93,7 @@ export async function POST(request: Request) {
         if (updated.error) return failed();
         return updated.data ? response({ reply: 'works', booked: true }, 200) : conflict();
       }
+      if (suggestion?.priceEstimate && reply === 'works') return conflict();
       if (workflow.data.state !== 'under_review' || visit.visit_scheduled_start !== null
         || suggestion?.id !== suggestionId || Date.parse(suggestion.start) <= Date.now()) return conflict();
       if (suggestion.reply) return suggestion.reply === reply ? response({ reply }, 200) : conflict();
