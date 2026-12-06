@@ -1,5 +1,6 @@
 'use client';
 
+import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import RespondToVisitTime from '@/components/public/RespondToVisitTime';
@@ -7,7 +8,7 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
 export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result } = useProtectedVisitReceipt();
+  const { result, refresh } = useProtectedVisitReceipt();
 
   return <section aria-label="Private visit rehearsal">
     <p>Private test only. No payment will be collected.</p>
@@ -15,6 +16,9 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       : !result ? <p role="alert">Your test appointment is unavailable. Refresh to try again.</p>
       : result.decision?.status === 'booked' ? <>
         <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
+        {result.meter && <ProtectedVisitMeter meter={result.meter} />}
+        {result.terms?.recorded && !result.meter?.checkout && <button type="button" className="pf-button"
+          onClick={refresh}>Refresh visit status</button>}
         {result.terms && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
           approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}
           meteredOffer={{ rates: visitMeteredRates, estimateMinutes: result.terms.estimateMinutes, capMinutes: result.terms.capMinutes }}

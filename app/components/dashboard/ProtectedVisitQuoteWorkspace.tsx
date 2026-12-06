@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
+import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
+import type { VisitMeterAction } from '@/lib/visit-meter';
 import QuotedTravelMinutesField from '@/components/dashboard/QuotedTravelMinutesField';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
@@ -52,6 +54,26 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
     finally { setBusy(false); }
   }
 
+  async function runMeter(step: VisitMeterAction) {
+    if (!result?.meter?.operator || !decisionsEnabled || disabled) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const response = await fetch('/api/visit-requests/existing-rehearsal/meter', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ step, revision: result.revision }) });
+      const body = await response.json().catch(() => null);
+      if (response.ok && body?.testMode === true && body.revision === result.revision + 1) {
+        setSavedRevision(body.revision);
+        refresh();
+      } else if (response.status === 409) {
+        setError('The timer changed or that step is not available.');
+        refresh();
+      } else setError('Could not save the timer action.');
+    } catch { setError('Could not save the timer action.'); }
+    finally { setBusy(false); }
+  }
+
   function propose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void save('propose', event.currentTarget);
@@ -74,6 +96,8 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
             {' '}Travel {formatVisitPrice(result.quote.travelCents)} ({result.quote.travelMinutes} min).
             {' '}Work {formatVisitPrice(result.quote.workCents)} ({result.quote.workMinutes} min).</p>
           : <p>{result.state === 'received' ? 'Ready to review.' : 'No active time proposal.'}</p>}
+        {result.meter && <ProtectedVisitMeter key={result.revision} meter={result.meter} disabled={disabled}
+          onStep={decisionsEnabled ? step => { void runMeter(step); } : undefined} />}
         {result.terms && <p>{result.terms.recorded ? 'The customer agreed to the test limits.'
           : 'Waiting for the customer to agree to the test limits.'}</p>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>

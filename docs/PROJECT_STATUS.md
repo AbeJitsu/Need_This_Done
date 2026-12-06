@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-06 UTC: The [protected test-limit and assent screens](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47681575915) passed. The next candidate adds the owner-only timer, bound to the saved customer agreement, through no-charge checkout. Its joined test and screen wiring remain open. Hosted rehearsal is still off.
+- 2026-12-06 UTC: The [protected timer and no-charge checkout backend](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47684388160) passed. The next candidate adds the owner controls and a separate customer milestone/checkout view without actor IDs or meter events. Screen checks are pending; hosted rehearsal is still off. The current branch app sources use Abe only, while the indexed homepage and documented production baseline still show older copy.
 
 
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.

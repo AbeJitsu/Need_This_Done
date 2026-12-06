@@ -10,7 +10,7 @@ import type { readTimeSuggestion, SuggestedVisitEstimate } from '@/lib/visit-tim
 import type { VisitChangeKind } from '@/lib/visit-change-request';
 import { testMeteredQuoteMinutes, type readTestMeteredOffer } from '@/lib/visit-billing-consent';
 import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
-import { visitMeterDisplay, type VisitMeterAction, type VisitMeterSample } from '@/lib/visit-meter';
+import { visitMeterActionLabels, visitMeterDisplay, type VisitMeterAction, type VisitMeterSample } from '@/lib/visit-meter';
 import { visitStates, type VisitAction, type VisitWorkflow } from '@/lib/visit-workflow';
 import { citrusDaylightWindow, easternVisitDate, formatVisitStart, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 
@@ -52,10 +52,6 @@ type Visit = {
   actions: VisitAction[];
 };
 type MeteredQuote = Parameters<typeof import('@/lib/visit-billing-consent').prepareTestMeteredOffer>[0];
-const meterLabels: Record<VisitMeterAction, string> = {
-  depart: 'On my way', arrive: 'Arrived', with_customer: 'With customer',
-  pause: 'Pause', resume: 'Resume', checkout: 'Check out', no_answer: 'No answer',
-};
 const meterStatus: Record<VisitMeterSample['stage'], string> = {
   ready: 'Ready to leave', travel: 'On the way', waiting: 'Waiting for the customer',
   with_customer: 'With customer', checked_out: 'Checked out', no_answer: 'Visit ended: no answer',
@@ -294,7 +290,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
       <p>No card or charge. Departure and arrival may record simulated notices.</p>
       <div className="flex flex-wrap gap-2">
         {display.actions.map(next => <button key={next} type="button" className="pf-button pf-button--green"
-          onClick={() => { void action(visit, 'meter_step_test', { meterStep: next }); }}>{meterLabels[next]}</button>)}
+          onClick={() => { void action(visit, 'meter_step_test', { meterStep: next }); }}>{visitMeterActionLabels[next]}</button>)}
       </div>
     </fieldset>;
   }

@@ -20,8 +20,10 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Prove review, quote, decline, replacement and booking with the exact adapters and simulated authentication in [disposable Supabase CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47672315604).
 - [x] Verify separate owner test limits and revision-bound customer assent against the booked estimates in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47678645642).
 - [x] Show test limits and explicit agreement on the owner/customer screens in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47681575915).
-- [ ] Verify the protected operator timer refuses time before assent and saves pause-aware time and checkout without contacting any provider.
-- [ ] Wire the owner controls and customer status/checkout readback, including no-answer and the optional feedback and tip preview.
+- [x] Verify the protected timer refuses time before assent and saves pause-aware checkout without providers in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47684388160).
+- [ ] Verify owner timer controls and linked customer status/checkout readback with no operator data on the customer screen.
+- [ ] Verify the no-answer checkout and optional feedback and tip preview on the protected path.
+- [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 
 ### Already proven in test
 

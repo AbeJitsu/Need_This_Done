@@ -72,3 +72,13 @@ it('shows test estimates and caps, requiring a separate checked customer agreeme
     body: JSON.stringify({ revision: 6, approvalRevision: 6, agreed: true }),
   }));
 });
+
+it('shows itemized checkout to the customer without controls or a charge', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ reference, revision: 13, testMode: true, state: 'accepted',
+    decision: { status: 'booked', start: quote.start }, meter: { status: 'visit_ended', elapsedSeconds: 2400,
+      checkout: { travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000 } } })));
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  expect(await screen.findByRole('heading', { name: 'Test checkout summary' })).toBeDefined();
+  expect(screen.getByText('25 min · $25.00')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Check out' })).toBeNull();
+});

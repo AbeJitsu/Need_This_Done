@@ -127,7 +127,7 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     expect(assent.status).toBe(200);
     expect(await assent.json()).toEqual({ recorded: true, testMode: true });
     expect((await consent(post('consent', { ...limits, revision: 7 }))).status).toBe(200);
-    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 7, terms: {
+    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 7, meter: { status: null, elapsedSeconds: 0 }, terms: {
       approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: true,
     } });
     const final = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
@@ -159,6 +159,15 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
         expect(response.status).toBe(200);
       }
       expect((await meter(post('meter', { step: 'checkout', revision: 13 }))).status).toBe(409);
+      const customerReceipt = await (await receipt(new Request(route))).json();
+      expect(customerReceipt.meter).toEqual({ status: 'visit_ended', elapsedSeconds: 2400, checkout: {
+        travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,
+      } });
+      verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
+      const ownerReceipt = await (await receipt(new Request(route))).json();
+      expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
+      expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
+
     } finally {
       clock.mockRestore();
     }

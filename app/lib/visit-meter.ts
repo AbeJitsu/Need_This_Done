@@ -87,6 +87,11 @@ export function readVisitMeter(events: readonly MeterEvent[], nowMs: number) {
 }
 
 export type VisitMeterAction = typeof visitMeterActions[number];
+export const visitMeterActionLabels: Record<VisitMeterAction, string> = {
+  depart: 'On my way', arrive: 'Arrived', with_customer: 'With customer',
+  pause: 'Pause', resume: 'Resume', checkout: 'Check out', no_answer: 'No answer',
+};
+
 export type VisitMeterSample = NonNullable<ReturnType<typeof readVisitMeter>> & { sampledAtMs: number };
 
 // UI time is an estimate between server samples. It shows available controls

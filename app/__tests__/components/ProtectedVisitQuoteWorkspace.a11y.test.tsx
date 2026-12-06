@@ -61,3 +61,22 @@ it('saves test limits separately for a booked visit and waits for agreement', as
     body: JSON.stringify({ action: 'offer_terms', revision: 5, caps: { travel: 20, work: 45 } }),
   }));
 });
+
+it('starts the agreed test timer from Operations and sends only a step and revision', async () => {
+  const booked = { ...base, revision: 7, state: 'accepted', decision: { status: 'booked', start: '2027-01-04T15:00:00.000Z' },
+    terms: { approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: true } };
+  const ready = { stage: 'ready', paused: false, contactByMs: null, endedAtMs: null, contactExpired: false,
+    travelSeconds: 0, onSiteSeconds: 0, elapsedSeconds: 0, sampledAtMs: 1000 };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({ ...booked, meter: { status: null, elapsedSeconds: 0, operator: ready } }))
+    .mockResolvedValueOnce(json({ stage: 'travel', revision: 8, testMode: true }))
+    .mockResolvedValueOnce(json({ ...booked, revision: 8, meter: { status: 'on_my_way', elapsedSeconds: 0,
+      operator: { ...ready, stage: 'travel' } } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  fireEvent.click(await screen.findByRole('button', { name: 'On my way' }));
+  expect(await screen.findByRole('button', { name: 'Arrived' })).toBeDefined();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/meter', expect.objectContaining({
+    body: JSON.stringify({ step: 'depart', revision: 7 }),
+  }));
+});

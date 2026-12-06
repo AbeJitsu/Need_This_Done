@@ -1,0 +1,34 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { ProtectedVisitMeter as Meter } from '@/hooks/useProtectedVisitReceipt';
+import {
+  visitCustomerMeterLabels, visitMeterActionLabels, visitMeterDisplay, type VisitMeterAction,
+} from '@/lib/visit-meter';
+import TestMeteredSummary from '@/components/public/TestMeteredSummary';
+
+export default function ProtectedVisitMeter({ meter, onStep, disabled = false }: {
+  meter: Meter; onStep?: (step: VisitMeterAction) => void; disabled?: boolean;
+}) {
+  const [sinceSampleMs, setSinceSampleMs] = useState(0);
+  const sample = meter.operator;
+  useEffect(() => {
+    if (!sample || sample.stage === 'ready' || sample.stage === 'checked_out' || sample.stage === 'no_answer') return;
+    const loaded = performance.now();
+    const timer = window.setInterval(() => setSinceSampleMs(performance.now() - loaded), 1000);
+    return () => window.clearInterval(timer);
+  }, [sample]);
+  const display = sample ? visitMeterDisplay(sample, sinceSampleMs) : null;
+  const elapsed = display?.elapsedSeconds ?? meter.elapsedSeconds;
+  return <section aria-label="Test visit progress" className="my-4 space-y-3">
+    <h3>Visit progress (test)</h3>
+    <p role="status">{meter.status ? visitCustomerMeterLabels[meter.status] : 'Ready to start.'}</p>
+    {meter.status && !meter.checkout && <p>Elapsed: {Math.floor(elapsed / 60)} min {elapsed % 60} sec.</p>}
+    {display?.contactRemainingSeconds != null && <p>Time to connect: {Math.ceil(display.contactRemainingSeconds / 60)} min.</p>}
+    {onStep && display?.actions.length ? <div className="pf-actions">
+      {display.actions.map(step => <button type="button" key={step} className="pf-button" disabled={disabled}
+        onClick={() => onStep(step)}>{visitMeterActionLabels[step]}</button>)}
+    </div> : null}
+    {meter.checkout && <TestMeteredSummary id="protected-checkout-heading" details={meter.checkout} />}
+  </section>;
+}
