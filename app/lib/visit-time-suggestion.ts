@@ -55,3 +55,19 @@ export function readPendingRehearsalQuote(value: unknown, now: number) {
   if (!estimate || estimate.travelCents !== travelCents || estimate.workCents !== workCents) return null;
   return { id: proposed.id, start: proposed.start, travelMinutes, workMinutes, travelCents, workCents };
 }
+
+// Confirm a saved decision after refresh without returning any visit details.
+export function readRehearsalQuoteDecision(row: {
+  state: unknown; suggestion?: unknown; scheduledStart?: unknown; bookedSuggestionId?: unknown;
+}) {
+  const proposed = readTimeSuggestion(row.suggestion);
+  if (!proposed?.priceEstimate) return null;
+  if (row.state === 'under_review' && proposed.reply === 'different' && row.scheduledStart === null) {
+    return { status: 'declined' } as const;
+  }
+  if (row.state === 'accepted' && proposed.reply === 'works' && row.bookedSuggestionId === proposed.id
+    && typeof row.scheduledStart === 'string' && Date.parse(row.scheduledStart) === Date.parse(proposed.start)) {
+    return { status: 'booked', start: proposed.start } as const;
+  }
+  return null;
+}

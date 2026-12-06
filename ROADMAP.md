@@ -14,7 +14,9 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 - [x] Verify the default-off owner quote save without reserving or charging in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147).
 - [x] Verify the default-off receipt exposes only the proposed start and itemized estimate in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47660072491).
-- [ ] Wire the linked customer's Book or Decline action, recheck availability on Book, and verify both decisions before a hosted walkthrough.
+- [x] Verify the protected customer decision adapter with a fresh availability recheck, a single qualified reservation, and no reservation on Decline in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47663321597).
+- [ ] Verify the fixed customer screen reuses the quote display, sends only current proposal and revision, and confirms the saved decision after reload.
+- [ ] Wire Abe’s protected quote form and walk both accounts through the exact rehearsal before requesting any hosted writes.
 
 ### Already proven in test
 

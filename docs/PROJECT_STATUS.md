@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-06 UTC: The [private quote receipt](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47660072491) passed. The customer decision adapter now rechecks availability on Book and leaves the slot open on Decline. It fails closed if another visit requires a route estimate. Exact CI and customer-screen wiring remain open. Hosted rehearsal is still off.
+- 2026-12-06 UTC: The [protected Book or Decline adapter](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47663321597) passed. The pinned customer screen now reuses the price quote and shows a saved outcome after reload. Exact screen checks and Abe’s protected quote form remain open. Hosted rehearsal is still off.
 
 
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.

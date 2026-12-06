@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSuggestedVisitEstimate, readPendingRehearsalQuote, readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { buildSuggestedVisitEstimate, readPendingRehearsalQuote, readRehearsalQuoteDecision, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 
 describe('fictional time proposal estimate', () => {
   const slot = {
@@ -23,6 +23,16 @@ describe('fictional time proposal estimate', () => {
     expect(readPendingRehearsalQuote({ ...proposed, reply: 'works' }, now)).toBeNull();
     expect(readPendingRehearsalQuote({ ...proposed, priceEstimate: { ...priceEstimate, travelCents: 1 } }, now)).toBeNull();
     expect(readPendingRehearsalQuote(slot, now)).toBeNull();
+  });
+  it('confirms a booked result only when the book decision matches the saved slot', () => {
+    const priceEstimate = buildSuggestedVisitEstimate(15, 30);
+    const row = { state: 'accepted', suggestion: { ...slot, priceEstimate, reply: 'works' },
+      bookedSuggestionId: slot.id, scheduledStart: '2027-01-04T15:00:00+00:00' };
+    expect(readRehearsalQuoteDecision(row)).toEqual({ status: 'booked', start: slot.start });
+    expect(readRehearsalQuoteDecision({ ...row, scheduledStart: slot.end })).toBeNull();
+    expect(readRehearsalQuoteDecision({ ...row, bookedSuggestionId: null })).toBeNull();
+    expect(readRehearsalQuoteDecision({ state: 'under_review', scheduledStart: null,
+      suggestion: { ...slot, priceEstimate, reply: 'different' } })).toEqual({ status: 'declined' });
   });
   it('preserves zero travel and rejects invalid estimates', () => {
     expect(buildSuggestedVisitEstimate(0, 20)?.travelCents).toBe(0);

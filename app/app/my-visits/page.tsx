@@ -23,12 +23,24 @@ import VisitFeedback from '@/components/public/VisitFeedback';
 import { readVisitRating } from '@/lib/visit-feedback';
 import { visitCustomerMeterLabels, visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
+import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
+import ProtectedVisitQuote from '@/components/public/ProtectedVisitQuote';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'My appointments', robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 export default async function MyVisitsPage() {
+  if (process.env.CALMER_EXISTING_REHEARSAL_READ_ENABLED === 'true'
+    && existingVisitRehearsalConfigIssues(process.env).length === 0) {
+    const rehearsalAuth = await verifyAuth();
+    if (rehearsalAuth.error) redirect('/login?next=/my-visits');
+    if (rehearsalAuth.user.id === process.env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID) {
+      return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1>
+        <ProtectedVisitQuote decisionsEnabled={process.env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED === 'true'} />
+      </main>;
+    }
+  }
   if (!visitRequestTestEnabled()) return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Customer appointments are not open yet.</p></main>;
   const auth = await verifyAuth();
   if (auth.error) redirect('/login?next=/my-visits');

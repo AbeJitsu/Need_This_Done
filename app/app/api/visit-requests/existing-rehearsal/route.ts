@@ -7,7 +7,7 @@ import {
   existingVisitRehearsalMode,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { readExistingVisitRehearsalReceipt } from '@/lib/existing-visit-rehearsal-read.mjs';
-import { readPendingRehearsalQuote } from '@/lib/visit-time-suggestion';
+import { readPendingRehearsalQuote, readRehearsalQuoteDecision } from '@/lib/visit-time-suggestion';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +16,7 @@ const privateResponse = (body: object, status: number) => NextResponse.json(body
 } });
 export async function GET(request: Request) {
   const result = await readExistingVisitRehearsalReceipt(process.env, request, {
+    projectDecision: readRehearsalQuoteDecision,
     projectQuote: (value) => readPendingRehearsalQuote(value, Date.now()),
     async getSession(ownerId, customerId) {
       const auth = await verifyAuth();
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
     },
     async loadFixture(visitId, customerId) {
       const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-        .select('id, service, email, user_id, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion')
+        .select('id, service, email, user_id, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId')
         .eq('id', visitId).eq('service', 'visit-request').eq('email', existingVisitRehearsalEmail)
         .eq('user_id', customerId).eq('intake_context->>requestMode', existingVisitRehearsalMode).maybeSingle()),
       TIMEOUT_LIMITS.DATABASE, 'Read fictional visit rehearsal receipt');
@@ -37,6 +38,7 @@ export async function GET(request: Request) {
       return row ? {
         id: row.id, service: row.service, email: row.email, user_id: row.user_id,
         intake_context: { requestMode: row.request_mode }, state: row.state, revision: row.revision, suggestion: row.suggestion,
+        scheduledStart: row.visit_scheduled_start, bookedSuggestionId: row.booked_suggestion_id,
       } : null;
     },
   });
