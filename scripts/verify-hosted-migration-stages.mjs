@@ -197,6 +197,29 @@ const pendingStageVersions = stages.filter((stage) => stage.state === 'pending')
 if (JSON.stringify(hostedStageVersions) !== JSON.stringify(hostedVersions)) fail('hosted stages are not contiguous 073–095');
 if (JSON.stringify(pendingStageVersions) !== JSON.stringify(pendingVersions.filter((version) => !retiredLocalOnlyVersions.includes(version)))) fail('pending stages do not cover exactly 096–106 and 110–113');
 
+// This group is separate from the historical map. Read the one reviewed table
+// rather than keeping a second set of hashes or selecting pending migrations.
+const visitReview = readFileSync(resolve(repositoryRoot, 'docs/launch/LAUNCH_CHECKLIST.md'), 'utf8');
+const visitScope = /^#### Exact candidate scope\s*$([\s\S]*?)^#### Gate before a write\s*$/m.exec(visitReview)?.[1];
+if (!visitScope) fail('missing CALMER private visit review scope');
+const visitVersions = versionRange('118', '122', 'CALMER private visit review');
+const visitRows = visitScope.split(/\r?\n/).filter((line) => /^\|\s*\d/.test(line));
+if (visitRows.length !== visitVersions.length) fail('CALMER private visit review must list exactly five migrations');
+const migrationFiles = readdirSync(migrationRoot);
+for (const [index, version] of visitVersions.entries()) {
+  const row = /^\| (\d{3}) \| \[[^\]]+\]\(\.\.\/\.\.\/supabase\/migrations\/(\d{3}_[a-z0-9_]+\.sql)\) \| `([0-9a-f]{64})` \|$/.exec(visitRows[index]);
+  if (!row || row[1] !== version || !row[2].startsWith(`${version}_`)) {
+    fail(`CALMER private visit review must list exactly 118–122 in order; expected ${version}`);
+  }
+  const [, , filename, expectedHash] = row;
+  const local = migrationFiles.filter((name) => name.startsWith(`${version}_`) && name.endsWith('.sql'));
+  if (local.length !== 1 || local[0] !== filename) fail(`CALMER private visit file mismatch for ${version}`);
+  if (sha256(readFileSync(resolve(migrationRoot, filename))) !== expectedHash) {
+    fail(`CALMER private visit checksum mismatch for ${filename}`);
+  }
+}
+console.log('CALMER private visit review: exactly 118–122; reviewed SQL hashes match. No migration was run.');
+
 console.log(`Hosted migration staging verified: ${migrations.length} mappings, ${stages.length} gates; historical map through ${manifest.expected_hosted_latest}; current promotion baseline ${manifest.current_hosted_promotion_baseline}; pending 096–106 and 110–113 (107–109 intentionally retired local-only). SQL hashes preserved.`);
 for (const stage of stages) {
   console.log(`${stage.state}: ${stage.id}: ${stage.migrations.join(', ')}${stage.destructive ? ' [destructive, final separate gate]' : ''}`);

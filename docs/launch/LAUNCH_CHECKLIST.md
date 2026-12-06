@@ -55,7 +55,7 @@ Collect only the step, expected and observed result, and exact candidate referen
 
 #### Exact candidate scope
 
-The database preflight found the base request field but none of the visit-specific fields or capacity table. The owner route selects schedule, claim, and change-request fields together, so even a request that saves cannot advance through the existing owner screen yet. Preserve the existing migration files and use only the five pinned byte-for-byte files below.
+The database preflight found the base request field but none of the visit-specific fields or capacity table. The owner route selects schedule, claim, and change-request fields together, so even a request that saves cannot advance through the existing owner screen yet. Preserve the existing migration files and use only the five pinned byte-for-byte files below. Before reviewing or rehearsing this set, run `node scripts/verify-hosted-migration-stages.mjs` from the repository root. It compares the ordered table below with the files and their SHA-256 checksums without connecting to Supabase. It does not run or approve a migration.
 
 | Version | Existing migration | SHA-256 |
 | --- | --- | --- |

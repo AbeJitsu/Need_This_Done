@@ -26,7 +26,9 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Prove the 20-minute no-answer cutoff in the exact protected database lane in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47693821495).
 - [x] Verify saving one fixed request from the pinned customer account and showing its receipt in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47700091844), without public intake or manual row setup.
 - [x] Verify customer and operator refresh at the handoffs in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47703214852).
-- [ ] Verify that Abe can see the saved fictional task and work estimate before quoting, then prove the entire protected walkthrough.
+- [x] Verify the saved fictional task and work estimate are visible to Abe before quoting in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47706300465).
+- [ ] Confirm the offline release check rejects any drift from the reviewed five SQL files; keep actual hosted dry run and approval separate.
+- [ ] Prove one complete private hosted walkthrough, after the backup and database change gates.
 - [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 
 ### Already proven in test
