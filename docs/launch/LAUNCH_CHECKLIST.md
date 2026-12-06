@@ -42,6 +42,8 @@ The receipt and write adapters for this rehearsal all pin the marked fictional r
 
 #### What the walkthrough must prove
 
+Follow the [iPhone click-by-click guide](PRIVATE_PHONE_WALKTHROUGH.md) only after the approval and database gates below.
+
 | Step | Pass condition |
 | --- | --- |
 | Fictional request | Save one fixed fictional request through the pinned customer’s private intake, confirm retries don’t duplicate or overwrite a row, and verify it persists and a third account cannot see it. Candidate only; hosted fixture creation is not verified. |

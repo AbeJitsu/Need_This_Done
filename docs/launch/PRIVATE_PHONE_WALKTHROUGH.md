@@ -1,0 +1,27 @@
+# One private CALMER walkthrough on iPhone
+
+**Do not start on the live site.** This run is one fictional visit, on one protected preview, using the existing Supabase project. It takes no payment, sends no email, and does not open public bookings. The [release checklist](LAUNCH_CHECKLIST.md#calmer-private-visit-rehearsal-database-change-review) governs the backup, exact database changes and authorization. This guide does not authorize any of them.
+
+## Before opening the preview
+
+- Record the exact branch commit and the immutable, protected preview. Verify the approved database changes and preservation checks are complete. A green GitHub build is not a pass for this hosted run.
+- Use separate browser sessions on the iPhone for Abe in **Operations** (`/admin/operations`) and the approved fictional customer in **My Appointments** (`/my-visits`). Sign in only via the supported preview flow. Don't share credentials or use another person's account.
+- Before submitting, verify the public booking page cannot send a request, and a signed-out or unrelated approved test session sees no private rehearsal. Don't use a real address, card or customer.
+- Stop at the first unexpected result. Don't skip ahead, reset the visit, or create a second fixture to see whether it works.
+
+## Run it once
+
+| Step | On the phone | Pass when |
+| --- | --- | --- |
+| 1. Save | Customer: **Submit fictional test request**. Reload. Abe: **Refresh test request** in Operations. | The customer still sees **Test request received**, and Abe sees “Organize one fictional shelf” with a 30-minute work estimate. An unrelated approved session still sees no receipt. |
+| 2. Quote | Abe: **Review request**, choose an available daylight time at least 24 hours ahead (Eastern), enter 15 drive minutes and tap **Save test quote**. Customer: **Check for a reply**. | The customer sees the time, $15 travel and $30 work. Neither screen says booked. |
+| 3. Agree on time | Customer: **Decline** the first quote. Abe: **Check for a reply**, then offer an available replacement. Customer: refresh and **Book this time**. | The declined time did not book. Both sessions see one matching replacement time, still booked after reload. |
+| 4. Agree on limits | Abe: **Save test limits** with 20 travel and 45 work minutes. Before the customer agrees, confirm **On my way** is unavailable. Customer: **Refresh visit status**, check the agreement and tap **Save test payment consent**. Abe: **Check for a reply**. | Both sides show agreement before the timer becomes available. There is no card form or charge. |
+| 5. Test the timer | Abe: **On my way**, **Arrived**, **With customer**, **Pause**, **Resume**, then **Check out**. Customer: use **Refresh visit status** between steps. Leave enough active time to see elapsed time change, and check twice during pause. | Status moves in the same order on both screens. The customer sees the pause; unpaid pause time does not increase billed time. Checkout shows separate travel and work and no payment collected. |
+| 6. Finish | Customer: open **Optional tip preview (test only)** and inspect **No tip**, **5%**, **10%**, **20%**. If testing feedback, choose one rating, then reload. | Tips are optional, based on work only, and never charged. A saved rating persists and is visible privately to Abe. |
+
+For the 20-minute no-answer path, use the existing disposable evidence. Don't reset the completed hosted visit to test the alternate ending.
+
+## Record the result
+
+Write down the exact commit, device/browser and last successful step. If something fails, record the step, role, expected result and what the screen actually showed. Keep private URLs, IDs, contact details and credentials out of shared evidence. Even if every step passes, keep public booking, real payments and email off until separately approved.
