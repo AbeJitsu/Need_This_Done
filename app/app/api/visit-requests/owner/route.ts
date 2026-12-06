@@ -99,7 +99,7 @@ export async function GET() {
         && (!['accept_test', 'reschedule_test'].includes(action) || canQuoteMetered)
         && (c.meteredVisitClock === undefined || !['reschedule_test', 'cancel_test'].includes(action))));
     return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: metered || bookedByCustomer ? null : c.estimatedLaborCents,
-      bookedByCustomer, bookedTermsEstimate, metered, canQuoteMetered, meteredOffer, meter: meter ? { ...meter, sampledAtMs: nowMs } : null, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && (metered ? assent && readTestMeteredCheckout(c.meteredCheckoutPreview, assent, meter) : parsed.data.state === 'completed') ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
+      bookedByCustomer, bookedTermsEstimate, metered, canQuoteMetered, meteredOffer, meter: meter ? { ...meter, sampledAtMs: nowMs } : null, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && (metered ? meter?.stage === 'checked_out' && assent && readTestMeteredCheckout(c.meteredCheckoutPreview, assent, meter) : parsed.data.state === 'completed') ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -193,8 +193,9 @@ export async function POST(request: NextRequest) {
       if (!candidate.success) return response({ error: 'The test meter event could not be recorded.' }, 409);
       const meter = readVisitMeter(candidate.data.events, atMs);
       if (!meter) return response({ error: 'This meter action is not available.' }, 409);
-      const meteredCheckoutPreview = meterStep === 'checkout' ? buildTestMeteredCheckout(agreement, meter) : null;
-      if (meterStep === 'checkout' && !meteredCheckoutPreview) {
+      const terminal = meterStep === 'checkout' || meterStep === 'no_answer';
+      const meteredCheckoutPreview = terminal ? buildTestMeteredCheckout(agreement, meter) : null;
+      if (terminal && !meteredCheckoutPreview) {
         return response({ error: 'The test checkout total could not be verified.' }, 409);
       }
       const arrival = meterStep === 'arrive' && visitTestCanSimulateEmail(row.data.email)

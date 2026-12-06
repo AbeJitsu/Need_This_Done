@@ -37,6 +37,7 @@ export function readTestVisitReceipt(value: unknown, workflow: VisitWorkflow) {
 
 const checkoutPreviewSchema = z.object({
   kind: z.literal('fictional_metered_checkout'),
+  outcome: z.literal('no_answer').optional(),
   agreementId: z.uuid(),
   endedAtMs: z.number().int().nonnegative(),
   travelMinutes: z.number().int().nonnegative(),
@@ -49,15 +50,16 @@ const checkoutPreviewSchema = z.object({
 type MeteredAgreement = NonNullable<ReturnType<typeof snapshotTestMeteredConsent>>;
 
 // An explicitly no-charge preview, not a paid receipt or provider operation.
-// No-answer pricing is deliberately not inferred from a finished visit.
+// A no-answer receipt is anchored to the clock's contact deadline and
+// itemizes waiting separately in the UI. Neither receipt authorizes a charge.
 export function buildTestMeteredCheckout(agreement: MeteredAgreement, meter: ReturnType<typeof readVisitMeter>) {
-  if (!meter || meter.stage !== 'checked_out' || meter.endedAtMs === null) return null;
+  if (!meter || (meter.stage !== 'checked_out' && meter.stage !== 'no_answer') || meter.endedAtMs === null) return null;
   const quote = calculateMeteredVisit(agreement.rates, agreement.capMinutes, {
     travelSeconds: meter.travelSeconds, workSeconds: meter.onSiteSeconds,
   });
   if (!quote) return null;
   const preview = checkoutPreviewSchema.safeParse({
-    kind: 'fictional_metered_checkout', agreementId: agreement.agreementId, endedAtMs: meter.endedAtMs,
+    kind: 'fictional_metered_checkout', ...(meter.stage === 'no_answer' ? { outcome: 'no_answer' } : {}), agreementId: agreement.agreementId, endedAtMs: meter.endedAtMs,
     travelMinutes: quote.minutes.travel, onSiteMinutes: quote.minutes.work,
     travelCents: quote.travelCents, onSiteCents: quote.workCents, totalCents: quote.totalCents,
   });
@@ -67,7 +69,7 @@ export function buildTestMeteredCheckout(agreement: MeteredAgreement, meter: Ret
 export function readTestMeteredCheckout(value: unknown, agreement: MeteredAgreement, meter: ReturnType<typeof readVisitMeter>) {
   const saved = checkoutPreviewSchema.safeParse(value);
   const expected = buildTestMeteredCheckout(agreement, meter);
-  if (!saved.success || !expected) return null;
+  if (!saved.success || !expected || saved.data.outcome !== expected.outcome) return null;
   const keys = Object.keys(expected) as Array<keyof typeof expected>;
   return keys.every(key => saved.data[key] === expected[key]) ? saved.data : null;
 }

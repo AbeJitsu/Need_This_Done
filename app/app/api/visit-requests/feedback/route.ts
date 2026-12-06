@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       const offer = readTestMeteredOffer(context, selected.data?.visit_scheduled_start, selected.data?.visit_scheduled_end);
       const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, auth.user.id, offer);
       const meter = readTestVisitCustomerMeter(context, auth.user.id, offer, Date.now());
-      if (!agreement || !readTestMeteredCheckout(context.meteredCheckoutPreview, agreement, meter)) return unavailable();
+      if (!agreement || meter?.stage !== 'checked_out' || !readTestMeteredCheckout(context.meteredCheckoutPreview, agreement, meter)) return unavailable();
     } else if (!readTestVisitReceipt(context.testReceipt, workflow.data)) return unavailable();
     if (context.visitFeedback != null) return readVisitRating(context.visitFeedback) === rating ? response({ rating }, 200) : conflict();
     // Version the private visit JSON to avoid overwriting a concurrent operator write.

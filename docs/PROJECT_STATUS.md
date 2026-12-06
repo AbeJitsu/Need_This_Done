@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-06 UTC: The [filled-slot candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47635102086) passed. If another appointment takes the slot before the customer accepts, the test offers another-time follow-up and leaves the request unbooked. No hosted write.
+
 - 2026-12-06 UTC: The [connected phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47632553903) passed on a disposable database: priced customer booking, separate payment consent, timer, checkout, rating and optional tip preview. No real payment or hosted write.
 
 - 2026-12-06 UTC: The verified customer acceptance route passed [disposable GitHub checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47624734234). A follow-up wires Book this time and Decline into the signed-in mobile view, with no payment consent or legacy billing. The [phone walkthrough passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47627185543), including a decline that left the slot open and confirmation that persisted after reload. No hosted data, payment or email changed.

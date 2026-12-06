@@ -60,9 +60,22 @@ describe('fictional metered checkout', () => {
     expect(readTestMeteredCheckout(checkout, { ...agreement, agreementId: agreement.userId }, meter)).toBeNull();
   });
 
-  it('does not price an open or no-answer visit', () => {
+  it('previews only accrued travel and unpaused waiting on a no-answer visit', () => {
+    const noAnswer = readVisitMeter([
+      { action: 'depart', atMs: 30 * minute }, { action: 'arrive', atMs: 38 * minute },
+      { action: 'pause', atMs: 42 * minute }, { action: 'resume', atMs: 47 * minute },
+      { action: 'no_answer', atMs: 62 * minute },
+    ], 70 * minute);
+    const preview = buildTestMeteredCheckout(agreement, noAnswer);
+    expect(preview).toMatchObject({ outcome: 'no_answer', endedAtMs: 58 * minute, travelMinutes: 5,
+      onSiteMinutes: 15, travelCents: 500, onSiteCents: 1875, totalCents: 2375 });
+    expect(readTestMeteredCheckout(preview, agreement, noAnswer)).toEqual(preview);
+    expect(readTestMeteredCheckout({ ...preview, outcome: undefined }, agreement, noAnswer)).toBeNull();
+    expect(readTestMeteredCheckout({ ...buildTestMeteredCheckout(agreement, meter), outcome: 'no_answer' }, agreement, meter)).toBeNull();
+  });
+
+  it('does not price an open visit', () => {
     expect(buildTestMeteredCheckout(agreement, null)).toBeNull();
-    expect(buildTestMeteredCheckout(agreement, { ...meter!, stage: 'no_answer' })).toBeNull();
     expect(buildTestMeteredCheckout(agreement, { ...meter!, stage: 'with_customer', endedAtMs: null })).toBeNull();
   });
 });
