@@ -472,6 +472,62 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
         expect(charge.error).toBeNull();
         expect(charge.data).toEqual([]);
       }, { timeout: 45_000 });
+      await test.step('Close a no-answer visit from the owner phone and show only its private summary', async () => {
+        const original = await db.from('projects').select('intake_context').eq('id', receipt.reference).single();
+        expect(original.error).toBeNull();
+        const agreed = original.data?.intake_context?.meteredBillingConsentHistory?.[0];
+        expect(agreed).toMatchObject({ userId: linked.id, approvalRevision: 4 });
+        const startsAt = new Date(Date.parse(agreed.startsAt) + 7 * 86400_000).toISOString();
+        const endsAt = new Date(Date.parse(agreed.endsAt) + 7 * 86400_000).toISOString();
+        const reference = randomUUID();
+        const agreementId = randomUUID();
+        const now = Date.now();
+        const arrivedAtMs = now - 25 * 60_000;
+        const capEndsAtMs = arrivedAtMs + 20 * 60_000;
+        const offer = { ...original.data?.intake_context.meteredBillingOffer, startsAt, endsAt };
+        // Only seed elapsed fictional time so the test needn't sleep for 20 minutes.
+        // The browser and server must still save and display the terminal action.
+        expect((await db.from('projects').insert({
+          id: reference, name: 'Fictional No-answer Customer', email, user_id: linked.id, service: 'visit-request',
+          status: 'submitted', message: agreed.scope, visit_scheduled_start: startsAt, visit_scheduled_end: endsAt,
+          intake_context: { kind: 'visit_request', goals: agreed.scope, serviceZip: '34442', estimatedMinutes: 30,
+            workflow: { state: 'accepted', revision: 7, events: [] }, billingApprovalRevision: 4, meteredBillingOffer: offer,
+            meteredBillingConsentHistory: [{ ...agreed, startsAt, endsAt, agreementId }],
+            meteredVisitClock: { agreementId, events: [
+              { action: 'depart', atMs: arrivedAtMs - 15 * 60_000, actorId: operator.id },
+              { action: 'arrive', atMs: arrivedAtMs, actorId: operator.id },
+            ] },
+          },
+        })).error).toBeNull();
+
+        await operatorPage.goto('/admin/operations#visit-' + reference, { waitUntil: 'domcontentloaded' });
+        await operatorPage.reload({ waitUntil: 'domcontentloaded' });
+        const ownerFixture = operatorPage.locator('#visit-' + reference);
+        await expect(ownerFixture.getByText('Contact window ended.')).toBeVisible();
+        await ownerFixture.getByRole('button', { name: 'No answer', exact: true }).click();
+        const ownerSummary = ownerFixture.getByRole('region', { name: 'No-answer summary (test)' });
+        await expect(ownerSummary.getByText('Waiting at the door')).toBeVisible();
+        await expect(ownerSummary.getByText('$35.00', { exact: true })).toBeVisible();
+        const saved = await db.from('projects').select('intake_context').eq('id', reference).single();
+        expect(saved.error).toBeNull();
+        expect(saved.data?.intake_context.meteredCheckoutPreview).toMatchObject({ outcome: 'no_answer',
+          endedAtMs: capEndsAtMs, travelMinutes: 15, onSiteMinutes: 20, totalCents: 3500 });
+        const newPath = '/my-visits#visit-' + reference;
+        await linkedPage.goto(newPath, { waitUntil: 'domcontentloaded' });
+        await linkedPage.reload({ waitUntil: 'domcontentloaded' });
+        const customerFixture = linkedPage.locator('#visit-' + reference);
+        const customerSummary = customerFixture.getByRole('region', { name: 'No-answer summary (test)' });
+        await expect(customerSummary.getByText('15 min · $15.00', { exact: true })).toBeVisible();
+        await expect(customerSummary.getByText('20 min · $20.00', { exact: true })).toBeVisible();
+        await expect(customerFixture.getByText('Optional tip preview (test only)', { exact: true })).toHaveCount(0);
+        await unrelatedPage.goto(newPath, { waitUntil: 'domcontentloaded' });
+        await unrelatedPage.reload({ waitUntil: 'domcontentloaded' });
+        await expect(unrelatedPage.locator('#visit-' + reference)).toHaveCount(0);
+        const charges = await db.from('provider_operations').select('id').eq('provider', 'stripe')
+          .like('idempotency_key', '%' + reference + '%');
+        expect(charges.error).toBeNull();
+        expect(charges.data).toEqual([]);
+      }, { timeout: 65_000 });
       return;
     }
 
