@@ -451,7 +451,10 @@ export async function POST(request: NextRequest) {
     const nextContext = { ...context };
     delete nextContext.billingArrivalClaim;
     if (action === 'accept_test' || action === 'decline') delete nextContext.timeSuggestion;
-    if (action === 'reschedule_test' || action === 'cancel_test') delete nextContext.billingSandboxAgreement;
+    if (action === 'reschedule_test' || action === 'cancel_test') {
+      delete nextContext.billingSandboxAgreement;
+      delete nextContext.customerBookedSuggestionId;
+    }
     const update = db.from('projects').update({
       intake_context: {
         ...nextContext, workflow: next,

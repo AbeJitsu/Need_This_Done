@@ -524,6 +524,59 @@ describe('disposable local visit request persistence', () => {
       vi.stubEnv('SKIP_CACHE', oldCache);
     }
   });
+  it('lets the verified customer book the exact priced proposal without setting up billing', async () => {
+    const db = getAdminClient();
+    const reference = randomUUID();
+    const email = 'visit-book-' + reference + '@example.invalid';
+    const created = await db.auth.admin.createUser({ email, password: randomUUID() + 'x9', email_confirm: true });
+    expect(created.error).toBeNull();
+    const user = created.data.user!;
+    const oldCache = process.env.SKIP_CACHE;
+    const oldEmail = process.env.TRANSACTIONAL_RESEND_PROVIDER;
+    vi.stubEnv('SKIP_CACHE', 'true');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    const state = async () => {
+      const result = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end,intake_context').eq('id', reference).single();
+      expect(result.error).toBeNull();
+      return result.data!;
+    };
+    const respond = (suggestionId: string, reply: string) => changeVisit(new NextRequest('http://localhost/api/visit-requests/change', {
+      method: 'POST', headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reference, suggestionId, reply }),
+    }));
+    try {
+      expect((await submit({ ...fixture, requestId: reference, email, minutes: 60 })).status).toBe(201);
+      expect((await db.from('projects').update({ user_id: user.id }).eq('id', reference)).error).toBeNull();
+      verifyAdmin.mockResolvedValue({ user: { id: 'local-test-owner' } });
+      expect((await act(reference, 'review', 0)).status).toBe(200);
+      const offer = { date: upcomingDate(21), time: '10:00', quotedTravelMinutes: 15 };
+      expect((await act(reference, 'suggest_time_test', 1, 'http://localhost', offer)).status).toBe(200);
+      const first = (await state()).intake_context.timeSuggestion;
+      expect(first.priceEstimate.travelCents).toBe(1500);
+      verifyAuth.mockResolvedValue({ user });
+      expect((await respond(first.id, 'different')).status).toBe(200);
+      expect((await respond(first.id, 'book')).status).toBe(409);
+      expect((await state()).visit_scheduled_start).toBeNull();
+      expect((await act(reference, 'suggest_time_test', 3, 'http://localhost', { ...offer, time: '11:00' })).status).toBe(200);
+      const second = (await state()).intake_context.timeSuggestion;
+      verifyAuth.mockResolvedValueOnce({ user: { ...user, id: randomUUID() } });
+      expect((await respond(second.id, 'book')).status).toBe(404);
+      expect((await respond(first.id, 'book')).status).toBe(409);
+      expect(await (await respond(second.id, 'book')).json()).toEqual({ reply: 'works', booked: true });
+      expect(await (await respond(second.id, 'book')).json()).toEqual({ reply: 'works', booked: true });
+      const saved = await state();
+      expect(Date.parse(saved.visit_scheduled_start)).toBe(Date.parse(second.start));
+      expect(Date.parse(saved.visit_scheduled_end)).toBe(Date.parse(second.end));
+      expect(saved.intake_context.workflow).toMatchObject({ state: 'accepted', revision: 5 });
+      expect(saved.intake_context).not.toHaveProperty('billingApprovalRevision');
+      expect(saved.intake_context).not.toHaveProperty('meteredBillingOffer');
+    } finally {
+      await db.from('projects').delete().eq('id', reference);
+      await db.auth.admin.deleteUser(user.id);
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', oldEmail);
+      vi.stubEnv('SKIP_CACHE', oldCache);
+    }
+  });
   it('records metered assent and owner clock events in the linked fictional visit without billing', async () => {
     const db = getAdminClient();
     const reference = randomUUID();

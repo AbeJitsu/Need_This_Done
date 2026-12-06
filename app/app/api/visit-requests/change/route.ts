@@ -8,20 +8,23 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { readSmallVisitJson } from '@/lib/read-small-visit-json';
 import { isSameLocalVisitOrigin, visitChangeRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
-import { workflowSchema } from '@/lib/visit-workflow';
+import { advanceTestVisit, workflowSchema } from '@/lib/visit-workflow';
 import { readTimeSuggestion, timeSuggestionReply } from '@/lib/visit-time-suggestion';
+import { buildVisitWindow } from '@/lib/visit-scheduling';
+import { checkVisitReservation } from '@/lib/visit-reservation-check';
 import { canRequestVisitChange, readPendingVisitChange, visitChangeKinds } from '@/lib/visit-change-request';
 
 export const dynamic = 'force-dynamic';
 const inputSchema = z.union([
   z.object({ reference: z.uuid(), scheduledStart: z.iso.datetime({ offset: true }), kind: z.enum(visitChangeKinds) }).strict(),
-  z.object({ reference: z.uuid(), suggestionId: z.uuid(), reply: timeSuggestionReply }).strict(),
+  z.object({ reference: z.uuid(), suggestionId: z.uuid(), reply: z.union([timeSuggestionReply, z.literal('book')]) }).strict(),
 ]);
 const response = (body: object, status: number) => NextResponse.json(body, {
   status, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' },
 });
 const unavailable = () => response({ error: 'This test appointment is unavailable.' }, 404);
 const conflict = () => response({ error: 'A change is already pending or the appointment changed. Refresh to check.' }, 409);
+const slotUnavailable = () => response({ error: 'That time is no longer available. Ask Abe for another time.' }, 409);
 const failed = () => response({ error: 'Could not save your test change request.' }, 503);
 
 export async function POST(request: Request) {
@@ -51,6 +54,45 @@ export async function POST(request: Request) {
     if ('suggestionId' in input.data) {
       const suggestion = readTimeSuggestion(context.timeSuggestion);
       const { suggestionId, reply } = input.data;
+      if (reply === 'book') {
+        // This path books a fictional appointment only. It does not create
+        // payment consent, a payment operation, or an outbound notification.
+        if (!email.endsWith('.invalid') || reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID
+          || context.billingSandboxAgreement !== undefined) return unavailable();
+        if (suggestion?.id !== suggestionId || !suggestion.priceEstimate) return conflict();
+        if (workflow.data.state === 'accepted' && suggestion.reply === 'works'
+          && context.customerBookedSuggestionId === suggestionId
+          && typeof visit.visit_scheduled_start === 'string' && Date.parse(visit.visit_scheduled_start) === Date.parse(suggestion.start)) {
+          return response({ reply: 'works', booked: true }, 200);
+        }
+        if (workflow.data.state !== 'under_review' || visit.visit_scheduled_start !== null
+          || suggestion.reply || context.billingArrivalClaim !== undefined || visit.visit_change_request !== null) return conflict();
+        const now = Date.now();
+        const minutes = (Date.parse(suggestion.end) - Date.parse(suggestion.start)) / 60_000;
+        const window = buildVisitWindow(suggestion.date, suggestion.time, minutes, now);
+        if (!window || window.start !== suggestion.start || window.end !== suggestion.end) return slotUnavailable();
+        const next = advanceTestVisit(workflow.data, 'accept_test', new Date(now).toISOString(), auth.user.id);
+        if (!next) return conflict();
+        const check = await withTimeout(checkVisitReservation(db, {
+          reference, date: suggestion.date, window, now, driveMinutes: suggestion.driveMinutes,
+        }), TIMEOUT_LIMITS.DATABASE, 'Recheck proposed test visit availability');
+        if (!check.ok) return check.status === 503 ? failed() : slotUnavailable();
+        const updated = await withTimeout(Promise.resolve(db.from('projects').update({
+          intake_context: { ...context, workflow: next, timeSuggestion: { ...suggestion, reply: 'works' },
+            customerBookedSuggestionId: suggestionId },
+          visit_scheduled_start: window.start, visit_scheduled_end: window.end, visit_route_check: check.routeCheck,
+        }).eq('id', reference).eq('service', 'visit-request').eq('user_id', auth.user.id).eq('email', email)
+          .is('visit_scheduled_start', null).is('visit_change_request', null).is('intake_context->>billingArrivalClaim', null)
+          .eq('intake_context->workflow->>revision', String(workflow.data.revision))
+          .eq('intake_context->timeSuggestion->>id', suggestionId).select('id').maybeSingle()),
+        TIMEOUT_LIMITS.DATABASE, 'Book linked fictional visit');
+        if (updated.error?.code === '23P01' || (updated.error?.code === 'P0001'
+          && ['visit_daily_capacity_exceeded', 'visit_route_check_stale', 'visit_travel_gap_too_short'].includes(updated.error.message))) {
+          return slotUnavailable();
+        }
+        if (updated.error) return failed();
+        return updated.data ? response({ reply: 'works', booked: true }, 200) : conflict();
+      }
       if (workflow.data.state !== 'under_review' || visit.visit_scheduled_start !== null
         || suggestion?.id !== suggestionId || Date.parse(suggestion.start) <= Date.now()) return conflict();
       if (suggestion.reply) return suggestion.reply === reply ? response({ reply }, 200) : conflict();
