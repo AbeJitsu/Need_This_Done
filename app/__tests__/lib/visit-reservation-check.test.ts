@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { checkVisitReservationNeighbors } from '@/lib/visit-reservation-check';
+
+vi.mock('server-only', () => ({}));
 
 const neighbor = { id: 'existing-visit', visit_scheduled_start: '2027-01-04T15:00:00Z', visit_scheduled_end: '2027-01-04T16:00:00Z' };
 const slot = (start: string, end: string) => ({ start: '2027-01-04T' + start + ':00Z', end: '2027-01-04T' + end + ':00Z' });
