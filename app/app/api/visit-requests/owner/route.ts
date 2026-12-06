@@ -7,7 +7,8 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitChangeRequestTestEnabled, visitRequestOnlyRehearsalEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { advanceTestVisit, availableVisitActions, workflowSchema, visitActions, type VisitState } from '@/lib/visit-workflow';
-import { bookingTimeIssue, buildVisitWindow, easternDayBounds, formatVisitStart, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
+import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES, MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
+import { checkVisitReservation, visitDayFull, visitWindowOverlap } from '@/lib/visit-reservation-check';
 import { matchingTestMeteredConsent, matchingTestVisitConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, testMeteredQuoteMinutes, testVisitBillingOffer, type TestVisitConsent } from '@/lib/visit-billing-consent';
 import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup, recordFakeVisitCheckout } from '@/lib/visit-fake-card-setup';
 import { buildTestMeteredCheckout, buildTestVisitReceipt, readTestMeteredCheckout } from '@/lib/visit-test-receipt';
@@ -23,8 +24,6 @@ import { sendVisitTestNotifications, visitTestCanSimulateEmail, type VisitTestNo
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
-const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
-const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
 const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test', 'record_manual_follow_up_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional(), quotedTravelMinutes: proposedTravelMinutes.optional() }).strict()
   .refine(({ action, quotedTravelMinutes }) => quotedTravelMinutes === undefined || action === 'suggest_time_test')
@@ -418,34 +417,11 @@ export async function POST(request: NextRequest) {
     if (checkoutAt && !testReceipt) {
       return response({ error: 'Timer stopped. The recorded test balance does not match the visit.' }, 503);
     }
-    let routeCheck: { neighborId: string; start: string; end: string; driveMinutes: number } | null = null;
+    let routeCheck = null;
     if (window && date) {
-      const issue = bookingTimeIssue(date, window, now);
-      if (issue) return response({ error: issue }, 400);
-      const bounds = easternDayBounds(date);
-      if (!bounds) return response({ error: 'Could not verify the Eastern service day.' }, 400);
-      const neighbors = await db.from('projects').select('id,visit_scheduled_start,visit_scheduled_end')
-        .eq('service', 'visit-request').neq('id', reference)
-        .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end).limit(2);
-      if (neighbors.error) return response({ error: 'Could not verify the route. Retry before confirming.' }, 503);
-      if ((neighbors.data?.length ?? 0) > 1) return response({ error: fullDay }, 409);
-      const neighbor = neighbors.data?.[0];
-      if (neighbor) {
-        const start = Date.parse(window.start);
-        const end = Date.parse(window.end);
-        const previousEnd = Date.parse(neighbor.visit_scheduled_end);
-        const nextStart = Date.parse(neighbor.visit_scheduled_start);
-        if (suggesting && end - start + previousEnd - nextStart > 8 * 60 * 60_000) return response({ error: fullDay }, 409);
-        if (start < previousEnd && end > nextStart) return response({ error: overlap }, 409);
-        if (driveMinutes === undefined) return response({ error: 'Check the drive to or from the other visit and enter its minutes before confirming.' }, 409);
-        const travel = visitTravelWindow({ start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end }, driveMinutes);
-        if (!travel) return response({ error: 'Could not verify the route. Retry before confirming.' }, 503);
-        if (start < Date.parse(travel.earliestStartAfter) && end > Date.parse(travel.latestFinishBefore)) {
-          const alternative = start >= previousEnd ? ` Earliest start: ${formatVisitStart(travel.earliestStartAfter)}.` : '';
-          return response({ error: `Leave ${driveMinutes} minutes of driving plus a separate ${VISIT_BREAK_MINUTES}-minute break.${alternative}` }, 409);
-        }
-        routeCheck = { neighborId: neighbor.id, start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end, driveMinutes };
-      }
+      const checked = await checkVisitReservation(db, { reference, date, window, now, driveMinutes, suggesting });
+      if (!checked.ok) return response({ error: checked.error }, checked.status);
+      routeCheck = checked.routeCheck;
     }
     if (suggesting && window && date && time) {
       const priceEstimate = quotedTravelMinutes === undefined ? null
@@ -495,9 +471,9 @@ export async function POST(request: NextRequest) {
     const updated = await (checkoutAt
       ? matchingClaim.eq('intake_context->workflow->>endedAt', checkoutAt)
       : matchingClaim).select('id').maybeSingle();
-    if (updated.error?.code === '23P01') return response({ error: overlap }, 409);
+    if (updated.error?.code === '23P01') return response({ error: visitWindowOverlap }, 409);
     if (updated.error?.code === 'P0001' && updated.error.message === 'visit_daily_capacity_exceeded') {
-      return response({ error: fullDay }, 409);
+      return response({ error: visitDayFull }, 409);
     }
     if (updated.error?.code === 'P0001' && ['visit_route_check_stale', 'visit_travel_gap_too_short'].includes(updated.error.message)) {
       return response({ error: 'The other visit or travel gap changed. Recheck drive time before confirming.' }, 409);
