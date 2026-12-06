@@ -103,7 +103,7 @@ jobs:
           source ../.env.local.profile
           set +a
           export VISIT_REQUEST_TEST_MODE=true
-          npx vitest run --config vitest.integration.config.ts __tests__/api/visit-request-persistence.integration.test.ts
+          npx vitest run --config vitest.integration.config.ts __tests__/api/visit-request-persistence.integration.test.ts __tests__/api/existing-visit-rehearsal.integration.test.ts
           npx vitest run --config vitest.unit.config.ts __tests__/lib/visit-workflow.test.ts
 
       - name: Install Chromium for disposable CALMER booking

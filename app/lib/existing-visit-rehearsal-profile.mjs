@@ -1,4 +1,4 @@
-// Offline configuration review only. No route or live feature consumes this module.
+// Fail-closed configuration checks for the protected existing-project rehearsal.
 import {
   APPROVED_CLOUD_SUPABASE_URL,
   disabledRehearsalProviderIssues,

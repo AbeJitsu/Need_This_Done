@@ -1,0 +1,123 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, expect, it, vi } from 'vitest';
+import { getAdminClient } from '@/__tests__/lib/db-security-helpers';
+import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { formatVisitStart } from '@/lib/visit-scheduling';
+import { initialVisitWorkflow } from '@/lib/visit-workflow';
+
+const { getSupabaseAdmin, verifyAdmin, verifyAuth } = vi.hoisted(() => ({
+  getSupabaseAdmin: vi.fn(), verifyAdmin: vi.fn(), verifyAuth: vi.fn(),
+}));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin }));
+vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
+
+import { GET as receipt } from '@/app/api/visit-requests/existing-rehearsal/route';
+import { POST as review } from '@/app/api/visit-requests/existing-rehearsal/review/route';
+import { POST as decide } from '@/app/api/visit-requests/existing-rehearsal/decide/route';
+
+const host = 'calmer-exact-rehearsal.vercel.app';
+const origin = 'https://' + host;
+const route = origin + '/api/visit-requests/existing-rehearsal';
+const post = (suffix: string, body: object) => new Request(route + '/' + suffix, {
+  method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body),
+});
+
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+it('joins the exact protected review, quote, decline, replacement and booking adapters on disposable Supabase', async () => {
+  // Capture and verify the actual transport before stubbing the configuration
+  // guard's preview metadata. Route auth is simulated; all queries are real.
+  expect(process.env.ENV_TARGET).toBe('local');
+  expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321');
+  const db = getAdminClient();
+  getSupabaseAdmin.mockReturnValue(db);
+  const reference = randomUUID();
+  const customer = await db.auth.admin.createUser({
+    email: existingVisitRehearsalEmail, password: randomUUID() + 'A1!', email_confirm: true,
+  });
+  expect(customer.error).toBeNull();
+  const linked = customer.data.user!;
+  let operatorId: string | undefined;
+  try {
+    const owner = await db.auth.admin.createUser({
+      email: 'owner-' + reference + '@example.invalid', password: randomUUID() + 'A1!', email_confirm: true,
+    });
+    expect(owner.error).toBeNull();
+    operatorId = owner.data.user!.id;
+    expect((await db.from('user_roles').upsert({ user_id: operatorId, role: 'admin' })).error).toBeNull();
+    expect((await db.from('projects').insert({
+      id: reference, service: 'visit-request', name: 'Fictional visit', email: existingVisitRehearsalEmail,
+      message: 'Disposable walkthrough only', user_id: linked.id,
+      intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode, estimatedMinutes: 30,
+        workflow: initialVisitWorkflow(new Date().toISOString()) },
+    })).error).toBeNull();
+
+    const env = {
+      VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
+      VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: host, VERCEL_BRANCH_URL: 'moving-branch.vercel.app',
+      VERCEL_PROJECT_PRODUCTION_URL: 'calmer.vercel.app', NEXT_PUBLIC_SITE_URL: origin,
+      NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL, CALMER_EXISTING_REHEARSAL_GIT_SHA: 'a'.repeat(40),
+      CALMER_EXISTING_REHEARSAL_PREVIEW_HOST: host, CALMER_EXISTING_REHEARSAL_OWNER_ID: operatorId,
+      CALMER_EXISTING_REHEARSAL_VISIT_ID: reference, CALMER_EXISTING_REHEARSAL_CUSTOMER_ID: linked.id,
+      CALMER_EXISTING_REHEARSAL_READ_ENABLED: 'true', CALMER_EXISTING_REHEARSAL_WRITE_ENABLED: 'true',
+      TRANSACTIONAL_RESEND_PROVIDER: 'disabled', PROSPECTING_RESEND_PROVIDER: 'disabled',
+      STRIPE_INVOICE_PROVIDER: 'disabled', CALENDAR_PROVIDER: 'disabled', SKIP_EMAILS: 'true', SKIP_CACHE: 'true',
+      VISIT_REQUEST_TEST_MODE: 'false', VISIT_REQUEST_ONLY_REHEARSAL: 'false',
+      VISIT_BILLING_CONSENT_TEST_MODE: 'false', VISIT_METERED_CONSENT_TEST_MODE: 'false',
+    };
+    Object.entries(env).forEach(([key, value]) => vi.stubEnv(key, value));
+    verifyAdmin.mockResolvedValue({ user: owner.data.user });
+    verifyAuth.mockResolvedValue({ user: { id: randomUUID() } });
+    expect((await receipt(new Request(route))).status).toBe(404);
+
+    verifyAuth.mockResolvedValue({ user: linked });
+    expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'received', revision: 0, testMode: true });
+    expect((await review(post('review', { action: 'review', revision: 0 }))).status).toBe(200);
+    const date = new Date(Date.now() + 28 * 86_400_000).toISOString().slice(0, 10);
+    const proposed = { action: 'propose', date, time: '10:00', quotedTravelMinutes: 15 };
+    expect((await review(post('review', { ...proposed, revision: 1 }))).status).toBe(200);
+    const first = await (await receipt(new Request(route))).json();
+    expect(first).toEqual({ reference, state: 'under_review', revision: 2, testMode: true,
+      quote: { id: expect.any(String), start: expect.any(String), travelMinutes: 15, workMinutes: 30,
+        travelCents: 1500, workCents: 3000 } });
+    expect(formatVisitStart(first.quote.start)).toContain('10:00');
+
+    expect((await decide(post('decide', { action: 'decline', revision: 2, suggestionId: first.quote.id }))).status).toBe(200);
+    expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'under_review',
+      revision: 3, testMode: true, decision: { status: 'declined' } });
+    const declined = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
+    expect(declined.error).toBeNull();
+    expect(declined.data).toEqual({ visit_scheduled_start: null, visit_scheduled_end: null });
+
+    expect((await review(post('review', { ...proposed, time: '11:00', revision: 3 }))).status).toBe(200);
+    const latest = await (await receipt(new Request(route))).json();
+    expect(latest.quote.id).not.toBe(first.quote.id);
+    const choice = { action: 'book', revision: 4, suggestionId: latest.quote.id };
+    expect((await decide(post('decide', { ...choice, suggestionId: first.quote.id }))).status).toBe(409);
+    const booked = await decide(post('decide', choice));
+    expect(booked.status).toBe(200);
+    expect(await booked.json()).toEqual({ booked: true, reply: 'works', revision: 5, testMode: true });
+    expect((await decide(post('decide', choice))).status).toBe(409);
+    const confirmed = { reference, state: 'accepted', revision: 5, testMode: true,
+      decision: { status: 'booked', start: latest.quote.start } };
+    expect(await (await receipt(new Request(route))).json()).toEqual(confirmed);
+    verifyAuth.mockResolvedValue({ user: owner.data.user });
+    expect(await (await receipt(new Request(route))).json()).toEqual(confirmed);
+
+    const final = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
+    expect(final.error).toBeNull();
+    expect(Date.parse(final.data?.visit_scheduled_start)).toBe(Date.parse(latest.quote.start));
+    expect(Date.parse(final.data?.visit_scheduled_end) - Date.parse(latest.quote.start)).toBe(60 * 60_000);
+    expect(final.data?.intake_context).toMatchObject({ customerBookedSuggestionId: latest.quote.id, workflow: { state: 'accepted', revision: 5 } });
+    expect(final.data?.intake_context).not.toHaveProperty('billingSandboxAgreement');
+    const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
+    expect(operations.error).toBeNull();
+    expect(operations.data).toEqual([]);
+  } finally {
+    await db.from('projects').delete().eq('id', reference);
+    await db.auth.admin.deleteUser(linked.id);
+    if (operatorId) await db.auth.admin.deleteUser(operatorId);
+  }
+}, 30_000);
