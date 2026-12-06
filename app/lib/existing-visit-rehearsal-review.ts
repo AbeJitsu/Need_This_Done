@@ -1,6 +1,6 @@
 import { permitsExistingVisitRehearsalAction } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { bookingTimeIssue, buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
-import { buildVisitTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { buildVisitTimeSuggestion, readPendingRehearsalQuote, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { advanceTestVisit, workflowSchema } from '@/lib/visit-workflow';
 
 type GuardInput = Parameters<typeof permitsExistingVisitRehearsalAction>[1];
@@ -12,7 +12,7 @@ type Input = Pick<GuardInput, 'request' | 'session'> & {
   expectedRevision: number;
 };
 
-function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose',
+function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide',
   state: 'received' | 'under_review') {
   const visitId = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
   const { request, session, fixture, expectedRevision } = input;
@@ -59,4 +59,56 @@ export function planExistingRehearsalProposal(env: Record<string, string | undef
   if (!suggestion) return { ok: false, status: 400 } as const;
   return { ok: true, match: plan.match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
     timeSuggestion: suggestion } as const;
+}
+
+type DecisionFixture = Fixture & {
+  visit_scheduled_start: string | null;
+  visit_scheduled_end: string | null;
+  visit_change_request: unknown;
+  intake_context: Fixture['intake_context'] & {
+    timeSuggestion?: unknown;
+    billingArrivalClaim?: unknown;
+    billingSandboxAgreement?: unknown;
+  };
+};
+
+// Pure decision for the pinned customer. This is not the database write:
+// only the book branch may ask the adapter to recheck and reserve a slot.
+export function planExistingRehearsalDecision(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
+  fixture: DecisionFixture | null;
+  action: 'book' | 'decline';
+  suggestionId: string;
+  now: number;
+}) {
+  const plan = privateTransition(env, input, 'decide', 'under_review');
+  if (!plan.ok) return plan;
+  const row = input.fixture;
+  const context = row?.intake_context;
+  if (!row || !context || row.visit_scheduled_start !== null || row.visit_scheduled_end !== null
+    || row.visit_change_request !== null || context.billingArrivalClaim !== undefined
+    || context.billingSandboxAgreement !== undefined) return { ok: false, status: 409 } as const;
+  const suggestion = readTimeSuggestion(context.timeSuggestion);
+  const quote = readPendingRehearsalQuote(context.timeSuggestion, input.now);
+  if (!quote || !suggestion || quote.id !== input.suggestionId || quote.workMinutes !== context.estimatedMinutes) {
+    return { ok: false, status: 409 } as const;
+  }
+
+  const match = { ...plan.match, suggestionId: quote.id };
+  if (input.action === 'decline') {
+    return { ok: true, action: 'decline', match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
+      timeSuggestion: { ...suggestion, reply: 'different' },
+    } as const;
+  }
+
+  const window = buildVisitWindow(suggestion.date, suggestion.time,
+    Math.max(MIN_VISIT_RESERVATION_MINUTES, quote.workMinutes), input.now);
+  if (!window || window.start !== suggestion.start || window.end !== suggestion.end
+    || bookingTimeIssue(suggestion.date, window, input.now)) {
+    return { ok: false, status: 409, reason: 'slot_unavailable' } as const;
+  }
+  const next = advanceTestVisit(plan.workflow, 'accept_test', new Date(input.now).toISOString(), plan.session.userId);
+  if (!next) return { ok: false, status: 409 } as const;
+  return { ok: true, action: 'book', match, workflow: next, date: suggestion.date, window,
+    timeSuggestion: { ...suggestion, reply: 'works' },
+  } as const;
 }

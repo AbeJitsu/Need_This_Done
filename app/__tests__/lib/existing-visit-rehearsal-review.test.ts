@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { planExistingRehearsalProposal, planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalDecision, planExistingRehearsalProposal, planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { visitMeteredRateVersion } from '@/lib/visit-pricing';
 
 const env = {
   VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
@@ -68,4 +69,50 @@ it('plans a priced proposal using saved work minutes, without a booking or payme
   expect(planExistingRehearsalProposal(env, { ...proposal, expectedRevision: 0 })).toEqual({ ok: false, status: 409 });
   expect(planExistingRehearsalProposal(env, { ...proposal, session: { userId: fixture.user_id, isAdmin: false } }))
     .toEqual({ ok: false, status: 404 });
+});
+
+describe('one protected customer decision', () => {
+  const suggestionId = '00000000-0000-4000-8000-000000000004';
+  const priceEstimate = { rateVersion: visitMeteredRateVersion, travelMinutes: 15, workMinutes: 30, travelCents: 1500, workCents: 3000 };
+  const timeSuggestion = { id: suggestionId, date: '2026-12-10', time: '10:00',
+    start: '2026-12-10T15:00:00.000Z', end: '2026-12-10T16:00:00.000Z', priceEstimate };
+  const row = {
+    ...fixture, visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null,
+    intake_context: { ...fixture.intake_context, estimatedMinutes: 30, timeSuggestion,
+      workflow: { ...workflow, state: 'under_review', revision: 2 } },
+  };
+  const decision = { ...input, fixture: row, expectedRevision: 2, suggestionId,
+    now: Date.parse(reviewedAt), session: { userId: fixture.user_id, isAdmin: false } };
+
+  it('plans booking only for the pinned customer and current quote', () => {
+    expect(planExistingRehearsalDecision(env, { ...decision, action: 'book' })).toMatchObject({
+      ok: true, action: 'book', match: { suggestionId, revision: 2 }, workflow: { state: 'accepted', revision: 3 },
+      date: timeSuggestion.date, window: { start: timeSuggestion.start, end: timeSuggestion.end },
+      timeSuggestion: { reply: 'works', priceEstimate },
+    });
+    expect(planExistingRehearsalDecision(env, { ...decision, action: 'book', session: input.session }))
+      .toEqual({ ok: false, status: 404 });
+    expect(planExistingRehearsalDecision(env, { ...decision, action: 'book', expectedRevision: 1 }))
+      .toEqual({ ok: false, status: 409 });
+    expect(planExistingRehearsalDecision(env, { ...decision, action: 'book', suggestionId: fixture.id }))
+      .toEqual({ ok: false, status: 409 });
+  });
+
+  it('keeps decline unscheduled and open for a replacement proposal', () => {
+    const result = planExistingRehearsalDecision(env, { ...decision, action: 'decline' });
+    expect(result).toMatchObject({ ok: true, action: 'decline', workflow: { state: 'under_review', revision: 3 },
+      timeSuggestion: { reply: 'different', priceEstimate } });
+    expect(result).not.toHaveProperty('window');
+  });
+
+  it('refuses unverified price, late acceptance and any legacy billing lane', () => {
+    expect(planExistingRehearsalDecision(env, { ...decision, action: 'book', now: Date.parse('2026-12-10T14:00:00Z') }))
+      .toEqual({ ok: false, status: 409, reason: 'slot_unavailable' });
+    expect(planExistingRehearsalDecision(env, { ...decision, action: 'book', fixture: { ...row,
+      intake_context: { ...row.intake_context, billingSandboxAgreement: {} } } }))
+      .toEqual({ ok: false, status: 409 });
+    expect(planExistingRehearsalDecision(env, { ...decision, action: 'decline', fixture: { ...row,
+      intake_context: { ...row.intake_context, timeSuggestion: { ...timeSuggestion, priceEstimate: { ...priceEstimate, workCents: 1 } } } } }))
+      .toEqual({ ok: false, status: 409 });
+  });
 });

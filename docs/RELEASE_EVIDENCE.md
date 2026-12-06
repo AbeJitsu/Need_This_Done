@@ -18,7 +18,7 @@ The [disposable candidate](https://github.com/AbeJitsu/Need_This_Done/actions/ru
 
 The [separated owner-review and linked-customer read candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47651376844) passed on the feature branch. It is default-off and the operator save is limited to the exact fictional row and revision. The linked receipt exposes only the reference, state and revision. No hosted test, permission change or database write occurred.
 
-The [unreserved quote save](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147) passed all five disposable checks. Its follow-up adds a linked receipt quote containing only the proposed start, estimated travel and work minutes, and their separate prices. Expired, answered and inconsistent quotes are omitted. Quote readback checks are pending; customer decisions and hosted verification remain separate. No hosted settings, records or providers changed.
+The [unreserved quote save](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147) passed all five disposable checks. Its follow-up adds a linked receipt quote containing only the proposed start, estimated travel and work minutes, and their separate prices. Expired, answered and inconsistent quotes are omitted. All five [quote readback checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47660072491) passed. Customer decisions and hosted verification remain separate. No hosted settings, records or providers changed.
 
 ## CALMER hosted backup connection preflight
 

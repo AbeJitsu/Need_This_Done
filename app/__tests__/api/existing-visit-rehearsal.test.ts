@@ -9,13 +9,19 @@ const spies = vi.hoisted(() => {
   const writeFilters = { eq: vi.fn(), is: vi.fn(), select: vi.fn(), maybeSingle: updateResult };
   const update = vi.fn((_data: object) => writeFilters);
   const auth = vi.fn();
+  const availability = vi.fn();
   const from = vi.fn(() => ({ select: () => readFilters, update }));
-  return { get, updateResult, readFilters, writeFilters, auth, from, update };
+  return { get, updateResult, readFilters, writeFilters, auth, from, update, availability };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: spies.auth, verifyAuth: spies.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: spies.from }) }));
 
+vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: spies.availability }));
+
+import { buildVisitTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { buildVisitWindow } from '@/lib/visit-scheduling';
+import { POST as decide } from '@/app/api/visit-requests/existing-rehearsal/decide/route';
 import { POST } from '@/app/api/visit-requests/existing-rehearsal/review/route';
 
 const host = 'calmer-commit.vercel.app';
@@ -114,4 +120,64 @@ it('saves the priced proposal without reserving the slot or making any payment c
   } });
   expect(spies.writeFilters.eq).toHaveBeenCalledWith('intake_context->workflow->>state', 'under_review');
   expect(spies.writeFilters.is).toHaveBeenCalledWith('visit_scheduled_start', null);
+});
+
+function decisionFixture() {
+  const date = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const time = '10:00';
+  const window = buildVisitWindow(date, time, 60, Date.now())!;
+  const suggestionId = '00000000-0000-4000-8000-000000000004';
+  const timeSuggestion = buildVisitTimeSuggestion({ id: suggestionId, date, time, ...window }, { travel: 15, work: 30 });
+  const pending = { ...fixture, visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null,
+    intake_context: { ...fixture.intake_context, timeSuggestion, estimatedMinutes: 30,
+      workflow: { state: 'under_review', revision: 2, events: [] } } };
+  spies.auth.mockResolvedValue({ user: { id: customer } });
+  spies.get.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: pending, error: null });
+  const request = (action: string) => new Request(preview + '/api/visit-requests/existing-rehearsal/decide', {
+    method: 'POST', headers: { origin: preview, 'content-type': 'application/json' },
+    body: JSON.stringify({ action, revision: 2, suggestionId }),
+  });
+  return { request, date, window, suggestionId };
+}
+
+it('declines without a calendar check, reservation or billing change', async () => {
+  const { request } = decisionFixture();
+  const result = await decide(request('decline'));
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ booked: false, reply: 'different', revision: 3, testMode: true });
+  expect(spies.availability).not.toHaveBeenCalled();
+  expect(spies.update).toHaveBeenCalledOnce();
+  expect(Object.keys(spies.update.mock.calls[0][0])).toEqual(['intake_context']);
+  expect(spies.update.mock.calls[0][0]).toMatchObject({ intake_context: {
+    timeSuggestion: { reply: 'different' }, workflow: { state: 'under_review', revision: 3 },
+  } });
+});
+
+it('reserves the test slot and marks the accepted quote in the same qualified update', async () => {
+  const { request, date, window, suggestionId } = decisionFixture();
+  spies.availability.mockResolvedValueOnce({ ok: true, routeCheck: null });
+  const result = await decide(request('book'));
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ booked: true, reply: 'works', revision: 3, testMode: true });
+  expect(spies.availability).toHaveBeenCalledWith(expect.anything(), { reference: visit, date, window, now: expect.any(Number) });
+  expect(spies.update.mock.calls[0][0]).toMatchObject({ visit_scheduled_start: window.start, visit_scheduled_end: window.end,
+    visit_route_check: null, intake_context: { customerBookedSuggestionId: suggestionId,
+      workflow: { state: 'accepted', revision: 3 } } });
+  expect(spies.writeFilters.eq).toHaveBeenCalledWith('intake_context->timeSuggestion->>id', suggestionId);
+  expect(spies.writeFilters.eq).toHaveBeenCalledWith('updated_at', fixture.updated_at);
+});
+
+it('keeps an unavailable slot unbooked, and a database race answers as unavailable', async () => {
+  const first = decisionFixture();
+  spies.availability.mockResolvedValueOnce({ ok: false, status: 409 });
+  const taken = await decide(first.request('book'));
+  expect(taken.status).toBe(409);
+  expect(await taken.json()).toMatchObject({ reason: 'slot_unavailable' });
+  expect(spies.update).not.toHaveBeenCalled();
+  const second = decisionFixture();
+  spies.availability.mockResolvedValueOnce({ ok: true, routeCheck: null });
+  spies.updateResult.mockResolvedValueOnce({ data: null, error: { code: '23P01' } });
+  const race = await decide(second.request('book'));
+  expect(race.status).toBe(409);
+  expect(await race.json()).toMatchObject({ reason: 'slot_unavailable' });
 });

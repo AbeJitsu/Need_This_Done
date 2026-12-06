@@ -13,7 +13,7 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 ### Protected walkthrough on the existing project
 
 - [x] Verify the default-off owner quote save without reserving or charging in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147).
-- [ ] Verify the private linked receipt shows only the proposed start and itemized estimate; enable neither live intake nor providers.
+- [x] Verify the default-off receipt exposes only the proposed start and itemized estimate in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47660072491).
 - [ ] Wire the linked customer's Book or Decline action, recheck availability on Book, and verify both decisions before a hosted walkthrough.
 
 ### Already proven in test
