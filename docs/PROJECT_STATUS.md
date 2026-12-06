@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-06 UTC: The [connected phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47632553903) passed on a disposable database: priced customer booking, separate payment consent, timer, checkout, rating and optional tip preview. No real payment or hosted write.
+
 - 2026-12-06 UTC: The verified customer acceptance route passed [disposable GitHub checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47624734234). A follow-up wires Book this time and Decline into the signed-in mobile view, with no payment consent or legacy billing. The [phone walkthrough passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47627185543), including a decline that left the slot open and confirmation that persisted after reload. No hosted data, payment or email changed.
 
 - 2026-12-06 UTC: GitHub reached the shared Supabase Session pooler without credentials, but certificate verification is still blocked. The [connection evidence](RELEASE_EVIDENCE.md#calmer-hosted-backup-connection-preflight) records both runs. Next: verify with the CA certificate exported from Supabase Database Settings, then confirm a private backup and restore path before reviewing migrations 118–122 for hosted approval. No database changes; public intake and real providers remain off.

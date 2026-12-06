@@ -12,11 +12,12 @@ export default function RespondToVisitTime({ reference, id, start, initialReply,
   reference: string; id: string; start: string; initialReply?: Reply; priceEstimate?: SuggestedVisitEstimate;
 }) {
   const [reply, setReply] = useState(initialReply);
+  const [slotUnavailable, setSlotUnavailable] = useState(false);
   const [booked, setBooked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   async function respond(next: Choice) {
-    if (busy || reply || booked) return;
+    if (busy || reply || booked || (next === 'book' && slotUnavailable)) return;
     setBusy(true);
     setMessage('');
     try {
@@ -25,9 +26,13 @@ export default function RespondToVisitTime({ reference, id, start, initialReply,
         body: JSON.stringify({ reference, suggestionId: id, reply: next }),
       });
       if (next === 'book') {
-        if (response.ok && (await response.json()).booked === true) setBooked(true);
-        else setMessage(response.status === 409
-          ? 'That time may have changed. Refresh to check, or ask Abe for another time.'
+        const result = await response.json().catch(() => null);
+        if (response.ok && result?.booked === true) setBooked(true);
+        else if (response.status === 409 && result?.reason === 'slot_unavailable') {
+          setSlotUnavailable(true);
+          setMessage('That time no longer fits. You can ask Abe for another time.');
+        } else setMessage(response.status === 409
+          ? 'This proposal may have changed. Refresh to check for the latest time.'
           : 'Could not confirm this time. Try again shortly.');
       } else if (response.ok) setReply(next);
       else setMessage('Could not save your reply. Refresh to check for a new suggested time.');
@@ -42,10 +47,12 @@ export default function RespondToVisitTime({ reference, id, start, initialReply,
       <dt>Estimated work</dt><dd>{formatVisitPrice(priceEstimate.workCents)} ({priceEstimate.workMinutes} min)</dd>
     </dl>}
     {booked ? <p role="status">Booked (test). No payment was collected.</p>
-      : reply ? <p role="status">{reply === 'works' ? 'You said this time works. Wait for confirmation.' : priceEstimate ? 'You declined this time. Nothing was booked.' : 'You asked for a different time.'}</p>
+      : reply ? <p role="status">{reply === 'works' ? 'You said this time works. Wait for confirmation.' : priceEstimate ? (slotUnavailable ? 'You asked Abe for another time. Nothing was booked.' : 'You declined this time. Nothing was booked.') : 'You asked for a different time.'}</p>
       : <div className="pf-actions">
-        <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={() => { void respond(priceEstimate ? 'book' : 'works'); }}>{priceEstimate ? 'Book this time' : 'This time works'}</button>
-        <button type="button" className="pf-button" disabled={busy} onClick={() => { void respond('different'); }}>{priceEstimate ? 'Decline' : 'I need a different time'}</button>
+        {!slotUnavailable && <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={() => { void respond(priceEstimate ? 'book' : 'works'); }}>{priceEstimate ? 'Book this time' : 'This time works'}</button>}
+        <button type="button" className={slotUnavailable ? 'pf-button pf-button--green' : 'pf-button'} disabled={busy} onClick={() => { void respond('different'); }}>
+          {slotUnavailable ? 'Ask for another time' : priceEstimate ? 'Decline' : 'I need a different time'}
+        </button>
       </div>}
     {message && <p role="alert">{message}</p>}
   </section>;

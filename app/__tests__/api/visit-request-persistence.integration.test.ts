@@ -527,6 +527,7 @@ describe('disposable local visit request persistence', () => {
   it('lets the verified customer book the exact priced proposal without setting up billing', async () => {
     const db = getAdminClient();
     const reference = randomUUID();
+    const neighbor = randomUUID();
     const email = 'visit-book-' + reference + '@example.invalid';
     const created = await db.auth.admin.createUser({ email, password: randomUUID() + 'x9', email_confirm: true });
     expect(created.error).toBeNull();
@@ -566,6 +567,18 @@ describe('disposable local visit request persistence', () => {
       verifyAuth.mockResolvedValueOnce({ user: { ...user, id: randomUUID() } });
       expect((await respond(second.id, 'book')).status).toBe(404);
       expect((await respond(first.id, 'book')).status).toBe(409);
+      // A second fictional record books the same window after Abe's offer.
+      // Confirm neither customer data nor any reservation leaks into the rejected reply.
+      expect((await submit({ ...fixture, requestId: neighbor, email: 'neighbor-' + neighbor + '@example.invalid', minutes: 60 })).status).toBe(201);
+      expect((await act(neighbor, 'review', 0)).status).toBe(200);
+      expect((await act(neighbor, 'accept_test', 1, 'http://localhost', { date: offer.date, time: '11:00' })).status).toBe(200);
+      const blocked = await respond(second.id, 'book');
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toEqual({
+        reason: 'slot_unavailable', error: 'That time is no longer available. Ask Abe for another time.',
+      });
+      expect(await state()).toMatchObject({ visit_scheduled_start: null, intake_context: { workflow: { state: 'under_review', revision: 4 } } });
+      expect((await db.from('projects').delete().eq('id', neighbor)).error).toBeNull();
       expect(await (await respond(second.id, 'book')).json()).toEqual({ reply: 'works', booked: true });
       expect(await (await respond(second.id, 'book')).json()).toEqual({ reply: 'works', booked: true });
       const saved = await state();
@@ -593,7 +606,7 @@ describe('disposable local visit request persistence', () => {
       expect((await terms(6)).status).toBe(409);
       expect((await act(reference, 'meter_step_test', 6, 'http://localhost', { meterStep: 'depart' })).status).toBe(409);
     } finally {
-      await db.from('projects').delete().eq('id', reference);
+      await db.from('projects').delete().in('id', [reference, neighbor]);
       await db.auth.admin.deleteUser(user.id);
       vi.stubEnv('STRIPE_INVOICE_PROVIDER', oldStripe);
       vi.stubEnv('SKIP_EMAILS', oldSkipEmails);

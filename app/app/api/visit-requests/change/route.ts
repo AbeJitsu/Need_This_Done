@@ -24,7 +24,7 @@ const response = (body: object, status: number) => NextResponse.json(body, {
 });
 const unavailable = () => response({ error: 'This test appointment is unavailable.' }, 404);
 const conflict = () => response({ error: 'A change is already pending or the appointment changed. Refresh to check.' }, 409);
-const slotUnavailable = () => response({ error: 'That time is no longer available. Ask Abe for another time.' }, 409);
+const slotUnavailable = () => response({ reason: 'slot_unavailable', error: 'That time is no longer available. Ask Abe for another time.' }, 409);
 const failed = () => response({ error: 'Could not save your test change request.' }, 503);
 
 export async function POST(request: Request) {
