@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ProtectedVisitQuote from '@/components/public/ProtectedVisitQuote';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 const reference = '00000000-0000-4000-8000-000000000001';
 const quote = { id: '00000000-0000-4000-8000-000000000002', start: '2027-01-04T15:00:00.000Z',
   travelCents: 1500, travelMinutes: 15, workCents: 3000, workMinutes: 30 };
@@ -50,5 +52,23 @@ it('offers another-time follow-up without booking a slot that became unavailable
   expect(await screen.findByText('You asked Abe for another time. Nothing was booked.')).toBeDefined();
   expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/decide', expect.objectContaining({
     body: JSON.stringify({ suggestionId: quote.id, revision: 2, action: 'decline' }),
+  }));
+});
+
+it('shows test estimates and caps, requiring a separate checked customer agreement', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ reference, revision: 6, testMode: true, state: 'accepted',
+    decision: { status: 'booked', start: quote.start }, terms: { approvalRevision: 6, recorded: false,
+      estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 } } }))
+    .mockResolvedValueOnce(json({ recorded: true, testMode: true }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  expect(await screen.findByText(/65.*20 travel min/)).toBeDefined();
+  const save = screen.getByRole('button', { name: 'Save test payment consent' });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'I agree to these test payment terms.' }));
+  fireEvent.click(save);
+  expect(await screen.findByText('Test payment consent saved. No card or payment was collected.')).toBeDefined();
+  expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/consent', expect.objectContaining({
+    body: JSON.stringify({ revision: 6, approvalRevision: 6, agreed: true }),
   }));
 });

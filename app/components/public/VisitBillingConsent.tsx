@@ -9,10 +9,12 @@ import { estimateMeteredVisit, formatVisitPrice } from '@/lib/visit-pricing';
 
 type Props = { reference: string; approvalRevision: number } & (
   | { maximumLaborCents: number; meteredOffer?: never; recorded?: never }
-  | { maximumLaborCents?: never; meteredOffer: NonNullable<ReturnType<typeof readTestMeteredOffer>>; recorded: boolean }
-);
+  | { maximumLaborCents?: never; meteredOffer: Pick<NonNullable<ReturnType<typeof readTestMeteredOffer>>,
+      'rates' | 'estimateMinutes' | 'capMinutes'>; recorded: boolean }
+) & { rehearsal?: { revision: number; readOnly: boolean }
+};
 
-export default function VisitBillingConsent({ reference, approvalRevision, maximumLaborCents, meteredOffer, recorded }: Props) {
+export default function VisitBillingConsent({ reference, approvalRevision, maximumLaborCents, meteredOffer, recorded, rehearsal }: Props) {
   const router = useRouter();
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,24 +26,25 @@ export default function VisitBillingConsent({ reference, approvalRevision, maxim
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!agreed || busy || saved) return;
+    if (!agreed || busy || saved || rehearsal?.readOnly) return;
     setBusy(true);
     setError('');
     try {
-      const response = await fetch('/api/visit-billing/consent', {
+      const response = await fetch(rehearsal ? '/api/visit-requests/existing-rehearsal/consent' : '/api/visit-billing/consent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
-        body: JSON.stringify({ reference, approvalRevision, termsVersion: meteredOffer?.rates.version ?? visitBillingTermsVersion, accepted: true }),
+        body: JSON.stringify(rehearsal ? { revision: rehearsal.revision, approvalRevision, agreed: true }
+          : { reference, approvalRevision, termsVersion: meteredOffer?.rates.version ?? visitBillingTermsVersion, accepted: true }),
       });
       if (!response.ok) {
         setError(response.status === 409 ? 'The visit changed. Refresh to review the current terms.' : 'Consent was not saved. Try again.');
         return;
       }
       const body = await response.json();
-      if (body.recorded !== true) { setError('Consent was not confirmed. Try again.'); return; }
+      if (body.recorded !== true || (rehearsal && body.testMode !== true)) { setError('Consent was not confirmed. Try again.'); return; }
       setSaved(true);
-      router.refresh();
+      if (!rehearsal) router.refresh();
     } catch { setError('Consent was not confirmed. Try again.'); }
     finally { setBusy(false); }
   }
@@ -57,6 +60,7 @@ export default function VisitBillingConsent({ reference, approvalRevision, maxim
     <p>{formatVisitPrice(meteredOffer.rates.travelRateCentsPerMinute)}/min for travel and {formatVisitPrice(meteredOffer.rates.workRateCentsPerMinute)}/min on site. The scheduling buffer and pauses are free. This is a test; saving does not collect a card or charge you.</p>
   </>;
   if (saved || recorded) return <div>{summary}<p role="status">Test payment consent saved. No card or payment was collected.</p></div>;
+  if (rehearsal?.readOnly) return <div>{summary}<p>Changes are disabled for this test.</p></div>;
   return (
     <form aria-label="Test payment consent" onSubmit={submit}>
       <h3>Review test payment terms</h3>

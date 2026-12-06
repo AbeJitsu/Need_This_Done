@@ -42,3 +42,22 @@ it('offers no writes when the private rehearsal is read-only', async () => {
   expect(await screen.findByText('Changes are disabled for this test.')).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Review request' })).toBeNull();
 });
+
+it('saves test limits separately for a booked visit and waits for agreement', async () => {
+  const booked = { ...base, revision: 5, state: 'accepted', decision: { status: 'booked', start: '2027-01-04T15:00:00.000Z' } };
+  const fetch = vi.fn().mockResolvedValueOnce(json(booked))
+    .mockResolvedValueOnce(json({ state: 'accepted', revision: 6, offered: true, testMode: true }))
+    .mockResolvedValueOnce(json({ ...booked, revision: 6, terms: {
+      approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: false,
+    } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  const travel = await screen.findByLabelText('Maximum travel minutes');
+  fireEvent.change(travel, { target: { value: '20' } });
+  fireEvent.change(screen.getByLabelText('Maximum work minutes'), { target: { value: '45' } });
+  fireEvent.submit(travel.closest('form')!);
+  expect(await screen.findByText('Waiting for the customer to agree to the test limits.')).toBeDefined();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/review', expect.objectContaining({
+    body: JSON.stringify({ action: 'offer_terms', revision: 5, caps: { travel: 20, work: 45 } }),
+  }));
+});

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 import QuotedTravelMinutesField from '@/components/dashboard/QuotedTravelMinutesField';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-import { formatVisitPrice } from '@/lib/visit-pricing';
+import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 
 export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { decisionsEnabled: boolean }) {
   const { result, refresh } = useProtectedVisitReceipt();
@@ -14,15 +14,19 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
   const [status, setStatus] = useState('');
   const disabled = busy || (result != null && savedRevision !== undefined && result.revision < savedRevision);
 
-  async function save(action: 'review' | 'propose', form?: HTMLFormElement) {
+  async function save(action: 'review' | 'propose' | 'offer_terms', form?: HTMLFormElement) {
     if (!decisionsEnabled || disabled || !result) return;
-    if ((action === 'review' && result.state !== 'received') || (action === 'propose' && result.state !== 'under_review')) return;
+    if ((action === 'review' && result.state !== 'received') || (action === 'propose' && result.state !== 'under_review')
+      || (action === 'offer_terms' && (result.decision?.status !== 'booked' || result.terms))) return;
     const formData = form ? new FormData(form) : null;
     const travel = formData?.get('quotedTravel');
     if (action === 'propose' && (typeof travel !== 'string' || travel.trim() === '' || !Number.isSafeInteger(Number(travel)))) return;
+    const work = formData?.get('workLimit');
+    if (action === 'offer_terms' && (![travel, work].every(v => typeof v === 'string'
+      && v.trim() !== '' && Number.isSafeInteger(Number(v))))) return;
     const details = action === 'propose' ? {
       date: formData?.get('date'), time: formData?.get('time'), quotedTravelMinutes: Number(travel),
-    } : {};
+    } : action === 'offer_terms' ? { caps: { travel: Number(travel), work: Number(work) } } : {};
     setBusy(true);
     setError('');
     setStatus('');
@@ -32,15 +36,17 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
         body: JSON.stringify({ action, revision: result.revision, ...details }),
       });
       const body = await response.json().catch(() => null);
-      if (response.ok && body?.testMode === true && body.state === 'under_review'
-        && body.revision === result.revision + 1 && (action !== 'propose' || body.proposed === true)) {
+      if (response.ok && body?.testMode === true && body.state === (action === 'offer_terms' ? 'accepted' : 'under_review')
+        && body.revision === result.revision + 1 && (action !== 'propose' || body.proposed === true) && (action !== 'offer_terms' || body.offered === true)) {
         setSavedRevision(body.revision);
-        setStatus(action === 'review' ? 'Reviewed. You can now propose a time.' : 'Quote saved. No time was booked and no message was sent.');
+        setStatus(action === 'review' ? 'Reviewed. You can now propose a time.' : action === 'propose' ? 'Quote saved. No time was booked and no message was sent.'
+          : 'Test limits saved. The customer still needs to agree.');
         refresh();
       } else if (response.status === 409) {
         setError('This request changed. Check the updated status before trying again.');
         refresh();
-      } else setError(response.status === 400 ? 'Choose a daylight time at least 24 hours ahead and enter valid drive minutes.'
+      } else setError(response.status === 400 ? action === 'offer_terms' ? 'Each test limit must cover the matching estimate.'
+          : 'Choose a daylight time at least 24 hours ahead and enter valid drive minutes.'
         : 'Could not save this test request. Try again shortly.');
     } catch { setError('Could not save this test request. Try again shortly.'); }
     finally { setBusy(false); }
@@ -49,6 +55,11 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
   function propose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void save('propose', event.currentTarget);
+  }
+
+  function offerTerms(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save('offer_terms', event.currentTarget);
   }
 
   return <main id="main-content" className="pf-wrap pf-feature-section">
@@ -63,6 +74,8 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
             {' '}Travel {formatVisitPrice(result.quote.travelCents)} ({result.quote.travelMinutes} min).
             {' '}Work {formatVisitPrice(result.quote.workCents)} ({result.quote.workMinutes} min).</p>
           : <p>{result.state === 'received' ? 'Ready to review.' : 'No active time proposal.'}</p>}
+        {result.terms && <p>{result.terms.recorded ? 'The customer agreed to the test limits.'
+          : 'Waiting for the customer to agree to the test limits.'}</p>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>
           : result.state === 'received' ? <button type="button" className="pf-button pf-button--green"
             onClick={() => { void save('review'); }} disabled={disabled}>Review request</button>
@@ -74,6 +87,18 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
               <label className="block">Start time (Eastern)<input name="time" type="time" required className="block min-h-11 w-full rounded border p-2" /></label>
               <QuotedTravelMinutesField required />
               <button type="submit" className="pf-button pf-button--green">Save test quote</button>
+            </fieldset>
+          </form> : result.decision?.status === 'booked' && !result.terms ? <form onSubmit={offerTerms} className="my-4">
+            <fieldset disabled={disabled} className="min-w-0 space-y-3">
+              <legend>Set separate test limits</legend>
+              <p>Set a maximum for each. The booked time and price estimate stay the same.</p>
+              <label className="block">Maximum travel minutes<input name="quotedTravel" type="number" min={0}
+                max={visitEstimateSettings.maxTravelMinutes} step={1} inputMode="numeric" required
+                className="block min-h-11 w-full rounded border p-2" /></label>
+              <label className="block">Maximum work minutes<input name="workLimit" type="number" min={1}
+                max={visitEstimateSettings.maxWorkMinutes} step={1} inputMode="numeric" required
+                className="block min-h-11 w-full rounded border p-2" /></label>
+              <button type="submit" className="pf-button pf-button--green">Save test limits</button>
             </fieldset>
           </form> : null}
       </>}

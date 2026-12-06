@@ -113,6 +113,9 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     expect(offered.status).toBe(200);
     expect(await offered.json()).toEqual({ state: 'accepted', revision: 6, offered: true, testMode: true });
     expect((await review(post('review', { ...terms, revision: 6 }))).status).toBe(409);
+    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 6, terms: {
+      approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: false,
+    } });
     const limits = { revision: 6, approvalRevision: 6, agreed: true };
     expect((await consent(post('consent', limits))).status).toBe(404);
     verifyAuth.mockResolvedValue({ user: linked });
@@ -122,6 +125,9 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     expect(assent.status).toBe(200);
     expect(await assent.json()).toEqual({ recorded: true, testMode: true });
     expect((await consent(post('consent', { ...limits, revision: 7 }))).status).toBe(200);
+    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 7, terms: {
+      approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: true,
+    } });
     const final = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
     expect(final.error).toBeNull();
     expect(Date.parse(final.data?.visit_scheduled_start)).toBe(Date.parse(latest.quote.start));

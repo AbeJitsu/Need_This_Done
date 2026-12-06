@@ -195,3 +195,20 @@ export function bookedTermsSource(context: Record<string, unknown>, state: Visit
     || Date.parse(row.visit_scheduled_end) !== Date.parse(suggestion.end) || Date.parse(suggestion.start) <= now) return null;
   return { ...suggestion, priceEstimate: suggestion.priceEstimate };
 }
+
+// Only the display counts and an assent flag leave the private receipt.
+export function projectRehearsalTerms(row: {
+  offer?: unknown; approvalRevision?: unknown; consentHistory?: unknown;
+  scheduledStart?: unknown; scheduledEnd?: unknown; user_id: string;
+}) {
+  const parsed = meteredTerms.safeParse(row.offer);
+  if (!parsed.success) return null;
+  const offer = parsed.data;
+  if (offer.approvalRevision !== row.approvalRevision || typeof row.scheduledStart !== 'string'
+    || typeof row.scheduledEnd !== 'string' || Date.parse(row.scheduledStart) !== Date.parse(offer.startsAt)
+    || Date.parse(row.scheduledEnd) !== Date.parse(offer.endsAt)
+    || offer.rates.travelRateCentsPerMinute !== visitMeteredRates.travelRateCentsPerMinute
+    || offer.rates.workRateCentsPerMinute !== visitMeteredRates.workRateCentsPerMinute) return null;
+  return { approvalRevision: offer.approvalRevision, estimateMinutes: offer.estimateMinutes,
+    capMinutes: offer.capMinutes, recorded: Boolean(matchingTestMeteredConsent(row.consentHistory, row.user_id, offer)) };
+}

@@ -1,5 +1,7 @@
 'use client';
 
+import VisitBillingConsent from '@/components/public/VisitBillingConsent';
+import { visitMeteredRates } from '@/lib/visit-pricing';
 import RespondToVisitTime from '@/components/public/RespondToVisitTime';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
@@ -11,7 +13,13 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
     <p>Private test only. No payment will be collected.</p>
     {result === undefined ? <p role="status">Loading your test appointment…</p>
       : !result ? <p role="alert">Your test appointment is unavailable. Refresh to try again.</p>
-      : result.decision?.status === 'booked' ? <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
+      : result.decision?.status === 'booked' ? <>
+        <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
+        {result.terms && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
+          approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}
+          meteredOffer={{ rates: visitMeteredRates, estimateMinutes: result.terms.estimateMinutes, capMinutes: result.terms.capMinutes }}
+          rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled }} />}
+      </>
       : result.decision?.status === 'declined' ? <p role="status">You declined this time. Nothing was booked.</p>
       : result.quote ? <RespondToVisitTime key={result.quote.id} reference={result.reference}
         id={result.quote.id} start={result.quote.start} priceEstimate={result.quote} rehearsalRevision={result.revision} readOnly={!decisionsEnabled} />

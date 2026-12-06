@@ -18,7 +18,7 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify the pinned customer screen reuses the quote display, sends only the current proposal and revision, and displays the saved decision in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47666396650).
 - [x] Verify Abe’s protected Operations form reviews and saves an unreserved manual drive quote in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47669354706).
 - [x] Prove review, quote, decline, replacement and booking with the exact adapters and simulated authentication in [disposable Supabase CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47672315604).
-- [ ] Verify owner test limits and revision-bound customer assent against the booked travel and work estimates.
+- [x] Verify separate owner test limits and revision-bound customer assent against the booked estimates in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47678645642).
 - [ ] Show the current test limits to the linked customer and require their explicit agreement before any meter action.
 
 ### Already proven in test
