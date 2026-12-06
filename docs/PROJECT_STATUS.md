@@ -5,6 +5,9 @@
 
 ## Latest change
 
+- 2026-12-06 UTC: The [protected price proposal save](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147) passed. The next candidate scopes quote readback to the two pinned rehearsal accounts. Next: customer decisions with a fresh availability check. Hosted rehearsal is still off.
+
+
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.
 
 - 2026-12-06 UTC: The [filled-slot candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47635102086) passed. If another appointment takes the slot before the customer accepts, the test offers another-time follow-up and leaves the request unbooked. No hosted write.

@@ -1,6 +1,6 @@
 # CALMER Home Services — Master Roadmap
 
-Updated: 2026-12-05 UTC
+Updated: 2026-12-06 UTC
 Working branch: `feature/calmer-home-services-2026-12-04`
 Status: **Informational site is live; hosted intake and paid bookings remain off.** The dated branch passed the [fictional request-to-feedback walkthrough and all required checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667). This is disposable evidence, not a hosted or paid launch.
 
@@ -9,6 +9,12 @@ Status: **Informational site is live; hosted intake and paid bookings remain off
 **Open next:** Use the existing Supabase project for one private fictional walkthrough. Abe deferred a second project. The public request route stays closed. The [read-only hosted preflight](scripts/calmer-hosted-visit-readiness.sql) found that the base request field exists, but the visit schedule and customer-claim fields do not. Review the exact visit migrations and a recoverable backup before any separate hosted change approval. Then run one protected request-to-tip rehearsal with payments and messages disabled, stopping at the first failure. This does not open the [request-only pilot](docs/launch/LAUNCH_CHECKLIST.md#request-only-pilot-first-launch).
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
+
+### Protected walkthrough on the existing project
+
+- [x] Verify the default-off owner quote save without reserving or charging in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147).
+- [ ] Verify the private linked receipt shows only the proposed start and itemized estimate; enable neither live intake nor providers.
+- [ ] Wire the linked customer's Book or Decline action, recheck availability on Book, and verify both decisions before a hosted walkthrough.
 
 ### Already proven in test
 

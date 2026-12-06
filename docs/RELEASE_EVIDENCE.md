@@ -18,6 +18,8 @@ The [disposable candidate](https://github.com/AbeJitsu/Need_This_Done/actions/ru
 
 The [separated owner-review and linked-customer read candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47651376844) passed on the feature branch. It is default-off and the operator save is limited to the exact fictional row and revision. The linked receipt exposes only the reference, state and revision. No hosted test, permission change or database write occurred.
 
+The [unreserved quote save](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147) passed all five disposable checks. Its follow-up adds a linked receipt quote containing only the proposed start, estimated travel and work minutes, and their separate prices. Expired, answered and inconsistent quotes are omitted. Quote readback checks are pending; customer decisions and hosted verification remain separate. No hosted settings, records or providers changed.
+
 ## CALMER hosted backup connection preflight
 
 The [credential-free GitHub preflight](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47573398624) resolved and reached Supabase’s shared Session pooler on PostgreSQL’s port. The runner stopped before authentication because it did not trust the server certificate. An [attempt to fetch the CA from a public URL](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47576185281) returned 404; use the [CA downloaded from Database Settings](https://supabase.com/docs/guides/platform/ssl-enforcement) and keep full hostname verification enabled. This proves reachability only. No credential, record, dump, restore or hosted change was involved. A recoverable backup is still required before hosted migration review.

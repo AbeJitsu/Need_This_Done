@@ -1,4 +1,5 @@
 import { existingVisitRehearsalConfigIssues } from './existing-visit-rehearsal-profile.mjs';
+/** @typedef {{ id: string, start: string, travelMinutes: number, workMinutes: number, travelCents: number, workCents: number }} ReceiptQuote */
 import { matchesExistingVisitRehearsalOrigin, permitsExistingVisitRehearsalAction } from './existing-visit-rehearsal-guard.mjs';
 
 /**
@@ -8,7 +9,8 @@ import { matchesExistingVisitRehearsalOrigin, permitsExistingVisitRehearsalActio
  * @param {Request} request
  * @param {{
  *  getSession: (ownerId: string, customerId: string) => Promise<{userId: string,isAdmin: boolean}|null>,
- *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown }) | null>
+ *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, suggestion?: unknown }) | null>,
+ *  projectQuote?: (value: unknown) => ReceiptQuote | null,
  * }} deps
  */
 export async function readExistingVisitRehearsalReceipt(env, request, deps) {
@@ -35,7 +37,13 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0) {
       return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
     }
-    return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision, testMode: true } };
+    const proposed = row.state === 'under_review' ? deps.projectQuote?.(row.suggestion) : null;
+    // Explicitly allowlist the public fields even if the adapter returns more.
+    const quote = proposed ? { id: proposed.id, start: proposed.start,
+      travelMinutes: proposed.travelMinutes, workMinutes: proposed.workMinutes,
+      travelCents: proposed.travelCents, workCents: proposed.workCents } : null;
+    return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision,
+      testMode: true, ...(quote ? { quote } : {}) } };
   } catch {
     return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
   }

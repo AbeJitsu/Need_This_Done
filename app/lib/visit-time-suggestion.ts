@@ -43,3 +43,15 @@ export function readTimeSuggestion(value: unknown) {
   if (estimate && !Number.isSafeInteger(estimate.travelCents + estimate.workCents)) return null;
   return parsed.data;
 }
+
+// Safe for the pinned rehearsal receipt. Return the displayed estimate only,
+// never the position in the calendar, the route buffer or any stored JSON.
+export function readPendingRehearsalQuote(value: unknown, now: number) {
+  const proposed = readTimeSuggestion(value);
+  if (!proposed?.priceEstimate || proposed.reply || !Number.isFinite(now)
+    || Date.parse(proposed.start) <= now || Date.parse(proposed.end) <= Date.parse(proposed.start)) return null;
+  const { travelMinutes, workMinutes, travelCents, workCents } = proposed.priceEstimate;
+  const estimate = buildSuggestedVisitEstimate(travelMinutes, workMinutes);
+  if (!estimate || estimate.travelCents !== travelCents || estimate.workCents !== workCents) return null;
+  return { id: proposed.id, start: proposed.start, travelMinutes, workMinutes, travelCents, workCents };
+}

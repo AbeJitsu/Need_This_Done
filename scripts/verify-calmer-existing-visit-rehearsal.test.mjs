@@ -146,3 +146,34 @@ test('receipt reads only the fixed visit and returns no private row fields', asy
     ...deps, loadFixture: async () => { throw new Error('never return details'); },
   }), { status: 503, body: { error: 'Rehearsal could not be verified.' } });
 });
+
+test('only the authorized under-review receipt projects a pending travel quote', async () => {
+  const enabled = { ...env, CALMER_EXISTING_REHEARSAL_READ_ENABLED: 'true' };
+  const request = new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal');
+  const quote = { id: fixture.id, start: '2027-01-04T15:00:00Z', travelMinutes: 15,
+    workMinutes: 30, travelCents: 1500, workCents: 3000 };
+  let projections = 0;
+  const deps = {
+    getSession: async () => customer,
+    loadFixture: async () => ({ ...fixture, state: 'under_review', revision: 2, suggestion: { raw: true } }),
+    projectQuote: (value) => {
+      assert.deepEqual(value, { raw: true });
+      projections++;
+      return { ...quote, driveMinutes: 45, address: 'not allowed' };
+    },
+  };
+  assert.equal((await readExistingVisitRehearsalReceipt(enabled, request, {
+    ...deps, getSession: async () => ({ ...customer, isAdmin: true }),
+  })).status, 404);
+  assert.equal((await readExistingVisitRehearsalReceipt(enabled, request, {
+    ...deps, loadFixture: async () => fixture,
+  })).body.quote, undefined);
+  assert.equal(projections, 0);
+  assert.deepEqual(await readExistingVisitRehearsalReceipt(enabled, request, deps), {
+    status: 200, body: { reference: fixture.id, state: 'under_review', revision: 2, testMode: true, quote },
+  });
+  assert.equal(projections, 1);
+  assert.equal((await readExistingVisitRehearsalReceipt(enabled, request, {
+    ...deps, projectQuote: () => null,
+  })).body.quote, undefined);
+});
