@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalProposal, planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
@@ -50,4 +50,22 @@ describe('single-record private rehearsal review plan', () => {
       intake_context: { ...fixture.intake_context, requestMode: 'request_only_rehearsal' } } })).toEqual({ ok: false, status: 404 });
     expect(planExistingRehearsalReview(env, { ...input, expectedRevision: 1 })).toEqual({ ok: false, status: 409 });
   });
+});
+
+it('plans a priced proposal using saved work minutes, without a booking or payment', () => {
+  const proposal = { ...input, expectedRevision: 1,
+    fixture: { ...fixture, intake_context: { ...fixture.intake_context, estimatedMinutes: 30,
+      workflow: { ...workflow, state: 'under_review', revision: 1 } } },
+    suggestionId: '00000000-0000-4000-8000-000000000004',
+    date: '2026-12-10', time: '10:00', quotedTravelMinutes: 15, now: Date.parse(reviewedAt) };
+  expect(planExistingRehearsalProposal(env, proposal)).toMatchObject({ ok: true,
+    match: { id: fixture.id, revision: 1, state: 'under_review' }, workflow: { state: 'under_review', revision: 2 },
+    timeSuggestion: { start: '2026-12-10T15:00:00.000Z', end: '2026-12-10T16:00:00.000Z',
+      priceEstimate: { travelMinutes: 15, workMinutes: 30, travelCents: 1500, workCents: 3000 } },
+  });
+  expect(planExistingRehearsalProposal(env, { ...proposal, time: '02:00' })).toEqual({ ok: false, status: 400 });
+  expect(planExistingRehearsalProposal(env, { ...proposal, quotedTravelMinutes: -1 })).toEqual({ ok: false, status: 400 });
+  expect(planExistingRehearsalProposal(env, { ...proposal, expectedRevision: 0 })).toEqual({ ok: false, status: 409 });
+  expect(planExistingRehearsalProposal(env, { ...proposal, session: { userId: fixture.user_id, isAdmin: false } }))
+    .toEqual({ ok: false, status: 404 });
 });

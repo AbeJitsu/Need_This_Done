@@ -28,6 +28,14 @@ const suggestion = z.object({
   priceEstimate: priceEstimate.optional(),
 }).strict();
 
+type NewSuggestion = Omit<z.infer<typeof suggestion>, 'priceEstimate' | 'reply'>;
+
+export function buildVisitTimeSuggestion(slot: NewSuggestion, quote?: { travel: number; work: number }) {
+  const estimate = quote ? buildSuggestedVisitEstimate(quote.travel, quote.work) : null;
+  if (quote && !estimate) return null;
+  return readTimeSuggestion({ ...slot, ...(estimate ? { priceEstimate: estimate } : {}) });
+}
+
 export function readTimeSuggestion(value: unknown) {
   const parsed = suggestion.safeParse(value);
   if (!parsed.success) return null;

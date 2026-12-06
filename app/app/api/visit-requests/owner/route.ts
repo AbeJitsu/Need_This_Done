@@ -14,7 +14,7 @@ import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup
 import { buildTestMeteredCheckout, buildTestVisitReceipt, readTestMeteredCheckout } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import { settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
-import { buildSuggestedVisitEstimate, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { buildSuggestedVisitEstimate, buildVisitTimeSuggestion, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { readPendingVisitChange } from '@/lib/visit-change-request';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { visitClaimPrefix } from '@/lib/visit-link';
@@ -485,15 +485,13 @@ export async function POST(request: NextRequest) {
       routeCheck = checked.routeCheck;
     }
     if (suggesting && window && date && time) {
-      const priceEstimate = quotedTravelMinutes === undefined ? null
-        : buildSuggestedVisitEstimate(quotedTravelMinutes, context.estimatedMinutes);
-      if (quotedTravelMinutes !== undefined && !priceEstimate) return response({ error: 'Check the travel and work estimates.' }, 400);
+      const suggestion = buildVisitTimeSuggestion({
+        id: randomUUID(), date, time, start: window.start, end: window.end,
+        ...(driveMinutes === undefined ? {} : { driveMinutes }),
+      }, quotedTravelMinutes === undefined ? undefined : { travel: quotedTravelMinutes, work: context.estimatedMinutes });
+      if (!suggestion) return response({ error: 'Check the travel and work estimates.' }, 400);
       const saved = await db.from('projects').update({
-        intake_context: { ...context, workflow: next, timeSuggestion: {
-          id: randomUUID(), date, time, start: window.start, end: window.end,
-          ...(driveMinutes === undefined ? {} : { driveMinutes }),
-          ...(priceEstimate ? { priceEstimate } : {}),
-        } },
+        intake_context: { ...context, workflow: next, timeSuggestion: suggestion },
       }).eq('id', reference).eq('service', 'visit-request').is('visit_scheduled_start', null)
         .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();
       if (saved.error) return response({ error: 'Could not save the suggested time.' }, 503);
