@@ -8,7 +8,7 @@ import { matchesExistingVisitRehearsalOrigin, permitsExistingVisitRehearsalActio
  * @param {Request} request
  * @param {{
  *  getSession: (ownerId: string, customerId: string) => Promise<{userId: string,isAdmin: boolean}|null>,
- *  loadFixture: (visitId: string, customerId: string) => Promise<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']>
+ *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown }) | null>
  * }} deps
  */
 export async function readExistingVisitRehearsalReceipt(env, request, deps) {
@@ -31,7 +31,11 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
     if (!permitsExistingVisitRehearsalAction(env, { request, operation, visitId, session, row })) {
       return unavailable;
     }
-    return { status: 200, body: { reference: visitId, testMode: true } };
+    if (!row || (row.state !== 'received' && row.state !== 'under_review')
+      || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0) {
+      return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
+    }
+    return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision, testMode: true } };
   } catch {
     return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
   }

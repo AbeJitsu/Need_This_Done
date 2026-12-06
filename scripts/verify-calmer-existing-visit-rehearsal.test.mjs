@@ -59,7 +59,7 @@ test('reports setting names only, without secret values or record IDs', () => {
 const fixture = {
   id: env.CALMER_EXISTING_REHEARSAL_VISIT_ID, service: 'visit-request',
   email: existingVisitRehearsalEmail, user_id: env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID,
-  intake_context: { requestMode: existingVisitRehearsalMode },
+  intake_context: { requestMode: existingVisitRehearsalMode }, state: 'received', revision: 0,
 };
 const owner = { userId: env.CALMER_EXISTING_REHEARSAL_OWNER_ID, isAdmin: true };
 const customer = { userId: env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID, isAdmin: false };
@@ -131,11 +131,17 @@ test('receipt reads only the fixed visit and returns no private row fields', asy
     },
   };
   assert.deepEqual(await readExistingVisitRehearsalReceipt(enabled, request, deps), {
-    status: 200, body: { reference: fixture.id, testMode: true },
+    status: 200, body: { reference: fixture.id, state: 'received', revision: 0, testMode: true },
   });
   assert.equal((await readExistingVisitRehearsalReceipt(enabled, request, {
     ...deps, loadFixture: async () => ({ ...fixture, user_id: owner.userId }),
   })).status, 404);
+  assert.deepEqual(await readExistingVisitRehearsalReceipt(enabled, request, {
+    ...deps, loadFixture: async () => ({ ...fixture, state: 'under_review', revision: 1 }),
+  }), { status: 200, body: { reference: fixture.id, state: 'under_review', revision: 1, testMode: true } });
+  assert.equal((await readExistingVisitRehearsalReceipt(enabled, request, {
+    ...deps, loadFixture: async () => ({ ...fixture, revision: 'corrupt' }),
+  })).status, 503);
   assert.deepEqual(await readExistingVisitRehearsalReceipt(enabled, request, {
     ...deps, loadFixture: async () => { throw new Error('never return details'); },
   }), { status: 503, body: { error: 'Rehearsal could not be verified.' } });

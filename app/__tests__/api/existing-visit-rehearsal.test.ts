@@ -16,7 +16,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: spies.auth, verifyAuth: spies.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: spies.from }) }));
 
-import { POST } from '@/app/api/visit-requests/existing-rehearsal/route';
+import { POST } from '@/app/api/visit-requests/existing-rehearsal/review/route';
 
 const host = 'calmer-commit.vercel.app';
 const preview = 'https://' + host;
@@ -28,7 +28,7 @@ const fixture = { id: visit, service: 'visit-request', email: existingVisitRehea
   intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode,
     workflow: { state: 'received', revision: 0, events: [] }, goals: 'Fictional detail' } };
 const make = (payload: object = { action: 'review', revision: 0 }, origin = preview) =>
-  new Request(preview + '/api/visit-requests/existing-rehearsal', {
+  new Request(preview + '/api/visit-requests/existing-rehearsal/review', {
     method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(payload),
   });
 

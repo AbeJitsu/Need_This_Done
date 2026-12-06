@@ -22,7 +22,7 @@ const workflow = initialVisitWorkflow('2026-12-07T12:00:00.000Z');
 const fixture = { id: env.CALMER_EXISTING_REHEARSAL_VISIT_ID, service: 'visit-request',
   email: existingVisitRehearsalEmail, user_id: env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID,
   intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode, workflow } };
-const request = new Request(env.NEXT_PUBLIC_SITE_URL + '/api/visit-requests/existing-rehearsal', {
+const request = new Request(env.NEXT_PUBLIC_SITE_URL + '/api/visit-requests/existing-rehearsal/review', {
   method: 'POST', headers: { origin: env.NEXT_PUBLIC_SITE_URL },
 });
 const input = { request, session: { isAdmin: true, userId: env.CALMER_EXISTING_REHEARSAL_OWNER_ID },
