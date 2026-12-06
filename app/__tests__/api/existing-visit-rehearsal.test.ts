@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
+
+const spies = vi.hoisted(() => {
+  const get = vi.fn();
+  const updateResult = vi.fn();
+  const readFilters = { eq: vi.fn(), is: vi.fn(), maybeSingle: get };
+  const writeFilters = { eq: vi.fn(), is: vi.fn(), select: vi.fn(), maybeSingle: updateResult };
+  const update = vi.fn((_data: object) => writeFilters);
+  const auth = vi.fn();
+  const from = vi.fn(() => ({ select: () => readFilters, update }));
+  return { get, updateResult, readFilters, writeFilters, auth, from, update };
+});
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/api-auth', () => ({ verifyAdmin: spies.auth, verifyAuth: spies.auth }));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: spies.from }) }));
+
+import { POST } from '@/app/api/visit-requests/existing-rehearsal/route';
+
+const host = 'calmer-commit.vercel.app';
+const preview = 'https://' + host;
+const owner = '00000000-0000-4000-8000-000000000001';
+const visit = '00000000-0000-4000-8000-000000000002';
+const customer = '00000000-0000-4000-8000-000000000003';
+const fixture = { id: visit, service: 'visit-request', email: existingVisitRehearsalEmail, user_id: customer,
+  updated_at: '2026-12-06T12:00:00Z',
+  intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode,
+    workflow: { state: 'received', revision: 0, events: [] }, goals: 'Fictional detail' } };
+const make = (payload: object = { action: 'review', revision: 0 }, origin = preview) =>
+  new Request(preview + '/api/visit-requests/existing-rehearsal', {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(payload),
+  });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  spies.readFilters.eq.mockReturnValue(spies.readFilters);
+  spies.readFilters.is.mockReturnValue(spies.readFilters);
+  spies.writeFilters.eq.mockReturnValue(spies.writeFilters);
+  spies.writeFilters.is.mockReturnValue(spies.writeFilters);
+  spies.writeFilters.select.mockReturnValue(spies.writeFilters);
+  spies.get.mockResolvedValue({ data: fixture, error: null });
+  spies.updateResult.mockResolvedValue({ data: { id: visit }, error: null });
+  spies.auth.mockResolvedValue({ user: { id: owner } });
+  const env = { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
+    VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: host, VERCEL_BRANCH_URL: 'branch.vercel.app',
+    VERCEL_PROJECT_PRODUCTION_URL: 'calmer.vercel.app', NEXT_PUBLIC_SITE_URL: preview,
+    NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+    CALMER_EXISTING_REHEARSAL_GIT_SHA: 'a'.repeat(40), CALMER_EXISTING_REHEARSAL_PREVIEW_HOST: host,
+    CALMER_EXISTING_REHEARSAL_OWNER_ID: owner, CALMER_EXISTING_REHEARSAL_VISIT_ID: visit,
+    CALMER_EXISTING_REHEARSAL_CUSTOMER_ID: customer, CALMER_EXISTING_REHEARSAL_WRITE_ENABLED: 'true',
+    TRANSACTIONAL_RESEND_PROVIDER: 'disabled', PROSPECTING_RESEND_PROVIDER: 'disabled',
+    STRIPE_INVOICE_PROVIDER: 'disabled', CALENDAR_PROVIDER: 'disabled', SKIP_EMAILS: 'true', SKIP_CACHE: 'true' };
+  for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+it('returns without touching auth or data when off, on production, cross-origin, or given a caller-selected record', async () => {
+  vi.stubEnv('CALMER_EXISTING_REHEARSAL_WRITE_ENABLED', '');
+  expect((await POST(make())).status).toBe(404);
+  vi.stubEnv('CALMER_EXISTING_REHEARSAL_WRITE_ENABLED', 'true');
+  vi.stubEnv('VERCEL_ENV', 'production');
+  expect((await POST(make())).status).toBe(404);
+  vi.stubEnv('VERCEL_ENV', 'preview');
+  expect((await POST(make(undefined, 'https://example.invalid'))).status).toBe(404);
+  expect((await POST(make({ action: 'review', revision: 0, id: visit }))).status).toBe(400);
+  expect(spies.auth).not.toHaveBeenCalled();
+  expect(spies.from).not.toHaveBeenCalled();
+});
+
+it('prevents other accounts and stale revisions from reaching the update', async () => {
+  spies.auth.mockResolvedValueOnce({ user: { id: customer } });
+  expect((await POST(make())).status).toBe(404);
+  expect(spies.from).not.toHaveBeenCalled();
+  expect((await POST(make({ action: 'review', revision: 1 }))).status).toBe(409);
+  expect(spies.update).not.toHaveBeenCalled();
+});
+
+it('updates only the matching fictional row and rejects a lost revision race', async () => {
+  const result = await POST(make());
+  expect(result.status).toBe(200);
+  expect(result.headers.get('cache-control')).toBe('private, no-store');
+  expect(await result.json()).toEqual({ state: 'under_review', revision: 1, testMode: true });
+  expect(spies.update).toHaveBeenCalledExactlyOnceWith({ intake_context: {
+    ...fixture.intake_context, workflow: { state: 'under_review', revision: 1, events: [
+      { state: 'under_review', at: expect.any(String), actor: owner, action: 'review' },
+    ] },
+  } });
+  for (const [column, value] of [['id', visit], ['email', fixture.email], ['user_id', customer],
+    ['updated_at', fixture.updated_at], ['intake_context->workflow->>revision', '0']]) {
+    expect(spies.writeFilters.eq).toHaveBeenCalledWith(column, value);
+  }
+  spies.updateResult.mockResolvedValueOnce({ data: null, error: null });
+  expect((await POST(make())).status).toBe(409);
+});
