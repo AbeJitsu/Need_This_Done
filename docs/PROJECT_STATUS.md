@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-06 UTC: The [protected Book or Decline adapter](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47663321597) passed. The pinned customer screen now reuses the price quote and shows a saved outcome after reload. Exact screen checks and Abe’s protected quote form remain open. Hosted rehearsal is still off.
+- 2026-12-06 UTC: The [protected customer quote screen](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47666396650) passed. Abe’s protected Operations form now reviews the request, saves an Eastern time and manual drive minutes without a reservation, and reads back the customer’s decision. Exact owner form CI remains open. Hosted rehearsal is still off.
 
 
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.

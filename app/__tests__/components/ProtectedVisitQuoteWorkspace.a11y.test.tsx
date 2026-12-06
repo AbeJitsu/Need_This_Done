@@ -1,0 +1,44 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import ProtectedVisitQuoteWorkspace from '@/components/dashboard/ProtectedVisitQuoteWorkspace';
+
+const reference = '00000000-0000-4000-8000-000000000001';
+const base = { reference, testMode: true };
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('reviews the request and saves a manual drive quote against the refreshed revision', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({ ...base, revision: 0, state: 'received' }))
+    .mockResolvedValueOnce(json({ state: 'under_review', revision: 1, testMode: true }))
+    .mockResolvedValueOnce(json({ ...base, revision: 1, state: 'under_review' }))
+    .mockResolvedValueOnce(json({ state: 'under_review', revision: 2, testMode: true, proposed: true }))
+    .mockResolvedValueOnce(json({ ...base, revision: 2, state: 'under_review', quote: {
+      id: '00000000-0000-4000-8000-000000000002', start: '2027-01-04T15:00:00.000Z',
+      travelMinutes: 15, workMinutes: 30, travelCents: 1500, workCents: 3000,
+    } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review request' }));
+  const date = await screen.findByLabelText('Visit date');
+  fireEvent.change(date, { target: { value: '2027-01-04' } });
+  fireEvent.change(screen.getByLabelText('Start time (Eastern)'), { target: { value: '10:00' } });
+  fireEvent.change(screen.getByLabelText(/Estimated drive to customer/), { target: { value: '15' } });
+  fireEvent.submit(date.closest('form')!);
+  expect(await screen.findByText(/Quote saved\. No time was booked/)).toBeDefined();
+  expect(await screen.findByText(/Travel \$15 \(15 min\).*Work \$30/)).toBeDefined();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/review', expect.objectContaining({
+    body: JSON.stringify({ action: 'review', revision: 0 }),
+  }));
+  expect(fetch).toHaveBeenNthCalledWith(4, '/api/visit-requests/existing-rehearsal/review', expect.objectContaining({
+    body: JSON.stringify({ action: 'propose', revision: 1, date: '2027-01-04', time: '10:00', quotedTravelMinutes: 15 }),
+  }));
+});
+
+it('offers no writes when the private rehearsal is read-only', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...base, revision: 0, state: 'received' })));
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled={false} />);
+  expect(await screen.findByText('Changes are disabled for this test.')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Review request' })).toBeNull();
+});

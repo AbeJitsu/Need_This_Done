@@ -1,35 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { z } from 'zod';
 import RespondToVisitTime from '@/components/public/RespondToVisitTime';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-
-const quote = z.object({ id: z.uuid(), start: z.iso.datetime(),
-  travelMinutes: z.number().int().nonnegative(), workMinutes: z.number().int().positive(),
-  travelCents: z.number().int().nonnegative(), workCents: z.number().int().nonnegative() }).strict();
-const receipt = z.object({
-  reference: z.uuid(), state: z.enum(['received', 'under_review', 'accepted']),
-  revision: z.number().int().nonnegative(), testMode: z.literal(true), quote: quote.optional(),
-  decision: z.discriminatedUnion('status', [z.object({ status: z.literal('booked'), start: z.iso.datetime() }).strict(),
-    z.object({ status: z.literal('declined') }).strict()]).optional(),
-}).strict();
+import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
 export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const [result, setResult] = useState<z.infer<typeof receipt> | null>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const response = await fetch('/api/visit-requests/existing-rehearsal', { cache: 'no-store', signal: controller.signal });
-        const value = response.ok ? receipt.safeParse(await response.json()) : null;
-        if (!controller.signal.aborted) setResult(value?.success ? value.data : null);
-      } catch {
-        if (!controller.signal.aborted) setResult(null);
-      }
-    })();
-    return () => controller.abort();
-  }, []);
+  const { result } = useProtectedVisitReceipt();
 
   return <section aria-label="Private visit rehearsal">
     <p>Private test only. No payment will be collected.</p>

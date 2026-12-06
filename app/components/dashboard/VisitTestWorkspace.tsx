@@ -1,5 +1,6 @@
 "use client";
 
+import QuotedTravelMinutesField from "@/components/dashboard/QuotedTravelMinutesField";
 import TestMeteredSummary, { type TestMeteredSummaryDetails } from '@/components/public/TestMeteredSummary';
 import ManualVisitProposal from '@/components/dashboard/ManualVisitProposal';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -229,12 +230,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
               <p>These times only account for the gap. The server rechecks the calendar, daylight and notice before saving.</p>
             </> : <p>Enter a drive estimate to see the time needed around this visit.</p>}
           </div>}
-          {suggesting && <label className="block min-w-0">
-            Estimated drive to customer (minutes)
-            <input name="quotedTravel" type="number" min={0} max={visitEstimateSettings.maxTravelMinutes} step={1} inputMode="numeric"
-              className="block min-h-11 w-full min-w-0 rounded border p-2" />
-            <span>Enter the drive to this customer to include its cost in their estimate. Don’t include the break.</span>
-          </label>}
+          {suggesting && <QuotedTravelMinutesField />}
           {meteredQuote && <fieldset className="rounded border p-3">
             <legend>Metered quote (test)</legend>
             <p>Use the expected drive to this customer, not the calendar gap. Leave a maximum blank to match its estimate. Changing the slot requires fresh consent.</p>
