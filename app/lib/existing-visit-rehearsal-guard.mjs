@@ -1,12 +1,12 @@
 import { existingVisitRehearsalConfigIssues } from './existing-visit-rehearsal-profile.mjs';
 
-// Pure data boundary for a future protected handler. No runtime route calls
-// this module. Origin and preview pins do not replace deployment protection.
+// Shared data boundary for the private rehearsal. Origin and preview pins
+// check the selected deployment; they do not replace deployment protection.
 export const existingVisitRehearsalMode = 'existing_visit_rehearsal';
 export const existingVisitRehearsalEmail = 'private-visit-rehearsal@example.invalid';
 
 const operationRole = new Map([
-  ['owner_read', 'owner'], ['propose', 'owner'], ['meter', 'owner'],
+  ['owner_read', 'owner'], ['review', 'owner'], ['propose', 'owner'], ['meter', 'owner'],
   ['customer_read', 'customer'], ['decide', 'customer'], ['consent', 'customer'],
   ['feedback', 'customer'], ['simulated_tip', 'customer'],
 ]);

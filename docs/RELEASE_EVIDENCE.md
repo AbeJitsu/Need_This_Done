@@ -12,7 +12,7 @@ The [joined phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/action
 
 ## CALMER no-answer clock and quote preview
 
-The [disposable candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47637783662) passed. A no-answer action finalizes the test summary at the 20-minute contact deadline even if the owner taps later. It shows eligible travel and unpaused waiting separately and does not display the tip or feedback controls. This verifies the calculation and branch checks only. It does not determine an approved live no-show charge or prove the hosted workflow.
+The [disposable candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47637783662) passed. A no-answer action finalizes the test summary at the 20-minute contact deadline even if the owner taps later. It shows eligible travel and unpaused waiting separately and does not display the tip or feedback controls. The [phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47643302349) also verified that a late tap saves the capped summary, shows it to Abe and the linked customer, hides it from an unrelated account, and creates no Stripe operation. It does not determine an approved live no-show charge or prove the hosted workflow.
 
 ## CALMER hosted backup connection preflight
 

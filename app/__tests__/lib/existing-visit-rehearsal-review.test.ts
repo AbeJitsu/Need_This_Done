@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { planExistingRehearsalReview } from '@/lib/existing-visit-rehearsal-review';
+import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { initialVisitWorkflow } from '@/lib/visit-workflow';
+
+const env = {
+  VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
+  VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: 'calmer-commit.vercel.app',
+  VERCEL_BRANCH_URL: 'calmer-git-branch.vercel.app', VERCEL_PROJECT_PRODUCTION_URL: 'calmer.vercel.app',
+  NEXT_PUBLIC_SITE_URL: 'https://calmer-commit.vercel.app', NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+  CALMER_EXISTING_REHEARSAL_GIT_SHA: 'a'.repeat(40), CALMER_EXISTING_REHEARSAL_PREVIEW_HOST: 'calmer-commit.vercel.app',
+  CALMER_EXISTING_REHEARSAL_OWNER_ID: '00000000-0000-4000-8000-000000000001',
+  CALMER_EXISTING_REHEARSAL_VISIT_ID: '00000000-0000-4000-8000-000000000002',
+  CALMER_EXISTING_REHEARSAL_CUSTOMER_ID: '00000000-0000-4000-8000-000000000003',
+  CALMER_EXISTING_REHEARSAL_WRITE_ENABLED: 'true',
+  TRANSACTIONAL_RESEND_PROVIDER: 'disabled', PROSPECTING_RESEND_PROVIDER: 'disabled',
+  STRIPE_INVOICE_PROVIDER: 'disabled', CALENDAR_PROVIDER: 'disabled', SKIP_EMAILS: 'true', SKIP_CACHE: 'true',
+};
+const reviewedAt = '2026-12-07T13:00:00.000Z';
+const workflow = initialVisitWorkflow('2026-12-07T12:00:00.000Z');
+const fixture = { id: env.CALMER_EXISTING_REHEARSAL_VISIT_ID, service: 'visit-request',
+  email: existingVisitRehearsalEmail, user_id: env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID,
+  intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode, workflow } };
+const request = new Request(env.NEXT_PUBLIC_SITE_URL + '/api/visit-requests/existing-rehearsal', {
+  method: 'POST', headers: { origin: env.NEXT_PUBLIC_SITE_URL },
+});
+const input = { request, session: { isAdmin: true, userId: env.CALMER_EXISTING_REHEARSAL_OWNER_ID },
+  fixture, expectedRevision: 0, reviewedAt };
+
+describe('single-record private rehearsal review plan', () => {
+  it('reuses the existing transition and binds the draft to the exact pre-update record', () => {
+    expect(planExistingRehearsalReview(env, input)).toEqual({ ok: true,
+      match: { id: fixture.id, service: fixture.service, email: fixture.email, userId: fixture.user_id,
+        requestMode: existingVisitRehearsalMode, revision: 0, state: 'received' },
+      workflow: { state: 'under_review', revision: 1, events: [...workflow.events,
+        { state: 'under_review', action: 'review', at: reviewedAt, actor: input.session.userId }] },
+    });
+    expect(fixture.intake_context.workflow).toEqual(workflow);
+  });
+
+  it('rejects default, live, unauthorized, stale, and unmarked inputs', () => {
+    for (const invalid of [
+      { CALMER_EXISTING_REHEARSAL_WRITE_ENABLED: undefined }, { VERCEL_ENV: 'production' },
+      { STRIPE_INVOICE_PROVIDER: 'active' },
+    ]) expect(planExistingRehearsalReview({ ...env, ...invalid }, input)).toEqual({ ok: false, status: 404 });
+    expect(planExistingRehearsalReview(env, { ...input, session: { userId: fixture.user_id, isAdmin: false } }))
+      .toEqual({ ok: false, status: 404 });
+    expect(planExistingRehearsalReview(env, { ...input, fixture: { ...fixture,
+      intake_context: { ...fixture.intake_context, requestMode: 'request_only_rehearsal' } } })).toEqual({ ok: false, status: 404 });
+    expect(planExistingRehearsalReview(env, { ...input, expectedRevision: 1 })).toEqual({ ok: false, status: 409 });
+  });
+});
