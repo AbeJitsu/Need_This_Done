@@ -17,6 +17,7 @@ const operator = z.object({ stage: z.enum(['ready', 'travel', 'waiting', 'with_c
 const receipt = z.object({
   reference: z.uuid(), state: z.enum(['received', 'under_review', 'accepted']),
   revision: z.number().int().nonnegative(), testMode: z.literal(true), quote: quote.optional(),
+  requestSummary: z.object({ goal: z.string(), estimatedMinutes: z.number().int().positive() }).strict().optional(),
   terms: z.object({ approvalRevision: z.number().int().positive(), recorded: z.boolean(),
     estimateMinutes: minuteCounts, capMinutes: minuteCounts }).strict().optional(),
   meter: z.object({ status: z.enum(['on_my_way', 'arrived', 'with_customer', 'paused', 'visit_ended', 'no_answer']).nullable(),

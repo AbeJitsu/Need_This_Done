@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     },
     async loadFixture(visitId, customerId) {
       const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-        .select('id, service, email, user_id, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, feedback:intake_context->visitFeedback')
+        .select('id, service, email, user_id, message, estimate:intake_context->estimatedMinutes, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, feedback:intake_context->visitFeedback')
         .eq('id', visitId).eq('service', 'visit-request').eq('email', existingVisitRehearsalEmail)
         .eq('user_id', customerId).eq('intake_context->>requestMode', existingVisitRehearsalMode).maybeSingle()),
       TIMEOUT_LIMITS.DATABASE, 'Read fictional visit rehearsal receipt');
@@ -42,6 +42,7 @@ export async function GET(request: Request) {
       return row ? {
         id: row.id, service: row.service, email: row.email, user_id: row.user_id,
         intake_context: { requestMode: row.request_mode }, state: row.state, revision: row.revision, suggestion: row.suggestion,
+        goal: row.message, estimatedMinutes: row.estimate,
         scheduledStart: row.visit_scheduled_start, bookedSuggestionId: row.booked_suggestion_id,
         scheduledEnd: row.visit_scheduled_end, offer: row.offer, approvalRevision: row.approval_revision, consentHistory: row.consent_history,
         clock: row.clock, checkout: row.checkout, feedback: row.feedback,

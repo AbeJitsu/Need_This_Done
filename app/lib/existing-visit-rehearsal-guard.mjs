@@ -3,6 +3,10 @@ import { existingVisitRehearsalConfigIssues } from './existing-visit-rehearsal-p
 // Shared data boundary for the private rehearsal. Origin and preview pins
 // check the selected deployment; they do not replace deployment protection.
 export const existingVisitRehearsalMode = 'existing_visit_rehearsal';
+export const existingVisitRehearsalSample = Object.freeze({
+  goal: 'Organize one fictional shelf',
+  estimatedMinutes: 30,
+});
 export const existingVisitRehearsalEmail = 'private-visit-rehearsal@example.invalid';
 
 const operationRole = new Map([

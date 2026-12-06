@@ -177,3 +177,17 @@ test('only the authorized under-review receipt projects a pending travel quote',
     ...deps, projectQuote: () => null,
   })).body.quote, undefined);
 });
+
+test('owner receipt shows only the known fictional job after verifying both saved values', async () => {
+  const enabled = { ...env, CALMER_EXISTING_REHEARSAL_READ_ENABLED: 'true' };
+  const request = new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal');
+  const sample = { goal: 'Organize one fictional shelf', estimatedMinutes: 30 };
+  const read = (session, fields) => readExistingVisitRehearsalReceipt(enabled, request, {
+    getSession: async () => session,
+    loadFixture: async () => ({ ...fixture, ...fields }),
+  });
+  assert.deepEqual((await read(owner, sample)).body.requestSummary, sample);
+  assert.equal((await read(customer, sample)).body.requestSummary, undefined);
+  assert.equal((await read(owner, { ...sample, goal: 'Never return this unexpected text' })).body.requestSummary, undefined);
+  assert.equal((await read(owner, { ...sample, estimatedMinutes: 200 })).body.requestSummary, undefined);
+});

@@ -92,6 +92,10 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
       : !result ? notFound ? <p role="status">Waiting for the customer’s fictional test request.</p>
         : <p role="alert">Could not read the test request. Try refreshing.</p>
       : <>
+        {result.requestSummary && <dl>
+          <dt>Fictional request</dt><dd>{result.requestSummary.goal}</dd>
+          <dt>Estimated work time</dt><dd>{result.requestSummary.estimatedMinutes} min</dd>
+        </dl>}
         {result.decision?.status === 'booked' ? <p>Booked (test): {formatVisitStart(result.decision.start)}.</p>
           : result.decision?.status === 'declined' ? <p>The customer declined. Nothing was booked. You can propose another time.</p>
           : result.quote ? <p>Pending: {formatVisitStart(result.quote.start)}.

@@ -25,7 +25,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify optional ratings, labor-only tip previews, and no prompts after no-answer checkout in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47690681985).
 - [x] Prove the 20-minute no-answer cutoff in the exact protected database lane in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47693821495).
 - [x] Verify saving one fixed request from the pinned customer account and showing its receipt in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47700091844), without public intake or manual row setup.
-- [ ] Verify customer and operator refresh at the handoffs, then prove the entire protected walkthrough.
+- [x] Verify customer and operator refresh at the handoffs in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47703214852).
+- [ ] Verify that Abe can see the saved fictional task and work estimate before quoting, then prove the entire protected walkthrough.
 - [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 
 ### Already proven in test

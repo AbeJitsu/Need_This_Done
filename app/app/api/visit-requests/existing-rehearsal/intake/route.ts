@@ -3,7 +3,7 @@ import { verifyAuth } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import {
-  existingVisitRehearsalEmail, existingVisitRehearsalMode, matchesExistingVisitRehearsalOrigin,
+  existingVisitRehearsalEmail, existingVisitRehearsalMode, existingVisitRehearsalSample, matchesExistingVisitRehearsalOrigin,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
 import { buildVisitRequestContext, requestOnlyVisitRequestSchema } from '@/lib/visit-request';
@@ -31,8 +31,8 @@ export async function POST(request: Request) {
     if (role.error) return failed();
     if (role.data) return unavailable();
     const value = requestOnlyVisitRequestSchema.parse({
-      requestId: env.CALMER_EXISTING_REHEARSAL_VISIT_ID, categories: [], goals: 'Organize one fictional shelf',
-      minutes: 30, date: '', block: 'Flexible', participation: 'Flexible', zip: '00000',
+      requestId: env.CALMER_EXISTING_REHEARSAL_VISIT_ID, categories: [], goals: existingVisitRehearsalSample.goal,
+      minutes: existingVisitRehearsalSample.estimatedMinutes, date: '', block: 'Flexible', participation: 'Flexible', zip: '00000',
       name: 'Fictional rehearsal customer', email: existingVisitRehearsalEmail,
     });
     const saved = await savePinnedRehearsalVisit(value,

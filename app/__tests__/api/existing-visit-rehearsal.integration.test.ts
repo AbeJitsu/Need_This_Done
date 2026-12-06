@@ -99,6 +99,10 @@ it.each(['completed', 'no_answer'])('joins the protected fictional visit through
     expect(initial.data?.intake_context).not.toHaveProperty('tracking');
 
     expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'received', revision: 0, testMode: true });
+    verifyAuth.mockResolvedValue({ user: owner.data.user });
+    expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'received', revision: 0, testMode: true,
+      requestSummary: { goal: 'Organize one fictional shelf', estimatedMinutes: 30 } });
+    verifyAuth.mockResolvedValue({ user: linked });
     expect((await review(post('review', { action: 'review', revision: 0 }))).status).toBe(200);
     expect((await intake(newRequest())).status).toBe(200);
     const date = new Date(Date.now() + 28 * 86_400_000).toISOString().slice(0, 10);

@@ -1,6 +1,6 @@
 import { existingVisitRehearsalConfigIssues } from './existing-visit-rehearsal-profile.mjs';
 /** @typedef {{ id: string, start: string, travelMinutes: number, workMinutes: number, travelCents: number, workCents: number }} ReceiptQuote */
-import { matchesExistingVisitRehearsalOrigin, permitsExistingVisitRehearsalAction } from './existing-visit-rehearsal-guard.mjs';
+import { existingVisitRehearsalSample, matchesExistingVisitRehearsalOrigin, permitsExistingVisitRehearsalAction } from './existing-visit-rehearsal-guard.mjs';
 
 /**
  * Read one private receipt, without accepting IDs or modes from the browser.
@@ -9,7 +9,7 @@ import { matchesExistingVisitRehearsalOrigin, permitsExistingVisitRehearsalActio
  * @param {Request} request
  * @param {{
  *  getSession: (ownerId: string, customerId: string) => Promise<{userId: string,isAdmin: boolean}|null>,
- *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown }) | null>,
+ *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, goal?: unknown, estimatedMinutes?: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown }) | null>,
  *  projectDecision?: (row: { state: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown }) => { status: 'booked', start: string } | { status: 'declined' } | null,
  *  projectTerms?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, scheduledStart?: unknown, scheduledEnd?: unknown, user_id: string }) => { approvalRevision: number, estimateMinutes: { travel: number, work: number }, capMinutes: { travel: number, work: number }, recorded: boolean } | null,
  *  projectMeter?: (row: { user_id: string }, owner: boolean) => object | null,
@@ -56,8 +56,12 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
     const quote = proposed ? { id: proposed.id, start: proposed.start,
       travelMinutes: proposed.travelMinutes, workMinutes: proposed.workMinutes,
       travelCents: proposed.travelCents, workCents: proposed.workCents } : null;
+    // Return the known sample only after the saved values match it. Never echo a row's raw message.
+    const requestSummary = operation === 'owner_read' && row.state !== 'accepted'
+      && row.goal === existingVisitRehearsalSample.goal && row.estimatedMinutes === existingVisitRehearsalSample.estimatedMinutes
+      ? existingVisitRehearsalSample : null;
     return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision,
-      testMode: true, ...(decision ? { decision } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
+      testMode: true, ...(requestSummary ? { requestSummary } : {}), ...(decision ? { decision } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
   } catch {
     return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
   }
