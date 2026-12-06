@@ -10,7 +10,7 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 
 export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, refresh } = useProtectedVisitReceipt();
+  const { result, notFound, refresh } = useProtectedVisitReceipt();
   const [busy, setBusy] = useState(false);
   const [savedRevision, setSavedRevision] = useState<number>();
   const [error, setError] = useState('');
@@ -89,7 +89,8 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
     <h1>Private visit rehearsal</h1>
     <p>This is one fictional request. No payments or messages will be sent.</p>
     {result === undefined ? <p role="status">Loading the test request…</p>
-      : !result ? <p role="alert">The test request is unavailable. Refresh to try again.</p>
+      : !result ? notFound ? <p role="status">Waiting for the customer’s fictional test request.</p>
+        : <p role="alert">Could not read the test request. Try refreshing.</p>
       : <>
         {result.decision?.status === 'booked' ? <p>Booked (test): {formatVisitStart(result.decision.start)}.</p>
           : result.decision?.status === 'declined' ? <p>The customer declined. Nothing was booked. You can propose another time.</p>
@@ -129,9 +130,9 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
             </fieldset>
           </form> : null}
       </>}
-    {result && <button type="button" className="pf-button" disabled={busy} onClick={() => {
+    {result !== undefined && <button type="button" className="pf-button" disabled={busy} onClick={() => {
       setStatus(''); setError(''); refresh();
-    }}>Check for a reply</button>}
+    }}>{result ? 'Check for a reply' : 'Refresh test request'}</button>}
     {status && <p role="status">{status}</p>}
     {error && <p role="alert">{error}</p>}
   </main>;

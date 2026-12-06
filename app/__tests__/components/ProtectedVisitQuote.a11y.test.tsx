@@ -131,3 +131,26 @@ it.each([[404, false], [503, true]])('hides intake on response %s with writes en
   expect((await screen.findByRole('alert')).textContent).toMatch(/unavailable/);
   expect(screen.queryByRole('button', { name: 'Submit fictional test request' })).toBeNull();
 });
+
+it('refreshes from declined to a replacement quote without reloading the page', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ reference, revision: 3, testMode: true,
+    state: 'under_review', decision: { status: 'declined' } }))
+    .mockResolvedValueOnce(json({ ...receipt, revision: 4 }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  expect(await screen.findByText(/You declined this time/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Check for a reply' }));
+  expect(await screen.findByRole('button', { name: 'Book this time' })).toBeDefined();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('refreshes from booked to the test terms without reloading the page', async () => {
+  const booked = { reference, revision: 5, testMode: true, state: 'accepted', decision: { status: 'booked', start: quote.start } };
+  const fetch = vi.fn().mockResolvedValueOnce(json(booked)).mockResolvedValueOnce(json({ ...booked, revision: 6,
+    terms: { approvalRevision: 6, recorded: false, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 } } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  expect(await screen.findByText('Waiting for Abe to send the test limits.')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh visit status' }));
+  expect(await screen.findByRole('checkbox', { name: 'I agree to these test payment terms.' })).toBeDefined();
+});

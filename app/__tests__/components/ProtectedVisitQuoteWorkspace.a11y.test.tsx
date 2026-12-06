@@ -80,3 +80,16 @@ it('starts the agreed test timer from Operations and sends only a step and revis
     body: JSON.stringify({ step: 'depart', revision: 7 }),
   }));
 });
+
+it('lets the owner wait for and refresh into the customer’s new test request without writing', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({}, 404))
+    .mockResolvedValueOnce(json({ ...base, revision: 0, state: 'received' }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  expect(await screen.findByText(/Waiting for the customer/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh test request' }));
+  expect(await screen.findByRole('button', { name: 'Review request' })).toBeDefined();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal',
+    expect.objectContaining({ cache: 'no-store' }));
+});

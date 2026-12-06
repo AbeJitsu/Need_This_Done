@@ -51,8 +51,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
             && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null}
               laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
         </ProtectedVisitMeter>}
-        {result.terms?.recorded && !result.meter?.checkout && <button type="button" className="pf-button"
-          onClick={refresh}>Refresh visit status</button>}
+        {!result.terms && !result.meter?.checkout && <p>Waiting for Abe to send the test limits.</p>}
         {result.terms && !result.meter?.checkout && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
           approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}
           meteredOffer={{ rates: visitMeteredRates, estimateMinutes: result.terms.estimateMinutes, capMinutes: result.terms.capMinutes }}
@@ -61,9 +60,9 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       : result.decision?.status === 'declined' ? <p role="status">You declined this time. Nothing was booked.</p>
       : result.quote ? <RespondToVisitTime key={result.quote.id} reference={result.reference}
         id={result.quote.id} start={result.quote.start} priceEstimate={result.quote} rehearsalRevision={result.revision} readOnly={!decisionsEnabled} />
-      : <>
-        <p role="status">{result.state === 'received' ? 'Test request received. Abe hasn’t proposed a time yet.' : 'Abe hasn’t proposed a time yet.'}</p>
-        <button type="button" className="pf-button" onClick={refresh}>Check for a reply</button>
-      </>}
+      : <p role="status">{result.state === 'received' ? 'Test request received. Abe hasn’t proposed a time yet.' : 'Abe hasn’t proposed a time yet.'}</p>}
+    {result && !result.meter?.checkout && <button type="button" className="pf-button" onClick={refresh}>
+      {result.decision?.status === 'booked' ? 'Refresh visit status' : 'Check for a reply'}
+    </button>}
   </section>;
 }
