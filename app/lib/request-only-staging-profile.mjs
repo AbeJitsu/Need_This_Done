@@ -46,6 +46,15 @@ export function requestOnlyStagingConfigIssues(env) {
 
   if (env.NEXT_PUBLIC_SUPABASE_URL === APPROVED_CLOUD_SUPABASE_URL) issues.add('NEXT_PUBLIC_SUPABASE_URL');
 
+  for (const key of disabledRehearsalProviderIssues(env)) issues.add(key);
+  return [...issues];
+}
+
+// Shared fail-closed provider checks for offline rehearsal configuration review.
+/** @param {Record<string, string | undefined>} env */
+export function disabledRehearsalProviderIssues(env) {
+  /** @type {Set<string>} */
+  const issues = new Set();
   for (const key of providerSettings) if (env[key] !== 'disabled') issues.add(key);
   if (env.SKIP_EMAILS !== 'true') issues.add('SKIP_EMAILS');
   if (env.SKIP_CACHE !== 'true') issues.add('SKIP_CACHE');

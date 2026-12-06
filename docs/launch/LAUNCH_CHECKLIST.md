@@ -34,6 +34,10 @@ The [build checklist](../../ROADMAP.md#build-checklist) is the active work queue
 
 This is the review scope for the existing NeedThisDone.com Supabase project. It is not an apply manifest or permission to change hosted resources. No second project is part of this walkthrough.
 
+#### Offline preparation while backup is blocked
+
+Run `node scripts/verify-calmer-existing-visit-rehearsal.mjs` with the proposed settings only. It checks the existing project, exact feature commit, immutable preview URL, distinct owner and fictional visit IDs, and disabled provider and alternate test settings. It does not open an endpoint, prove preview protection, read a single row, or authorize a hosted change. Keep the original request-only staging guard unchanged in behavior. Next build slice: bind every private walkthrough action to the fixed fixture and verify the owner and fictional customer boundaries without a hosted write.
+
 #### Exact candidate scope
 
 The database preflight found the base request field but none of the visit-specific fields or capacity table. The owner route selects schedule, claim, and change-request fields together, so even a request that saves cannot advance through the existing owner screen yet. Preserve the existing migration files and use only the five pinned byte-for-byte files below.
