@@ -37,8 +37,8 @@ const fixture = { requestId: id, categories: ['home'], goals: 'Organize test she
 const submit = (payload: object) => POST(new NextRequest('http://localhost/api/visit-requests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }));
 
 const upcomingDate = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
-const act = (reference: string, action: string, revision: number, origin = 'http://localhost', slot?: { date: string; time: string; driveMinutes?: number; meteredQuote?: { estimateMinutes: { travel: number; work: number }; capMinutes: { travel: number; work: number } } }) =>
-  ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, action, revision, ...slot }) }));
+const act = (reference: string, action: string, revision: number, origin = 'http://localhost', details?: object) =>
+  ownerAction(new NextRequest('http://localhost/api/visit-requests/owner', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ reference, action, revision, ...details }) }));
 
 describe('disposable local visit request persistence', () => {
   beforeAll(() => {
@@ -533,6 +533,10 @@ describe('disposable local visit request persistence', () => {
     const user = created.data.user!;
     const oldCache = process.env.SKIP_CACHE;
     const oldEmail = process.env.TRANSACTIONAL_RESEND_PROVIDER;
+    const oldMetered = process.env.VISIT_METERED_CONSENT_TEST_MODE;
+    const oldConsent = process.env.VISIT_BILLING_CONSENT_TEST_MODE;
+    const oldStripe = process.env.STRIPE_INVOICE_PROVIDER;
+    const oldSkipEmails = process.env.SKIP_EMAILS;
     vi.stubEnv('SKIP_CACHE', 'true');
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
     const state = async () => {
@@ -570,9 +574,31 @@ describe('disposable local visit request persistence', () => {
       expect(saved.intake_context.workflow).toMatchObject({ state: 'accepted', revision: 5 });
       expect(saved.intake_context).not.toHaveProperty('billingApprovalRevision');
       expect(saved.intake_context).not.toHaveProperty('meteredBillingOffer');
+      vi.stubEnv('STRIPE_INVOICE_PROVIDER', 'disabled');
+      vi.stubEnv('SKIP_EMAILS', 'true');
+      vi.stubEnv('VISIT_BILLING_CONSENT_TEST_MODE', 'true');
+      vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'true');
+      const terms = (revision: number, travel = 20) => act(reference, 'offer_booked_terms_test', revision,
+        'http://localhost', { bookedTermsCaps: { travel, work: 75 } });
+      expect((await terms(4)).status).toBe(409);
+      expect((await terms(5, 14)).status).toBe(400);
+      expect(await (await terms(5)).json()).toEqual({ offered: true, revision: 6, testMode: true });
+      const withTerms = await state();
+      expect(withTerms.visit_scheduled_start).toBe(saved.visit_scheduled_start);
+      expect(withTerms.visit_scheduled_end).toBe(saved.visit_scheduled_end);
+      expect(withTerms.intake_context.meteredBillingOffer).toMatchObject({ approvalRevision: 6,
+        estimateMinutes: { travel: 15, work: 60 }, capMinutes: { travel: 20, work: 75 },
+      });
+      expect(withTerms.intake_context).not.toHaveProperty('meteredBillingConsentHistory');
+      expect((await terms(6)).status).toBe(409);
+      expect((await act(reference, 'meter_step_test', 6, 'http://localhost', { meterStep: 'depart' })).status).toBe(409);
     } finally {
       await db.from('projects').delete().eq('id', reference);
       await db.auth.admin.deleteUser(user.id);
+      vi.stubEnv('STRIPE_INVOICE_PROVIDER', oldStripe);
+      vi.stubEnv('SKIP_EMAILS', oldSkipEmails);
+      vi.stubEnv('VISIT_BILLING_CONSENT_TEST_MODE', oldConsent);
+      vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', oldMetered);
       vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', oldEmail);
       vi.stubEnv('SKIP_CACHE', oldCache);
     }

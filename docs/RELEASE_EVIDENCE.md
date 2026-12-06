@@ -4,7 +4,7 @@
 
 ## CALMER priced customer acceptance
 
-The [server-side candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47624734234) passed the disposable gates. A linked customer can accept the current priced proposal in the local rehearsal: the server rechecks availability and the database writes the slot and workflow revision together. A declined or stale proposal does not reserve the slot. The separate mobile wiring and accept/decline walkthrough remain pending verification. No hosted write, real payment or notification.
+The [server-side candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47624734234) passed the disposable gates. A linked customer can accept the current priced proposal in the local rehearsal: the server rechecks availability and the database writes the slot and workflow revision together. A declined or stale proposal does not reserve the slot. The [phone walkthrough passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47627185543): the customer declined, then accepted a replacement; it stayed booked after reload and the legacy card action stayed blocked. No hosted write, real payment or notification.
 
 ## CALMER hosted backup connection preflight
 

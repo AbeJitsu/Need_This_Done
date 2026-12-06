@@ -25,11 +25,12 @@ import { sendVisitTestNotifications, visitTestCanSimulateEmail, type VisitTestNo
 export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test', 'record_manual_follow_up_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional(), quotedTravelMinutes: proposedTravelMinutes.optional() }).strict()
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test', 'record_manual_follow_up_test', 'offer_booked_terms_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional(), quotedTravelMinutes: proposedTravelMinutes.optional(), bookedTermsCaps: testMeteredQuoteMinutes.shape.capMinutes.optional() }).strict()
   .refine(({ action, quotedTravelMinutes }) => quotedTravelMinutes === undefined || action === 'suggest_time_test')
   .refine(({ action, changeId }) => action === 'dismiss_change_test' ? changeId !== undefined : changeId === undefined)
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined)
   .refine(({ action, meteredQuote }) => !meteredQuote || action === 'accept_test' || action === 'reschedule_test')
+  .refine(({ action, bookedTermsCaps }) => (action === 'offer_booked_terms_test') === (bookedTermsCaps !== undefined))
   .refine(({ action, meterStep }) => (action === 'meter_step_test') === (meterStep !== undefined));
 
 const followUpStamp = (value: unknown) => {
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
     if (raw.length > 1024) return response({ error: 'Invalid request.' }, 400);
     const parsed = actionSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
-    const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote, meterStep, quotedTravelMinutes } = parsed.data;
+    const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote, meterStep, quotedTravelMinutes, bookedTermsCaps } = parsed.data;
     const db = getSupabaseAdmin();
     const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
@@ -125,6 +126,44 @@ export async function POST(request: NextRequest) {
     }
     if (context.requestMode === requestOnlyRehearsalMode) return response({ error: 'Request-only rehearsal records cannot be booked or sent.' }, 409);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
+    if (action === 'offer_booked_terms_test' && bookedTermsCaps) {
+      if (!visitMeteredConsentTestEnabled() || !row.data || !row.data.email?.endsWith('.invalid') || !row.data.user_id
+        || reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID || context.billingSandboxAgreement !== undefined) {
+        return response({ error: 'Test terms are unavailable.' }, 404);
+      }
+      const suggestion = readTimeSuggestion(context.timeSuggestion);
+      if (workflow.data.state !== 'accepted' || !suggestion?.priceEstimate || suggestion.reply !== 'works'
+        || context.customerBookedSuggestionId !== suggestion.id || context.billingArrivalClaim !== undefined
+        || context.billingApprovalRevision !== undefined || context.meteredBillingOffer !== undefined
+        || context.meteredBillingConsentHistory !== undefined || context.meteredVisitClock !== undefined
+        || row.data.visit_change_request !== null || !row.data.visit_scheduled_start || !row.data.visit_scheduled_end
+        || Date.parse(row.data.visit_scheduled_start) !== Date.parse(suggestion.start)
+        || Date.parse(row.data.visit_scheduled_end) !== Date.parse(suggestion.end)
+        || Date.parse(suggestion.start) <= Date.now()) {
+        return response({ error: 'This booked visit is not ready for new test terms. Refresh to check.' }, 409);
+      }
+      const { travelMinutes: travel, workMinutes: work, travelCents, workCents } = suggestion.priceEstimate;
+      const estimate = buildSuggestedVisitEstimate(travel, work);
+      if (!estimate || estimate.travelCents !== travelCents || estimate.workCents !== workCents) {
+        return response({ error: 'The saved estimate changed. No test terms were saved.' }, 409);
+      }
+      const next = { ...workflow.data, revision: revision + 1 };
+      const offer = prepareTestMeteredOffer({ estimateMinutes: { travel, work }, capMinutes: bookedTermsCaps }, {
+        revision: next.revision, scope: context.goals, start: suggestion.start, end: suggestion.end,
+      });
+      if (!offer) return response({ error: 'Each test limit must cover the matching estimate.' }, 400);
+      // Create terms, not assent. Leave the schedule unchanged and never call a provider.
+      const saved = await db.from('projects').update({ intake_context: {
+        ...context, workflow: next, billingApprovalRevision: next.revision, meteredBillingOffer: offer,
+      } }).eq('id', reference).eq('service', 'visit-request').eq('user_id', row.data.user_id).eq('email', row.data.email)
+        .eq('visit_scheduled_start', row.data.visit_scheduled_start).eq('visit_scheduled_end', row.data.visit_scheduled_end)
+        .eq('intake_context->>customerBookedSuggestionId', suggestion.id)
+        .eq('intake_context->workflow->>revision', String(revision))
+        .is('visit_change_request', null).is('intake_context->>billingArrivalClaim', null).select('id').maybeSingle();
+      if (saved.error) return response({ error: 'Could not save the test terms.' }, 503);
+      if (!saved.data) return response({ error: 'The visit changed. Refresh before trying again.' }, 409);
+      return response({ offered: true, revision: next.revision, testMode: true });
+    }
     if (action === 'meter_step_test') {
       if (!visitMeteredConsentTestEnabled() || !row.data?.email?.endsWith('.invalid') || !meterStep
         || reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID || context.billingSandboxAgreement !== undefined) {
