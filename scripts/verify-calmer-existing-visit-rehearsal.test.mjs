@@ -8,6 +8,8 @@ import { existingVisitRehearsalConfigIssues } from '../app/lib/existing-visit-re
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode, permitsExistingVisitRehearsalAction }
   from '../app/lib/existing-visit-rehearsal-guard.mjs';
 
+import { readExistingVisitRehearsalReceipt } from '../app/lib/existing-visit-rehearsal-read.mjs';
+
 const env = {
   VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
   VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: 'calmer-commit.vercel.app',
@@ -93,4 +95,48 @@ test('denies other records, look-alike bookings, and external request origins', 
       headers: { origin: env.NEXT_PUBLIC_SITE_URL, 'sec-fetch-site': 'cross-site' } }),
   ]) assert.equal(permitsExistingVisitRehearsalAction(env, { ...baseline, request }), false);
   assert.equal(permitsExistingVisitRehearsalAction({ ...env, VERCEL_ENV: 'production' }, baseline), false);
+});
+
+test('receipt requires an explicit preview switch and rejects arbitrary identifiers before reading', async () => {
+  const enabled = { ...env, CALMER_EXISTING_REHEARSAL_READ_ENABLED: 'true' };
+  const read = new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal');
+  const untouched = {
+    getSession() { assert.fail('must not authenticate'); },
+    loadFixture() { assert.fail('must not read any record'); },
+  };
+  assert.equal((await readExistingVisitRehearsalReceipt(env, read, untouched)).status, 404);
+  assert.equal((await readExistingVisitRehearsalReceipt(enabled, new Request(read.url + '?id=other'), untouched)).status, 404);
+  let reads = 0;
+  const deps = {
+    getSession: async () => ({ userId: 'some-other-user', isAdmin: true }),
+    loadFixture: async () => { reads++; return fixture; },
+  };
+  assert.equal((await readExistingVisitRehearsalReceipt(enabled, read, deps)).status, 404);
+  assert.equal(reads, 0);
+});
+
+test('receipt reads only the fixed visit and returns no private row fields', async () => {
+  const enabled = { ...env, CALMER_EXISTING_REHEARSAL_READ_ENABLED: 'true' };
+  const request = new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal');
+  const deps = {
+    getSession: async (ownerId, customerId) => {
+      assert.equal(ownerId, owner.userId);
+      assert.equal(customerId, customer.userId);
+      return customer;
+    },
+    loadFixture: async (visitId, customerId) => {
+      assert.equal(visitId, fixture.id);
+      assert.equal(customerId, customer.userId);
+      return { ...fixture, note: 'do not return', address: 'do not return' };
+    },
+  };
+  assert.deepEqual(await readExistingVisitRehearsalReceipt(enabled, request, deps), {
+    status: 200, body: { reference: fixture.id, testMode: true },
+  });
+  assert.equal((await readExistingVisitRehearsalReceipt(enabled, request, {
+    ...deps, loadFixture: async () => ({ ...fixture, user_id: owner.userId }),
+  })).status, 404);
+  assert.deepEqual(await readExistingVisitRehearsalReceipt(enabled, request, {
+    ...deps, loadFixture: async () => { throw new Error('never return details'); },
+  }), { status: 503, body: { error: 'Rehearsal could not be verified.' } });
 });

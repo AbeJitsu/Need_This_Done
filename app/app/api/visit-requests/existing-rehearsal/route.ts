@@ -1,0 +1,39 @@
+import { NextResponse } from 'next/server';
+import { verifyAuth } from '@/lib/api-auth';
+import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import {
+  existingVisitRehearsalEmail,
+  existingVisitRehearsalMode,
+} from '@/lib/existing-visit-rehearsal-guard.mjs';
+import { readExistingVisitRehearsalReceipt } from '@/lib/existing-visit-rehearsal-read.mjs';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const result = await readExistingVisitRehearsalReceipt(process.env, request, {
+    async getSession(ownerId, customerId) {
+      const auth = await verifyAuth();
+      if (auth.error || (auth.user.id !== ownerId && auth.user.id !== customerId)) return null;
+      const role = await withTimeout(Promise.resolve(getSupabaseAdmin().from('user_roles')
+        .select('role').eq('user_id', auth.user.id).eq('role', 'admin').maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Check fictional visit rehearsal role');
+      if (role.error) throw new Error('Could not check rehearsal role.');
+      return { userId: auth.user.id, isAdmin: role.data?.role === 'admin' };
+    },
+    async loadFixture(visitId, customerId) {
+      const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
+        .select('id, service, email, user_id, request_mode:intake_context->>requestMode')
+        .eq('id', visitId).eq('service', 'visit-request').eq('email', existingVisitRehearsalEmail)
+        .eq('user_id', customerId).eq('intake_context->>requestMode', existingVisitRehearsalMode).maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Read fictional visit rehearsal receipt');
+      if (result.error) throw new Error('Could not read rehearsal receipt.');
+      const row = result.data;
+      return row ? {
+        id: row.id, service: row.service, email: row.email, user_id: row.user_id,
+        intake_context: { requestMode: row.request_mode },
+      } : null;
+    },
+  });
+  return NextResponse.json(result.body, { status: result.status, headers: { 'Cache-Control': 'no-store' } });
+}

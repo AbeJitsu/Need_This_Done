@@ -11,6 +11,16 @@ const operationRole = new Map([
   ['feedback', 'customer'], ['simulated_tip', 'customer'],
 ]);
 
+/** @param {Record<string, string | undefined>} env @param {Request} request @param {string} method */
+export function matchesExistingVisitRehearsalOrigin(env, request, method) {
+  const origin = 'https://' + env.CALMER_EXISTING_REHEARSAL_PREVIEW_HOST;
+  const originHeader = request.headers.get('origin');
+  const fetchSite = request.headers.get('sec-fetch-site');
+  return new URL(request.url).origin === origin && request.method === method
+    && (originHeader === null ? method === 'GET' : originHeader === origin)
+    && (fetchSite === null || fetchSite === 'same-origin' || fetchSite === 'none');
+}
+
 /**
  * Identifiers and role come from server-verified auth. The row must come from
  * storage, never the request body. Adapters must select and update the fixed
@@ -26,13 +36,8 @@ export function permitsExistingVisitRehearsalAction(env, input) {
   const role = operationRole.get(input.operation);
   if (!role || !input.session || !input.row) return false;
 
-  const origin = 'https://' + env.CALMER_EXISTING_REHEARSAL_PREVIEW_HOST;
   const method = input.operation.endsWith('_read') ? 'GET' : 'POST';
-  const originHeader = input.request.headers.get('origin');
-  const fetchSite = input.request.headers.get('sec-fetch-site');
-  if (new URL(input.request.url).origin !== origin || input.request.method !== method
-    || (originHeader === null ? method !== 'GET' : originHeader !== origin)
-    || (fetchSite !== null && fetchSite !== 'same-origin' && fetchSite !== 'none')) return false;
+  if (!matchesExistingVisitRehearsalOrigin(env, input.request, method)) return false;
 
   const id = env.CALMER_EXISTING_REHEARSAL_VISIT_ID;
   const customer = env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID;
