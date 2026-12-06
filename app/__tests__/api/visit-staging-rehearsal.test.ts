@@ -79,10 +79,12 @@ it('writes fixed fictional data with no customer capability, then reconciles a d
   expect(first).not.toHaveProperty('visit_claim_digest');
   expect(first.intake_context).not.toHaveProperty('tracking');
   mocks.insertResult.mockResolvedValueOnce({ data: null, error: { code: '23505' } });
-  mocks.readResult.mockResolvedValueOnce({ data: { id: requestId, intake_context: first.intake_context }, error: null });
+  expect((first.intake_context as { submissionFingerprint: string }).submissionFingerprint).toMatch(/^[a-f0-9]{64}$/);
+  mocks.readResult.mockResolvedValueOnce({ data: { id: requestId,
+    fingerprint: (first.intake_context as { submissionFingerprint: string }).submissionFingerprint }, error: null });
   expect((await POST(request())).status).toBe(200);
   mocks.insertResult.mockResolvedValueOnce({ data: null, error: { code: '23505' } });
-  mocks.readResult.mockResolvedValueOnce({ data: { id: requestId, intake_context: { submissionFingerprint: 'unrelated' } }, error: null });
+  mocks.readResult.mockResolvedValueOnce({ data: { id: requestId, fingerprint: 'unrelated' }, error: null });
   expect((await POST(request())).status).toBe(409);
 });
 

@@ -30,13 +30,17 @@ export type ProtectedVisitMeter = NonNullable<z.infer<typeof receipt>['meter']>;
 export function useProtectedVisitReceipt() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [result, setResult] = useState<z.infer<typeof receipt> | null>();
+  const [notFound, setNotFound] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
         const response = await fetch('/api/visit-requests/existing-rehearsal', { cache: 'no-store', signal: controller.signal });
         const value = response.ok ? receipt.safeParse(await response.json()) : null;
-        if (!controller.signal.aborted) setResult(value?.success ? value.data : null);
+        if (!controller.signal.aborted) {
+          setNotFound(response.status === 404);
+          setResult(value?.success ? value.data : null);
+        }
       } catch {
         if (!controller.signal.aborted) setResult(null);
       }
@@ -44,5 +48,5 @@ export function useProtectedVisitReceipt() {
     return () => controller.abort();
   }, [refreshKey]);
 
-  return { result, refresh: () => { setResult(undefined); setRefreshKey(value => value + 1); } };
+  return { result, notFound, refresh: () => { setNotFound(false); setResult(undefined); setRefreshKey(value => value + 1); } };
 }

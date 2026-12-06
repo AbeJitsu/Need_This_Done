@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-06 UTC: One fixed customer submission passed the [disposable database job](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47697038611). The full code gate flagged an outdated test mock. The follow-up fixes that mock and connects the pinned customer screen to fictional submission and receipt readback. Full verification pending; public intake, messages and charges remain off.
+
 - 2026-12-06 UTC: The [exact protected no-answer test](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47693821495) passed. The follow-up starts the same protected flow at a fixed request submission from the pinned customer instead of a pre-seeded row. It accepts no caller details and cannot overwrite another record. Exact CI and the customer submission control remain open. Both public hostnames serve the informational preview; hosted database and Vercel settings remain unchanged.
 
 

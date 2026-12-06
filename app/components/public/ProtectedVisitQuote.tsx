@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import VisitFeedback from '@/components/public/VisitFeedback';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
@@ -9,12 +10,40 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
 export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, refresh } = useProtectedVisitReceipt();
+  const { result, notFound, refresh } = useProtectedVisitReceipt();
+  const [pending, setPending] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  async function submitFictionalRequest() {
+    setPending(true);
+    setSaveFailed(false);
+    try {
+      const response = await fetch('/api/visit-requests/existing-rehearsal/intake', { method: 'POST', cache: 'no-store' });
+      const data = response.ok ? await response.json() : null;
+      if (data?.testMode !== true) throw new Error('Fictional request was not verified.');
+      setSubmitted(true);
+      refresh();
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      setPending(false);
+    }
+  }
 
   return <section aria-label="Private visit rehearsal">
     <p>Private test only. No payment will be collected.</p>
     {result === undefined ? <p role="status">Loading your test appointment…</p>
-      : !result ? <p role="alert">Your test appointment is unavailable. Refresh to try again.</p>
+      : !result ? <>
+        {notFound && decisionsEnabled && !submitted ? <>
+          <p>No test appointment is available. Start with a fictional request.</p>
+          <button type="button" className="pf-button" disabled={pending}
+            onClick={submitFictionalRequest}>{pending ? 'Submitting test request…' : 'Submit fictional test request'}</button>
+          {saveFailed && <p role="alert">Could not verify the test request. Try again or refresh.</p>}
+        </> : <p role="alert">Your test appointment is unavailable.</p>}
+        <button type="button" className="pf-button" disabled={pending}
+          onClick={() => { setSaveFailed(false); refresh(); }}>Refresh test appointment</button>
+      </>
       : result.decision?.status === 'booked' ? <>
         <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
         {result.meter && <ProtectedVisitMeter meter={result.meter}>
@@ -32,6 +61,9 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       : result.decision?.status === 'declined' ? <p role="status">You declined this time. Nothing was booked.</p>
       : result.quote ? <RespondToVisitTime key={result.quote.id} reference={result.reference}
         id={result.quote.id} start={result.quote.start} priceEstimate={result.quote} rehearsalRevision={result.revision} readOnly={!decisionsEnabled} />
-      : <p role="status">Abe hasn’t proposed a time yet.</p>}
+      : <>
+        <p role="status">{result.state === 'received' ? 'Test request received. Abe hasn’t proposed a time yet.' : 'Abe hasn’t proposed a time yet.'}</p>
+        <button type="button" className="pf-button" onClick={refresh}>Check for a reply</button>
+      </>}
   </section>;
 }

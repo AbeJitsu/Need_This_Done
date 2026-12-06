@@ -110,3 +110,24 @@ it('does not offer rating or tips for a no-answer checkout', async () => {
   expect(screen.queryByText('Optional tip preview (test only)')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Happy' })).toBeNull();
 });
+
+it('starts a missing pinned request without sending customer details and shows its saved receipt', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(json({}, 404))
+    .mockResolvedValueOnce(json({ reference, testMode: true }, 201))
+    .mockResolvedValueOnce(json({ reference, revision: 0, testMode: true, state: 'received' }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Submit fictional test request' }));
+  expect(await screen.findByText(/Test request received/)).toBeDefined();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/intake',
+    { method: 'POST', cache: 'no-store' });
+  expect(screen.queryByRole('button', { name: 'Submit fictional test request' })).toBeNull();
+});
+
+it.each([[404, false], [503, true]])('hides intake on response %s with writes enabled: %s', async (status, enabled) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({}, status)));
+  render(<ProtectedVisitQuote decisionsEnabled={enabled} />);
+  expect((await screen.findByRole('alert')).textContent).toMatch(/unavailable/);
+  expect(screen.queryByRole('button', { name: 'Submit fictional test request' })).toBeNull();
+});
