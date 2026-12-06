@@ -36,7 +36,7 @@ This is the review scope for the existing NeedThisDone.com Supabase project. It 
 
 #### Offline preparation while backup is blocked
 
-Run `node scripts/verify-calmer-existing-visit-rehearsal.mjs` with the proposed settings only. It checks the existing project, exact feature commit, immutable preview URL, distinct owner and fictional visit IDs, and disabled provider and alternate test settings. It does not open an endpoint, prove preview protection, read a single row, or authorize a hosted change. Keep the original request-only staging guard unchanged in behavior. Next build slice: bind every private walkthrough action to the fixed fixture and verify the owner and fictional customer boundaries without a hosted write.
+Run `node scripts/verify-calmer-existing-visit-rehearsal.mjs` with the proposed settings only. It checks the existing project, exact feature commit, immutable preview URL, distinct owner, fictional customer, and fictional visit IDs, and disabled provider and alternate test settings. It does not open an endpoint, prove preview protection, read a single row, or authorize a hosted change. Keep the original request-only staging guard unchanged in behavior. The candidate guard checks a fixed fictional record marker, the pinned administrator or linked fictional customer for their own steps, and the preview request origin. Next build slice: wire the guard to a dedicated adapter that selects and mutates only that record; no runtime route currently consumes it.
 
 #### Exact candidate scope
 

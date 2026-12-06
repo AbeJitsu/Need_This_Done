@@ -16,6 +16,7 @@ export function existingVisitRehearsalConfigIssues(env) {
   const host = env.CALMER_EXISTING_REHEARSAL_PREVIEW_HOST ?? '';
   const owner = env.CALMER_EXISTING_REHEARSAL_OWNER_ID ?? '';
   const visit = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
+  const customer = env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID ?? '';
 
   if (env.VERCEL_ENV !== 'preview') issues.add('VERCEL_ENV');
   if (env.VERCEL_GIT_COMMIT_REF !== branch) issues.add('VERCEL_GIT_COMMIT_REF');
@@ -28,6 +29,9 @@ export function existingVisitRehearsalConfigIssues(env) {
   if (env.NEXT_PUBLIC_SUPABASE_URL !== APPROVED_CLOUD_SUPABASE_URL) issues.add('NEXT_PUBLIC_SUPABASE_URL');
   if (!uuidV4.test(owner)) issues.add('CALMER_EXISTING_REHEARSAL_OWNER_ID');
   if (!uuidV4.test(visit) || owner === visit) issues.add('CALMER_EXISTING_REHEARSAL_VISIT_ID');
+  if (!uuidV4.test(customer) || customer === owner || customer === visit) {
+    issues.add('CALMER_EXISTING_REHEARSAL_CUSTOMER_ID');
+  }
   if (env.CALMER_REQUEST_ONLY_STAGING && env.CALMER_REQUEST_ONLY_STAGING !== 'false') {
     issues.add('CALMER_REQUEST_ONLY_STAGING');
   }

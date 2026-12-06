@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { APPROVED_CLOUD_SUPABASE_URL } from '../app/lib/request-only-staging-profile.mjs';
 import { existingVisitRehearsalConfigIssues } from '../app/lib/existing-visit-rehearsal-profile.mjs';
+import { existingVisitRehearsalEmail, existingVisitRehearsalMode, permitsExistingVisitRehearsalAction }
+  from '../app/lib/existing-visit-rehearsal-guard.mjs';
 
 const env = {
   VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
@@ -15,6 +17,7 @@ const env = {
   CALMER_EXISTING_REHEARSAL_PREVIEW_HOST: 'calmer-commit.vercel.app',
   CALMER_EXISTING_REHEARSAL_OWNER_ID: '00000000-0000-4000-8000-000000000001',
   CALMER_EXISTING_REHEARSAL_VISIT_ID: '00000000-0000-4000-8000-000000000002',
+  CALMER_EXISTING_REHEARSAL_CUSTOMER_ID: '00000000-0000-4000-8000-000000000003',
   TRANSACTIONAL_RESEND_PROVIDER: 'disabled', PROSPECTING_RESEND_PROVIDER: 'disabled',
   STRIPE_INVOICE_PROVIDER: 'disabled', CALENDAR_PROVIDER: 'disabled',
   SKIP_EMAILS: 'true', SKIP_CACHE: 'true',
@@ -49,4 +52,45 @@ test('reports setting names only, without secret values or record IDs', () => {
   assert.match(result.stderr, /STRIPE_SECRET_KEY/);
   assert.ok(!result.stderr.includes(secret));
   assert.ok(!result.stderr.includes(env.CALMER_EXISTING_REHEARSAL_VISIT_ID));
+});
+
+const fixture = {
+  id: env.CALMER_EXISTING_REHEARSAL_VISIT_ID, service: 'visit-request',
+  email: existingVisitRehearsalEmail, user_id: env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID,
+  intake_context: { requestMode: existingVisitRehearsalMode },
+};
+const owner = { userId: env.CALMER_EXISTING_REHEARSAL_OWNER_ID, isAdmin: true };
+const customer = { userId: env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID, isAdmin: false };
+const post = new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal', {
+  method: 'POST', headers: { origin: env.NEXT_PUBLIC_SITE_URL },
+});
+const baseline = { request: post, operation: 'propose', visitId: fixture.id, row: fixture, session: owner };
+
+test('allows only the pinned administrator and fictional linked customer for their own steps', () => {
+  assert.ok(permitsExistingVisitRehearsalAction(env, baseline));
+  assert.ok(permitsExistingVisitRehearsalAction(env, { ...baseline, session: customer, operation: 'decide' }));
+  const read = new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal');
+  assert.ok(permitsExistingVisitRehearsalAction(env, { ...baseline, request: read, operation: 'owner_read' }));
+  for (const attempt of [
+    { session: null }, { session: customer }, { session: { ...owner, isAdmin: false } },
+    { session: { ...owner, userId: customer.userId } },
+    { operation: 'simulated_tip' }, { operation: 'real_payment' }, { operation: 'constructor' },
+    { session: { ...customer, isAdmin: true }, operation: 'decide' }, { request: read },
+  ]) assert.equal(permitsExistingVisitRehearsalAction(env, { ...baseline, ...attempt }), false);
+});
+
+test('denies other records, look-alike bookings, and external request origins', () => {
+  assert.equal(permitsExistingVisitRehearsalAction(env, { ...baseline, visitId: owner.userId }), false);
+  for (const patch of [{ id: owner.userId }, { email: 'different@example.invalid' },
+    { user_id: owner.userId }, { intake_context: { requestMode: 'request_only_rehearsal' } },
+    { service: 'different-service' }]) {
+    assert.equal(permitsExistingVisitRehearsalAction(env, { ...baseline, row: { ...fixture, ...patch } }), false);
+  }
+  for (const request of [
+    new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal', { method: 'POST' }),
+    new Request('https://other.example.invalid', { method: 'POST', headers: { origin: env.NEXT_PUBLIC_SITE_URL } }),
+    new Request(env.NEXT_PUBLIC_SITE_URL + '/rehearsal', { method: 'POST',
+      headers: { origin: env.NEXT_PUBLIC_SITE_URL, 'sec-fetch-site': 'cross-site' } }),
+  ]) assert.equal(permitsExistingVisitRehearsalAction(env, { ...baseline, request }), false);
+  assert.equal(permitsExistingVisitRehearsalAction({ ...env, VERCEL_ENV: 'production' }, baseline), false);
 });
