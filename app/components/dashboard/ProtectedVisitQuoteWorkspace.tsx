@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
+import { visitRatingLabels } from '@/lib/visit-feedback';
 import type { VisitMeterAction } from '@/lib/visit-meter';
 import QuotedTravelMinutesField from '@/components/dashboard/QuotedTravelMinutesField';
 import { formatVisitStart } from '@/lib/visit-scheduling';
@@ -97,7 +98,9 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
             {' '}Work {formatVisitPrice(result.quote.workCents)} ({result.quote.workMinutes} min).</p>
           : <p>{result.state === 'received' ? 'Ready to review.' : 'No active time proposal.'}</p>}
         {result.meter && <ProtectedVisitMeter key={result.revision} meter={result.meter} disabled={disabled}
-          onStep={decisionsEnabled ? step => { void runMeter(step); } : undefined} />}
+          onStep={decisionsEnabled ? step => { void runMeter(step); } : undefined}>
+          {result.meter.rating && <p>Private customer rating: {visitRatingLabels[result.meter.rating]}.</p>}
+        </ProtectedVisitMeter>}
         {result.terms && <p>{result.terms.recorded ? 'The customer agreed to the test limits.'
           : 'Waiting for the customer to agree to the test limits.'}</p>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>

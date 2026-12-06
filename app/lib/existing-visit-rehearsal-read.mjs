@@ -9,7 +9,7 @@ import { matchesExistingVisitRehearsalOrigin, permitsExistingVisitRehearsalActio
  * @param {Request} request
  * @param {{
  *  getSession: (ownerId: string, customerId: string) => Promise<{userId: string,isAdmin: boolean}|null>,
- *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, checkout?: unknown }) | null>,
+ *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown }) | null>,
  *  projectDecision?: (row: { state: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown }) => { status: 'booked', start: string } | { status: 'declined' } | null,
  *  projectTerms?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, scheduledStart?: unknown, scheduledEnd?: unknown, user_id: string }) => { approvalRevision: number, estimateMinutes: { travel: number, work: number }, capMinutes: { travel: number, work: number }, recorded: boolean } | null,
  *  projectMeter?: (row: { user_id: string }, owner: boolean) => object | null,

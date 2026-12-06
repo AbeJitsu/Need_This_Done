@@ -82,3 +82,31 @@ it('shows itemized checkout to the customer without controls or a charge', async
   expect(screen.getByText('25 min · $25.00')).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Check out' })).toBeNull();
 });
+
+it('offers optional rating and labor-only tip preview after completion', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ reference, revision: 13, testMode: true, state: 'accepted',
+    decision: { status: 'booked', start: quote.start }, meter: { status: 'visit_ended', elapsedSeconds: 2400,
+      checkout: { travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000 } } }))
+    .mockResolvedValueOnce(json({ rating: 'happy', testMode: true }, 201));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Happy' }));
+  expect(await screen.findByText('Thanks for your feedback: Happy.')).toBeDefined();
+  fireEvent.click(screen.getByText('Optional tip preview (test only)'));
+  expect(screen.getByText('20% ($5.00)')).toBeDefined();
+  expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/feedback', expect.objectContaining({
+    body: JSON.stringify({ revision: 13, rating: 'happy' }),
+  }));
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('does not offer rating or tips for a no-answer checkout', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ reference, revision: 10, testMode: true, state: 'accepted',
+    decision: { status: 'booked', start: quote.start }, meter: { status: 'no_answer', elapsedSeconds: 2100,
+      checkout: { outcome: 'no_answer', travelMinutes: 15, onSiteMinutes: 20,
+        travelCents: 1500, onSiteCents: 2000, totalCents: 3500 } } })));
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  expect(await screen.findByRole('heading', { name: 'No-answer summary (test)' })).toBeDefined();
+  expect(screen.queryByText('Optional tip preview (test only)')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Happy' })).toBeNull();
+});

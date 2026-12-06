@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
+import { visitRating } from '@/lib/visit-feedback';
 
 const quote = z.object({ id: z.uuid(), start: z.iso.datetime(),
   travelMinutes: z.number().int().nonnegative(), workMinutes: z.number().int().positive(),
@@ -19,7 +20,7 @@ const receipt = z.object({
   terms: z.object({ approvalRevision: z.number().int().positive(), recorded: z.boolean(),
     estimateMinutes: minuteCounts, capMinutes: minuteCounts }).strict().optional(),
   meter: z.object({ status: z.enum(['on_my_way', 'arrived', 'with_customer', 'paused', 'visit_ended', 'no_answer']).nullable(),
-    elapsedSeconds: nonnegative, operator: operator.optional(), checkout: checkout.optional() }).strict().optional(),
+    elapsedSeconds: nonnegative, operator: operator.optional(), checkout: checkout.optional(), rating: visitRating.nullable().optional() }).strict().optional(),
   decision: z.discriminatedUnion('status', [z.object({ status: z.literal('booked'), start: z.iso.datetime() }).strict(),
     z.object({ status: z.literal('declined') }).strict()]).optional(),
 }).strict();

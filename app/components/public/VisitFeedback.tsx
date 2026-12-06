@@ -8,8 +8,8 @@ import {
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-export default function VisitFeedback({ reference, initialRating, laborCents }: {
-  reference: string; initialRating: VisitRating | null; laborCents: number;
+export default function VisitFeedback({ reference, initialRating, laborCents, rehearsalRevision }: {
+  reference: string; initialRating: VisitRating | null; laborCents: number; rehearsalRevision?: number;
 }) {
   const [rating, setRating] = useState(initialRating);
   const [busy, setBusy] = useState(false);
@@ -20,11 +20,12 @@ export default function VisitFeedback({ reference, initialRating, laborCents }: 
     setBusy(true);
     setMessage('');
     try {
-      const response = await fetch('/api/visit-requests/feedback', {
+      const rehearsal = rehearsalRevision !== undefined;
+      const response = await fetch(rehearsal ? '/api/visit-requests/existing-rehearsal/feedback' : '/api/visit-requests/feedback', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reference, rating: choice }),
+        body: JSON.stringify(rehearsal ? { revision: rehearsalRevision, rating: choice } : { reference, rating: choice }),
       });
-      if (response.ok) setRating(choice);
+      if (response.ok && (!rehearsal || (await response.json().catch(() => null))?.rating === choice)) setRating(choice);
       else setMessage('Could not save your feedback. Refresh to check, or try again.');
     } catch { setMessage('Could not save your feedback. Try again shortly.'); }
     finally { setBusy(false); }

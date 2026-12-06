@@ -15,6 +15,7 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
 
 import { GET as receipt } from '@/app/api/visit-requests/existing-rehearsal/route';
 import { POST as review } from '@/app/api/visit-requests/existing-rehearsal/review/route';
+import { POST as feedback } from '@/app/api/visit-requests/existing-rehearsal/feedback/route';
 import { POST as meter } from '@/app/api/visit-requests/existing-rehearsal/meter/route';
 import { POST as consent } from '@/app/api/visit-requests/existing-rehearsal/consent/route';
 import { POST as decide } from '@/app/api/visit-requests/existing-rehearsal/decide/route';
@@ -145,6 +146,7 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     verifyAdmin.mockResolvedValueOnce({ user: linked });
     expect((await meter(post('meter', { step: 'depart', revision: 7 }))).status).toBe(404);
     expect((await meter(post('meter', { step: 'arrive', revision: 7 }))).status).toBe(409);
+    expect((await feedback(post('feedback', { rating: 'happy', revision: 7 }))).status).toBe(404);
     const epoch = Date.now();
     const clock = vi.spyOn(Date, 'now');
     try {
@@ -160,13 +162,26 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
       }
       expect((await meter(post('meter', { step: 'checkout', revision: 13 }))).status).toBe(409);
       const customerReceipt = await (await receipt(new Request(route))).json();
-      expect(customerReceipt.meter).toEqual({ status: 'visit_ended', elapsedSeconds: 2400, checkout: {
+      expect(customerReceipt.meter).toEqual({ status: 'visit_ended', elapsedSeconds: 2400, rating: null, checkout: {
         travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,
       } });
       verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
       const ownerReceipt = await (await receipt(new Request(route))).json();
       expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
       expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
+      const saveRating = { revision: 13, rating: 'happy' };
+      verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
+      expect((await feedback(post('feedback', saveRating))).status).toBe(404);
+      expect((await feedback(post('feedback', { ...saveRating, tip: 20 }))).status).toBe(400);
+      const rated = await feedback(post('feedback', saveRating));
+      expect(rated.status).toBe(201);
+      expect(await rated.json()).toEqual({ rating: 'happy', testMode: true });
+      expect((await feedback(post('feedback', saveRating))).status).toBe(200);
+      expect((await feedback(post('feedback', { revision: 14, rating: 'okay' }))).status).toBe(409);
+      const ratedReceipt = await (await receipt(new Request(route))).json();
+      expect(ratedReceipt.revision).toBe(14);
+      expect(ratedReceipt.meter.rating).toBe('happy');
+
 
     } finally {
       clock.mockRestore();

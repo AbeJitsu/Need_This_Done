@@ -1,14 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { ProtectedVisitMeter as Meter } from '@/hooks/useProtectedVisitReceipt';
 import {
   visitCustomerMeterLabels, visitMeterActionLabels, visitMeterDisplay, type VisitMeterAction,
 } from '@/lib/visit-meter';
 import TestMeteredSummary from '@/components/public/TestMeteredSummary';
 
-export default function ProtectedVisitMeter({ meter, onStep, disabled = false }: {
-  meter: Meter; onStep?: (step: VisitMeterAction) => void; disabled?: boolean;
+export default function ProtectedVisitMeter({ meter, onStep, disabled = false, children }: {
+  meter: Meter; onStep?: (step: VisitMeterAction) => void; disabled?: boolean; children?: ReactNode;
 }) {
   const [sinceSampleMs, setSinceSampleMs] = useState(0);
   const sample = meter.operator;
@@ -29,6 +29,6 @@ export default function ProtectedVisitMeter({ meter, onStep, disabled = false }:
       {display.actions.map(step => <button type="button" key={step} className="pf-button" disabled={disabled}
         onClick={() => onStep(step)}>{visitMeterActionLabels[step]}</button>)}
     </div> : null}
-    {meter.checkout && <TestMeteredSummary id="protected-checkout-heading" details={meter.checkout} />}
+    {meter.checkout && <TestMeteredSummary id="protected-checkout-heading" details={meter.checkout}>{children}</TestMeteredSummary>}
   </section>;
 }

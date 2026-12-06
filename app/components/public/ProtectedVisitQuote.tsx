@@ -1,5 +1,6 @@
 'use client';
 
+import VisitFeedback from '@/components/public/VisitFeedback';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
 import { visitMeteredRates } from '@/lib/visit-pricing';
@@ -16,10 +17,14 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       : !result ? <p role="alert">Your test appointment is unavailable. Refresh to try again.</p>
       : result.decision?.status === 'booked' ? <>
         <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
-        {result.meter && <ProtectedVisitMeter meter={result.meter} />}
+        {result.meter && <ProtectedVisitMeter meter={result.meter}>
+          {result.meter.status === 'visit_ended' && result.meter.checkout && decisionsEnabled
+            && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null}
+              laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
+        </ProtectedVisitMeter>}
         {result.terms?.recorded && !result.meter?.checkout && <button type="button" className="pf-button"
           onClick={refresh}>Refresh visit status</button>}
-        {result.terms && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
+        {result.terms && !result.meter?.checkout && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
           approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}
           meteredOffer={{ rates: visitMeteredRates, estimateMinutes: result.terms.estimateMinutes, capMinutes: result.terms.capMinutes }}
           rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled }} />}
