@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-06 UTC: GitHub reached the shared Supabase Session pooler without credentials, but certificate verification is still blocked. The [connection evidence](RELEASE_EVIDENCE.md#calmer-hosted-backup-connection-preflight) records both runs. Next: verify with the CA certificate exported from Supabase Database Settings, then confirm a private backup and restore path before reviewing migrations 118–122 for hosted approval. No database changes; public intake and real providers remain off.
+
 - 2026-12-05 UTC: Abe chose the existing Supabase project for the private request-to-tip walkthrough and deferred the second project. Read-only schema and migration-history checks confirmed that the base request data fields exist but the visit schema from 118–122 is not applied. No hosted changes. Next: prepare the exact visit-only migration review and a protected walkthrough; do not point the original isolated-project staging switch at the existing database.
 
 - 2026-12-05 UTC: Request submission now reuses the visit JSON reader with a byte limit and a single deadline for the entire body. Local tests, lint and type-check passed. Exact CI is pending. No hosted setting, payment or notification changed. If needed, revert this branch commit; there is no data or schema change.
