@@ -36,7 +36,22 @@ This is the review scope for the existing NeedThisDone.com Supabase project. It 
 
 #### Offline preparation while backup is blocked
 
-Run `node scripts/verify-calmer-existing-visit-rehearsal.mjs` with the proposed settings only. It checks the existing project, exact feature commit, immutable preview URL, distinct owner, fictional customer, and fictional visit IDs, and disabled provider and alternate test settings. It does not open an endpoint, prove preview protection, read a single row, or authorize a hosted change. Keep the original request-only staging guard unchanged in behavior. The candidate guard checks a fixed fictional record marker, the pinned administrator or linked fictional customer for their own steps, and the preview request origin. The read-only adapter at `/api/visit-requests/existing-rehearsal` is off unless `CALMER_EXISTING_REHEARSAL_READ_ENABLED=true` and all preview and provider checks pass. It accepts no caller-chosen IDs, returns only the fictional reference, state and revision. The separate POST at `/api/visit-requests/existing-rehearsal/review` accepts only the pinned owner's review of an unscheduled fictional request at the observed workflow revision. It does not manage the calendar or notify anyone, and it stays off unless `CALMER_EXISTING_REHEARSAL_WRITE_ENABLED=true`. Keep both switches unset on hosted infrastructure until backup, reviewed migrations, authorization and preview protection are verified. The same operator path now has a candidate for saving a priced, unreserved proposal. Customer proposal readback and decision are not wired yet.
+Run `node scripts/verify-calmer-existing-visit-rehearsal.mjs` against proposed settings only. It checks the existing project, exact feature commit and immutable preview URL, distinct owner, fictional customer and fictional visit IDs, and disabled providers and alternate test lanes. A pass does not prove deployment protection, authorize a write, or contact the database.
+
+The receipt and write adapters for this rehearsal all pin the marked fictional row and verified accounts. The private GET returns scoped booking, terms and timer information; only the owner sees timer controls. The separate owner and customer POSTs are revision-bound. Keep both `CALMER_EXISTING_REHEARSAL_READ_ENABLED` and `CALMER_EXISTING_REHEARSAL_WRITE_ENABLED` unset on hosted infrastructure until the backup, reviewed migrations, narrow authorization and deployment protection are verified. Do not reuse the separately hosted request-only staging profile.
+
+#### What the walkthrough must prove
+
+| Step | Pass condition |
+| --- | --- |
+| Fictional request | Save one pinned test request or prepare the separately approved fixture; verify it persists and that a third account cannot see it. The hosted fixture creation step is not verified. |
+| Review and quote | Abe enters an Eastern time and estimated travel; separate travel and work prices are visible to the customer. No time is reserved. |
+| Book or decline | A decline leaves the calendar open. An accepted replacement is checked and recorded once. Both accounts see the new status after reload. |
+| Agreed limits | Abe sets test limits; the linked customer separately agrees to that version. The timer is unavailable until agreement is saved. |
+| Visit and checkout | Departure, arrival, contact, pause and resume persist. Checkout excludes pauses and itemizes travel and work. A no-answer checkout caps waiting at 20 minutes and has no rating or tip controls. |
+| Rating and tip | A completed visit allows one optional customer rating and local-only 0/5/10/20% tip previews based on labor. No card, money, or notification is sent. |
+
+Collect only the step, expected and observed result, and exact candidate reference. Stop at the first failed step. Use the disposable workflow for both terminal cases; one separately approved hosted fixture must not be reset to try a second outcome without fresh authorization.
 
 #### Exact candidate scope
 

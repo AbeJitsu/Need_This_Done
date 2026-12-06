@@ -29,7 +29,7 @@ const post = (suffix: string, body: object) => new Request(route + '/' + suffix,
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
-it('joins the exact protected review, quote, decline, replacement and booking adapters on disposable Supabase', async () => {
+it.each(['completed', 'no_answer'])('joins the protected fictional visit through %s on disposable Supabase', async outcome => {
   // Capture and verify the actual transport before stubbing the configuration
   // guard's preview metadata. Route auth is simulated; all queries are real.
   expect(process.env.ENV_TARGET).toBe('local');
@@ -150,47 +150,77 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     const epoch = Date.now();
     const clock = vi.spyOn(Date, 'now');
     try {
-      const events = [
-        ['depart', 0, 'travel'], ['arrive', 15, 'waiting'], ['with_customer', 17, 'with_customer'],
-        ['pause', 25, 'with_customer'], ['resume', 35, 'with_customer'], ['checkout', 50, 'checked_out'],
-      ] as const;
-      for (const [index, [step, minutes, stage]] of events.entries()) {
-        clock.mockReturnValue(epoch + minutes * 60_000);
-        const response = await meter(post('meter', { step, revision: 7 + index }));
-        expect(await response.json()).toEqual({ stage, revision: 8 + index, testMode: true });
-        expect(response.status).toBe(200);
+      if (outcome === 'no_answer') {
+        const events = [['depart', 0, 'travel'], ['arrive', 15, 'waiting']] as const;
+        for (const [index, [step, minutes, stage]] of events.entries()) {
+          clock.mockReturnValue(epoch + minutes * 60_000);
+          const response = await meter(post('meter', { step, revision: 7 + index }));
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual({ stage, revision: 8 + index, testMode: true });
+        }
+        clock.mockReturnValue(epoch + 34 * 60_000);
+        expect((await meter(post('meter', { step: 'no_answer', revision: 9 }))).status).toBe(409);
+        clock.mockReturnValue(epoch + 45 * 60_000);
+        expect((await meter(post('meter', { step: 'with_customer', revision: 9 }))).status).toBe(409);
+        const ended = await meter(post('meter', { step: 'no_answer', revision: 9 }));
+        expect(ended.status).toBe(200);
+        expect(await ended.json()).toEqual({ stage: 'no_answer', revision: 10, testMode: true });
+        expect((await meter(post('meter', { step: 'no_answer', revision: 10 }))).status).toBe(409);
+        expect((await feedback(post('feedback', { rating: 'happy', revision: 10 }))).status).toBe(404);
+        const noAnswer = await (await receipt(new Request(route))).json();
+        expect(noAnswer.revision).toBe(10);
+        expect(noAnswer.meter).toEqual({ status: 'no_answer', elapsedSeconds: 2100, checkout: {
+          outcome: 'no_answer', travelMinutes: 15, onSiteMinutes: 20, travelCents: 1500, onSiteCents: 2000, totalCents: 3500,
+        } });
+        verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
+        const ownerReceipt = await (await receipt(new Request(route))).json();
+        expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'no_answer', endedAtMs: epoch + 35 * 60_000 });
+        expect(ownerReceipt.meter.checkout).toEqual(noAnswer.meter.checkout);
+        verifyAuth.mockResolvedValueOnce({ user: { id: randomUUID() } });
+        expect((await receipt(new Request(route))).status).toBe(404);
+      } else {
+        const events = [
+          ['depart', 0, 'travel'], ['arrive', 15, 'waiting'], ['with_customer', 17, 'with_customer'],
+          ['pause', 25, 'with_customer'], ['resume', 35, 'with_customer'], ['checkout', 50, 'checked_out'],
+        ] as const;
+        for (const [index, [step, minutes, stage]] of events.entries()) {
+          clock.mockReturnValue(epoch + minutes * 60_000);
+          const response = await meter(post('meter', { step, revision: 7 + index }));
+          expect(await response.json()).toEqual({ stage, revision: 8 + index, testMode: true });
+          expect(response.status).toBe(200);
+        }
+        expect((await meter(post('meter', { step: 'checkout', revision: 13 }))).status).toBe(409);
+        const customerReceipt = await (await receipt(new Request(route))).json();
+        expect(customerReceipt.meter).toEqual({ status: 'visit_ended', elapsedSeconds: 2400, rating: null, checkout: {
+          travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,
+        } });
+        verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
+        const ownerReceipt = await (await receipt(new Request(route))).json();
+        expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
+        expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
+        const saveRating = { revision: 13, rating: 'happy' };
+        verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
+        expect((await feedback(post('feedback', saveRating))).status).toBe(404);
+        expect((await feedback(post('feedback', { ...saveRating, tip: 20 }))).status).toBe(400);
+        const rated = await feedback(post('feedback', saveRating));
+        expect(rated.status).toBe(201);
+        expect(await rated.json()).toEqual({ rating: 'happy', testMode: true });
+        expect((await feedback(post('feedback', saveRating))).status).toBe(200);
+        expect((await feedback(post('feedback', { revision: 14, rating: 'okay' }))).status).toBe(409);
+        const ratedReceipt = await (await receipt(new Request(route))).json();
+        expect(ratedReceipt.revision).toBe(14);
+        expect(ratedReceipt.meter.rating).toBe('happy');
       }
-      expect((await meter(post('meter', { step: 'checkout', revision: 13 }))).status).toBe(409);
-      const customerReceipt = await (await receipt(new Request(route))).json();
-      expect(customerReceipt.meter).toEqual({ status: 'visit_ended', elapsedSeconds: 2400, rating: null, checkout: {
-        travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,
-      } });
-      verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
-      const ownerReceipt = await (await receipt(new Request(route))).json();
-      expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
-      expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
-      const saveRating = { revision: 13, rating: 'happy' };
-      verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
-      expect((await feedback(post('feedback', saveRating))).status).toBe(404);
-      expect((await feedback(post('feedback', { ...saveRating, tip: 20 }))).status).toBe(400);
-      const rated = await feedback(post('feedback', saveRating));
-      expect(rated.status).toBe(201);
-      expect(await rated.json()).toEqual({ rating: 'happy', testMode: true });
-      expect((await feedback(post('feedback', saveRating))).status).toBe(200);
-      expect((await feedback(post('feedback', { revision: 14, rating: 'okay' }))).status).toBe(409);
-      const ratedReceipt = await (await receipt(new Request(route))).json();
-      expect(ratedReceipt.revision).toBe(14);
-      expect(ratedReceipt.meter.rating).toBe('happy');
-
-
     } finally {
       clock.mockRestore();
     }
     const receiptRow = await db.from('projects').select('intake_context').eq('id', reference).single();
     expect(receiptRow.error).toBeNull();
-    expect(receiptRow.data?.intake_context.meteredCheckoutPreview).toMatchObject({
-      travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,
-    });
+    expect(receiptRow.data?.intake_context.meteredCheckoutPreview).toMatchObject(outcome === 'no_answer' ? {
+      outcome: 'no_answer', endedAtMs: epoch + 35 * 60_000, travelMinutes: 15, onSiteMinutes: 20,
+      travelCents: 1500, onSiteCents: 2000, totalCents: 3500,
+    } : { travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000 });
+    if (outcome === 'no_answer') expect(receiptRow.data?.intake_context).not.toHaveProperty('visitFeedback');
     const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
     expect(operations.error).toBeNull();
     expect(operations.data).toEqual([]);
