@@ -4,7 +4,7 @@ import ManualVisitProposal from '@/components/dashboard/ManualVisitProposal';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { visitRatingLabels, type VisitRating } from '@/lib/visit-feedback';
 import { visitPanelId, visitReference } from '@/lib/visit-link';
-import type { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import type { readTimeSuggestion, SuggestedVisitEstimate } from '@/lib/visit-time-suggestion';
 import type { VisitChangeKind } from '@/lib/visit-change-request';
 import { testMeteredQuoteMinutes, type readTestMeteredOffer } from '@/lib/visit-billing-consent';
 import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
@@ -27,6 +27,8 @@ type Visit = {
   manualFollowUpAt?: string | null;
   replyEmail?: string;
   metered?: boolean;
+  bookedByCustomer?: boolean;
+  bookedTermsEstimate?: SuggestedVisitEstimate;
   meter?: VisitMeterSample | null;
   canQuoteMetered?: boolean;
   meteredOffer?: ReturnType<typeof readTestMeteredOffer>;
@@ -102,7 +104,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test' | 'meter_step_test' | 'record_manual_follow_up_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote; meterStep?: VisitMeterAction; quotedTravelMinutes?: number }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test' | 'meter_step_test' | 'record_manual_follow_up_test' | 'offer_booked_terms_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote; meterStep?: VisitMeterAction; quotedTravelMinutes?: number; bookedTermsCaps?: MeteredQuote['capMinutes'] }) {
     setBusy(true);
     setVisitError(null);
     setReissued(null);
@@ -251,6 +253,35 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
     );
   }
 
+  function bookedTermsForm(visit: Visit) {
+    const estimate = visit.bookedTermsEstimate;
+    if (!estimate) return null;
+    const inputSpecs = [
+      { name: 'travel', label: 'Travel limit (minutes)', minimum: estimate.travelMinutes, maximum: visitEstimateSettings.maxTravelMinutes },
+      { name: 'work', label: 'On-site limit (minutes)', minimum: estimate.workMinutes, maximum: visitEstimateSettings.maxWorkMinutes },
+    ] as const;
+    return <form className="my-4 rounded border p-3" onSubmit={event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const travel = Number(data.get('travel'));
+      const work = Number(data.get('work'));
+      void action(visit, 'offer_booked_terms_test', { bookedTermsCaps: { travel, work } });
+    }}>
+      <fieldset disabled={busy}>
+        <legend className="font-semibold">Separate test payment terms</legend>
+        <p>The visit is booked. The customer still needs to agree to these limits before the test timer can start.</p>
+        <p>Saved estimate: {estimate.travelMinutes} travel min · {formatVisitPrice(estimate.travelCents)}; {estimate.workMinutes} on-site min · {formatVisitPrice(estimate.workCents)}.</p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {inputSpecs.map(spec => <label key={spec.name}>{spec.label}
+            <input className="block w-full rounded border p-2" name={spec.name} type="number" inputMode="numeric"
+              min={spec.minimum} max={spec.maximum} step={1} required defaultValue={spec.minimum} />
+          </label>)}
+        </div>
+        <button type="submit" className="pf-button pf-button--green mt-2">Save test terms</button>
+      </fieldset>
+    </form>;
+  }
+
   function meterPanel(visit: Visit) {
     const sample = visit.meter;
     if (!sample) return null;
@@ -328,10 +359,11 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
           <p>Service location: {visit.serviceAddress ? visit.serviceAddress + ' · ' : ''}{visit.serviceZip}</p>
           <p>Requested: {visit.preferredDate || 'Flexible'} · {visit.preferredBlock}</p>
           <p>{visit.estimatedLaborCents !== null && <>Estimate: {money(visit.estimatedLaborCents)} · </>}{visit.workflow.state.replace(/_/g, ' ')}</p>
+          {bookedTermsForm(visit)}
           {visit.meteredOffer && <p>Saved metered quote: {formatVisitPrice(estimateMeteredVisit(visit.meteredOffer.rates, visit.meteredOffer.estimateMinutes)?.totalCents ?? 0)}
             {' estimated · '}{formatVisitPrice(estimateMeteredVisit(visit.meteredOffer.rates, visit.meteredOffer.capMinutes)?.totalCents ?? 0)} maximum.</p>}
           {visit.scheduledStart && visit.scheduledEnd && (
-            <p>{visit.metered && !visit.meter ? 'Proposed' : 'Confirmed'} window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
+            <p>{visit.metered && !visit.bookedByCustomer && !visit.meter ? 'Proposed' : 'Confirmed'} window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
           )}
           {meterPanel(visit)}
           {visit.workflow.events.length > 0 && (

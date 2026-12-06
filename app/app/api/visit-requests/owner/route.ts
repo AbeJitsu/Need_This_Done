@@ -43,6 +43,20 @@ function expiredTestInvitation(row: { email: string | null; user_id: string | nu
     && Date.parse(row.visit_claim_expires_at) <= Date.now()) && visitTestCanSimulateEmail(row.email ?? '');
 }
 
+function bookedTermsSource(context: Record<string, unknown>, state: VisitState, row: {
+  visit_scheduled_start: string | null; visit_scheduled_end: string | null; visit_change_request: unknown;
+}, now: number) {
+  const suggestion = readTimeSuggestion(context.timeSuggestion);
+  if (state !== 'accepted' || !suggestion?.priceEstimate || suggestion.reply !== 'works'
+    || context.customerBookedSuggestionId !== suggestion.id || context.billingArrivalClaim !== undefined
+    || context.billingApprovalRevision !== undefined || context.meteredBillingOffer !== undefined
+    || context.meteredBillingConsentHistory !== undefined || context.meteredVisitClock !== undefined
+    || row.visit_change_request !== null || !row.visit_scheduled_start || !row.visit_scheduled_end
+    || Date.parse(row.visit_scheduled_start) !== Date.parse(suggestion.start)
+    || Date.parse(row.visit_scheduled_end) !== Date.parse(suggestion.end) || Date.parse(suggestion.start) <= now) return null;
+  return { ...suggestion, priceEstimate: suggestion.priceEstimate };
+}
+
 export async function GET() {
   if (!visitRequestTestEnabled()) return response({ error: 'Test visits are unavailable.' }, 503);
   const auth = await verifyAdmin();
@@ -77,14 +91,15 @@ export async function GET() {
       : assent && history.success && history.data.agreementId === assent.agreementId
         ? readVisitMeter(history.data.events, nowMs) : null;
     const bookedByCustomer = typeof c.customerBookedSuggestionId === 'string';
+    const bookedTermsEstimate = canQuoteMetered && row.user_id ? bookedTermsSource(c, parsed.data.state, row, nowMs)?.priceEstimate : undefined;
     const actions = availableVisitActions(parsed.data.state)
       .filter(action => !bookedByCustomer || action === 'cancel_test')
       .filter(action => !metered
       || (!['card_ready_test', 'arrive_test', 'checkout_test'].includes(action)
         && (!['accept_test', 'reschedule_test'].includes(action) || canQuoteMetered)
         && (c.meteredVisitClock === undefined || !['reschedule_test', 'cancel_test'].includes(action))));
-    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: metered ? null : c.estimatedLaborCents,
-      metered, canQuoteMetered, meteredOffer, meter: meter ? { ...meter, sampledAtMs: nowMs } : null, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && (metered ? assent && readTestMeteredCheckout(c.meteredCheckoutPreview, assent, meter) : parsed.data.state === 'completed') ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
+    return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: metered || bookedByCustomer ? null : c.estimatedLaborCents,
+      bookedByCustomer, bookedTermsEstimate, metered, canQuoteMetered, meteredOffer, meter: meter ? { ...meter, sampledAtMs: nowMs } : null, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && (metered ? assent && readTestMeteredCheckout(c.meteredCheckoutPreview, assent, meter) : parsed.data.state === 'completed') ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
   }) });
 }
 export async function POST(request: NextRequest) {
@@ -126,22 +141,14 @@ export async function POST(request: NextRequest) {
     }
     if (context.requestMode === requestOnlyRehearsalMode) return response({ error: 'Request-only rehearsal records cannot be booked or sent.' }, 409);
     if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
-    if (action === 'offer_booked_terms_test' && bookedTermsCaps) {
+    if (action === 'offer_booked_terms_test') {
+      if (!bookedTermsCaps) return response({ error: 'Test limits are required.' }, 400);
       if (!visitMeteredConsentTestEnabled() || !row.data || !row.data.email?.endsWith('.invalid') || !row.data.user_id
         || reference === process.env.VISIT_STRIPE_SANDBOX_VISIT_ID || context.billingSandboxAgreement !== undefined) {
         return response({ error: 'Test terms are unavailable.' }, 404);
       }
-      const suggestion = readTimeSuggestion(context.timeSuggestion);
-      if (workflow.data.state !== 'accepted' || !suggestion?.priceEstimate || suggestion.reply !== 'works'
-        || context.customerBookedSuggestionId !== suggestion.id || context.billingArrivalClaim !== undefined
-        || context.billingApprovalRevision !== undefined || context.meteredBillingOffer !== undefined
-        || context.meteredBillingConsentHistory !== undefined || context.meteredVisitClock !== undefined
-        || row.data.visit_change_request !== null || !row.data.visit_scheduled_start || !row.data.visit_scheduled_end
-        || Date.parse(row.data.visit_scheduled_start) !== Date.parse(suggestion.start)
-        || Date.parse(row.data.visit_scheduled_end) !== Date.parse(suggestion.end)
-        || Date.parse(suggestion.start) <= Date.now()) {
-        return response({ error: 'This booked visit is not ready for new test terms. Refresh to check.' }, 409);
-      }
+      const suggestion = bookedTermsSource(context, workflow.data.state, row.data, Date.now());
+      if (!suggestion) return response({ error: 'This booked visit is not ready for new test terms. Refresh to check.' }, 409);
       const { travelMinutes: travel, workMinutes: work, travelCents, workCents } = suggestion.priceEstimate;
       const estimate = buildSuggestedVisitEstimate(travel, work);
       if (!estimate || estimate.travelCents !== travelCents || estimate.workCents !== workCents) {

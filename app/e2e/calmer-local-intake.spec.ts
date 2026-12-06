@@ -352,29 +352,34 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
         await expect(panel.getByText('Metered quote (test)', { exact: true })).toBeVisible();
       }, { timeout: 45_000 });
 
-      await test.step('Enter travel, on-site time and caps from the owner phone screen', async () => {
-        const slot = panel.locator('form').filter({ has: operatorPage.getByRole('button', { name: 'Offer visit (test)', exact: true }) });
-        await expect(slot).toBeVisible();
-        for (const [field, value] of Object.entries({
-          date: scheduledDate, time: '10:00', meteredTravel: '15', meteredWork: '30',
-          meteredTravelCap: '20', meteredWorkCap: '35',
-        })) {
-          const input = slot.locator('input[name="' + field + '"]');
-          await expect(input, 'Owner quote field: ' + field).toBeVisible();
-          await input.fill(value);
-          await expect(input).toHaveValue(value);
-        }
-        await pressOwner('Offer visit (test)', 'accept_test');
-        await expectFakeNotice('metered_quote_ready-2:customer', 'Your visit quote is ready');
+      await test.step('Propose a priced time, let the customer book it, then set separate terms', async () => {
+        await panel.getByText('Suggest a different time', { exact: true }).click();
+        const slot = panel.getByRole('group', { name: 'Suggest a time (Eastern)' });
+        await slot.getByLabel('Visit date', { exact: true }).fill(scheduledDate);
+        await slot.getByLabel('Start time (Eastern)', { exact: true }).fill('10:00');
+        await slot.getByLabel('Estimated drive to customer (minutes)').fill('15');
+        await pressOwner('Save suggestion (test)', 'suggest_time_test');
+        await expectFakeNotice('time_suggested-2:customer', 'We suggested a different visit time');
+        await linkedPage.reload({ waitUntil: 'domcontentloaded' });
+        await expect(linkedPage.getByText('$15 (15 min)', { exact: true })).toBeVisible();
+        await linkedPage.getByRole('button', { name: 'Book this time', exact: true }).click();
+        await expect(linkedPage.getByText('Booked (test). No payment was collected.')).toBeVisible();
+        await operatorPage.reload({ waitUntil: 'domcontentloaded' });
+        await expect(panel.getByText(/Confirmed window \(test\)/)).toBeVisible();
+        await expect(panel.getByRole('button', { name: 'On my way', exact: true })).toHaveCount(0);
+        const terms = panel.getByRole('group', { name: 'Separate test payment terms' });
+        await terms.getByLabel('Travel limit (minutes)').fill('20');
+        await terms.getByLabel('On-site limit (minutes)').fill('35');
+        await pressOwner('Save test terms', 'offer_booked_terms_test');
         const premature = await db.from('provider_operations').select('id')
-          .eq('idempotency_key', 'visit-test:' + receipt.reference + ':metered_confirmed-2:customer').maybeSingle();
+          .eq('idempotency_key', 'visit-test:' + receipt.reference + ':metered_confirmed-4:customer').maybeSingle();
         expect(premature.error).toBeNull();
         expect(premature.data).toBeNull();
         await page.getByRole('button', { name: 'Check status again' }).click();
         await expect(page.getByRole('main').getByRole('status')).toHaveText('Quote ready. Waiting for approval.');
         await expect(panel.getByText('Saved metered quote: $45 estimated · $55 maximum.')).toBeVisible();
         await expect(panel.getByRole('button', { name: 'On my way', exact: true })).toHaveCount(0);
-      }, { timeout: 45_000 });
+      }, { timeout: 65_000 });
 
       await test.step('Accept the itemized quote from the customer phone screen', async () => {
         await linkedPage.goto(customerReplyPath, { waitUntil: 'domcontentloaded' });
@@ -396,7 +401,7 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
         await expect(linkedPage.getByText('Test payment consent saved. No card or payment was collected.')).toBeVisible();
         await operatorPage.reload({ waitUntil: 'domcontentloaded' });
         await expect(panel.getByText('Ready to leave', { exact: true })).toBeVisible();
-        await expectFakeNotice('metered_confirmed-2:customer', 'Your visit is confirmed');
+        await expectFakeNotice('metered_confirmed-4:customer', 'Your visit is confirmed');
       }, { timeout: 45_000 });
 
       await test.step('Drive, arrive, meet, pause, resume and check out using the owner controls', async () => {
