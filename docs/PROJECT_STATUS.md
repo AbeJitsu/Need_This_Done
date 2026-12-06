@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-06 UTC: The [protected rating and tip-preview checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47690681985) passed. The next candidate repeats the exact protected database workflow with no answer, checking the cutoff, a late tap, both receipts, feedback denial, and no provider operations. Exact CI is pending; the hosted checklist distinguishes tested behavior from approval gates.
+- 2026-12-06 UTC: The [exact protected no-answer test](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47693821495) passed. The follow-up starts the same protected flow at a fixed request submission from the pinned customer instead of a pre-seeded row. It accepts no caller details and cannot overwrite another record. Exact CI and the customer submission control remain open. Both public hostnames serve the informational preview; hosted database and Vercel settings remain unchanged.
 
 
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.

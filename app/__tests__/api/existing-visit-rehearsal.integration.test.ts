@@ -4,7 +4,6 @@ import { getAdminClient } from '@/__tests__/lib/db-security-helpers';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-import { initialVisitWorkflow } from '@/lib/visit-workflow';
 
 const { getSupabaseAdmin, verifyAdmin, verifyAuth } = vi.hoisted(() => ({
   getSupabaseAdmin: vi.fn(), verifyAdmin: vi.fn(), verifyAuth: vi.fn(),
@@ -15,6 +14,7 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
 
 import { GET as receipt } from '@/app/api/visit-requests/existing-rehearsal/route';
 import { POST as review } from '@/app/api/visit-requests/existing-rehearsal/review/route';
+import { POST as intake } from '@/app/api/visit-requests/existing-rehearsal/intake/route';
 import { POST as feedback } from '@/app/api/visit-requests/existing-rehearsal/feedback/route';
 import { POST as meter } from '@/app/api/visit-requests/existing-rehearsal/meter/route';
 import { POST as consent } from '@/app/api/visit-requests/existing-rehearsal/consent/route';
@@ -50,13 +50,6 @@ it.each(['completed', 'no_answer'])('joins the protected fictional visit through
     expect(owner.error).toBeNull();
     operatorId = owner.data.user!.id;
     expect((await db.from('user_roles').upsert({ user_id: operatorId, role: 'admin' })).error).toBeNull();
-    expect((await db.from('projects').insert({
-      id: reference, service: 'visit-request', name: 'Fictional visit', email: existingVisitRehearsalEmail,
-      message: 'Disposable walkthrough only', user_id: linked.id,
-      intake_context: { kind: 'visit_request', requestMode: existingVisitRehearsalMode, estimatedMinutes: 30, goals: 'Organize one fictional shelf',
-        workflow: initialVisitWorkflow(new Date().toISOString()) },
-    })).error).toBeNull();
-
     const env = {
       VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
       VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: host, VERCEL_BRANCH_URL: 'moving-branch.vercel.app',
@@ -75,9 +68,39 @@ it.each(['completed', 'no_answer'])('joins the protected fictional visit through
     verifyAuth.mockResolvedValue({ user: { id: randomUUID() } });
     expect((await receipt(new Request(route))).status).toBe(404);
 
+    const newRequest = () => new Request(route + '/intake', { method: 'POST', headers: { origin } });
+    expect((await intake(newRequest())).status).toBe(404);
     verifyAuth.mockResolvedValue({ user: linked });
+    expect((await receipt(new Request(route))).status).toBe(404);
+    expect((await intake(post('intake', { reference }))).status).toBe(400);
+
+    // A pin collision must fail without replacing the pre-existing row.
+    if (outcome === 'completed') {
+      expect((await db.from('projects').insert({
+        id: reference, service: 'visit-request', name: 'Unrelated fictional row', email: 'other-fixture@example.invalid',
+        message: 'Do not overwrite this fixture',
+      })).error).toBeNull();
+      expect((await intake(newRequest())).status).toBe(409);
+      const untouched = await db.from('projects').select('email,message').eq('id', reference).single();
+      expect(untouched.data).toEqual({ email: 'other-fixture@example.invalid', message: 'Do not overwrite this fixture' });
+      expect((await db.from('projects').delete().eq('id', reference)).error).toBeNull();
+    }
+
+    const sent = await Promise.all([intake(newRequest()), intake(newRequest())]);
+    expect(sent.map(response => response.status).sort()).toEqual([200, 201]);
+    for (const response of sent) expect(await response.json()).toEqual({ reference, testMode: true });
+    const initial = await db.from('projects').select('email,user_id,visit_claim_digest,visit_scheduled_start,intake_context')
+      .eq('id', reference).single();
+    expect(initial.error).toBeNull();
+    expect(initial.data).toMatchObject({ email: existingVisitRehearsalEmail, user_id: linked.id,
+      visit_claim_digest: null, visit_scheduled_start: null,
+      intake_context: { requestMode: existingVisitRehearsalMode, phone: null, serviceAddress: null,
+        workflow: { state: 'received', revision: 0 } } });
+    expect(initial.data?.intake_context).not.toHaveProperty('tracking');
+
     expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'received', revision: 0, testMode: true });
     expect((await review(post('review', { action: 'review', revision: 0 }))).status).toBe(200);
+    expect((await intake(newRequest())).status).toBe(200);
     const date = new Date(Date.now() + 28 * 86_400_000).toISOString().slice(0, 10);
     const proposed = { action: 'propose', date, time: '10:00', quotedTravelMinutes: 15 };
     expect((await review(post('review', { ...proposed, revision: 1 }))).status).toBe(200);

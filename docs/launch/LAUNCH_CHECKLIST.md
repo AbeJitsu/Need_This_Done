@@ -44,7 +44,7 @@ The receipt and write adapters for this rehearsal all pin the marked fictional r
 
 | Step | Pass condition |
 | --- | --- |
-| Fictional request | Save one pinned test request or prepare the separately approved fixture; verify it persists and that a third account cannot see it. The hosted fixture creation step is not verified. |
+| Fictional request | Save one fixed fictional request through the pinned customer’s private intake, confirm retries don’t duplicate or overwrite a row, and verify it persists and a third account cannot see it. Candidate only; hosted fixture creation is not verified. |
 | Review and quote | Abe enters an Eastern time and estimated travel; separate travel and work prices are visible to the customer. No time is reserved. |
 | Book or decline | A decline leaves the calendar open. An accepted replacement is checked and recorded once. Both accounts see the new status after reload. |
 | Agreed limits | Abe sets test limits; the linked customer separately agrees to that version. The timer is unavailable until agreement is saved. |

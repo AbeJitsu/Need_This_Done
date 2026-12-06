@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import type { buildVisitRequestContext, VisitRequest } from '@/lib/visit-request';
+import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import type { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 
@@ -16,20 +17,43 @@ export async function saveVisitRequest(
   tracking?: ReturnType<typeof issueTestTracking>['record'],
   invite?: Pick<ReturnType<typeof issueTestVisitClaim>, 'digest' | 'expiresAt'> | null,
 ): Promise<SaveResult> {
-  const fingerprint = createHash('sha256').update(JSON.stringify({ name: value.name, email: value.email, context })).digest('hex');
+  return persistVisitRequest(value, context, tracking, invite, null);
+}
+
+// Server-only entry for the pinned fictional customer setup. This cannot
+// create or renew a link, change an existing record, or activate any provider.
+export async function savePinnedRehearsalVisit(value: VisitRequest, context: SaveContext, customerId: string): Promise<SaveResult> {
+  if (!customerId || context.requestMode !== existingVisitRehearsalMode || value.email !== existingVisitRehearsalEmail
+    || value.phone || value.serviceAddress || value.smsConsent) {
+    return { error: 'Fictional rehearsal unavailable.', status: 409 };
+  }
+  return persistVisitRequest(value, context, undefined, undefined, customerId);
+}
+
+async function persistVisitRequest(
+  value: VisitRequest, context: SaveContext,
+  tracking: ReturnType<typeof issueTestTracking>['record'] | undefined,
+  invite: Pick<ReturnType<typeof issueTestVisitClaim>, 'digest' | 'expiresAt'> | null | undefined,
+  customerId: string | null,
+): Promise<SaveResult> {
+  const fingerprint = createHash('sha256').update(JSON.stringify({ name: value.name, email: value.email, context, ...(customerId ? { customerId } : {}) })).digest('hex');
   const db = getSupabaseAdmin();
   const workflow = initialVisitWorkflow(new Date().toISOString());
   const saved = await withTimeout(Promise.resolve(db.from('projects').insert({
     id: value.requestId, name: value.name, email: value.email, message: value.goals,
-    service: 'visit-request', status: 'submitted', user_id: null, customer_id: null,
+    service: 'visit-request', status: 'submitted', user_id: customerId, customer_id: null,
     ...(invite ? { visit_claim_digest: invite.digest, visit_claim_expires_at: invite.expiresAt } : {}),
     intake_context: { ...context, submissionFingerprint: fingerprint, ...(tracking ? { tracking } : {}), workflow },
   }).select('id').single()), TIMEOUT_LIMITS.DATABASE, 'Save visit request');
   if (saved.error) {
     if (saved.error.code !== '23505') return { error: 'Could not save request. Retry the same draft.', status: 503 };
-    const previous = await withTimeout(Promise.resolve(db.from('projects').select('id,intake_context').eq('id', value.requestId).eq('service', 'visit-request').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Reconcile visit request retry');
+    const prior = db.from('projects').select('id,fingerprint:intake_context->>submissionFingerprint')
+      .eq('id', value.requestId).eq('service', 'visit-request');
+    const scoped = customerId ? prior.eq('user_id', customerId).eq('email', existingVisitRehearsalEmail)
+      .eq('intake_context->>requestMode', existingVisitRehearsalMode) : prior;
+    const previous = await withTimeout(Promise.resolve(scoped.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Reconcile visit request retry');
     if (previous.error) return { error: 'Could not verify request. Retry the same draft.', status: 503 };
-    if (!previous.data || previous.data.intake_context?.submissionFingerprint !== fingerprint) {
+    if (!previous.data || previous.data.fingerprint !== fingerprint) {
       return { error: 'This request key is already in use with different details. Review your original submission.', status: 409 };
     }
     return { id: previous.data.id, status: 200 };
