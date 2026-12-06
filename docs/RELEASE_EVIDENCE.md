@@ -10,6 +10,10 @@ The [server-side candidate](https://github.com/AbeJitsu/Need_This_Done/actions/r
 
 The [joined phone walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47632553903) passed at `ed609da`. A fictional request becomes a priced time proposal; the customer books, Abe saves separate travel and work limits, and the customer explicitly assents before the test timer opens. The same visit then goes through departure, arrival, contact, pause/resume, checkout, rating and the optional tip preview. The test verifies no Stripe operation. This covers a disposable database and phone-sized browser, not the hosted project, real charges, physical-phone Safari or actual tip collection.
 
+## CALMER no-answer clock and quote preview
+
+The [disposable candidate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47637783662) passed. A no-answer action finalizes the test summary at the 20-minute contact deadline even if the owner taps later. It shows eligible travel and unpaused waiting separately and does not display the tip or feedback controls. This verifies the calculation and branch checks only. It does not determine an approved live no-show charge or prove the hosted workflow.
+
 ## CALMER hosted backup connection preflight
 
 The [credential-free GitHub preflight](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47573398624) resolved and reached Supabase’s shared Session pooler on PostgreSQL’s port. The runner stopped before authentication because it did not trust the server certificate. An [attempt to fetch the CA from a public URL](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47576185281) returned 404; use the [CA downloaded from Database Settings](https://supabase.com/docs/guides/platform/ssl-enforcement) and keep full hostname verification enabled. This proves reachability only. No credential, record, dump, restore or hosted change was involved. A recoverable backup is still required before hosted migration review.

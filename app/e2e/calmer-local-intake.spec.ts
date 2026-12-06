@@ -461,6 +461,10 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
         await expect(checkout.getByText('Thanks for your feedback: Happy.')).toBeVisible();
         await operatorPage.reload({ waitUntil: 'domcontentloaded' });
         await expect(panel.getByText('Test visit feedback: Happy.')).toBeVisible();
+        const ownerCheckout = panel.getByRole('region', { name: 'Test checkout summary' });
+        await expect(ownerCheckout.getByText('No money was charged. The scheduling buffer and pauses are not included.')).toBeVisible();
+        await expect(ownerCheckout.getByText(amount(preview.totalCents), { exact: true })).toBeVisible();
+        await expect(ownerCheckout.getByText('Optional tip preview (test only)', { exact: true })).toHaveCount(0);
         await unrelatedPage.goto(customerReplyPath);
         await expect(unrelatedPage.getByRole('heading', { name: 'Test checkout summary', exact: true })).toHaveCount(0);
         const charge = await db.from('provider_operations').select('id').eq('provider', 'stripe')

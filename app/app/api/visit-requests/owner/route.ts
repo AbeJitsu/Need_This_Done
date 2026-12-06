@@ -90,6 +90,11 @@ export async function GET() {
     const meter = assent && c.meteredVisitClock === undefined ? readVisitMeter([], nowMs)
       : assent && history.success && history.data.agreementId === assent.agreementId
         ? readVisitMeter(history.data.events, nowMs) : null;
+    const verifiedCheckout = assent ? readTestMeteredCheckout(c.meteredCheckoutPreview, assent, meter) : null;
+    const checkoutSummary = verifiedCheckout ? {
+      outcome: verifiedCheckout.outcome, travelMinutes: verifiedCheckout.travelMinutes, onSiteMinutes: verifiedCheckout.onSiteMinutes,
+      travelCents: verifiedCheckout.travelCents, onSiteCents: verifiedCheckout.onSiteCents, totalCents: verifiedCheckout.totalCents,
+    } : null;
     const bookedByCustomer = typeof c.customerBookedSuggestionId === 'string';
     const bookedTermsEstimate = canQuoteMetered && row.user_id ? bookedTermsSource(c, parsed.data.state, row, nowMs)?.priceEstimate : undefined;
     const actions = availableVisitActions(parsed.data.state)
@@ -99,7 +104,7 @@ export async function GET() {
         && (!['accept_test', 'reschedule_test'].includes(action) || canQuoteMetered)
         && (c.meteredVisitClock === undefined || !['reschedule_test', 'cancel_test'].includes(action))));
     return [{ reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: metered || bookedByCustomer ? null : c.estimatedLaborCents,
-      bookedByCustomer, bookedTermsEstimate, metered, canQuoteMetered, meteredOffer, meter: meter ? { ...meter, sampledAtMs: nowMs } : null, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && (metered ? meter?.stage === 'checked_out' && assent && readTestMeteredCheckout(c.meteredCheckoutPreview, assent, meter) : parsed.data.state === 'completed') ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
+      bookedByCustomer, bookedTermsEstimate, checkoutSummary, metered, canQuoteMetered, meteredOffer, meter: meter ? { ...meter, sampledAtMs: nowMs } : null, preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip, serviceAddress: c.serviceAddress || null, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, workflow: parsed.data, feedback: visitBillingConsentTestEnabled() && (metered ? meter?.stage === 'checked_out' && verifiedCheckout : parsed.data.state === 'completed') ? readVisitRating(c.visitFeedback) : null, canRevokeTracking: typeof row.email === 'string' && row.email.endsWith('.invalid') && (c.tracking != null || c.arrivalTracking != null) && c.billingArrivalClaim === undefined, canReissueClaim: expiredTestInvitation(row), canSuggestTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' && row.email?.endsWith('.invalid'), suggestedTime: visitChangeRequestTestEnabled() && parsed.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null, pendingChange: visitChangeRequestTestEnabled() ? readPendingVisitChange(row.visit_change_request) : null, sandboxPayment, actions }];
   }) });
 }
 export async function POST(request: NextRequest) {

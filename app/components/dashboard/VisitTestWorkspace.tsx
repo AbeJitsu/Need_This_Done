@@ -1,5 +1,6 @@
 "use client";
 
+import TestMeteredSummary, { type TestMeteredSummaryDetails } from '@/components/public/TestMeteredSummary';
 import ManualVisitProposal from '@/components/dashboard/ManualVisitProposal';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { visitRatingLabels, type VisitRating } from '@/lib/visit-feedback';
@@ -28,6 +29,7 @@ type Visit = {
   replyEmail?: string;
   metered?: boolean;
   bookedByCustomer?: boolean;
+  checkoutSummary?: TestMeteredSummaryDetails | null;
   bookedTermsEstimate?: SuggestedVisitEstimate;
   meter?: VisitMeterSample | null;
   canQuoteMetered?: boolean;
@@ -366,6 +368,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
             <p>{visit.metered && !visit.bookedByCustomer && !visit.meter ? 'Proposed' : 'Confirmed'} window (test): {formatVisitStart(visit.scheduledStart)} to {formatVisitStart(visit.scheduledEnd)}</p>
           )}
           {meterPanel(visit)}
+          {visit.checkoutSummary && <TestMeteredSummary id={'owner-checkout-' + visit.reference} details={visit.checkoutSummary} />}
           {visit.workflow.events.length > 0 && (
             <details className="my-3">
               <summary className="cursor-pointer font-semibold">Visit history</summary>
