@@ -5,7 +5,7 @@
 
 ## Latest change
 
-- 2026-12-06 UTC: The [protected terms and assent backend](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47678645642) passed. The next candidate adds owner limit entry and the linked customer’s consent screen, reusing the existing estimate and checkbox. Only counts and assent status appear on the private receipt. Exact screen checks are pending. Hosted rehearsal is still off.
+- 2026-12-06 UTC: The [protected test-limit and assent screens](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47681575915) passed. The next candidate adds the owner-only timer, bound to the saved customer agreement, through no-charge checkout. Its joined test and screen wiring remain open. Hosted rehearsal is still off.
 
 
 - 2026-12-06 UTC: The [shared summary walkthrough](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47640495492) passed. Abe and the linked customer see the same verified test itemization; the owner screen has no tip controls. No real charges or hosted writes.

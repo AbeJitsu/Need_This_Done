@@ -19,7 +19,9 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify Abe’s protected Operations form reviews and saves an unreserved manual drive quote in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47669354706).
 - [x] Prove review, quote, decline, replacement and booking with the exact adapters and simulated authentication in [disposable Supabase CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47672315604).
 - [x] Verify separate owner test limits and revision-bound customer assent against the booked estimates in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47678645642).
-- [ ] Show the current test limits to the linked customer and require their explicit agreement before any meter action.
+- [x] Show test limits and explicit agreement on the owner/customer screens in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47681575915).
+- [ ] Verify the protected operator timer refuses time before assent and saves pause-aware time and checkout without contacting any provider.
+- [ ] Wire the owner controls and customer status/checkout readback, including no-answer and the optional feedback and tip preview.
 
 ### Already proven in test
 

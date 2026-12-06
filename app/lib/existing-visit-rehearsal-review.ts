@@ -1,7 +1,9 @@
 import { permitsExistingVisitRehearsalAction } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { bookingTimeIssue, buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
-import { bookedTermsSource, matchingTestMeteredConsent, prepareTestMeteredOffer, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredConsentHistory } from '@/lib/visit-billing-consent';
+import { bookedTermsSource, matchingTestMeteredConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, snapshotTestMeteredConsent, testMeteredConsentHistory } from '@/lib/visit-billing-consent';
 import { buildSuggestedVisitEstimate, buildVisitTimeSuggestion, readPendingRehearsalQuote, readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { readVisitMeter, type VisitMeterAction } from '@/lib/visit-meter';
+import { buildTestMeteredCheckout } from '@/lib/visit-test-receipt';
 import { advanceTestVisit, workflowSchema } from '@/lib/visit-workflow';
 
 type GuardInput = Parameters<typeof permitsExistingVisitRehearsalAction>[1];
@@ -13,7 +15,7 @@ type Input = Pick<GuardInput, 'request' | 'session'> & {
   expectedRevision: number;
 };
 
-function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'offer_terms' | 'consent',
+function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'offer_terms' | 'consent' | 'meter',
   state: 'received' | 'under_review' | 'accepted') {
   const visitId = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
   const { request, session, fixture, expectedRevision } = input;
@@ -182,6 +184,43 @@ export function planExistingRehearsalConsent(env: Record<string, string | undefi
   });
   if (!record) return { ok: false, status: 409 } as const;
   return { ok: true, recorded: false, history: [record], workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
+    match: { ...plan.match, suggestionId: booked.id, scheduledStart: row.visit_scheduled_start,
+      scheduledEnd: row.visit_scheduled_end, approvalRevision: offer.approvalRevision } } as const;
+}
+
+// The host has no real providers. Only the pinned owner can append one
+// server-timestamped event after matching the pinned customer's saved assent.
+export function planExistingRehearsalMeter(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
+  fixture: BookedFixture | null;
+  step: VisitMeterAction;
+  now: number;
+}) {
+  const plan = privateTransition(env, input, 'meter', 'accepted');
+  if (!plan.ok) return plan;
+  const row = input.fixture;
+  const context = row?.intake_context;
+  if (!row || !context || context.billingSandboxAgreement !== undefined || context.billingArrivalClaim !== undefined
+    || context.meteredCheckoutPreview !== undefined || row.visit_change_request !== null
+    || !row.visit_scheduled_start || !row.visit_scheduled_end) return { ok: false, status: 409 } as const;
+  const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
+  const booked = readTimeSuggestion(context.timeSuggestion);
+  if (!offer || !booked?.priceEstimate || booked.reply !== 'works' || context.customerBookedSuggestionId !== booked.id
+    || booked.start !== offer.startsAt || booked.end !== offer.endsAt) return { ok: false, status: 409 } as const;
+  const agreement = matchingTestMeteredConsent(context.meteredBillingConsentHistory, row.user_id, offer);
+  if (!agreement) return { ok: false, status: 409, reason: 'agreement_required' } as const;
+  const prior = savedTestVisitMeter.safeParse(context.meteredVisitClock);
+  if (context.meteredVisitClock !== undefined && (!prior.success || prior.data.agreementId !== agreement.agreementId)) {
+    return { ok: false, status: 409 } as const;
+  }
+  const clock = savedTestVisitMeter.safeParse({ agreementId: agreement.agreementId,
+    events: [...(prior.success ? prior.data.events : []), { action: input.step, atMs: input.now, actorId: plan.session.userId }] });
+  if (!clock.success) return { ok: false, status: 409 } as const;
+  const meter = readVisitMeter(clock.data.events, input.now);
+  if (!meter) return { ok: false, status: 409 } as const;
+  const terminal = input.step === 'checkout' || input.step === 'no_answer';
+  const checkout = terminal ? buildTestMeteredCheckout(agreement, meter) : null;
+  if (terminal && !checkout) return { ok: false, status: 409 } as const;
+  return { ok: true, clock: clock.data, meter, checkout, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
     match: { ...plan.match, suggestionId: booked.id, scheduledStart: row.visit_scheduled_start,
       scheduledEnd: row.visit_scheduled_end, approvalRevision: offer.approvalRevision } } as const;
 }

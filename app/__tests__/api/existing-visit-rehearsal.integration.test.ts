@@ -15,6 +15,7 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
 
 import { GET as receipt } from '@/app/api/visit-requests/existing-rehearsal/route';
 import { POST as review } from '@/app/api/visit-requests/existing-rehearsal/review/route';
+import { POST as meter } from '@/app/api/visit-requests/existing-rehearsal/meter/route';
 import { POST as consent } from '@/app/api/visit-requests/existing-rehearsal/consent/route';
 import { POST as decide } from '@/app/api/visit-requests/existing-rehearsal/decide/route';
 
@@ -116,6 +117,7 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 6, terms: {
       approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: false,
     } });
+    expect((await meter(post('meter', { step: 'depart', revision: 6 }))).status).toBe(409);
     const limits = { revision: 6, approvalRevision: 6, agreed: true };
     expect((await consent(post('consent', limits))).status).toBe(404);
     verifyAuth.mockResolvedValue({ user: linked });
@@ -140,6 +142,31 @@ it('joins the exact protected review, quote, decline, replacement and booking ad
     })]);
     expect(final.data?.intake_context).not.toHaveProperty('meteredVisitClock');
     expect(final.data?.intake_context).not.toHaveProperty('billingSandboxAgreement');
+    verifyAdmin.mockResolvedValueOnce({ user: linked });
+    expect((await meter(post('meter', { step: 'depart', revision: 7 }))).status).toBe(404);
+    expect((await meter(post('meter', { step: 'arrive', revision: 7 }))).status).toBe(409);
+    const epoch = Date.now();
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      const events = [
+        ['depart', 0, 'travel'], ['arrive', 15, 'waiting'], ['with_customer', 17, 'with_customer'],
+        ['pause', 25, 'with_customer'], ['resume', 35, 'with_customer'], ['checkout', 50, 'checked_out'],
+      ] as const;
+      for (const [index, [step, minutes, stage]] of events.entries()) {
+        clock.mockReturnValue(epoch + minutes * 60_000);
+        const response = await meter(post('meter', { step, revision: 7 + index }));
+        expect(await response.json()).toEqual({ stage, revision: 8 + index, testMode: true });
+        expect(response.status).toBe(200);
+      }
+      expect((await meter(post('meter', { step: 'checkout', revision: 13 }))).status).toBe(409);
+    } finally {
+      clock.mockRestore();
+    }
+    const receiptRow = await db.from('projects').select('intake_context').eq('id', reference).single();
+    expect(receiptRow.error).toBeNull();
+    expect(receiptRow.data?.intake_context.meteredCheckoutPreview).toMatchObject({
+      travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,
+    });
     const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
     expect(operations.error).toBeNull();
     expect(operations.data).toEqual([]);
