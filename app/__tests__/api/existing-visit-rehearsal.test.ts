@@ -93,3 +93,25 @@ it('updates only the matching fictional row and rejects a lost revision race', a
   spies.updateResult.mockResolvedValueOnce({ data: null, error: null });
   expect((await POST(make())).status).toBe(409);
 });
+
+it('saves the priced proposal without reserving the slot or making any payment change', async () => {
+  const date = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const pending = { ...fixture, intake_context: { ...fixture.intake_context, estimatedMinutes: 30,
+    workflow: { state: 'under_review', revision: 1, events: [] } } };
+  spies.get.mockResolvedValue({ data: pending, error: null });
+  const proposal = { action: 'propose', revision: 1, date, time: '10:00',
+    quotedTravelMinutes: 15, driveMinutes: 25 };
+  expect((await POST(make({ ...proposal, time: '02:00' }))).status).toBe(400);
+  expect(spies.update).not.toHaveBeenCalled();
+  const result = await POST(make(proposal));
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ state: 'under_review', revision: 2, proposed: true, testMode: true });
+  expect(spies.update).toHaveBeenCalledExactlyOnceWith({ intake_context: {
+    ...pending.intake_context, workflow: { state: 'under_review', revision: 2, events: [] },
+    timeSuggestion: { id: expect.any(String), date, time: '10:00', start: expect.any(String), end: expect.any(String),
+      driveMinutes: 25, priceEstimate: { rateVersion: 'visit-travel-work-v2', travelMinutes: 15, workMinutes: 30,
+        travelCents: 1500, workCents: 3000 } },
+  } });
+  expect(spies.writeFilters.eq).toHaveBeenCalledWith('intake_context->workflow->>state', 'under_review');
+  expect(spies.writeFilters.is).toHaveBeenCalledWith('visit_scheduled_start', null);
+});

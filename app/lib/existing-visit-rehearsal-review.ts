@@ -45,7 +45,7 @@ export function planExistingRehearsalReview(env: Record<string, string | undefin
 // A proposal is not a reservation. It cannot touch the appointment calendar
 // or create a payment agreement; customer acceptance must recheck the slot.
 export function planExistingRehearsalProposal(env: Record<string, string | undefined>, input: Input & {
-  suggestionId: string; date: string; time: string; quotedTravelMinutes: number; now: number;
+  suggestionId: string; date: string; time: string; quotedTravelMinutes: number; driveMinutes?: number; now: number;
 }) {
   const plan = privateTransition(env, input, 'propose', 'under_review');
   if (!plan.ok) return plan;
@@ -53,7 +53,8 @@ export function planExistingRehearsalProposal(env: Record<string, string | undef
   if (typeof work !== 'number' || !Number.isSafeInteger(work) || work < 1) return { ok: false, status: 409 } as const;
   const window = buildVisitWindow(input.date, input.time, Math.max(MIN_VISIT_RESERVATION_MINUTES, work), input.now);
   if (!window || bookingTimeIssue(input.date, window, input.now)) return { ok: false, status: 400 } as const;
-  const suggestion = buildVisitTimeSuggestion({ id: input.suggestionId, date: input.date, time: input.time, ...window },
+  const suggestion = buildVisitTimeSuggestion({ id: input.suggestionId, date: input.date, time: input.time, ...window,
+    ...(input.driveMinutes === undefined ? {} : { driveMinutes: input.driveMinutes }) },
     { travel: input.quotedTravelMinutes, work });
   if (!suggestion) return { ok: false, status: 400 } as const;
   return { ok: true, match: plan.match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
