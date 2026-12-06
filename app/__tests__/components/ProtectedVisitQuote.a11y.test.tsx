@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import ProtectedVisitQuote from '@/components/public/ProtectedVisitQuote';
+import { protectedVisitRefreshMs } from '@/hooks/useProtectedVisitReceipt';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -153,4 +154,35 @@ it('refreshes from booked to the test terms without reloading the page', async (
   expect(await screen.findByText('Waiting for Abe to send the test limits.')).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh visit status' }));
   expect(await screen.findByRole('checkbox', { name: 'I agree to these test payment terms.' })).toBeDefined();
+});
+
+it('follows saved active time through pause and stops checking after checkout', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const booked = { reference, revision: 7, testMode: true, state: 'accepted', decision: { status: 'booked', start: quote.start } };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json({ ...booked, meter: { status: 'on_my_way', elapsedSeconds: 15 } }))
+      .mockResolvedValueOnce(json({}, 503))
+      .mockResolvedValueOnce(json({ ...booked, revision: 8, meter: { status: 'paused', elapsedSeconds: 37 } }))
+      .mockResolvedValueOnce(json({ ...booked, revision: 9, meter: { status: 'visit_ended', elapsedSeconds: 42,
+        checkout: { travelMinutes: 1, onSiteMinutes: 1, travelCents: 100, onSiteCents: 100, totalCents: 200 } } }));
+    vi.stubGlobal('fetch', fetch);
+    await act(async () => { render(<ProtectedVisitQuote decisionsEnabled />); });
+    expect(screen.getByText('Elapsed: 0 min 15 sec.')).toBeDefined();
+    const next = () => act(async () => { await vi.advanceTimersByTimeAsync(protectedVisitRefreshMs); });
+    await next();
+    expect(screen.getByText(/Showing your last saved update/)).toBeDefined();
+    expect(screen.getByText('Elapsed: 0 min 15 sec.')).toBeDefined();
+    await next();
+    expect(screen.getByText('Elapsed: 0 min 37 sec.')).toBeDefined();
+    expect(screen.queryByText(/Showing your last saved update/)).toBeNull();
+    await next();
+    expect(screen.getByRole('heading', { name: 'Test checkout summary' })).toBeDefined();
+    await next();
+    expect(fetch).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
 });

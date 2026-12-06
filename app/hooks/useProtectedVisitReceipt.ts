@@ -28,26 +28,50 @@ const receipt = z.object({
 
 export type ProtectedVisitMeter = NonNullable<z.infer<typeof receipt>['meter']>;
 
-export function useProtectedVisitReceipt() {
+export const protectedVisitRefreshMs = 10_000;
+
+export function useProtectedVisitReceipt(followVisit = false) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [result, setResult] = useState<z.infer<typeof receipt> | null>();
   const [notFound, setNotFound] = useState(false);
+  const [delayed, setDelayed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void (async () => {
+    let timer: number | undefined;
+    function schedule() {
+      timer = window.setTimeout(() => {
+        if (document.visibilityState === 'hidden') schedule();
+        else void read(true);
+      }, protectedVisitRefreshMs);
+    }
+    function retry() {
+      setDelayed(true);
+      schedule();
+    }
+    async function read(polling: boolean) {
       try {
         const response = await fetch('/api/visit-requests/existing-rehearsal', { cache: 'no-store', signal: controller.signal });
         const value = response.ok ? receipt.safeParse(await response.json()) : null;
-        if (!controller.signal.aborted) {
-          setNotFound(response.status === 404);
-          setResult(value?.success ? value.data : null);
-        }
+        if (controller.signal.aborted) return;
+        if (polling && response.status >= 500) { retry(); return; }
+        setNotFound(!polling && response.status === 404);
+        setDelayed(false);
+        setResult(value?.success ? value.data : null);
+        const meter = value?.success ? value.data.meter : null;
+        // Poll only ongoing customer visits. These are authoritative readbacks,
+        // not a device clock or an update to the saved meter.
+        if (followVisit && meter?.status && meter.status !== 'visit_ended' && meter.status !== 'no_answer' && !meter.checkout) schedule();
       } catch {
-        if (!controller.signal.aborted) setResult(null);
+        if (controller.signal.aborted) return;
+        if (polling) retry();
+        else setResult(null);
       }
-    })();
-    return () => controller.abort();
-  }, [refreshKey]);
+    }
+    void read(false);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [followVisit, refreshKey]);
 
-  return { result, notFound, refresh: () => { setNotFound(false); setResult(undefined); setRefreshKey(value => value + 1); } };
+  return { result, notFound, delayed, refresh: () => {
+    setNotFound(false); setDelayed(false); setResult(undefined); setRefreshKey(value => value + 1);
+  } };
 }

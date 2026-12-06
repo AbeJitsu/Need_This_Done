@@ -10,7 +10,7 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
 export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, notFound, refresh } = useProtectedVisitReceipt();
+  const { result, notFound, delayed, refresh } = useProtectedVisitReceipt(true);
   const [pending, setPending] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -46,6 +46,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       </>
       : result.decision?.status === 'booked' ? <>
         <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
+        {delayed && <p role="status">Showing your last saved update. Reconnecting…</p>}
         {result.meter && <ProtectedVisitMeter meter={result.meter}>
           {result.meter.status === 'visit_ended' && result.meter.checkout && decisionsEnabled
             && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null}

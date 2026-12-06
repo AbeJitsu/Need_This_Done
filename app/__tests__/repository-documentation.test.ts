@@ -22,6 +22,7 @@ const retainedMarkdown = [
   'docs/TEST_STRATEGY.md',
   'docs/github-push-test.md',
   'docs/launch/LAUNCH_CHECKLIST.md',
+  'docs/launch/PRIVATE_PHONE_WALKTHROUGH.md',
   'docs/plans/2026-09-04-emotion-first-public-journey.md',
   'supabase/AGENTS.md',
   'supabase/README.md',
