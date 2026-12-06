@@ -164,7 +164,9 @@ done
 
 candidate_versions=()
 baseline_versions=()
-post_111_migrations=()
+pre_visit_migrations=()
+reviewed_visit_migrations=()
+post_visit_migrations=()
 for migration in supabase/migrations/*.sql; do
   filename="$(basename "$migration")"
   version="${filename%%_*}"
@@ -187,8 +189,12 @@ for migration in supabase/migrations/*.sql; do
   if [ "$version" -le 106 ]; then
     baseline_versions+=("$version")
     cp "$migration" "$rehearsal_root/supabase/migrations/$filename"
-  elif [ "$version" -gt 111 ]; then
-    post_111_migrations+=("$migration")
+  elif [ "$version" -gt 111 ] && [ "$version" -lt 118 ]; then
+    pre_visit_migrations+=("$migration")
+  elif [ "$version" -ge 118 ] && [ "$version" -le 122 ]; then
+    reviewed_visit_migrations+=("$migration")
+  elif [ "$version" -gt 122 ]; then
+    post_visit_migrations+=("$migration")
   fi
 done
 
@@ -229,11 +235,48 @@ fi
 
 echo "Historical boundary verified: 106 → 110 → 111 (107–109 absent)."
 
-# The current database suite includes objects added after 111 (for example, MCP
-# access tokens at 113). Test the current candidate, not the historical schema.
-if [ "${#post_111_migrations[@]}" -gt 0 ]; then
-  cp "${post_111_migrations[@]}" "$rehearsal_root/supabase/migrations/"
-  echo "Applying the remaining repository migrations to the disposable local stack."
+# Prove preservation at the exact visit boundary, not after the broad update.
+cp "${pre_visit_migrations[@]}" "$rehearsal_root/supabase/migrations/"
+supabase migration up --local --workdir "$rehearsal_root"
+if [ "$(run_local_sql 'select max(version) from supabase_migrations.schema_migrations')" != "117" ]; then
+  echo "Expected the disposable pre-visit schema at migration 117." >&2
+  exit 1
+fi
+if [ "${#reviewed_visit_migrations[@]}" -ne 5 ]; then
+  echo "Expected exactly five reviewed local visit migrations." >&2
+  exit 1
+fi
+
+# Seed pre-existing records with no schedule: one legacy project and one request.
+legacy_fixture='cf113574-1ae0-4e99-aaa0-2c60a8cf42b5'
+visit_fixture='72aa4694-2094-4b07-9e04-9dae54b4c835'
+run_local_sql "insert into public.projects (id, service, name, email, message, intake_context) values
+  ('$legacy_fixture', 'website', 'Fictional legacy project', 'legacy@example.invalid', 'Keep this old record', '{}'),
+  ('$visit_fixture', 'visit-request', 'Fictional old visit', 'visit@example.invalid', 'Keep this unscheduled request', '{\"kind\":\"visit_request\"}');"
+preservation_before="$(run_local_sql "$(cat scripts/calmer-verify-project-preservation.sql)")"
+cp "${reviewed_visit_migrations[@]}" "$rehearsal_root/supabase/migrations/"
+supabase migration up --local --workdir "$rehearsal_root"
+preservation_after="$(run_local_sql "$(cat scripts/calmer-verify-project-preservation.sql)")"
+if [ -z "$preservation_before" ] || [ "$preservation_before" != "$preservation_after" ]; then
+  echo "Existing project count, timezone or values changed in reviewed local visit migrations." >&2
+  exit 1
+fi
+visit_versions="$(run_local_sql "select string_agg(version, ',' order by version)
+  from supabase_migrations.schema_migrations where version in ('118','119','120','121','122')")"
+unscheduled="$(run_local_sql "select count(*) from public.projects where id in ('$legacy_fixture', '$visit_fixture')
+  and visit_scheduled_start is null and visit_scheduled_end is null and visit_claim_digest is null
+  and visit_claim_expires_at is null and visit_change_request is null and visit_route_check is null")"
+if [ "$visit_versions" != "118,119,120,121,122" ] || [ "$unscheduled" != "2" ] ||
+  [ "$(run_local_sql 'select count(*) from visit_internal.daily_capacity')" != "0" ]; then
+  echo "Reviewed local visit migrations did not preserve both fixtures as unscheduled and unclaimed." >&2
+  exit 1
+fi
+echo "Disposable visit boundary verified: 118–122 preserved both fictional records; no booking or claim was backfilled."
+run_local_sql "delete from public.projects where id in ('$legacy_fixture', '$visit_fixture')"
+
+if [ "${#post_visit_migrations[@]}" -gt 0 ]; then
+  cp "${post_visit_migrations[@]}" "$rehearsal_root/supabase/migrations/"
+  echo "Applying remaining repository migrations to the disposable local stack."
   supabase migration up --local --workdir "$rehearsal_root"
 fi
 verify_history "$expected_history"

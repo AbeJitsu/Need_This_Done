@@ -27,7 +27,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify saving one fixed request from the pinned customer account and showing its receipt in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47700091844), without public intake or manual row setup.
 - [x] Verify customer and operator refresh at the handoffs in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47703214852).
 - [x] Verify the saved fictional task and work estimate are visible to Abe before quoting in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47706300465).
-- [ ] Confirm the offline release check rejects any drift from the reviewed five SQL files; keep actual hosted dry run and approval separate.
+- [x] Confirm all five reviewed SQL files match the offline release check in [CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47709504698).
+- [ ] Prove the exact five migrations preserve existing fictional records in the disposable database before reviewing a hosted dry run.
 - [ ] Prove one complete private hosted walkthrough, after the backup and database change gates.
 - [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 
