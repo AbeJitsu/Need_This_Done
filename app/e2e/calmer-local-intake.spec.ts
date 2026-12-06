@@ -586,6 +586,7 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
             const slot = panel.getByRole('group', { name: 'Suggest a time (Eastern)' });
             await slot.getByLabel('Visit date', { exact: true }).fill(scheduledDate, { timeout: 8_000 });
             await slot.getByLabel('Start time (Eastern)', { exact: true }).fill('10:00', { timeout: 8_000 });
+            await slot.getByLabel('Estimated drive to customer (minutes)').fill('15', { timeout: 8_000 });
             await slot.getByRole('button', { name: 'Save suggestion (test)' }).click({ timeout: 8_000 });
             await expect(panel.getByText(/Waiting for customer reply/)).toBeVisible();
             expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
@@ -611,7 +612,9 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
               await replyFromEmail.goto(customerReplyPath, { waitUntil: 'domcontentloaded', timeout: 15_000 });
               await expect(replyFromEmail).toHaveURL(new URL(customerReplyPath, browserUrl).href);
               expect((await readStoredWorkflow())?.workflow).toMatchObject({ state: 'under_review', revision: 2 });
-              const reply = replyFromEmail.locator(visitAnchor).getByRole('button', { name: 'This time works', exact: true });
+              const quotePanel = replyFromEmail.locator(visitAnchor);
+              await expect(quotePanel.getByText('$15 (15 min)', { exact: true })).toBeVisible();
+              const reply = quotePanel.getByRole('button', { name: 'This time works', exact: true });
               await expect(reply).toBeVisible();
               await reply.click({ timeout: 8_000 });
               await expect(replyFromEmail.getByText('You said this time works. Wait for confirmation.')).toBeVisible();

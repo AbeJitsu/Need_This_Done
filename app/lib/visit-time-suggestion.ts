@@ -1,15 +1,37 @@
 import { z } from 'zod';
 import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
+import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from '@/lib/visit-pricing';
 
 export const timeSuggestionReply = z.enum(['works', 'different']);
+export const proposedTravelMinutes = z.number().int().min(0).max(visitEstimateSettings.maxTravelMinutes);
+const proposedWorkMinutes = z.number().int().min(1).max(visitEstimateSettings.maxWorkMinutes);
+const priceEstimate = z.object({
+  rateVersion: z.literal(visitMeteredRates.version),
+  travelMinutes: proposedTravelMinutes, workMinutes: proposedWorkMinutes,
+  travelCents: z.number().int().nonnegative(), workCents: z.number().int().nonnegative(),
+}).strict();
+
+// Display only. This snapshot neither reserves the slot nor authorizes billing.
+export function buildSuggestedVisitEstimate(travel: number, work: number) {
+  if (!proposedTravelMinutes.safeParse(travel).success || !proposedWorkMinutes.safeParse(work).success) return null;
+  const price = estimateMeteredVisit(visitMeteredRates, { travel, work });
+  return price ? { rateVersion: visitMeteredRates.version, travelMinutes: travel, workMinutes: work,
+    travelCents: price.travelCents, workCents: price.workCents } : null;
+}
+
+export type SuggestedVisitEstimate = z.infer<typeof priceEstimate>;
 const suggestion = z.object({
   id: z.uuid(), date: z.string().length(10), time: z.string().length(5),
   start: z.iso.datetime(), end: z.iso.datetime(),
   driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(),
   reply: timeSuggestionReply.optional(),
+  priceEstimate: priceEstimate.optional(),
 }).strict();
 
 export function readTimeSuggestion(value: unknown) {
   const parsed = suggestion.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const estimate = parsed.data.priceEstimate;
+  if (estimate && !Number.isSafeInteger(estimate.travelCents + estimate.workCents)) return null;
+  return parsed.data;
 }

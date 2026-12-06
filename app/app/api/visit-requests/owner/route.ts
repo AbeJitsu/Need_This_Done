@@ -13,7 +13,7 @@ import { hasFakeVisitCardSetup, recordFakeVisitArrival, recordFakeVisitCardSetup
 import { buildTestMeteredCheckout, buildTestVisitReceipt, readTestMeteredCheckout } from '@/lib/visit-test-receipt';
 import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture } from '@/lib/visit-sandbox-scope';
 import { settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
-import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { buildSuggestedVisitEstimate, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { readPendingVisitChange } from '@/lib/visit-change-request';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 import { visitClaimPrefix } from '@/lib/visit-link';
@@ -26,7 +26,8 @@ const response = (body: object, status = 200) => NextResponse.json(body, { statu
 const fullDay = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 const overlap = 'That time overlaps another confirmed visit. Choose a different time.';
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
-const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test', 'record_manual_follow_up_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional() }).strict()
+const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test', 'record_manual_follow_up_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional(), quotedTravelMinutes: proposedTravelMinutes.optional() }).strict()
+  .refine(({ action, quotedTravelMinutes }) => quotedTravelMinutes === undefined || action === 'suggest_time_test')
   .refine(({ action, changeId }) => action === 'dismiss_change_test' ? changeId !== undefined : changeId === undefined)
   .refine(({ action, date, time, driveMinutes }) => needsSlot(action) ? Boolean(date && time) : date === undefined && time === undefined && driveMinutes === undefined)
   .refine(({ action, meteredQuote }) => !meteredQuote || action === 'accept_test' || action === 'reschedule_test')
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
     if (raw.length > 1024) return response({ error: 'Invalid request.' }, 400);
     const parsed = actionSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
-    const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote, meterStep } = parsed.data;
+    const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote, meterStep, quotedTravelMinutes } = parsed.data;
     const db = getSupabaseAdmin();
     const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('id', reference).eq('service', 'visit-request').maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
@@ -447,10 +448,14 @@ export async function POST(request: NextRequest) {
       }
     }
     if (suggesting && window && date && time) {
+      const priceEstimate = quotedTravelMinutes === undefined ? null
+        : buildSuggestedVisitEstimate(quotedTravelMinutes, context.estimatedMinutes);
+      if (quotedTravelMinutes !== undefined && !priceEstimate) return response({ error: 'Check the travel and work estimates.' }, 400);
       const saved = await db.from('projects').update({
         intake_context: { ...context, workflow: next, timeSuggestion: {
           id: randomUUID(), date, time, start: window.start, end: window.end,
           ...(driveMinutes === undefined ? {} : { driveMinutes }),
+          ...(priceEstimate ? { priceEstimate } : {}),
         } },
       }).eq('id', reference).eq('service', 'visit-request').is('visit_scheduled_start', null)
         .eq('intake_context->workflow->>revision', String(revision)).select('id').maybeSingle();

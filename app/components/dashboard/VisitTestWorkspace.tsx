@@ -102,7 +102,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
     return () => window.clearInterval(timer);
   }, []);
 
-  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test' | 'meter_step_test' | 'record_manual_follow_up_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote; meterStep?: VisitMeterAction }) {
+  async function action(visit: Visit, next: VisitAction | 'revoke_tracking_test' | 'reissue_claim_test' | 'dismiss_change_test' | 'suggest_time_test' | 'meter_step_test' | 'record_manual_follow_up_test', details?: { date?: string; time?: string; driveMinutes?: number; changeId?: string; meteredQuote?: MeteredQuote; meterStep?: VisitMeterAction; quotedTravelMinutes?: number }) {
     setBusy(true);
     setVisitError(null);
     setReissued(null);
@@ -147,6 +147,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const drive = values.get('drive');
+    const quotedTravel = values.get('quotedTravel');
     let meteredQuote: MeteredQuote | undefined;
     if (slotAction !== 'suggest_time_test' && visit.canQuoteMetered && (slotAction === 'accept_test' || visit.metered)) {
       const mins = (name: string) => {
@@ -168,6 +169,7 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
     void action(visit, slotAction, {
       date: String(values.get('date') ?? ''), time: String(values.get('time') ?? ''),
       driveMinutes: typeof drive === 'string' && drive !== '' ? Number(drive) : undefined, meteredQuote,
+      quotedTravelMinutes: typeof quotedTravel === 'string' && quotedTravel !== '' ? Number(quotedTravel) : undefined,
     });
   }
 
@@ -223,6 +225,12 @@ export default function VisitTestWorkspace({ requestOnlyQueue = false }: { reque
               <p>These times only account for the gap. The server rechecks the calendar, daylight and notice before saving.</p>
             </> : <p>Enter a drive estimate to see the time needed around this visit.</p>}
           </div>}
+          {suggesting && <label className="block min-w-0">
+            Estimated drive to customer (minutes)
+            <input name="quotedTravel" type="number" min={0} max={visitEstimateSettings.maxTravelMinutes} step={1} inputMode="numeric"
+              className="block min-h-11 w-full min-w-0 rounded border p-2" />
+            <span>Enter the drive to this customer to include its cost in their estimate. Don’t include the break.</span>
+          </label>}
           {meteredQuote && <fieldset className="rounded border p-3">
             <legend>Metered quote (test)</legend>
             <p>Use the expected drive to this customer, not the calendar gap. Leave a maximum blank to match its estimate. Changing the slot requires fresh consent.</p>

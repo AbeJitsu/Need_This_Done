@@ -81,7 +81,7 @@ export default async function MyVisitsPage() {
       : <VisitBillingConsent key={v.consent.approvalRevision} reference={v.id} approvalRevision={v.consent.approvalRevision} maximumLaborCents={v.consent.maximumLaborCents} />)}
     {v.sandboxSetup && <VisitSandboxCardSetup />}
     {v.suggestion && Date.parse(v.suggestion.start) > Date.now() && <RespondToVisitTime key={v.suggestion.id} reference={v.id}
-      id={v.suggestion.id} start={v.suggestion.start} initialReply={v.suggestion.reply} />}
+      id={v.suggestion.id} start={v.suggestion.start} initialReply={v.suggestion.reply} priceEstimate={v.suggestion.priceEstimate} />}
     {v.canRequestChange && v.scheduledStart && <RequestVisitChange key={v.scheduledStart} reference={v.id} scheduledStart={v.scheduledStart} initialPending={v.pendingChange} />}
     {v.canRenewStatus && <RenewVisitStatusLink reference={v.id} />}
     {v.meteredCheckout && <section aria-labelledby={'checkout-heading-' + v.id} className="my-4">
