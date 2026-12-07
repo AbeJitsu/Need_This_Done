@@ -34,7 +34,16 @@ export type ProtectedVisitMeter = NonNullable<z.infer<typeof receipt>['meter']>;
 export const protectedVisitRefreshMs = 10_000;
 export const protectedVisitWaitingRefreshMs = 30_000;
 
-export function useProtectedVisitReceipt(followVisit = false) {
+type WatchRole = 'customer' | 'owner';
+function nextReceiptCheck(snapshot: z.infer<typeof receipt>, watch: WatchRole) {
+  const { state, meter } = snapshot;
+  if (state === 'declined' || state === 'canceled' || meter?.checkout
+    || meter?.status === 'visit_ended' || meter?.status === 'no_answer') return null;
+  if (watch === 'owner' && meter?.status) return null; // Owner already controls the running visit.
+  return meter?.status ? protectedVisitRefreshMs : protectedVisitWaitingRefreshMs;
+}
+
+export function useProtectedVisitReceipt(watch?: WatchRole) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [result, setResult] = useState<z.infer<typeof receipt> | null>();
   const [notFound, setNotFound] = useState(false);
@@ -42,7 +51,8 @@ export function useProtectedVisitReceipt(followVisit = false) {
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
-    function schedule(delay = protectedVisitRefreshMs) {
+    let delayForLastReceipt = protectedVisitWaitingRefreshMs;
+    function schedule(delay: number) {
       timer = window.setTimeout(() => {
         if (document.visibilityState === 'hidden') schedule(delay);
         else void read(true);
@@ -50,7 +60,7 @@ export function useProtectedVisitReceipt(followVisit = false) {
     }
     function retry() {
       setDelayed(true);
-      schedule();
+      schedule(delayForLastReceipt);
     }
     async function read(polling: boolean) {
       try {
@@ -61,11 +71,12 @@ export function useProtectedVisitReceipt(followVisit = false) {
         setNotFound(!polling && response.status === 404);
         setDelayed(false);
         setResult(value?.success ? value.data : null);
-        const meter = value?.success ? value.data.meter : null;
-        // Poll only ongoing customer visits. These are authoritative readbacks,
-        // not a device clock or an update to the saved meter.
-        if (followVisit && meter && meter.status !== 'visit_ended' && meter.status !== 'no_answer' && !meter.checkout) {
-          schedule(meter.status ? protectedVisitRefreshMs : protectedVisitWaitingRefreshMs);
+        // Check only a visit read through the same signed-in guard. A missing
+        // or unauthorized receipt clears the old snapshot and ends polling.
+        const next = watch && value?.success ? nextReceiptCheck(value.data, watch) : null;
+        if (next !== null) {
+          delayForLastReceipt = next;
+          schedule(next);
         }
       } catch {
         if (controller.signal.aborted) return;
@@ -75,7 +86,7 @@ export function useProtectedVisitReceipt(followVisit = false) {
     }
     void read(false);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [followVisit, refreshKey]);
+  }, [watch, refreshKey]);
 
   return { result, notFound, delayed, reloadSaved: () => setRefreshKey(value => value + 1), refresh: () => {
     setNotFound(false); setDelayed(false); setResult(undefined); setRefreshKey(value => value + 1);

@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: The private customer and operator screens now refresh saved quote, booking and agreement updates while the tab is open. Missing access clears the display and stops checks. This sends no email or push notification.
+
 - 2026-12-07 UTC: Added a two-step close action for unbooked requests in private Operations. The old quote cannot be booked afterward; the customer sees that nothing was booked or paid. An already-booked visit is not affected.
 
 - 2026-12-07 UTC: Private Operations can check a proposed or replacement time without saving it. An unavailable time explains whether it overlaps, the day is full, or the protected run cannot verify the separate drive and break. The customer still makes the booking decision.

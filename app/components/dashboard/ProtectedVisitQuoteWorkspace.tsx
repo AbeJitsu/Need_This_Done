@@ -13,7 +13,7 @@ import { formatVisitStart, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 
 export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, notFound, refresh } = useProtectedVisitReceipt();
+  const { result, notFound, delayed, refresh } = useProtectedVisitReceipt('owner');
   const [busy, setBusy] = useState(false);
   const [confirmDecline, setConfirmDecline] = useState(false);
   const [travelDraft, setTravelDraft] = useState('');
@@ -138,6 +138,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>Private visit rehearsal</h1>
     <p>This is one fictional request. No payments or messages will be sent.</p>
+    {delayed && <p role="status">Showing the last saved visit. Reconnecting…</p>}
     {result === undefined ? <p role="status">Loading the test request…</p>
       : !result ? notFound ? <p role="status">Waiting for the customer’s fictional test request.</p>
         : <p role="alert">Could not read the test request. Try refreshing.</p>

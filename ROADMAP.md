@@ -12,6 +12,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
+- [ ] Verify both private screens pick up quote and booking responses in the open tab. No email or background tracking; checkout, cancellation and lost access stop refreshes.
+
 - [ ] Verify the operator can close an unbooked request and the old quote is no longer bookable. Already-booked visits use the separate change flow.
 
 - [ ] Verify the operator can check a proposed or replacement time without saving and see whether overlap, day capacity, or an unverified drive and break prevents the quote.

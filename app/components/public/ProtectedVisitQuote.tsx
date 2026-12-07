@@ -11,7 +11,7 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
 export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, notFound, delayed, reloadSaved, refresh } = useProtectedVisitReceipt(true);
+  const { result, notFound, delayed, reloadSaved, refresh } = useProtectedVisitReceipt('customer');
   const [pending, setPending] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -34,6 +34,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
 
   return <section aria-label="Private visit rehearsal">
     <p>Private test only. No payment will be collected.</p>
+    {delayed && <p role="status">Showing your last saved update. Reconnecting…</p>}
     {result === undefined ? <p role="status">Loading your test appointment…</p>
       : !result ? <>
         {notFound && decisionsEnabled && !submitted ? <>
@@ -49,7 +50,6 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       : result.state === 'canceled' ? <p role="status">Test visit canceled. No payment was collected.</p>
       : result.decision?.status === 'booked' ? <>
         <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
-        {delayed && <p role="status">Showing your last saved update. Reconnecting…</p>}
         {result.meter && <ProtectedVisitMeter meter={result.meter}>
           {result.meter.status === 'visit_ended' && result.meter.checkout && decisionsEnabled
             && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null} initialTip={result.meter.tip}

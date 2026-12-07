@@ -167,6 +167,32 @@ it('refreshes from booked to the test terms without reloading the page', async (
   expect(await screen.findByRole('checkbox', { name: 'I agree to these test payment terms.' })).toBeDefined();
 });
 
+it('picks up a quote in the visible customer tab and stops if access is lost', async () => {
+  vi.useFakeTimers();
+  try {
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const fetch = vi.fn().mockResolvedValueOnce(json({ reference, revision: 1, testMode: true, state: 'under_review' }))
+      .mockResolvedValueOnce(json({ ...receipt, revision: 2 }))
+      .mockResolvedValueOnce(json({}, 404));
+    vi.stubGlobal('fetch', fetch);
+    await act(async () => { render(<ProtectedVisitQuote decisionsEnabled />); });
+    expect(screen.getByText('Abe hasn’t proposed a time yet.')).toBeDefined();
+    const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(protectedVisitWaitingRefreshMs); });
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    visible.mockReturnValue('visible');
+    await tick();
+    expect(screen.getByRole('button', { name: 'Book this time' })).toBeDefined();
+    await tick();
+    expect(screen.queryByRole('button', { name: 'Book this time' })).toBeNull();
+    await tick();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+});
+
 it('follows saved active time through pause and stops checking after checkout', async () => {
   vi.useFakeTimers();
   try {

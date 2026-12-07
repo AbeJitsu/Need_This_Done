@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER private booking handoff refresh
+
+The private screens reuse the guarded receipt read while the customer or owner waits for a quote, booking answer or agreement update. Hidden tabs skip calls, and terminal states or lost access stop polling. Earlier checkout and rating behavior is unchanged. The unbooked closure and time-check fixes passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47779349793).
+
 ## CALMER close an unbooked request
 
 The protected operator can close a pending request through the existing decline transition, with a revision check and a clear status for the linked customer. The action cannot cancel an already-booked visit or send anything. Targeted coverage was added for a stale quote; final checks are pending. This change also corrects the partial availability mock that returned a test-only 503 in the [previous automatic run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47775008519).
