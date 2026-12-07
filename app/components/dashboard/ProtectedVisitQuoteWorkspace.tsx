@@ -54,7 +54,8 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           : replacing ? 'Replacement quote saved. The original time is still booked.' : 'Test limits saved. The customer still needs to agree.');
         refresh();
       } else if (response.status === 409 && body?.reason === 'slot_unavailable' && proposing) {
-        setError('That day isn’t available for this test quote. Choose another day. No reservation changed.');
+        setError(replacing ? 'That day isn’t available. Choose another day. The original time is still booked.'
+          : 'That day isn’t available for this test quote. Choose another day. Nothing was booked.');
       } else if (response.status === 409) {
         setError('This request changed. Check the updated status before trying again.');
         refresh();

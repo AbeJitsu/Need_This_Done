@@ -1,5 +1,7 @@
 import ProtectedVisitQuoteWorkspace from '@/components/dashboard/ProtectedVisitQuoteWorkspace';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
+import Link from 'next/link';
+import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 import DashboardWorkspace from '@/components/dashboard/DashboardWorkspace';
 import VisitTestWorkspace from '@/components/dashboard/VisitTestWorkspace';
 import { visitRequestOnlyRehearsalEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
@@ -30,6 +32,13 @@ export default async function OperationsPage() {
     if (operator.id !== fixture.ownerId) notFound();
     return <VisitStagingRehearsal />;
   }
-  await requireOperator();
+  const operator = await requireOperator();
+  const pilot = visitRequestPilotSettings();
+  if (pilot?.ownerId === operator.id) return <>
+    <nav className="pf-wrap" aria-label="Visit operations">
+      <Link className="pf-text-link" href="/admin/operations/visit-requests">Open private visit requests</Link>
+    </nav>
+    <DashboardWorkspace />
+  </>;
   return visitRequestTestEnabled() ? <VisitTestWorkspace requestOnlyQueue={visitRequestOnlyRehearsalEnabled()} /> : <DashboardWorkspace />;
 }

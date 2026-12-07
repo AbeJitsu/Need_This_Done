@@ -36,6 +36,7 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify the private change request stays pending and does not alter the booked time in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47734692699).
 - [x] Verify the owner can keep the time or approve a pending cancellation with no payment or email ([disposable checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47744974747)).
 - [ ] Verify replacement offers and customer acceptance on the protected branch. Both screens and the atomic swap are implemented; the existing booking stays in place until the latest replacement is accepted and still available.
+- [ ] Verify the default-off public request form and private operator inbox. The branch can save minimal request details without reserving a slot, sending a message or charging. Hosted submissions remain off.
 - [ ] Follow the [one-phone checklist](docs/launch/PRIVATE_PHONE_WALKTHROUGH.md) for the private hosted walkthrough after the backup and database change gates.
 - [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 

@@ -1,3 +1,4 @@
+import { visitRequestPilotOpen } from '@/lib/visit-request-pilot';
 import HomePageClient from '@/components/home/HomePageClient';
 import { calmerShareImage } from '@/lib/seo-config';
 import { visitMeteredConsentTestEnabled, visitRequestOnlyRehearsalEnabled, visitRequestOnlyRehearsalRequested, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
@@ -47,5 +48,5 @@ export const metadata = {
 export default function HomePage() {
   const rehearsal = visitRequestOnlyRehearsalEnabled();
   return <HomePageClient testSubmissionEnabled={visitRequestTestEnabled() && (!visitRequestOnlyRehearsalRequested() || rehearsal)}
-    meteredTestSubmission={rehearsal || visitMeteredConsentTestEnabled()} requestOnlyRehearsal={rehearsal} />;
+    meteredTestSubmission={rehearsal || visitMeteredConsentTestEnabled()} requestOnlyRehearsal={rehearsal} requestPilotOpen={visitRequestPilotOpen()} />;
 }

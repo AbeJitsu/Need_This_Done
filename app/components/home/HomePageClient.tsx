@@ -15,7 +15,7 @@ const visits = [
   { name: "Time for what matters", detail: "Work together on a hobby or personal project." },
 ];
 
-export default function HomePageClient({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean }) {
+export default function HomePageClient({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean }) {
   return (
     <main id="main-content" className="pf-page pf-home calmer-home">
       <section className="pf-home-hero pf-wrap" aria-labelledby="home-heading">
@@ -58,7 +58,7 @@ export default function HomePageClient({ testSubmissionEnabled = false, meteredT
         </ol>
         <div className="pf-actions"><Link href="/how-it-works" className="pf-text-link">See the visit details <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
-      <section id="request-visit" className="pf-feature-section pf-wrap" aria-labelledby="request-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Let's get it done</p><h2 id="request-heading">What would make<br /><em>your life easier?</em></h2></div><p>{CALMER_BRAND.invitation} Try a sample quote below. You don’t have to know exactly how long the job will take.</p></div><CalmerQuoteRequest testSubmissionEnabled={testSubmissionEnabled} meteredTestSubmission={meteredTestSubmission} requestOnlyRehearsal={requestOnlyRehearsal} /><div className="pf-actions"><Link href="/booking" className="pf-text-link">Open the request form on its own</Link><Link href={CALMER_HELP_ACTION.href} className="pf-text-link">{CALMER_HELP_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
+      <section id="request-visit" className="pf-feature-section pf-wrap" aria-labelledby="request-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Let's get it done</p><h2 id="request-heading">What would make<br /><em>your life easier?</em></h2></div><p>{CALMER_BRAND.invitation} Try a sample quote below. You don’t have to know exactly how long the job will take.</p></div><CalmerQuoteRequest testSubmissionEnabled={testSubmissionEnabled} meteredTestSubmission={meteredTestSubmission} requestOnlyRehearsal={requestOnlyRehearsal} requestPilotOpen={requestPilotOpen} /><div className="pf-actions"><Link href="/booking" className="pf-text-link">Open the request form on its own</Link><Link href={CALMER_HELP_ACTION.href} className="pf-text-link">{CALMER_HELP_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
       <section className="pf-feature-section pf-wrap" aria-labelledby="examples-heading">
         <div className="pf-section-heading"><div><p className="pf-eyebrow">Imagine the possibilities</p><h2 id="examples-heading">Different priorities.<br /><em>One appointment.</em></h2></div><p>Illustrative visit ideas, not actual customer projects. We review each task before acceptance.</p></div>
         <div className="calmer-outcome-grid">{visits.map(visit => <article className="pf-example-card" key={visit.name}><div className="pf-card-copy"><h3>{visit.name}</h3><p>{visit.detail}</p></div></article>)}</div>

@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import type { buildVisitRequestContext, VisitRequest } from '@/lib/visit-request';
+import { buildVisitRequestContext, requestOnlyPilotMode, type VisitRequest } from '@/lib/visit-request';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import type { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
@@ -30,6 +30,14 @@ export async function savePinnedRehearsalVisit(value: VisitRequest, context: Sav
   return persistVisitRequest(value, context, undefined, undefined, customerId);
 }
 
+// Request-only pilot cannot issue a tracking link, create an account claim,
+// reserve a time or send anything. Reuse the same verified insert and retry.
+export async function savePilotVisitRequest(value: VisitRequest): Promise<SaveResult> {
+  if (value.phone || value.serviceAddress || value.smsConsent) return { error: 'Contact details are not supported.', status: 409 };
+  return persistVisitRequest(value, { ...buildVisitRequestContext(value, true), requestMode: requestOnlyPilotMode },
+    undefined, undefined, null);
+}
+
 async function persistVisitRequest(
   value: VisitRequest, context: SaveContext,
   tracking: ReturnType<typeof issueTestTracking>['record'] | undefined,
@@ -50,7 +58,8 @@ async function persistVisitRequest(
     const prior = db.from('projects').select('id,fingerprint:intake_context->>submissionFingerprint')
       .eq('id', value.requestId).eq('service', 'visit-request');
     const scoped = customerId ? prior.eq('user_id', customerId).eq('email', existingVisitRehearsalEmail)
-      .eq('intake_context->>requestMode', existingVisitRehearsalMode) : prior;
+      .eq('intake_context->>requestMode', existingVisitRehearsalMode)
+      : context.requestMode === requestOnlyPilotMode ? prior.eq('intake_context->>requestMode', requestOnlyPilotMode).is('user_id', null) : prior;
     const previous = await withTimeout(Promise.resolve(scoped.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Reconcile visit request retry');
     if (previous.error) return { error: 'Could not verify request. Retry the same draft.', status: 503 };
     if (!previous.data || previous.data.fingerprint !== fingerprint) {
