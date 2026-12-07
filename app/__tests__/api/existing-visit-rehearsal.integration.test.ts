@@ -323,8 +323,13 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
           expect(response.status).toBe(200);
           expect(await response.json()).toEqual({ stage, revision: 9 + index, testMode: true });
           if (step === 'depart') {
-            const eta = (await (await receipt(new Request(route))).json()).meter.eta;
+            const departing = (await (await receipt(new Request(route))).json()).meter;
+            expect(departing.runningEstimate).toMatchObject({ totalCents: 0, travelAtLimit: false, onSiteAtLimit: false });
+            const eta = departing.eta;
             expect(eta.past).toBe(false);
+            clock.mockReturnValue(epoch + 29 * 60_000);
+            const atLimit = (await (await receipt(new Request(route))).json()).meter.runningEstimate;
+            expect(atLimit).toEqual({ travelCents: 2000, onSiteCents: 0, totalCents: 2000, travelAtLimit: true, onSiteAtLimit: false });
             expect(Date.parse(eta.around)).toBe(Math.ceil((epoch + 15 * 60_000) / (5 * 60_000)) * (5 * 60_000));
           } else {
             expect((await (await receipt(new Request(route))).json()).meter).not.toHaveProperty('eta');

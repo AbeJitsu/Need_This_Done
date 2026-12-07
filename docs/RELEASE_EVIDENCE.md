@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER running test total
+
+The protected active visit shows a server-calculated total based on completed eligible minutes and the saved agreement. It does not include pauses, add time beyond the agreed caps, or charge anything. The local integration case covers the cap even while elapsed travel is still increasing. The previous booking-handoff refresh passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47783881083); the new total is pending verification.
+
 ## CALMER private booking handoff refresh
 
 The private screens reuse the guarded receipt read while the customer or owner waits for a quote, booking answer or agreement update. Hidden tabs skip calls, and terminal states or lost access stop polling. Earlier checkout and rating behavior is unchanged. The unbooked closure and time-check fixes passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47779349793).

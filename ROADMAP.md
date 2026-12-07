@@ -12,6 +12,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
+- [ ] Verify the active visit’s running test total uses the same completed minutes, separate caps and pause exclusions as its final summary.
+
 - [ ] Verify both private screens pick up quote and booking responses in the open tab. No email or background tracking; checkout, cancellation and lost access stop refreshes.
 
 - [ ] Verify the operator can close an unbooked request and the old quote is no longer bookable. Already-booked visits use the separate change flow.

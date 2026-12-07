@@ -24,6 +24,8 @@ const receipt = z.object({
     estimateMinutes: minuteCounts, capMinutes: minuteCounts }).strict().optional(),
   meter: z.object({ status: z.enum(['on_my_way', 'arrived', 'with_customer', 'paused', 'visit_ended', 'no_answer']).nullable(),
     eta: z.object({ around: z.iso.datetime(), past: z.boolean() }).strict().optional(),
+    runningEstimate: z.object({ travelCents: nonnegative, onSiteCents: nonnegative, totalCents: nonnegative,
+      travelAtLimit: z.boolean(), onSiteAtLimit: z.boolean() }).strict().optional(),
     elapsedSeconds: nonnegative, operator: operator.optional(), checkout: checkout.optional(), rating: visitRating.nullable().optional(), tip: visitTipChoice.optional() }).strict().optional(),
   decision: z.discriminatedUnion('status', [z.object({ status: z.literal('booked'), start: z.iso.datetime() }).strict(),
     z.object({ status: z.literal('declined') }).strict()]).optional(),
@@ -34,16 +36,14 @@ export type ProtectedVisitMeter = NonNullable<z.infer<typeof receipt>['meter']>;
 export const protectedVisitRefreshMs = 10_000;
 export const protectedVisitWaitingRefreshMs = 30_000;
 
-type WatchRole = 'customer' | 'owner';
-function nextReceiptCheck(snapshot: z.infer<typeof receipt>, watch: WatchRole) {
+function nextReceiptCheck(snapshot: z.infer<typeof receipt>) {
   const { state, meter } = snapshot;
   if (state === 'declined' || state === 'canceled' || meter?.checkout
     || meter?.status === 'visit_ended' || meter?.status === 'no_answer') return null;
-  if (watch === 'owner' && meter?.status) return null; // Owner already controls the running visit.
   return meter?.status ? protectedVisitRefreshMs : protectedVisitWaitingRefreshMs;
 }
 
-export function useProtectedVisitReceipt(watch?: WatchRole) {
+export function useProtectedVisitReceipt(watch = false) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [result, setResult] = useState<z.infer<typeof receipt> | null>();
   const [notFound, setNotFound] = useState(false);
@@ -73,7 +73,7 @@ export function useProtectedVisitReceipt(watch?: WatchRole) {
         setResult(value?.success ? value.data : null);
         // Check only a visit read through the same signed-in guard. A missing
         // or unauthorized receipt clears the old snapshot and ends polling.
-        const next = watch && value?.success ? nextReceiptCheck(value.data, watch) : null;
+        const next = watch && value?.success ? nextReceiptCheck(value.data) : null;
         if (next !== null) {
           delayForLastReceipt = next;
           schedule(next);

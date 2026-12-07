@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: Added a running test total to the private visit. It shows travel and on-site amounts separately and calls out agreed limits, with no payment action. The server uses the same calculation as checkout.
+
 - 2026-12-07 UTC: The private customer and operator screens now refresh saved quote, booking and agreement updates while the tab is open. Missing access clears the display and stops checks. This sends no email or push notification.
 
 - 2026-12-07 UTC: Added a two-step close action for unbooked requests in private Operations. The old quote cannot be booked afterward; the customer sees that nothing was booked or paid. An already-booked visit is not affected.

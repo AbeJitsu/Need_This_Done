@@ -2,6 +2,7 @@ import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter }
 import { readVisitMeter, visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { readSavedTestVisitTip, readVisitRating } from '@/lib/visit-feedback';
 import { readTestMeteredCheckout } from '@/lib/visit-test-receipt';
+import { calculateMeteredVisit } from '@/lib/visit-pricing';
 
 // Use the recorded departure plus the accepted manual drive estimate. Do
 // not echo the departure timestamp, prior stop, or any location to the customer.
@@ -41,9 +42,18 @@ export function projectExistingRehearsalMeter(row: {
   const tip = checkout && meter.stage === 'checked_out' ? readSavedTestVisitTip(row.tip, checkout.onSiteCents) : null;
   const eta = meter.stage === 'travel' && !meter.paused && saved.success
     ? estimatedArrival(saved.data.events, agreement.estimateMinutes.travel, now) : null;
+  const active = meter.stage === 'travel' || meter.stage === 'waiting' || meter.stage === 'with_customer';
+  const running = active ? calculateMeteredVisit(agreement.rates, agreement.capMinutes, {
+    travelSeconds: meter.travelSeconds, workSeconds: meter.onSiteSeconds,
+  }) : null;
   return {
     status: visitCustomerMeterStatus(meter),
     ...(eta ? { eta } : {}),
+    ...(running ? { runningEstimate: {
+      travelCents: running.travelCents, onSiteCents: running.workCents, totalCents: running.totalCents,
+      travelAtLimit: meter.travelSeconds >= agreement.capMinutes.travel * 60,
+      onSiteAtLimit: meter.stage !== 'travel' && meter.onSiteSeconds >= agreement.capMinutes.work * 60,
+    } } : {}),
     elapsedSeconds: meter.elapsedSeconds,
     ...(owner ? { operator: { ...meter, sampledAtMs: now } } : {}),
     ...(checkout && meter.stage === 'checked_out' ? { rating: readVisitRating(row.feedback) } : {}),

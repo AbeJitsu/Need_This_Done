@@ -199,7 +199,8 @@ it('follows saved active time through pause and stops checking after checkout', 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const booked = { reference, revision: 7, testMode: true, state: 'accepted', decision: { status: 'booked', start: quote.start } };
     const fetch = vi.fn()
-      .mockResolvedValueOnce(json({ ...booked, meter: { status: 'on_my_way', elapsedSeconds: 15 } }))
+      .mockResolvedValueOnce(json({ ...booked, meter: { status: 'on_my_way', elapsedSeconds: 15,
+        runningEstimate: { travelCents: 0, onSiteCents: 0, totalCents: 0, travelAtLimit: false, onSiteAtLimit: false } } }))
       .mockResolvedValueOnce(json({}, 503))
       .mockResolvedValueOnce(json({ ...booked, revision: 8, meter: { status: 'paused', elapsedSeconds: 37 } }))
       .mockResolvedValueOnce(json({ ...booked, revision: 9, meter: { status: 'visit_ended', elapsedSeconds: 42,
@@ -207,6 +208,7 @@ it('follows saved active time through pause and stops checking after checkout', 
     vi.stubGlobal('fetch', fetch);
     await act(async () => { render(<ProtectedVisitQuote decisionsEnabled />); });
     expect(screen.getByText('Elapsed: 0 min 15 sec.')).toBeDefined();
+    expect(screen.getByText('Test total so far:')).toBeDefined();
     const next = () => act(async () => { await vi.advanceTimersByTimeAsync(protectedVisitRefreshMs); });
     await next();
     expect(screen.getByText(/Showing your last saved update/)).toBeDefined();

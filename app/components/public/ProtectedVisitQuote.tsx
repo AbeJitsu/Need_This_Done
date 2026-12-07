@@ -11,7 +11,7 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
 export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, notFound, delayed, reloadSaved, refresh } = useProtectedVisitReceipt('customer');
+  const { result, notFound, delayed, reloadSaved, refresh } = useProtectedVisitReceipt(true);
   const [pending, setPending] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [submitted, setSubmitted] = useState(false);

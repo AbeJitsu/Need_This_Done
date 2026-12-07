@@ -13,7 +13,7 @@ import { formatVisitStart, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 
 export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, notFound, delayed, refresh } = useProtectedVisitReceipt('owner');
+  const { result, notFound, delayed, refresh } = useProtectedVisitReceipt(true);
   const [busy, setBusy] = useState(false);
   const [confirmDecline, setConfirmDecline] = useState(false);
   const [travelDraft, setTravelDraft] = useState('');
