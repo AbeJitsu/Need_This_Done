@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: Added an owner-only customer email preview in the protected rehearsal. It selects a template from the saved visit, reuses the email copy, and points to the fictional customer’s signed-in appointment. No delivery, guest link, or production activation.
+
 - 2026-12-07 UTC: The private request inbox now filters needs-reply and replied requests and records one timestamp after the owner replies manually. It does not send anything or change the visit. The public submit route and operator read/write route are classified separately. No hosted changes.
 
 - 2026-12-07 UTC: Wired the existing homepage and booking form to a default-off request-only intake route and an owner-only inbox. It accepts no street address or phone, reuses request retry handling and creates no booking, token, message or charge. Branch only; the full walkthrough and hosted approval remain pending.

@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER notification preview
+
+Protected Operations can preview the customer wording and the authenticated appointment link that match the saved fictional visit. Received, quote, replacement, confirmed, travel, arrival, canceled, no-answer and completed states reuse the templates; a no-answer ending never offers feedback. This is not a delivery or guest-link test. The branch also isolates the pilot settings import in the staging UI test after the [previous code gate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47755570000) hit Next’s server-only runtime outside Next.
+
 ## CALMER request-only pilot
 
 The [first intake and inbox build](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47752096905) passed disposable database checks but failed the code gate because the new routes and intentional form path were not registered in the route and preview assertions. The follow-up keeps public POST separate from owner-only GET/PATCH, records a manual reply without sending one, and updates those assertions. Verification pending. No hosted settings changed.

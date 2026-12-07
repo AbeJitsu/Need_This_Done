@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
+import ProtectedVisitNotificationPreview from '@/components/dashboard/ProtectedVisitNotificationPreview';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import { visitRatingLabels } from '@/lib/visit-feedback';
 import type { VisitMeterAction } from '@/lib/visit-meter';
@@ -189,6 +190,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
             </fieldset>
           </form> : null}
       </>}
+    {result && <ProtectedVisitNotificationPreview key={result.revision} revision={result.revision} />}
     {result !== undefined && <button type="button" className="pf-button" disabled={busy} onClick={() => {
       setStatus(''); setError(''); refresh();
     }}>{result ? 'Check for a reply' : 'Refresh test request'}</button>}

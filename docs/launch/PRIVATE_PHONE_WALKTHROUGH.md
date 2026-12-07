@@ -25,3 +25,5 @@ For the 20-minute no-answer path, use the existing disposable evidence. Don't re
 ## Record the result
 
 Write down the exact commit, device/browser and last successful step. If something fails, record the step, role, expected result and what the screen actually showed. Keep private URLs, IDs, contact details and credentials out of shared evidence. Even if every step passes, keep public booking, real payments and email off until separately approved.
+
+Optional operator check after the core run: **Preview customer email (no send)** reads the current saved step and shows the matching template. Its link goes to My Appointments on the protected preview and works only in the approved fictional customer session. It does not issue a guest link, send email, or prove delivery. No-answer visits show no rating or tip prompt.

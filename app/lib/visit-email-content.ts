@@ -12,6 +12,26 @@ const messages = {
     action: { label: 'Check request status', target: 'tracking' },
     note: 'The link is private and expires. You don’t need to sign in to check the status.',
   },
+  customer_received_account: {
+    title: 'We received your request',
+    body: 'We’ll review what you need and get back to you. Your visit is not booked yet.',
+    action: { label: 'Check my request', target: 'portal' },
+  },
+  customer_replacement_ready: {
+    title: 'A new time is available for your visit',
+    body: 'Sign in to review the new time and estimate. Your original time stays booked unless you accept the replacement.',
+    action: { label: 'Review the new time', target: 'portal' },
+  },
+  customer_arrival_account: {
+    title: 'We’ve arrived',
+    body: 'Sign in to see the visit status and time recorded since departure.',
+    action: { label: 'See my appointment', target: 'portal' },
+  },
+  customer_no_answer: {
+    title: 'We couldn’t reach you',
+    body: 'The visit has ended. Sign in to see your appointment status.',
+    action: { label: 'See my appointment', target: 'portal' },
+  },
   customer_account_invite: {
     title: 'Link your visit to your account',
     body: 'If you’d like to see the details of this visit, sign in with the email you used to request it. You can still check the status without an account using your separate status email.',
@@ -66,6 +86,12 @@ const messages = {
     body: 'Your visit has ended. Sign in to review the appointment.',
     action: { label: 'See my appointment', target: 'portal' },
   },
+  customer_feedback_ready: {
+    title: 'How did the visit go?',
+    body: 'Your visit has ended. Sign in to see the summary and leave an optional rating or tip.',
+    action: { label: 'See summary and feedback', target: 'portal' },
+    note: 'Tips are never required and are always appreciated.',
+  },
   customer_declined: {
     title: 'We couldn’t confirm your request',
     body: 'There is no appointment booked for this request. If your plans change, you can make a new request when booking is open.',
@@ -113,7 +139,7 @@ export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, cla
   }
 }
 
-export async function renderVisitEmail(kind: VisitEmailKind, links: VisitEmailLinks, test: boolean) {
+export function describeVisitEmail(kind: VisitEmailKind, links: VisitEmailLinks, test: boolean) {
   const message = messages[kind];
   const url = links[message.action.target];
   const props: VisitUpdateEmailProps = {
@@ -122,7 +148,12 @@ export async function renderVisitEmail(kind: VisitEmailKind, links: VisitEmailLi
     note: url && 'note' in message ? message.note : undefined,
     test,
   };
+  return props;
+}
+
+export async function renderVisitEmail(kind: VisitEmailKind, links: VisitEmailLinks, test: boolean) {
+  const props = describeVisitEmail(kind, links, test);
   const node = createElement(VisitUpdateEmail, props);
   const [html, text] = await Promise.all([render(node), render(node, { plainText: true })]);
-  return { subject: (test ? '[Test] ' : '') + message.title, html, text };
+  return { subject: (test ? '[Test] ' : '') + props.title, html, text };
 }

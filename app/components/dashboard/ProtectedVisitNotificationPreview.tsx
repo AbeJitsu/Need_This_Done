@@ -1,0 +1,53 @@
+'use client';
+
+import { useState } from 'react';
+import { z } from 'zod';
+
+const notification = z.object({
+  subject: z.string(), body: z.string(), note: z.string().nullable(),
+  action: z.object({ label: z.string(), path: z.literal('/my-visits') }).strict().nullable(),
+}).strict();
+const payload = z.object({ preview: notification.nullable(), revision: z.number().int().nonnegative(), testMode: z.literal(true) }).strict();
+
+export default function ProtectedVisitNotificationPreview({ revision }: { revision: number }) {
+  const [result, setResult] = useState<z.infer<typeof notification> | null>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function readPreview() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setResult(undefined);
+    try {
+      const response = await fetch('/api/visit-requests/existing-rehearsal/notification-preview', { cache: 'no-store' });
+      const parsed = response.ok && payload.safeParse(await response.json());
+      if (!parsed || !parsed.success) throw new Error('Preview unavailable');
+      if (parsed.data.revision !== revision) {
+        setError('The visit changed. Check the current visit before previewing another update.');
+        return;
+      }
+      setResult(parsed.data.preview);
+    } catch {
+      setError('Could not load a verified notification preview.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="my-4" aria-label="Customer email preview">
+    <button type="button" className="pf-button" disabled={busy} onClick={() => { void readPreview(); }}>
+      {busy ? 'Loading email preview…' : 'Preview customer email (no send)'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {result === null && <p role="status">There’s no customer email for this saved step.</p>}
+    {result && <div className="calmer-request-panel">
+      <h2 className="break-words">{result.subject}</h2>
+      <p>{result.body}</p>
+      {result.action && <><a className="pf-text-link" href={result.action.path}>{result.action.label}</a>
+        <p>The link opens My Appointments in the fictional customer’s signed-in session.</p></>}
+      {result.note && <p>{result.note}</p>}
+      <p>No email was sent.</p>
+    </div>}
+  </section>;
+}
