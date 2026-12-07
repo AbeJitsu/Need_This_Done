@@ -2,6 +2,13 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## Current private branch evidence
+
+- [47804159849](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47804159849): owner-only saved milestones and sandboxed no-send email layout passed the automatic branch workflow with disposable data.
+- [47808777880](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47808777880): the private preview distinguishes an offered replacement from a saved reschedule. No email was sent.
+
+The [single hosted iPhone walkthrough](launch/PRIVATE_PHONE_WALKTHROUGH.md) is pending. Neither run proves hosted data persistence, Resend delivery, or Stripe payment.
+
 ## CALMER rendered email preview
 
 The protected preview renders the same React Email template without using the mail provider. The visual preview is sandboxed with only local fragment buttons; the separate authenticated link stays outside it. This change also updates the missed owner-only history assertion from [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47799031777). No real inbox or hosted path was exercised.
