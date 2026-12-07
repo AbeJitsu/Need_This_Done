@@ -48,6 +48,7 @@ beforeEach(() => {
   spies.get.mockResolvedValue({ data: fixture, error: null });
   spies.updateResult.mockResolvedValue({ data: { id: visit }, error: null });
   spies.auth.mockResolvedValue({ user: { id: owner } });
+  spies.availability.mockResolvedValue({ ok: true, routeCheck: null });
   const env = { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
     VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: host, VERCEL_BRANCH_URL: 'branch.vercel.app',
     VERCEL_PROJECT_PRODUCTION_URL: 'calmer.vercel.app', NEXT_PUBLIC_SITE_URL: preview,
@@ -109,6 +110,15 @@ it('saves the priced proposal without reserving the slot or making any payment c
     quotedTravelMinutes: 15, driveMinutes: 25 };
   expect((await POST(make({ ...proposal, time: '02:00' }))).status).toBe(400);
   expect(spies.update).not.toHaveBeenCalled();
+  spies.availability.mockResolvedValueOnce({ ok: false, status: 409, error: 'Private conflict details are not returned.' });
+  const unavailable = await POST(make(proposal));
+  expect(unavailable.status).toBe(409);
+  expect(await unavailable.json()).toEqual({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' });
+  expect(spies.update).not.toHaveBeenCalled();
+  expect(spies.availability).toHaveBeenCalledWith(expect.anything(), {
+    reference: visit, date, window: expect.objectContaining({ start: expect.any(String), end: expect.any(String) }),
+    now: expect.any(Number), suggesting: true,
+  });
   const result = await POST(make(proposal));
   expect(result.status).toBe(200);
   expect(await result.json()).toEqual({ state: 'under_review', revision: 2, proposed: true, testMode: true });

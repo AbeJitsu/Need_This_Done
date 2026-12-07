@@ -96,3 +96,18 @@ it('lets the owner wait for and refresh into the customer’s new test request w
   expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal',
     expect.objectContaining({ cache: 'no-store' }));
 });
+
+it('keeps the quote form open for a different day when availability changed', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ ...base, revision: 1, state: 'under_review' }))
+    .mockResolvedValueOnce(json({ reason: 'slot_unavailable' }, 409));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  const date = await screen.findByLabelText('Visit date');
+  fireEvent.change(date, { target: { value: '2027-01-04' } });
+  fireEvent.change(screen.getByLabelText('Start time (Eastern)'), { target: { value: '10:00' } });
+  fireEvent.change(screen.getByLabelText(/Estimated drive to customer/), { target: { value: '15' } });
+  fireEvent.submit(date.closest('form')!);
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Choose another day.*Nothing was booked/);
+  expect((screen.getByLabelText('Start time (Eastern)') as HTMLInputElement).value).toBe('10:00');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

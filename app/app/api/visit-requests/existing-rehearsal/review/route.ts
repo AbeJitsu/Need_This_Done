@@ -15,6 +15,7 @@ import { testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
 import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 import { proposedTravelMinutes } from '@/lib/visit-time-suggestion';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
+import { checkVisitReservation } from '@/lib/visit-reservation-check';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,6 +79,16 @@ export async function POST(request: Request) {
         : 'Choose a valid future Eastern time and travel estimate.' }, 400);
     const terms = plan.action === 'offer_terms' ? plan : null;
     const timeSuggestion = plan.action === 'propose' ? plan.timeSuggestion : null;
+    if (timeSuggestion) {
+      // Same one-visit rule as customer acceptance: do not treat a quote's
+      // trip estimate as proof of the drive from a different appointment.
+      const check = await withTimeout(checkVisitReservation(db, {
+        reference: visitId, date: timeSuggestion.date,
+        window: { start: timeSuggestion.start, end: timeSuggestion.end }, now, suggesting: true,
+      }), TIMEOUT_LIMITS.DATABASE, 'Check protected proposal availability');
+      if (!check.ok) return check.status === 503 ? failed()
+        : privateResponse({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' }, 409);
+    }
     // Match both revision and the observed updated_at to avoid replacing an
     // unrelated concurrent change to the fictional record's JSON.
     const write = db.from('projects')

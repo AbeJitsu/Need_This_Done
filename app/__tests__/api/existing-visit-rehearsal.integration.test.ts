@@ -37,6 +37,7 @@ it.each(['completed', 'no_answer'])('joins the protected fictional visit through
   const db = getAdminClient();
   getSupabaseAdmin.mockReturnValue(db);
   const reference = randomUUID();
+  const busyFixture = randomUUID();
   const customer = await db.auth.admin.createUser({
     email: existingVisitRehearsalEmail, password: randomUUID() + 'A1!', email_confirm: true,
   });
@@ -107,6 +108,16 @@ it.each(['completed', 'no_answer'])('joins the protected fictional visit through
     expect((await intake(newRequest())).status).toBe(200);
     const date = new Date(Date.now() + 28 * 86_400_000).toISOString().slice(0, 10);
     const proposed = { action: 'propose', date, time: '10:00', quotedTravelMinutes: 15 };
+    if (outcome === 'completed') {
+      expect((await db.from('projects').insert({ id: busyFixture, service: 'visit-request', name: 'Fictional reserved slot',
+        email: 'busy-fixture@example.invalid', message: 'Keep this slot intact',
+        visit_scheduled_start: date + 'T15:00:00.000Z', visit_scheduled_end: date + 'T16:00:00.000Z' })).error).toBeNull();
+      const occupied = await review(post('review', { ...proposed, revision: 1 }));
+      expect(occupied.status).toBe(409);
+      expect(await occupied.json()).toEqual({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' });
+      expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'under_review', revision: 1, testMode: true });
+      expect((await db.from('projects').delete().eq('id', busyFixture)).error).toBeNull();
+    }
     expect((await review(post('review', { ...proposed, revision: 1 }))).status).toBe(200);
     const first = await (await receipt(new Request(route))).json();
     expect(first).toEqual({ reference, state: 'under_review', revision: 2, testMode: true,
@@ -252,7 +263,7 @@ it.each(['completed', 'no_answer'])('joins the protected fictional visit through
     expect(operations.error).toBeNull();
     expect(operations.data).toEqual([]);
   } finally {
-    await db.from('projects').delete().eq('id', reference);
+    await db.from('projects').delete().in('id', [reference, busyFixture]);
     await db.auth.admin.deleteUser(linked.id);
     if (operatorId) await db.auth.admin.deleteUser(operatorId);
   }

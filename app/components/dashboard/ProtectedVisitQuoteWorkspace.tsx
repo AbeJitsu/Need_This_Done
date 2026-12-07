@@ -45,6 +45,8 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
         setStatus(action === 'review' ? 'Reviewed. You can now propose a time.' : action === 'propose' ? 'Quote saved. No time was booked and no message was sent.'
           : 'Test limits saved. The customer still needs to agree.');
         refresh();
+      } else if (response.status === 409 && body?.reason === 'slot_unavailable' && action === 'propose') {
+        setError('That day isn’t available for this test quote. Choose another day. Nothing was booked.');
       } else if (response.status === 409) {
         setError('This request changed. Check the updated status before trying again.');
         refresh();
