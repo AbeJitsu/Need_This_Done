@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
@@ -7,13 +8,17 @@ import {
   existingVisitRehearsalEmail, existingVisitRehearsalMode, matchesExistingVisitRehearsalOrigin,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
-import { planExistingRehearsalDecision } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalChange, planExistingRehearsalDecision } from '@/lib/existing-visit-rehearsal-review';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
+import { visitChangeKinds } from '@/lib/visit-change-request';
 
 export const dynamic = 'force-dynamic';
-const inputSchema = z.object({ action: z.enum(['book', 'decline']), revision: z.number().int().nonnegative(),
-  suggestionId: z.uuid() }).strict();
+const revision = z.number().int().nonnegative();
+const inputSchema = z.union([
+  z.object({ action: z.enum(['book', 'decline']), revision, suggestionId: z.uuid() }).strict(),
+  z.object({ action: z.literal('request_change'), revision, kind: z.enum(visitChangeKinds) }).strict(),
+]);
 const privateResponse = (body: object, status: number) => NextResponse.json(body, { status, headers: {
   'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
 } });
@@ -56,8 +61,26 @@ export async function POST(request: Request) {
     const row = loaded.data;
     if (!row || typeof row.updated_at !== 'string' || !Number.isFinite(Date.parse(row.updated_at))) return unavailable();
     const now = Date.now();
-    const plan = planExistingRehearsalDecision(env, { ...input.data, expectedRevision: input.data.revision, request, now,
-      fixture: row, session: { userId: auth.user.id, isAdmin: false } });
+    const base = { expectedRevision: input.data.revision, request, now, fixture: row,
+      session: { userId: auth.user.id, isAdmin: false } };
+    if (input.data.action === 'request_change') {
+      const change = planExistingRehearsalChange(env, { ...base, kind: input.data.kind, requestId: randomUUID() });
+      if (!change.ok) return change.status === 404 ? unavailable() : conflict();
+      if (change.alreadyPending) return privateResponse({ pending: change.kind, testMode: true }, 200);
+      const saved = await withTimeout(Promise.resolve(db.from('projects').update({ visit_change_request: change.pending })
+        .eq('id', change.match.id).eq('service', change.match.service).eq('email', change.match.email)
+        .eq('user_id', change.match.userId).eq('intake_context->>requestMode', existingVisitRehearsalMode)
+        .eq('updated_at', row.updated_at).eq('intake_context->workflow->>revision', String(change.match.revision))
+        .eq('intake_context->workflow->>state', change.match.state)
+        .eq('intake_context->>customerBookedSuggestionId', change.match.suggestionId)
+        .eq('visit_scheduled_start', change.match.scheduledStart).eq('visit_scheduled_end', change.match.scheduledEnd)
+        .gt('visit_scheduled_start', new Date(now).toISOString()).is('visit_change_request', null)
+        .is('intake_context->>meteredBillingOffer', null).select('id').maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Save one pending fictional change request');
+      if (saved.error) return failed();
+      return saved.data ? privateResponse({ pending: change.pending.kind, testMode: true }, 201) : conflict();
+    }
+    const plan = planExistingRehearsalDecision(env, { ...base, ...input.data });
     if (!plan.ok) return plan.status === 404 ? unavailable() : 'reason' in plan ? slotUnavailable() : conflict();
 
     const context = { ...row.intake_context, workflow: plan.workflow, timeSuggestion: plan.timeSuggestion };

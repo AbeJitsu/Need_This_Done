@@ -6,7 +6,7 @@ const spies = vi.hoisted(() => {
   const get = vi.fn();
   const updateResult = vi.fn();
   const readFilters = { eq: vi.fn(), is: vi.fn(), maybeSingle: get };
-  const writeFilters = { eq: vi.fn(), is: vi.fn(), select: vi.fn(), maybeSingle: updateResult };
+  const writeFilters = { eq: vi.fn(), gt: vi.fn(), is: vi.fn(), select: vi.fn(), maybeSingle: updateResult };
   const update = vi.fn((_data: object) => writeFilters);
   const auth = vi.fn();
   const availability = vi.fn();
@@ -43,6 +43,7 @@ beforeEach(() => {
   spies.readFilters.eq.mockReturnValue(spies.readFilters);
   spies.readFilters.is.mockReturnValue(spies.readFilters);
   spies.writeFilters.eq.mockReturnValue(spies.writeFilters);
+  spies.writeFilters.gt.mockReturnValue(spies.writeFilters);
   spies.writeFilters.is.mockReturnValue(spies.writeFilters);
   spies.writeFilters.select.mockReturnValue(spies.writeFilters);
   spies.get.mockResolvedValue({ data: fixture, error: null });
@@ -190,4 +191,43 @@ it('keeps an unavailable slot unbooked, and a database race answers as unavailab
   const race = await decide(second.request('book'));
   expect(race.status).toBe(409);
   expect(await race.json()).toMatchObject({ reason: 'slot_unavailable' });
+});
+
+it('records only a pending change for the linked future booking and does not replace it', async () => {
+  const date = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
+  const time = '10:00';
+  const window = buildVisitWindow(date, time, 60, Date.now())!;
+  const id = '00000000-0000-4000-8000-000000000004';
+  const proposal = buildVisitTimeSuggestion({ id, date, time, ...window }, { travel: 15, work: 30 })!;
+  const booked = { ...fixture, visit_scheduled_start: window.start, visit_scheduled_end: window.end,
+    intake_context: { ...fixture.intake_context, timeSuggestion: { ...proposal, reply: 'works' }, customerBookedSuggestionId: id,
+      workflow: { state: 'accepted', revision: 5, events: [] } } };
+  spies.auth.mockResolvedValue({ user: { id: customer } });
+  const request = (kind: string, revision = 5) => new Request(preview + '/api/visit-requests/existing-rehearsal/decide', {
+    method: 'POST', headers: { origin: preview, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'request_change', revision, kind }),
+  });
+  const load = (row: object) => spies.get.mockResolvedValueOnce({ data: null, error: null })
+    .mockResolvedValueOnce({ data: row, error: null });
+  load(booked);
+  const saved = await decide(request('reschedule'));
+  expect(saved.status).toBe(201);
+  expect(await saved.json()).toEqual({ pending: 'reschedule', testMode: true });
+  expect(spies.update).toHaveBeenCalledExactlyOnceWith({ visit_change_request: {
+    kind: 'reschedule', id: expect.any(String), requestedAt: expect.any(String),
+  } });
+  expect(spies.writeFilters.eq).toHaveBeenCalledWith('visit_scheduled_start', window.start);
+  expect(spies.writeFilters.gt).toHaveBeenCalledWith('visit_scheduled_start', expect.any(String));
+  expect(spies.availability).not.toHaveBeenCalled();
+
+  const pending = { ...booked, visit_change_request: { id, kind: 'reschedule', requestedAt: new Date().toISOString() } };
+  load(pending);
+  expect((await decide(request('reschedule'))).status).toBe(200);
+  load(pending);
+  expect((await decide(request('cancel'))).status).toBe(409);
+  load(booked);
+  expect((await decide(request('cancel', 4))).status).toBe(409);
+  load({ ...booked, intake_context: { ...booked.intake_context, meteredBillingOffer: {} } });
+  expect((await decide(request('cancel'))).status).toBe(409);
+  expect(spies.update).toHaveBeenCalledTimes(1);
 });

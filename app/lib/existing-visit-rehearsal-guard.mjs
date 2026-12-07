@@ -11,7 +11,7 @@ export const existingVisitRehearsalEmail = 'private-visit-rehearsal@example.inva
 
 const operationRole = new Map([
   ['owner_read', 'owner'], ['review', 'owner'], ['propose', 'owner'], ['offer_terms', 'owner'], ['meter', 'owner'],
-  ['customer_read', 'customer'], ['decide', 'customer'], ['consent', 'customer'],
+  ['customer_read', 'customer'], ['decide', 'customer'], ['request_change', 'customer'], ['consent', 'customer'],
   ['feedback', 'customer'], ['simulated_tip', 'customer'],
 ]);
 
