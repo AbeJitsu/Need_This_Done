@@ -1,11 +1,13 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings, visitMeteredRates } from '@/lib/visit-pricing';
 import { minutesBetweenVisits, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 
 export default function ManualVisitProposal({ customerName, requestedMinutes }: { customerName: string; requestedMinutes?: number }) {
   const heading = useId();
+  const draftBox = useRef<HTMLTextAreaElement>(null);
+  const [copyResult, setCopyResult] = useState<{ draft: string; status: 'copied' | 'select' }>();
   const [task, setTask] = useState('');
   const [time, setTime] = useState('');
   const [drive, setDrive] = useState('');
@@ -19,6 +21,19 @@ export default function ManualVisitProposal({ customerName, requestedMinutes }: 
   const draft = estimate && task.trim() && time.trim()
     ? `Hi ${firstName || 'there'}, I can help with ${task.trim()}. Would ${time.trim()} work? I estimate ${driveMinutes} minutes of driving (${formatVisitPrice(estimate.travelCents)}) and ${workMinutes} minutes on site (${formatVisitPrice(estimate.workCents)}), for about ${formatVisitPrice(estimate.totalCents)}. My break between visits is not billed. Reply if that works for you, and I’ll confirm the visit. Thanks, Abe`
     : '';
+
+  async function copyDraft() {
+    if (!draft) return;
+    try {
+      await navigator.clipboard.writeText(draft);
+      setCopyResult({ draft, status: 'copied' });
+    } catch {
+      // Some mobile browsers block clipboard access. Let the owner copy manually.
+      draftBox.current?.focus();
+      draftBox.current?.select();
+      setCopyResult({ draft, status: 'select' });
+    }
+  }
 
   return (
     <details className="my-4 rounded-lg border border-gray-300 p-4">
@@ -35,7 +50,13 @@ export default function ManualVisitProposal({ customerName, requestedMinutes }: 
           {gap !== null && <p>Leave {gap} minutes after the previous visit: {driveMinutes} minutes driving + a free {VISIT_BREAK_MINUTES}-minute break.</p>}
           {estimate && <p>Estimated total: {formatVisitPrice(estimate.totalCents)} ({formatVisitPrice(estimate.travelCents)} travel + {formatVisitPrice(estimate.workCents)} work).</p>}
         </div>
-        {draft && <label className="grid gap-1">Reply draft<textarea readOnly rows={6} value={draft} /></label>}
+        {draft && <div className="space-y-2">
+          <label className="grid gap-1">Reply draft<textarea ref={draftBox} readOnly rows={6} value={draft} /></label>
+          <button type="button" className="pf-button" onClick={() => { void copyDraft(); }}>Copy reply draft</button>
+          <p role="status">{copyResult?.draft === draft && (copyResult.status === 'copied'
+            ? 'Copied. Review it in your email app before sending.'
+            : 'Copy isn’t available in this browser. Select and copy the draft manually.')}</p>
+        </div>}
       </section>
     </details>
   );
