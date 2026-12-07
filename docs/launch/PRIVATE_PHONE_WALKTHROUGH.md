@@ -4,6 +4,8 @@
 
 ## Before opening the preview
 
+- **Go/no-go:** Before this one hosted run, verify a recoverable backup of the existing Supabase project, separate approval for the exact migrations, and a protected preview with the approved owner and fictional customer accounts. If any of these is missing, stop before writing to the database. Stripe and Resend sign-in or activation are not prerequisites for this no-charge, no-email walkthrough.
+
 - Record the exact branch commit and the immutable, protected preview. Verify the approved database changes and preservation checks are complete. A green GitHub build is not a pass for this hosted run.
 - Use separate browser sessions on the iPhone for Abe in **Operations** (`/admin/operations`) and the approved fictional customer in **My Appointments** (`/my-visits`). Sign in only via the supported preview flow. Don't share credentials or use another person's account.
 - Before submitting, verify the public booking page cannot send a request, and a signed-out or unrelated approved test session sees no private rehearsal. Don't use a real address, card or customer.
@@ -26,6 +28,6 @@ For the 20-minute no-answer path, use the existing disposable evidence. Don't re
 
 Write down the exact commit, device/browser and last successful step. If something fails, record the step, role, expected result and what the screen actually showed. Keep private URLs, IDs, contact details and credentials out of shared evidence. Even if every step passes, keep public booking, real payments and email off until separately approved.
 
-Optional operator check after the core run: **Preview customer email (no send)** reads the current saved step and shows the matching template. Open **See email layout** to inspect the actual React Email design; its button is inactive. Its link goes to My Appointments on the protected preview and works only in the approved fictional customer session. It does not issue a guest link, send email, or prove delivery. For an optional reschedule check, a proposed replacement shows **A new time is available for your visit** while the original appointment stays booked. After accepting the replacement, it shows **Your visit time changed**. No-answer visits show no rating or tip prompt.
+Optional operator check after the core run: **Preview customer email (no send)** reads the current saved step and shows the matching template. Open **See email layout** to inspect the actual React Email design; its button is inactive. Its link goes to My Appointments on the protected preview and works only in the approved fictional customer session. It does not issue a guest link, send email, or prove delivery. The alternate post-booking reschedule path is covered by [disposable branch checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47808777880): a proposed replacement shows **A new time is available for your visit** without releasing the original slot. After acceptance it shows **Your visit time changed**. Do not restart the completed hosted visit to exercise this alternate path. No-answer visits show no rating or tip prompt.
 
 The [automatic branch run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47804159849) covered the rendered email preview and private visit history against disposable data, not this hosted walkthrough.
