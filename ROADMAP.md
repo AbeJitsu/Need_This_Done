@@ -31,7 +31,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Prove the exact five migrations preserve existing fictional records in the [disposable database](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47712353460) before reviewing a hosted dry run.
 - [x] Verify the active customer visit updates from saved server time until checkout in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47718512488).
 - [x] Verify the saved agreement starts a customer departure watch without manual refresh in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47721762958).
-- [ ] Verify Operations blocks unavailable private quotes without changing a request; acceptance still rechecks and reserves separately.
+- [x] Verify Operations blocks unavailable private quotes without changing a request in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47724985471); acceptance still rechecks and reserves separately.
+- [ ] Verify the same itemized quote total on the draft and the customer’s quote, with no added break charge.
 - [ ] Follow the [one-phone checklist](docs/launch/PRIVATE_PHONE_WALKTHROUGH.md) for the private hosted walkthrough after the backup and database change gates.
 - [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 

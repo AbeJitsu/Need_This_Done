@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { formatVisitPrice } from '@/lib/visit-pricing';
+import VisitQuoteEstimate from '@/components/public/VisitQuoteEstimate';
 import type { SuggestedVisitEstimate } from '@/lib/visit-time-suggestion';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 
@@ -46,10 +46,7 @@ export default function RespondToVisitTime({ reference, id, start, initialReply,
   return <section className="my-4">
     <h3>Suggested time (test)</h3>
     <p>{formatVisitStart(start)}. {!booked && 'This time isn’t booked yet.'}</p>
-    {priceEstimate && <dl>
-      <dt>Estimated travel</dt><dd>{formatVisitPrice(priceEstimate.travelCents)} ({priceEstimate.travelMinutes} min)</dd>
-      <dt>Estimated work</dt><dd>{formatVisitPrice(priceEstimate.workCents)} ({priceEstimate.workMinutes} min)</dd>
-    </dl>}
+    {priceEstimate && <VisitQuoteEstimate estimate={priceEstimate} />}
     {readOnly ? <p>Booking is disabled for this test.</p> : booked ? <p role="status">Booked (test). No payment was collected.</p>
       : reply ? <p role="status">{reply === 'works' ? 'You said this time works. Wait for confirmation.' : priceEstimate ? (slotUnavailable ? 'You asked Abe for another time. Nothing was booked.' : 'You declined this time. Nothing was booked.') : 'You asked for a different time.'}</p>
       : <div className="pf-actions">

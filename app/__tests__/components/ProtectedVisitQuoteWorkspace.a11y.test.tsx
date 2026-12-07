@@ -111,3 +111,21 @@ it('keeps the quote form open for a different day when availability changed', as
   expect((screen.getByLabelText('Start time (Eastern)') as HTMLInputElement).value).toBe('10:00');
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('previews the travel and work total before saving, without billing the break', async () => {
+  const fetch = vi.fn().mockResolvedValue(json({ ...base, revision: 1, state: 'under_review',
+    requestSummary: { goal: 'Organize one fictional shelf', estimatedMinutes: 30 } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  const drive = await screen.findByLabelText(/Estimated drive to customer/);
+  expect(screen.queryByText('Estimated total')).toBeNull();
+  fireEvent.change(drive, { target: { value: '15' } });
+  expect(screen.getByText('$15 (15 min)')).toBeDefined();
+  expect(screen.getByText('$30 (30 min)')).toBeDefined();
+  expect(screen.getByText('$45')).toBeDefined();
+  expect(screen.getByText(/30-minute break.*isn’t charged/)).toBeDefined();
+  fireEvent.change(drive, { target: { value: '0' } });
+  expect(screen.getByText('$0 (0 min)')).toBeDefined();
+  expect(screen.getByText('$30')).toBeDefined();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

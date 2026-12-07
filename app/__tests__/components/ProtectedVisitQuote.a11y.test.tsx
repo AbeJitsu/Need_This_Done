@@ -19,6 +19,7 @@ it('shows the quote and posts the exact revision and proposal without a visit ID
   render(<ProtectedVisitQuote decisionsEnabled />);
   expect(await screen.findByText('$15 (15 min)')).toBeDefined();
   expect(screen.getByText('$30 (30 min)')).toBeDefined();
+  expect(screen.getByText('$45')).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Book this time' }));
   expect(await screen.findByText('Booked (test). No payment was collected.')).toBeDefined();
   expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/decide', {

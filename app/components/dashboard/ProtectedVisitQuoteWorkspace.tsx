@@ -5,13 +5,18 @@ import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import { visitRatingLabels } from '@/lib/visit-feedback';
 import type { VisitMeterAction } from '@/lib/visit-meter';
+import VisitQuoteEstimate from '@/components/public/VisitQuoteEstimate';
+import { buildSuggestedVisitEstimate } from '@/lib/visit-time-suggestion';
 import QuotedTravelMinutesField from '@/components/dashboard/QuotedTravelMinutesField';
-import { formatVisitStart } from '@/lib/visit-scheduling';
+import { formatVisitStart, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 
 export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { decisionsEnabled: boolean }) {
   const { result, notFound, refresh } = useProtectedVisitReceipt();
   const [busy, setBusy] = useState(false);
+  const [travelDraft, setTravelDraft] = useState('');
+  const draftEstimate = result?.requestSummary && travelDraft.trim() !== ''
+    ? buildSuggestedVisitEstimate(Number(travelDraft), result.requestSummary.estimatedMinutes) : null;
   const [savedRevision, setSavedRevision] = useState<number>();
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -42,6 +47,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
       if (response.ok && body?.testMode === true && body.state === (action === 'offer_terms' ? 'accepted' : 'under_review')
         && body.revision === result.revision + 1 && (action !== 'propose' || body.proposed === true) && (action !== 'offer_terms' || body.offered === true)) {
         setSavedRevision(body.revision);
+        if (action === 'propose') setTravelDraft('');
         setStatus(action === 'review' ? 'Reviewed. You can now propose a time.' : action === 'propose' ? 'Quote saved. No time was booked and no message was sent.'
           : 'Test limits saved. The customer still needs to agree.');
         refresh();
@@ -119,7 +125,11 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
               <p>Use Eastern time and choose a daylight slot at least 24 hours ahead.</p>
               <label className="block">Visit date<input name="date" type="date" required className="block min-h-11 w-full rounded border p-2" /></label>
               <label className="block">Start time (Eastern)<input name="time" type="time" required className="block min-h-11 w-full rounded border p-2" /></label>
-              <QuotedTravelMinutesField required />
+              <QuotedTravelMinutesField required value={travelDraft} onValueChange={setTravelDraft} />
+              {draftEstimate && <section aria-label="Draft visit estimate">
+                <VisitQuoteEstimate estimate={draftEstimate} />
+                <p>The {VISIT_BREAK_MINUTES}-minute break between visits isn’t charged.</p>
+              </section>}
               <button type="submit" className="pf-button pf-button--green">Save test quote</button>
             </fieldset>
           </form> : result.decision?.status === 'booked' && !result.terms ? <form onSubmit={offerTerms} className="my-4">
