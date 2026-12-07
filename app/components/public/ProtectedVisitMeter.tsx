@@ -15,6 +15,7 @@ const easternTime = new Intl.DateTimeFormat('en-US', {
 export default function ProtectedVisitMeter({ meter, onStep, disabled = false, children }: {
   meter: Meter; onStep?: (step: VisitMeterAction) => void; disabled?: boolean; children?: ReactNode;
 }) {
+  const [reviewCheckout, setReviewCheckout] = useState(false);
   const [tick, setTick] = useState<{ sampleAt: number; sinceSampleMs: number }>();
   const sample = meter.operator;
   useEffect(() => {
@@ -39,10 +40,25 @@ export default function ProtectedVisitMeter({ meter, onStep, disabled = false, c
       {meter.runningEstimate.onSiteAtLimit && <p>The agreed on-site limit has been reached.</p>}
     </div>}
     {display?.contactRemainingSeconds != null && <p>Time to connect: {Math.ceil(display.contactRemainingSeconds / 60)} min.</p>}
-    {onStep && display?.actions.length ? <div className="pf-actions">
-      {display.actions.map(step => <button type="button" key={step} className="pf-button" disabled={disabled}
-        onClick={() => onStep(step)}>{visitMeterActionLabels[step]}</button>)}
-    </div> : null}
+    {onStep && display?.actions.length ? <>
+      <div className="pf-actions">
+        {display.actions.map(step => <button type="button" key={step} className="pf-button" disabled={disabled}
+          aria-expanded={step === 'checkout' ? reviewCheckout : undefined}
+          onClick={() => {
+            if (step === 'checkout') setReviewCheckout(value => !value);
+            else { setReviewCheckout(false); onStep(step); }
+          }}>{visitMeterActionLabels[step]}</button>)}
+      </div>
+      {reviewCheckout && display.actions.includes('checkout') && <div role="group" aria-label="Review test checkout">
+        <p>{meter.runningEstimate && <>Test total so far: {formatVisitPrice(meter.runningEstimate.totalCents)}. </>}
+          Confirm to stop the timer and save the final summary. No payment will be taken.</p>
+        <div className="pf-actions">
+          <button type="button" className="pf-button" disabled={disabled} onClick={() => setReviewCheckout(false)}>Keep visit open</button>
+          <button type="button" className="pf-button pf-button--green" disabled={disabled}
+            onClick={() => { setReviewCheckout(false); onStep('checkout'); }}>Confirm test checkout</button>
+        </div>
+      </div>}
+    </> : null}
     {meter.checkout && <TestMeteredSummary id="protected-checkout-heading" details={meter.checkout}>{children}</TestMeteredSummary>}
   </section>;
 }

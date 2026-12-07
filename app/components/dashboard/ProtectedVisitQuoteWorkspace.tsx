@@ -110,7 +110,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
     setStatus('');
     try {
       const response = await fetch('/api/visit-requests/existing-rehearsal/meter', { method: 'POST',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ step, revision: result.revision }) });
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ step, revision: result.revision, ...(step === 'checkout' ? { confirmCheckout: true } : {}) }) });
       const body = await response.json().catch(() => null);
       if (response.ok && body?.testMode === true && body.revision === result.revision + 1) {
         setSavedRevision(body.revision);

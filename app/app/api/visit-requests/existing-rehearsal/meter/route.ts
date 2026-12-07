@@ -13,7 +13,7 @@ import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 
 export const dynamic = 'force-dynamic';
 const inputSchema = z.object({ revision: z.number().int().nonnegative(),
-  step: z.enum(visitMeterActions) }).strict();
+  step: z.enum(visitMeterActions), confirmCheckout: z.literal(true).optional() }).strict();
 const privateResponse = (body: object, status: number) => NextResponse.json(body, { status, headers: {
   'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
 } });
@@ -35,6 +35,9 @@ export async function POST(request: Request) {
     if (!body.ok) return privateResponse({ error: body.error }, body.status);
     const input = inputSchema.safeParse(body.data);
     if (!input.success) return privateResponse({ error: 'Invalid test timer action.' }, 400);
+    if ((input.data.step === 'checkout') !== (input.data.confirmCheckout === true)) {
+      return privateResponse({ error: 'Confirm the test checkout before ending the timer.' }, 400);
+    }
     const auth = await verifyAdmin();
     if (auth.error || auth.user.id !== env.CALMER_EXISTING_REHEARSAL_OWNER_ID) return unavailable();
     const db = getSupabaseAdmin();

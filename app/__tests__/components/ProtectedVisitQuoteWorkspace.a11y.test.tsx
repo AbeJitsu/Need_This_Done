@@ -81,6 +81,31 @@ it('starts the agreed test timer from Operations and sends only a step and revis
   }));
 });
 
+it('uses a separate confirmation before ending the test timer', async () => {
+  const booked = { ...base, revision: 12, state: 'accepted', decision: { status: 'booked', start: '2027-01-04T15:00:00.000Z' } };
+  const active = { ...booked, meter: { status: 'with_customer', elapsedSeconds: 300,
+    operator: { stage: 'with_customer', paused: false, contactByMs: null, endedAtMs: null, contactExpired: false,
+      travelSeconds: 120, onSiteSeconds: 180, elapsedSeconds: 300, sampledAtMs: 900_000 } } };
+  const fetch = vi.fn().mockResolvedValueOnce(json(active))
+    .mockResolvedValueOnce(json({ stage: 'checked_out', revision: 13, testMode: true }))
+    .mockResolvedValueOnce(json({ ...booked, revision: 13, meter: { status: 'visit_ended', elapsedSeconds: 300,
+      checkout: { travelMinutes: 2, onSiteMinutes: 3, travelCents: 200, onSiteCents: 300, totalCents: 500 } } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check out' }));
+  expect(screen.getByRole('group', { name: 'Review test checkout' })).toBeDefined();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Keep visit open' }));
+  expect(screen.queryByRole('group', { name: 'Review test checkout' })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Check out' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm test checkout' }));
+  expect(await screen.findByRole('heading', { name: 'Test checkout summary' })).toBeDefined();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/meter', expect.objectContaining({
+    body: JSON.stringify({ step: 'checkout', revision: 12, confirmCheckout: true }),
+  }));
+});
+
 it('lets the owner wait for and refresh into the customer’s new test request without writing', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(json({}, 404))
     .mockResolvedValueOnce(json({ ...base, revision: 0, state: 'received',

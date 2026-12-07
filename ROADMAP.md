@@ -12,6 +12,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
+- [ ] Verify the owner sees a review before test checkout, can keep the visit open without saving, and must confirm to stop the timer.
+
 - [ ] Verify the active visit’s running test total uses the same completed minutes, separate caps and pause exclusions as its final summary.
 
 - [ ] Verify both private screens pick up quote and booking responses in the open tab. No email or background tracking; checkout, cancellation and lost access stop refreshes.

@@ -363,11 +363,16 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         ] as const;
         for (const [index, [step, minutes, stage]] of events.entries()) {
           clock.mockReturnValue(epoch + minutes * 60_000);
-          const response = await meter(post('meter', { step, revision: 8 + index }));
+          const event = { step, revision: 8 + index };
+          if (step === 'checkout') {
+            expect((await meter(post('meter', event))).status).toBe(400);
+            expect((await (await receipt(new Request(route))).json()).revision).toBe(event.revision);
+          }
+          const response = await meter(post('meter', step === 'checkout' ? { ...event, confirmCheckout: true } : event));
           expect(await response.json()).toEqual({ stage, revision: 9 + index, testMode: true });
           expect(response.status).toBe(200);
         }
-        expect((await meter(post('meter', { step: 'checkout', revision: 14 }))).status).toBe(409);
+        expect((await meter(post('meter', { step: 'checkout', revision: 14, confirmCheckout: true }))).status).toBe(409);
         const customerReceipt = await (await receipt(new Request(route))).json();
         expect(customerReceipt.meter).toEqual({ status: 'visit_ended', elapsedSeconds: 2400, rating: null, checkout: {
           travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,

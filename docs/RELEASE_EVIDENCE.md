@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER test checkout review
+
+The protected Checkout control now opens a review without writing. The operator can keep the visit open or explicitly confirm. The API rejects an unconfirmed checkout; an authorized confirmation uses the existing saved-revision check and test itemization. No payment is attempted. The previous running total passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47788894014).
+
 ## CALMER running test total
 
 The protected active visit shows a server-calculated total based on completed eligible minutes and the saved agreement. It does not include pauses, add time beyond the agreed caps, or charge anything. The local integration case covers the cap even while elapsed travel is still increasing. The previous booking-handoff refresh passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47783881083); the new total is pending verification.

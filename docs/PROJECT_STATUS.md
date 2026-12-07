@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: Protected checkout now asks the owner to review before ending the timer. Keeping the visit open changes nothing; confirming records the final no-charge summary.
+
 - 2026-12-07 UTC: Added a running test total to the private visit. It shows travel and on-site amounts separately and calls out agreed limits, with no payment action. The server uses the same calculation as checkout.
 
 - 2026-12-07 UTC: The private customer and operator screens now refresh saved quote, booking and agreement updates while the tab is open. Missing access clears the display and stops checks. This sends no email or push notification.
