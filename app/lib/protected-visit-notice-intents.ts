@@ -20,13 +20,23 @@ const notice = z.object({
   delivery: z.literal('disabled'),
 }).strict();
 const maxIntents = 32;
+const intentContext = z.object({ protectedNoticeIntents: z.array(notice).max(maxIntents) });
+
+export function protectedVisitNoticeAtRevision(context: unknown, revision: number) {
+  const parsed = intentContext.safeParse(context);
+  if (!parsed.success) return null;
+  const matches = parsed.data.protectedNoticeIntents.filter(entry => entry.revision === revision);
+  if (matches.length !== 1) return null;
+  const saved = matches[0];
+  return templates[saved.event] === saved.template ? { ...saved, template: templates[saved.event] } : null;
+}
 
 // Commit a provider-free notice alongside the same guarded visit revision.
 // This is not a delivery queue: no destination, content or access token is saved.
 export function protectedVisitNoticePatch(context: unknown, event: VisitAction, revision: number) {
   if (!Object.hasOwn(templates, event) || !Number.isSafeInteger(revision) || revision < 1) return {};
   const key = event as NoticeEvent;
-  const current = z.object({ protectedNoticeIntents: z.array(notice).max(maxIntents) }).safeParse(context);
+  const current = intentContext.safeParse(context);
   const previous = current.success ? current.data.protectedNoticeIntents.filter(entry => templates[entry.event] === entry.template) : [];
   if (previous.some(entry => entry.revision === revision)) return {};
   return {
