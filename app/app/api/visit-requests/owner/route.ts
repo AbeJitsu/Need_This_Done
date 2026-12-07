@@ -1,5 +1,5 @@
 import { isMeteredVisitRecord } from '@/lib/visit-pricing';
-import { requestOnlyRehearsalMode } from '@/lib/visit-request';
+import { readManualVisitFollowUp, requestOnlyRehearsalMode } from '@/lib/visit-request';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -33,11 +33,6 @@ const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number
   .refine(({ action, bookedTermsCaps }) => (action === 'offer_booked_terms_test') === (bookedTermsCaps !== undefined))
   .refine(({ action, meterStep }) => (action === 'meter_step_test') === (meterStep !== undefined));
 
-const followUpStamp = (value: unknown) => {
-  const parsed = z.iso.datetime().safeParse(value);
-  return parsed.success ? parsed.data : null;
-};
-
 function expiredTestInvitation(row: { email: string | null; user_id: string | null; visit_claim_digest: string | null; visit_claim_expires_at: string | null }) {
   return row.user_id === null && Boolean(row.visit_claim_digest && row.visit_claim_expires_at
     && Date.parse(row.visit_claim_expires_at) <= Date.now()) && visitTestCanSimulateEmail(row.email ?? '');
@@ -62,7 +57,7 @@ export async function GET() {
       preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip,
       serviceAddress: null, scheduledStart: null, scheduledEnd: null, workflow: parsed.data, actions: [],
       requestOnly: true, replyEmail: row.email, estimatedMinutes: c.estimatedMinutes,
-      manualFollowUpAt: followUpStamp(c.manualFollowUpAt),
+      manualFollowUpAt: readManualVisitFollowUp(c.manualFollowUpAt),
       canRecordManualFollowUp: requestOnly && row.email?.endsWith('.invalid') === true,
     }];
     const metered = isMeteredVisitRecord(c);
@@ -116,7 +111,7 @@ export async function POST(request: NextRequest) {
         return response({ error: 'Manual follow-up is unavailable for this request.' }, 409);
       }
       if (workflow.data.revision !== revision) return response({ error: 'Refresh before trying again.' }, 409);
-      const recorded = followUpStamp(context.manualFollowUpAt);
+      const recorded = readManualVisitFollowUp(context.manualFollowUpAt);
       if (recorded) return response({ manualFollowUpAt: recorded, testMode: true });
       // Note the owner's action without changing the visit state, sending a
       // message or reserving a time. A repeat must not overwrite the timestamp.

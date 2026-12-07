@@ -81,7 +81,9 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(quote).toContain('Review quote request');
     expect(quote).toContain('calculateCalmerLaborCents(draft.minutes * 60)');
     expect(quote).toContain('.format(cents / 100)');
-    expect(quote).toContain("fetch('/api/visit-requests'");
+    expect(quote).toContain("fetch(requestPilotOpen ? '/api/visit-requests/pilot' : '/api/visit-requests'");
+    expect(quote).toContain('requestPilotOpen = false');
+    expect(source('app/api/visit-requests/pilot/route.ts')).toContain('!visitRequestPilotOpen()');
     expect(quote).not.toMatch(/localStorage|sessionStorage/);
     expect(source('lib/visit-request-test-mode.ts')).toContain('http://127.0.0.1:54321');
     expect(source('app/booking/page.tsx')).toContain('<CalmerQuoteRequest testSubmissionEnabled=');

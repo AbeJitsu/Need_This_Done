@@ -40,6 +40,11 @@ export type VisitRequest = z.infer<typeof meteredVisitRequestSchema>;
 export const requestOnlyRehearsalMode = 'request_only_rehearsal';
 export const requestOnlyPilotMode = 'request_only_pilot';
 
+export function readManualVisitFollowUp(value: unknown) {
+  const parsed = z.iso.datetime().safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 // No client-supplied price, status, customer identity or provider metadata.
 export function buildVisitRequestContext(request: VisitRequest, metered = false) {
   // Travel is an example in the browser until the owner quotes the route.

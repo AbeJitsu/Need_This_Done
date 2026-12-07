@@ -22,9 +22,9 @@ export function visitRequestPilotOpen(env = process.env) {
     && Boolean(visitRequestPilotSettings(env));
 }
 
-export function matchesVisitRequestPilotOrigin(request: Request, origin: string) {
+export function matchesVisitRequestPilotOrigin(request: Request, origin: string, method: 'POST' | 'PATCH' = 'POST') {
   const url = new URL(request.url);
   const source = request.headers.get('sec-fetch-site');
-  return request.method === 'POST' && url.origin === origin && !url.search
+  return request.method === method && url.origin === origin && !url.search
     && request.headers.get('origin') === origin && (source === null || source === 'same-origin');
 }

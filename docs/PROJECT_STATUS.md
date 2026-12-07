@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: The private request inbox now filters needs-reply and replied requests and records one timestamp after the owner replies manually. It does not send anything or change the visit. The public submit route and operator read/write route are classified separately. No hosted changes.
+
 - 2026-12-07 UTC: Wired the existing homepage and booking form to a default-off request-only intake route and an owner-only inbox. It accepts no street address or phone, reuses request retry handling and creates no booking, token, message or charge. Branch only; the full walkthrough and hosted approval remain pending.
 
 - 2026-12-07 UTC: Built the private replacement flow using the existing priced quote and availability checks. Declining keeps the reserved time. Accepting the exact current quote rechecks the slot and switches the appointment and agreed quote in one update. Hosted intake and providers remain off. Disposable verification is pending.

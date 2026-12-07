@@ -65,6 +65,17 @@ describe('HTTP capability manifest', () => {
       if (['/api/visit-claims', '/api/visit-requests', '/api/visit-requests/owner', '/api/visit-status'].includes(entry.route)) {
         expect(source).toMatch(/if\s*\(!visitRequestTestEnabled\(\)\)\s*return/);
       }
+      if (entry.route === '/api/visit-requests/pilot') {
+        expect(entry.exposure).toBe('public');
+        expect(source).toContain('!visitRequestPilotOpen()');
+        expect(source).toContain('denyWhenUnavailable: true');
+        expect(source).not.toContain('export async function GET');
+      }
+      if (entry.route === '/api/visit-requests/pilot/owner') {
+        expect(entry.exposure).toBe('operator');
+        expect(source).toContain('auth.user.id === settings.ownerId');
+        expect(source).toContain("matchesVisitRequestPilotOrigin(request, settings.origin, 'PATCH')");
+      }
       if (entry.route === '/api/visit-status/renew') {
         expect(entry.exposure).toBe('authenticated');
         expect(source).toContain('if (!visitStatusRenewalTestEnabled()) return unavailable()');

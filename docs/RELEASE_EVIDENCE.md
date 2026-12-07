@@ -1,6 +1,10 @@
 # NeedThisDone — Release Evidence
 
-**Last updated:** 2026-12-06 UTC
+**Last updated:** 2026-12-07 UTC
+
+## CALMER request-only pilot
+
+The [first intake and inbox build](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47752096905) passed disposable database checks but failed the code gate because the new routes and intentional form path were not registered in the route and preview assertions. The follow-up keeps public POST separate from owner-only GET/PATCH, records a manual reply without sending one, and updates those assertions. Verification pending. No hosted settings changed.
 
 ## CALMER priced customer acceptance
 
