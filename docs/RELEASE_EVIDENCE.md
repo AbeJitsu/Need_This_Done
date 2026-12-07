@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER fictional tip choice
+
+The protected checkout saves a single test choice (none, 5%, 10%, or 20%) separately from the rating, calculates the amount from verified on-site charges, and shows the saved choice to the linked customer and owner. The card-readiness commit passed the code and disposable protected database checks in [automatic CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47763018759), but the separate local phone run stopped at a decline in the alternate-time flow. The phone test now reports the reply's HTTP status to distinguish a failed save from missing UI. End-to-end verification remains pending.
+
 ## CALMER fictional card readiness
 
 The private rehearsal records readiness separately from assent without collecting card details or contacting a provider. New departures are gated, and the joined exercise now checks that protection. The same change fixes the receipt query result handling reported by [the previous automatic build](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47759146870). New end-to-end verification is deferred until the feature build is complete.

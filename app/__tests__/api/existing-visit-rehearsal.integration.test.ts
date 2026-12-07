@@ -310,6 +310,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
         expect((await feedback(post('feedback', { rating: 'happy', revision: 11 }))).status).toBe(404);
         const noAnswer = await (await receipt(new Request(route))).json();
         expect(noAnswer.revision).toBe(11);
+        expect((await feedback(post('feedback', { revision: 11, tipPercent: 20 }))).status).toBe(404);
         expect(noAnswer.meter).toEqual({ status: 'no_answer', elapsedSeconds: 2100, checkout: {
           outcome: 'no_answer', travelMinutes: 15, onSiteMinutes: 20, travelCents: 1500, onSiteCents: 2000, totalCents: 3500,
         } });
@@ -351,6 +352,14 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
         const ratedReceipt = await (await receipt(new Request(route))).json();
         expect(ratedReceipt.revision).toBe(15);
         expect(ratedReceipt.meter.rating).toBe('happy');
+        expect((await feedback(post('feedback', { revision: 15, tipPercent: 30 }))).status).toBe(400);
+        const tipInput = { revision: 15, tipPercent: 20 };
+        const tipped = await feedback(post('feedback', tipInput));
+        expect(tipped.status).toBe(201);
+        expect(await tipped.json()).toEqual({ tip: { percent: 20, cents: 500 }, revision: 16, testMode: true });
+        expect((await feedback(post('feedback', tipInput))).status).toBe(200);
+        expect((await feedback(post('feedback', { revision: 16, tipPercent: 5 }))).status).toBe(409);
+        expect((await (await receipt(new Request(route))).json()).meter).toMatchObject({ rating: 'happy', tip: { percent: 20, cents: 500 } });
       }
     } finally {
       clock.mockRestore();

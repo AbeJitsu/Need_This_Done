@@ -144,6 +144,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
         {result.meter && <ProtectedVisitMeter key={result.revision} meter={result.meter} disabled={disabled}
           onStep={decisionsEnabled ? step => { void runMeter(step); } : undefined}>
           {result.meter.rating && <p>Private customer rating: {visitRatingLabels[result.meter.rating]}.</p>}
+          {result.meter.tip && <p>Test tip: {formatVisitPrice(result.meter.tip.cents)}. No payment was taken.</p>}
         </ProtectedVisitMeter>}
         {result.requestChange?.pending && <>
           <p role="status">{result.requestChange.pending === 'cancel' ? 'Cancellation' : 'Reschedule'} requested (test). The original time is still booked.</p>

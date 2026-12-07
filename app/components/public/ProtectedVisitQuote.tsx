@@ -51,7 +51,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
         {delayed && <p role="status">Showing your last saved update. Reconnecting…</p>}
         {result.meter && <ProtectedVisitMeter meter={result.meter}>
           {result.meter.status === 'visit_ended' && result.meter.checkout && decisionsEnabled
-            && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null}
+            && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null} initialTip={result.meter.tip}
               laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
         </ProtectedVisitMeter>}
         {result.requestChange && <RequestVisitChange reference={result.reference} scheduledStart={result.decision.start}

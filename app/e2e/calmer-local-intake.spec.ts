@@ -897,7 +897,12 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
         await customer.goto(proposalPath, { waitUntil: 'domcontentloaded' });
         const quote = customer.locator('#visit-' + reference);
         await expect(quote.getByText('$15 (15 min)', { exact: true })).toBeVisible();
-        await quote.getByRole('button', { name: 'Decline', exact: true }).click();
+        const [declineReply] = await Promise.all([
+          customer.waitForResponse(r => new URL(r.url()).pathname === '/api/visit-requests/change'
+            && r.request().method() === 'POST', { timeout: 15_000 }),
+          quote.getByRole('button', { name: 'Decline', exact: true }).click(),
+        ]);
+        expect(declineReply.status(), 'The linked customer decline must be accepted by the server').toBe(200);
         await expect(quote.getByText('You declined this time. Nothing was booked.')).toBeVisible();
         const declined = await db.from('projects').select('visit_scheduled_start').eq('id', reference).single();
         expect(declined.error).toBeNull();

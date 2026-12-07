@@ -12,6 +12,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
+- [ ] Verify the linked customer can save no tip or a labor-only 5%, 10%, or 20% test tip separately from the rating. No payments or prompts after a no-answer visit.
+
 - [ ] Verify the separate fictional card-ready step: only the linked customer can mark it ready after assent; the owner cannot start travel before it. No card details, provider call, or charge.
 
 - [x] Verify the default-off owner quote save without reserving or charging in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147).

@@ -2,17 +2,22 @@
 
 import { useState } from 'react';
 import {
-  previewVisitTip, visitRatingLabels, visitRatings, visitTipRates, type VisitRating,
+  previewVisitTip, visitRatingLabels, visitRatings, visitTipChoice, visitTipRates, type VisitRating, type VisitTipChoice,
 } from '@/lib/visit-feedback';
 
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-export default function VisitFeedback({ reference, initialRating, laborCents, rehearsalRevision }: {
-  reference: string; initialRating: VisitRating | null; laborCents: number; rehearsalRevision?: number;
+const rehearsalFeedbackPath = '/api/visit-requests/existing-rehearsal/feedback';
+export default function VisitFeedback({ reference, initialRating, initialTip, laborCents, rehearsalRevision }: {
+  reference: string; initialRating: VisitRating | null; initialTip?: VisitTipChoice; laborCents: number; rehearsalRevision?: number;
 }) {
   const [rating, setRating] = useState(initialRating);
   const [busy, setBusy] = useState(false);
+  const [tip, setTip] = useState(initialTip);
+  const [percent, setPercent] = useState<VisitTipChoice['percent']>(initialTip?.percent ?? 0);
+  const [savedRevision, setSavedRevision] = useState(0);
+  const revision = rehearsalRevision === undefined ? undefined : Math.max(rehearsalRevision, savedRevision);
   const [message, setMessage] = useState('');
 
   async function respond(choice: VisitRating) {
@@ -20,14 +25,37 @@ export default function VisitFeedback({ reference, initialRating, laborCents, re
     setBusy(true);
     setMessage('');
     try {
-      const rehearsal = rehearsalRevision !== undefined;
-      const response = await fetch(rehearsal ? '/api/visit-requests/existing-rehearsal/feedback' : '/api/visit-requests/feedback', {
+      const rehearsal = revision !== undefined;
+      const response = await fetch(rehearsal ? rehearsalFeedbackPath : '/api/visit-requests/feedback', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rehearsal ? { revision: rehearsalRevision, rating: choice } : { reference, rating: choice }),
+        body: JSON.stringify(rehearsal ? { revision, rating: choice } : { reference, rating: choice }),
       });
-      if (response.ok && (!rehearsal || (await response.json().catch(() => null))?.rating === choice)) setRating(choice);
+      if (response.ok && (!rehearsal || (await response.json().catch(() => null))?.rating === choice)) {
+        setRating(choice);
+        if (revision !== undefined) setSavedRevision(revision + 1);
+      }
       else setMessage('Could not save your feedback. Refresh to check, or try again.');
     } catch { setMessage('Could not save your feedback. Try again shortly.'); }
+    finally { setBusy(false); }
+  }
+
+  async function saveTip() {
+    if (revision === undefined || busy || tip) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const response = await fetch(rehearsalFeedbackPath, { method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, tipPercent: percent }) });
+      const data = response.ok ? await response.json() : null;
+      const saved = visitTipChoice.safeParse(data?.tip);
+      if (data?.testMode !== true || !saved.success || saved.data.percent !== percent
+        || saved.data.cents !== previewVisitTip(laborCents, percent) || !Number.isSafeInteger(data.revision)) {
+        setMessage('Could not save your test tip. Refresh to check, or try again.');
+        return;
+      }
+      setTip(saved.data);
+      setSavedRevision(data.revision);
+    } catch { setMessage('Could not save your test tip. Try again shortly.'); }
     finally { setBusy(false); }
   }
 
@@ -43,16 +71,18 @@ export default function VisitFeedback({ reference, initialRating, laborCents, re
       </div>}
     {message && <p role="alert">{message}</p>}
     <details className="mt-4">
-      <summary>Optional tip preview (test only)</summary>
+      <summary>{revision === undefined ? 'Optional tip preview (test only)' : 'Optional tip (test only)'}</summary>
       <p>Tips are never required, but always appreciated.</p>
-      <p>Tips are based on labor only. This preview does not take a payment.</p>
-      <fieldset>
-        <legend>Preview a tip amount</legend>
-        {visitTipRates.map(percent => <label key={percent} className="flex min-h-11 items-center gap-2">
-          <input type="radio" name={'tip-preview-' + reference} defaultChecked={percent === 0} />
-          {percent === 0 ? 'No tip' : percent + '% (' + usd.format(previewVisitTip(laborCents, percent) / 100) + ')'}
+      <p>Tips are based on on-site time, not travel. No payment will be taken.</p>
+      {tip ? <p role="status">{tip.percent === 0 ? 'No tip selected' : `Test tip saved: ${usd.format(tip.cents / 100)}`}. No payment was taken.</p>
+      : <fieldset disabled={busy}>
+        <legend>{revision === undefined ? 'Preview a tip amount' : 'Choose a test tip'}</legend>
+        {visitTipRates.map(rate => <label key={rate} className="flex min-h-11 items-center gap-2">
+          <input type="radio" name={'tip-preview-' + reference} checked={rate === percent} onChange={() => setPercent(rate)} />
+          {rate === 0 ? 'No tip' : rate + '% (' + usd.format(previewVisitTip(laborCents, rate) / 100) + ')'}
         </label>)}
-      </fieldset>
+        {revision !== undefined && <button type="button" className="pf-button" onClick={() => { void saveTip(); }}>Save test tip choice</button>}
+      </fieldset>}
     </details>
   </div>;
 }
