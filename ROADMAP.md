@@ -16,6 +16,16 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - **Proved with disposable data:** [private history and email layout](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47804159849) and [replacement versus confirmed reschedule](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47808777880). This does not prove the existing hosted database or delivery.
 - **Next after database approval:** follow the [one private iPhone walkthrough](docs/launch/PRIVATE_PHONE_WALKTHROUGH.md). Real Stripe payment, Resend delivery and public booking are separate release decisions.
 
+### Code-complete before setup
+
+The protected walkthrough and manual request pilot are not the complete automated launch. Keep deployment switches off while finishing the planned ordinary booking flow. Review related unchecked items below against current source; do not count a rehearsal substitute as operational wiring.
+
+- **Request-only pilot:** default-off intake, private queue, manual quote and copyable reply are built. They don't reserve a time, send email, or charge.
+- [ ] **Customer communications:** connect saved booking and visit events to the existing notification templates and delivery/retry ledger, and connect scoped status and renewal links where needed. Prepare with a disabled or disposable transport; don't send.
+- [ ] **Payments and receipts:** prepare the versioned card-setup, checkout-to-settlement and receipt handoffs using the existing contracts. Keep real payment and separate tip collection off; finalize payment and no-answer consent rules before any charge behavior. Do not reuse legacy minimums.
+- [ ] **Setup and final proof:** after wiring, handle the existing hosted database and provider configuration with separate approvals. Run one controlled request-to-tip walkthrough, then separately prove the provider integrations before operating live.
+- **Not launch work:** SMS, live GPS/Maps, and AI task/booking automation.
+
 ### Protected walkthrough on the existing project
 
 - [ ] Verify the owner-only history shows recorded milestones without exposing actors, internal notes, or the history in the customer receipt.
