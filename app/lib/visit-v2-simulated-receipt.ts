@@ -1,6 +1,10 @@
 import 'server-only';
 import { z } from 'zod';
 import { readVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
+import { visitMeteredConsentTestEnabled } from '@/lib/visit-request-test-mode';
+import { prepareVisitV2CardSetup, verifyVisitV2TestCardSetup } from '@/lib/visit-v2-card-setup';
+
+const operationKey = (visitId: string, revision: number) => ['visit-v2-offline', visitId, 'checkout', revision].join(':');
 
 const simulatedSettlement = z.object({
   provider: z.literal('stripe'),
@@ -34,7 +38,7 @@ export function projectVisitV2SimulatedReceipt(input: {
   if (!visit.success || !summary || !parsed.success || summary.totalCents <= 0) return null;
 
   const operation = parsed.data;
-  const key = ['visit-v2-offline', visit.data, 'checkout', summary.checkoutRevision].join(':');
+  const key = operationKey(visit.data, summary.checkoutRevision);
   const request = operation.request_metadata;
   const response = operation.response_metadata;
   if (operation.idempotency_key !== key || operation.provider_reference !== input.expectedProviderReference
@@ -49,4 +53,40 @@ export function projectVisitV2SimulatedReceipt(input: {
     endedAtMs: summary.endedAtMs, travelCents: summary.travelCents, workCents: summary.workCents,
     totalCents: summary.totalCents,
   };
+}
+/** Internal fixture for a future disposable ledger run. It cannot write or call Stripe. */
+export function prepareVisitV2SimulatedSettlement(input: {
+  setup: Parameters<typeof prepareVisitV2CardSetup>[0];
+  handoff: Parameters<typeof readVisitV2CheckoutHandoff>[0];
+  checkout: Parameters<typeof readVisitV2CheckoutHandoff>[1];
+}) {
+  if (!visitMeteredConsentTestEnabled() || !/^cus_FakeV2[A-Za-z0-9]+$/.test(input.setup.customerId)) return null;
+  const plan = prepareVisitV2CardSetup(input.setup);
+  const summary = readVisitV2CheckoutHandoff(input.handoff, input.checkout);
+  if (!plan || !summary || summary.totalCents <= 0 || plan.binding.agreementId !== summary.agreementId
+    || plan.binding.bookingId !== summary.bookingId || plan.binding.approvalRevision !== summary.approvalRevision
+    || plan.binding.rateVersion !== summary.rateVersion) return null;
+
+  const suffix = plan.binding.agreementId.replace(/-/g, '');
+  const setupIntent = 'seti_FakeV2' + suffix;
+  const card = verifyVisitV2TestCardSetup(plan, setupIntent, {
+    id: setupIntent, object: 'setup_intent', livemode: false, status: 'succeeded',
+    customer: plan.parameters.customer, payment_method: 'pm_FakeV2' + suffix,
+    usage: 'off_session', metadata: plan.parameters.metadata,
+  });
+  if (!card) return null;
+  return simulatedSettlement.parse({
+    provider: 'stripe', operation_type: 'visit_v2_checkout_simulation', status: 'succeeded',
+    idempotency_key: operationKey(input.setup.visitId, summary.checkoutRevision),
+    provider_reference: 'pi_FakeV2' + suffix,
+    request_metadata: {
+      visit_id: input.setup.visitId, booking_id: card.bookingId, agreement_id: card.agreementId,
+      approval_revision: card.approvalRevision, checkout_revision: summary.checkoutRevision,
+      rate_version: card.rateVersion,
+    },
+    response_metadata: {
+      simulated: true, mode: 'payment', currency: summary.currency,
+      amount_cents: summary.totalCents, amount_received_cents: summary.totalCents,
+    },
+  });
 }
