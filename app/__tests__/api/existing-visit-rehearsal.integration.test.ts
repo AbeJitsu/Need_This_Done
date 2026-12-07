@@ -163,7 +163,7 @@ it.each(['completed', 'no_answer', 'change_requested'])('joins the protected fic
       expect(original.data?.visit_change_request).toMatchObject({ kind: 'cancel' });
 
       const resolve = { action: 'resolve_change', revision: 5, kind: 'cancel' };
-      expect((await review(post('review', { ...resolve, kind: 'reschedule', resolution: 'cancel_booking' }))).status.toBe(409);
+      expect((await review(post('review', { ...resolve, kind: 'reschedule', resolution: 'cancel_booking' }))).status).toBe(409);
       const kept = await review(post('review', { ...resolve, resolution: 'keep_booking' }));
       expect(kept.status).toBe(200);
       expect(await kept.json()).toEqual({ state: 'accepted', revision: 6, resolved: 'kept', testMode: true });

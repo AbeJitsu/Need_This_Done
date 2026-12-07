@@ -137,3 +137,26 @@ it('shows a pending request without releasing the booking or offering new limits
   expect(await screen.findByText(/Reschedule requested.*original time is still booked/)).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Save test limits' })).toBeNull();
 });
+
+it('explicitly approves a pending cancellation and shows the saved released time', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ ...base, revision: 5, state: 'accepted',
+    decision: { status: 'booked', start: '2027-01-04T15:00:00.000Z' }, requestChange: { pending: 'cancel' } }))
+    .mockResolvedValueOnce(json({ testMode: true, revision: 6, state: 'canceled', resolved: 'canceled' }))
+    .mockResolvedValueOnce(json({ ...base, revision: 6, state: 'canceled' }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve cancellation (test)' }));
+  expect(await screen.findByText('Test visit canceled. The time was released.')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Approve cancellation (test)' })).toBeNull();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/review', expect.objectContaining({
+    body: JSON.stringify({ action: 'resolve_change', revision: 5, kind: 'cancel', resolution: 'cancel_booking' }),
+  }));
+});
+
+it('offers no cancellation control when the customer asked for a new time', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...base, revision: 5, state: 'accepted',
+    decision: { status: 'booked', start: '2027-01-04T15:00:00.000Z' }, requestChange: { pending: 'reschedule' } })));
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  expect(await screen.findByRole('button', { name: 'Keep original time' })).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Approve cancellation (test)' })).toBeNull();
+});

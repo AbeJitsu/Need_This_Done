@@ -63,6 +63,32 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
     finally { setBusy(false); }
   }
 
+  async function resolveChange(resolution: 'keep_booking' | 'cancel_booking') {
+    const kind = result?.requestChange?.pending;
+    if (!decisionsEnabled || disabled || !result || !kind || (resolution === 'cancel_booking' && kind !== 'cancel')) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    const cancel = resolution === 'cancel_booking';
+    try {
+      const response = await fetch('/api/visit-requests/existing-rehearsal/review', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resolve_change', revision: result.revision, kind, resolution }),
+      });
+      const body = await response.json().catch(() => null);
+      if (response.ok && body?.testMode === true && body.revision === result.revision + 1
+        && body.state === (cancel ? 'canceled' : 'accepted') && body.resolved === (cancel ? 'canceled' : 'kept')) {
+        setSavedRevision(body.revision);
+        setStatus(cancel ? 'Cancellation approved. No payment or message was sent.' : 'Kept the original time.');
+        refresh();
+      } else if (response.status === 409) {
+        setError('The change request is no longer current. Check the updated status.');
+        refresh();
+      } else setError('Could not verify the change. Check the visit status before trying again.');
+    } catch { setError('Could not verify the change. Check the visit status before trying again.'); }
+    finally { setBusy(false); }
+  }
+
   async function runMeter(step: VisitMeterAction) {
     if (!result?.meter?.operator || !decisionsEnabled || disabled) return;
     setBusy(true);
@@ -115,9 +141,15 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           onStep={decisionsEnabled ? step => { void runMeter(step); } : undefined}>
           {result.meter.rating && <p>Private customer rating: {visitRatingLabels[result.meter.rating]}.</p>}
         </ProtectedVisitMeter>}
-        {result.requestChange?.pending && <p role="status">
-          {result.requestChange.pending === 'cancel' ? 'Cancellation' : 'Reschedule'} requested (test). The original time is still booked.
-        </p>}
+        {result.requestChange?.pending && <>
+          <p role="status">{result.requestChange.pending === 'cancel' ? 'Cancellation' : 'Reschedule'} requested (test). The original time is still booked.</p>
+          {decisionsEnabled && <div className="pf-actions">
+            <button type="button" className="pf-button" disabled={disabled}
+              onClick={() => { void resolveChange('keep_booking'); }}>Keep original time</button>
+            {result.requestChange.pending === 'cancel' && <button type="button" className="pf-button" disabled={disabled}
+              onClick={() => { void resolveChange('cancel_booking'); }}>Approve cancellation (test)</button>}
+          </div>}
+        </>}
         {result.terms && <p>{result.terms.recorded ? 'The customer agreed to the test limits.'
           : 'Waiting for the customer to agree to the test limits.'}</p>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>
