@@ -10,11 +10,12 @@ import {
   matchesExistingVisitRehearsalOrigin,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
-import { planExistingRehearsalProposal, planExistingRehearsalReview, planExistingRehearsalTerms } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalChangeResolution, planExistingRehearsalProposal, planExistingRehearsalReview, planExistingRehearsalTerms } from '@/lib/existing-visit-rehearsal-review';
 import { testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
 import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 import { proposedTravelMinutes } from '@/lib/visit-time-suggestion';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
+import { visitChangeKinds } from '@/lib/visit-change-request';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,8 @@ const failed = () => privateResponse({ error: 'Rehearsal could not be verified.'
 const revision = z.number().int().nonnegative();
 const operatorInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('review'), revision }).strict(),
+  z.object({ action: z.literal('resolve_change'), revision, kind: z.enum(visitChangeKinds),
+    resolution: z.enum(['keep_booking', 'cancel_booking']) }).strict(),
   z.object({ action: z.literal('offer_terms'), revision, caps: testMeteredQuoteMinutes.shape.capMinutes }).strict(),
   z.object({ action: z.literal('propose'), revision, date: z.string().length(10), time: z.string().length(5),
     quotedTravelMinutes: proposedTravelMinutes,
@@ -67,6 +70,28 @@ export async function POST(request: Request) {
     const base = { request, fixture: row, session: { userId: auth.user.id, isAdmin: true },
       expectedRevision: input.data.revision };
     const now = Date.now();
+    if (input.data.action === 'resolve_change') {
+      const resolution = planExistingRehearsalChangeResolution(env, { ...base, ...input.data, now });
+      if (!resolution.ok) return resolution.status === 404 ? unavailable() : conflict();
+      const saved = await withTimeout(Promise.resolve(db.from('projects').update({
+        intake_context: { ...row.intake_context, workflow: resolution.workflow },
+        visit_change_request: null,
+        ...(resolution.cancel ? { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null } : {}),
+      }).eq('id', resolution.match.id).eq('service', resolution.match.service).eq('email', resolution.match.email)
+        .eq('user_id', resolution.match.userId).eq('intake_context->>requestMode', existingVisitRehearsalMode)
+        .eq('updated_at', row.updated_at).eq('intake_context->workflow->>revision', String(resolution.match.revision))
+        .eq('intake_context->workflow->>state', resolution.match.state)
+        .eq('intake_context->>customerBookedSuggestionId', resolution.match.suggestionId)
+        .eq('visit_scheduled_start', resolution.match.scheduledStart).eq('visit_scheduled_end', resolution.match.scheduledEnd)
+        .gt('visit_scheduled_start', new Date(now).toISOString())
+        .eq('visit_change_request->>id', resolution.match.pendingId).eq('visit_change_request->>kind', resolution.match.pendingKind)
+        .is('intake_context->>meteredBillingOffer', null).select('id').maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Resolve one fictional change without payment or notification');
+      if (saved.error) return failed();
+      if (!saved.data) return conflict();
+      return privateResponse({ state: resolution.workflow.state, revision: resolution.workflow.revision,
+        resolved: resolution.cancel ? 'canceled' : 'kept', testMode: true }, 200);
+    }
     if (input.data.action !== 'offer_terms' && (row.visit_scheduled_start !== null || row.visit_scheduled_end !== null)) {
       return conflict();
     }

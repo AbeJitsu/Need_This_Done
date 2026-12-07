@@ -161,6 +161,30 @@ it.each(['completed', 'no_answer', 'change_requested'])('joins the protected fic
       expect(Date.parse(original.data!.visit_scheduled_start)).toBe(Date.parse(latest.quote.start));
       expect(original.data?.visit_scheduled_end).toBeTruthy();
       expect(original.data?.visit_change_request).toMatchObject({ kind: 'cancel' });
+
+      const resolve = { action: 'resolve_change', revision: 5, kind: 'cancel' };
+      expect((await review(post('review', { ...resolve, kind: 'reschedule', resolution: 'cancel_booking' }))).status.toBe(409);
+      const kept = await review(post('review', { ...resolve, resolution: 'keep_booking' }));
+      expect(kept.status).toBe(200);
+      expect(await kept.json()).toEqual({ state: 'accepted', revision: 6, resolved: 'kept', testMode: true });
+      expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 6, requestChange: { pending: null } });
+      verifyAuth.mockResolvedValue({ user: linked });
+      expect((await decide(post('decide', { ...change, revision: 6 }))).status.toBe(201);
+      expect((await review(post('review', { ...resolve, resolution: 'cancel_booking' }))).status).toBe(409);
+      const canceled = await review(post('review', { ...resolve, revision: 6, resolution: 'cancel_booking' }));
+      expect(canceled.status).toBe(200);
+      expect(await canceled.json()).toEqual({ state: 'canceled', revision: 7, resolved: 'canceled', testMode: true });
+      const canceledReceipt = { reference, state: 'canceled', revision: 7, testMode: true };
+      expect(await (await receipt(new Request(route))).json()).toEqual(canceledReceipt);
+      verifyAuth.mockResolvedValue({ user: owner.data.user });
+      expect(await (await receipt(new Request(route))).json()).toEqual(canceledReceipt);
+      const released = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end,visit_change_request,visit_route_check')
+        .eq('id', reference).single();
+      expect(released.error).toBeNull();
+      expect(released.data).toEqual({ visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null, visit_route_check: null });
+      const actions = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
+      expect(actions.error).toBeNull();
+      expect(actions.data).toEqual([]);
       return;
     }
     verifyAuth.mockResolvedValue({ user: owner.data.user });

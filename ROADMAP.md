@@ -33,7 +33,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify the saved agreement starts a customer departure watch without manual refresh in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47721762958).
 - [x] Verify Operations blocks unavailable private quotes without changing a request in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47724985471); acceptance still rechecks and reserves separately.
 - [x] Verify one itemized estimate total with no added break charge in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47728249310).
-- [ ] Verify a private reschedule or cancellation request stays pending before test limits and does not alter the current reservation.
+- [x] Verify the private change request stays pending and does not alter the booked time in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47734692699).
+- [ ] Verify an explicit owner decision can keep the time or approve a pending cancellation, with no payment or email. Offer and accept a replacement time separately.
 - [ ] Follow the [one-phone checklist](docs/launch/PRIVATE_PHONE_WALKTHROUGH.md) for the private hosted walkthrough after the backup and database change gates.
 - [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 

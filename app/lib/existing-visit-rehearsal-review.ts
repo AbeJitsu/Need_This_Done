@@ -16,7 +16,7 @@ type Input = Pick<GuardInput, 'request' | 'session'> & {
   expectedRevision: number;
 };
 
-function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'request_change' | 'offer_terms' | 'consent' | 'meter',
+function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'request_change' | 'resolve_change' | 'offer_terms' | 'consent' | 'meter',
   state: 'received' | 'under_review' | 'accepted') {
   const visitId = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
   const { request, session, fixture, expectedRevision } = input;
@@ -121,6 +121,15 @@ type BookedFixture = DecisionFixture & {
   intake_context: DecisionFixture['intake_context'] & Record<string, unknown>;
 };
 
+function eligibleChangeBooking(row: BookedFixture | null, now: number) {
+  if (!row || !row.visit_scheduled_start || !row.visit_scheduled_end || !Number.isFinite(now)
+    || !canRequestVisitChange('accepted', row.visit_scheduled_start, now) || row.intake_context.billingSandboxAgreement !== undefined) return null;
+  // Validate the underlying booking independently of the change request, which
+  // is separately checked by each action before allowing anything to be written.
+  const booked = bookedTermsSource(row.intake_context, 'accepted', { ...row, visit_change_request: null }, now);
+  return booked ? { scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, suggestionId: booked.id } : null;
+}
+
 // Accept only a pending request before test limits or clock events. Keeping
 // the original reservation is intentional: only a future owner flow may act on it.
 export function planExistingRehearsalChange(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
@@ -129,16 +138,10 @@ export function planExistingRehearsalChange(env: Record<string, string | undefin
   const plan = privateTransition(env, input, 'request_change', 'accepted');
   if (!plan.ok) return plan;
   const row = input.fixture;
-  if (!row || !Number.isFinite(input.now) || !canRequestVisitChange(plan.workflow.state, row.visit_scheduled_start, input.now)
-    || row.intake_context.billingSandboxAgreement !== undefined) {
-    return { ok: false, status: 409 } as const;
-  }
+  const booking = eligibleChangeBooking(row, input.now);
+  if (!row || !booking) return { ok: false, status: 409 } as const;
   const existing = readPendingVisitChange(row.visit_change_request);
   if (row.visit_change_request !== null && !existing) return { ok: false, status: 409 } as const;
-  // The price/booking boundary normally disallows pending changes. A validated
-  // pending request here is considered only for an idempotent readback.
-  const booked = bookedTermsSource(row.intake_context, plan.workflow.state, { ...row, visit_change_request: null }, input.now);
-  if (!booked || !row.visit_scheduled_start || !row.visit_scheduled_end) return { ok: false, status: 409 } as const;
   if (existing) {
     return existing?.kind === input.kind ? { ok: true, alreadyPending: true, kind: input.kind } as const
       : { ok: false, status: 409 } as const;
@@ -146,8 +149,27 @@ export function planExistingRehearsalChange(env: Record<string, string | undefin
   const pending = readPendingVisitChange({ id: input.requestId, kind: input.kind, requestedAt: new Date(input.now).toISOString() });
   if (!pending) return { ok: false, status: 409 } as const;
   return { ok: true, alreadyPending: false, pending, match: {
-    ...plan.match, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end, suggestionId: booked.id,
+    ...plan.match, ...booking,
   } } as const;
+}
+
+// Owner resolution can keep the reservation or approve an explicit pending
+// cancellation. A reschedule cannot release the existing slot on this path.
+export function planExistingRehearsalChangeResolution(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
+  fixture: BookedFixture | null; kind: VisitChangeKind; resolution: 'keep_booking' | 'cancel_booking'; now: number;
+}) {
+  const plan = privateTransition(env, input, 'resolve_change', 'accepted');
+  if (!plan.ok) return plan;
+  const booking = eligibleChangeBooking(input.fixture, input.now);
+  const pending = readPendingVisitChange(input.fixture?.visit_change_request);
+  const cancel = input.resolution === 'cancel_booking';
+  if (!booking || !pending || pending.kind !== input.kind || (cancel && pending.kind !== 'cancel')) {
+    return { ok: false, status: 409 } as const;
+  }
+  const workflow = cancel ? advanceTestVisit(plan.workflow, 'cancel_test', new Date(input.now).toISOString(), plan.session.userId)
+    : { ...plan.workflow, revision: plan.workflow.revision + 1 };
+  if (!workflow) return { ok: false, status: 409 } as const;
+  return { ok: true, cancel, workflow, match: { ...plan.match, ...booking, pendingId: pending.id, pendingKind: pending.kind } } as const;
 }
 
 // A priced booking is not customer consent. Create only a test offer bound to

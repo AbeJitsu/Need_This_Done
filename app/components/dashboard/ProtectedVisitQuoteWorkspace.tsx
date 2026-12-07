@@ -104,7 +104,8 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           <dt>Fictional request</dt><dd>{result.requestSummary.goal}</dd>
           <dt>Estimated work time</dt><dd>{result.requestSummary.estimatedMinutes} min</dd>
         </dl>}
-        {result.decision?.status === 'booked' ? <p>Booked (test): {formatVisitStart(result.decision.start)}.</p>
+        {result.state === 'canceled' ? <p role="status">Test visit canceled. The time was released.</p>
+          : result.decision?.status === 'booked' ? <p>Booked (test): {formatVisitStart(result.decision.start)}.</p>
           : result.decision?.status === 'declined' ? <p>The customer declined. Nothing was booked. You can propose another time.</p>
           : result.quote ? <p>Pending: {formatVisitStart(result.quote.start)}.
             {' '}Travel {formatVisitPrice(result.quote.travelCents)} ({result.quote.travelMinutes} min).

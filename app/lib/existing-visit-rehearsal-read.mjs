@@ -37,8 +37,11 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
     if (!permitsExistingVisitRehearsalAction(env, { request, operation, visitId, session, row })) {
       return unavailable;
     }
-    if (!row || (row.state !== 'received' && row.state !== 'under_review' && row.state !== 'accepted')
+    if (!row || (row.state !== 'received' && row.state !== 'under_review' && row.state !== 'accepted' && row.state !== 'canceled')
       || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0) {
+      return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
+    }
+    if (row.state === 'canceled' && (row.scheduledStart !== null || row.scheduledEnd !== null || row.changeRequest !== null)) {
       return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
     }
     const outcome = deps.projectDecision?.(row);
@@ -59,7 +62,7 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       travelMinutes: proposed.travelMinutes, workMinutes: proposed.workMinutes,
       travelCents: proposed.travelCents, workCents: proposed.workCents } : null;
     // Return the known sample only after the saved values match it. Never echo a row's raw message.
-    const requestSummary = operation === 'owner_read' && row.state !== 'accepted'
+    const requestSummary = operation === 'owner_read' && (row.state === 'received' || row.state === 'under_review')
       && row.goal === existingVisitRehearsalSample.goal && row.estimatedMinutes === existingVisitRehearsalSample.estimatedMinutes
       ? existingVisitRehearsalSample : null;
     return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision,
