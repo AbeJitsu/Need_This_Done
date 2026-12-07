@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER private Operations history
+
+Operations now shows timestamped request and timer milestones from the saved record. The projection returns only known event types and timestamps to the pinned owner; there are no new writes or public fields. Quotes without recorded timestamps are not shown as historical events. The previous checkout review passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47794091165).
+
 ## CALMER test checkout review
 
 The protected Checkout control now opens a review without writing. The operator can keep the visit open or explicitly confirm. The API rejects an unconfirmed checkout; an authorized confirmation uses the existing saved-revision check and test itemization. No payment is attempted. The previous running total passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47788894014).

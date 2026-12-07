@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: Added a private Operations history for saved request and timer milestones. It reads existing records, omits account identifiers and internal notes, and is not included in the customer receipt.
+
 - 2026-12-07 UTC: Protected checkout now asks the owner to review before ending the timer. Keeping the visit open changes nothing; confirming records the final no-charge summary.
 
 - 2026-12-07 UTC: Added a running test total to the private visit. It shows travel and on-site amounts separately and calls out agreed limits, with no payment action. The server uses the same calculation as checkout.

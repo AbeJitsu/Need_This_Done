@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 import ProtectedVisitNotificationPreview from '@/components/dashboard/ProtectedVisitNotificationPreview';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
+import { protectedVisitHistoryLabels } from '@/lib/protected-visit-history';
 import { visitRatingLabels } from '@/lib/visit-feedback';
 import type { VisitMeterAction } from '@/lib/visit-meter';
 import VisitQuoteEstimate from '@/components/public/VisitQuoteEstimate';
@@ -221,6 +222,12 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
             </fieldset>
           </form> : null}
       </>}
+    {!!result?.history?.length && <details className="my-4">
+      <summary>Saved visit history</summary>
+      <ol>{result.history.map(({ kind, at }, index) => <li key={kind + at + index}>
+        {protectedVisitHistoryLabels[kind]} · <time dateTime={at}>{formatVisitStart(at)}</time>
+      </li>)}</ol>
+    </details>}
     {result && <ProtectedVisitNotificationPreview key={result.revision} revision={result.revision} />}
     {result !== undefined && <button type="button" className="pf-button" disabled={busy} onClick={() => {
       setConfirmDecline(false); setStatus(''); setError(''); refresh();

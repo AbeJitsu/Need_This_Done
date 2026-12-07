@@ -102,7 +102,8 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
     expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'received', revision: 0, testMode: true });
     verifyAuth.mockResolvedValue({ user: owner.data.user });
     expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'received', revision: 0, testMode: true,
-      requestSummary: { goal: 'Organize one fictional shelf', estimatedMinutes: 30 } });
+      requestSummary: { goal: 'Organize one fictional shelf', estimatedMinutes: 30 },
+      history: [{ kind: 'request_received', at: expect.any(String) }] });
     verifyAuth.mockResolvedValue({ user: linked });
     expect((await review(post('review', { action: 'review', revision: 0 }))).status).toBe(200);
     expect((await intake(newRequest())).status).toBe(200);
@@ -182,7 +183,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         replacementQuote: { id: expect.any(String), start: expect.any(String), travelMinutes: 20, workMinutes: 30,
           travelCents: 2000, workCents: 3000 } });
       verifyAuth.mockResolvedValue({ user: owner.data.user });
-      expect(await (await receipt(new Request(route))).json()).toEqual(pending);
+      expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...pending, history: expect.any(Array) });
       verifyAuth.mockResolvedValue({ user: linked });
       const stale = await decide(post('decide', { action: 'accept_replacement', revision: 5, suggestionId: pending.replacementQuote.id }));
       expect(stale.status).toBe(409);
@@ -203,7 +204,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         requestChange: { pending: null } };
       expect(await (await receipt(new Request(route))).json()).toEqual(movedReceipt);
       verifyAuth.mockResolvedValue({ user: owner.data.user });
-      expect(await (await receipt(new Request(route))).json()).toEqual(movedReceipt);
+      expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...movedReceipt, history: expect.any(Array) });
       const stored = await db.from('projects').select('visit_scheduled_start,visit_change_request,intake_context').eq('id', reference).single();
       expect(stored.error).toBeNull();
       expect(Date.parse(stored.data!.visit_scheduled_start)).toBe(Date.parse(active.replacementQuote.start));
@@ -223,7 +224,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       const readback = { ...confirmed, requestChange: { pending: 'cancel' } };
       expect(await (await receipt(new Request(route))).json()).toEqual(readback);
       verifyAuth.mockResolvedValue({ user: owner.data.user });
-      expect(await (await receipt(new Request(route))).json()).toEqual(readback);
+      expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...readback, history: expect.any(Array) });
       expect((await review(post('review', { action: 'offer_terms', revision: 5, caps: { travel: 20, work: 45 } }))).status).toBe(409);
       const original = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end,visit_change_request')
         .eq('id', reference).single();
@@ -237,7 +238,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       const kept = await review(post('review', { ...resolve, resolution: 'keep_booking' }));
       expect(kept.status).toBe(200);
       expect(await kept.json()).toEqual({ state: 'accepted', revision: 6, resolved: 'kept', testMode: true });
-      expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 6, requestChange: { pending: null } });
+      expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...confirmed, revision: 6, requestChange: { pending: null }, history: expect.any(Array) });
       verifyAuth.mockResolvedValue({ user: linked });
       const requestedAgain = await decide(post('decide', { ...change, revision: 6 }));
       expect(requestedAgain.status).toBe(201);
@@ -248,7 +249,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       const canceledReceipt = { reference, state: 'canceled', revision: 7, testMode: true };
       expect(await (await receipt(new Request(route))).json()).toEqual(canceledReceipt);
       verifyAuth.mockResolvedValue({ user: owner.data.user });
-      expect(await (await receipt(new Request(route))).json()).toEqual(canceledReceipt);
+      expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...canceledReceipt, history: expect.any(Array) });
       const released = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end,visit_change_request,visit_route_check')
         .eq('id', reference).single();
       expect(released.error).toBeNull();
@@ -259,7 +260,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       return;
     }
     verifyAuth.mockResolvedValue({ user: owner.data.user });
-    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, requestChange: { pending: null } });
+    expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...confirmed, requestChange: { pending: null }, history: expect.any(Array) });
 
     const terms = { action: 'offer_terms', revision: 5, caps: { travel: 20, work: 45 } };
     expect((await review(post('review', { ...terms, caps: { travel: 14, work: 45 } }))).status).toBe(400);
@@ -381,6 +382,10 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         const ownerReceipt = await (await receipt(new Request(route))).json();
         expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
         expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
+        expect(customerReceipt).not.toHaveProperty('history');
+        expect(ownerReceipt.history.map((entry: { kind: string }) => entry.kind).slice(-6))
+          .toEqual(['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout']);
+        expect(ownerReceipt.history.at(-1)).toEqual({ kind: 'checkout', at: new Date(epoch + 50 * 60_000).toISOString() });
         const saveRating = { revision: 14, rating: 'happy' };
         verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
         expect((await feedback(post('feedback', saveRating))).status).toBe(404);
