@@ -16,7 +16,7 @@ import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 import { proposedTravelMinutes } from '@/lib/visit-time-suggestion';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { visitChangeKinds } from '@/lib/visit-change-request';
-import { checkVisitReservation } from '@/lib/visit-reservation-check';
+import { checkVisitReservation, visitDayFull, visitDriveNotVerified, visitWindowOverlap } from '@/lib/visit-reservation-check';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,9 +26,17 @@ const privateResponse = (body: object, status: number) => NextResponse.json(body
 const unavailable = () => privateResponse({ error: 'Rehearsal unavailable.' }, 404);
 const conflict = () => privateResponse({ error: 'The fictional visit changed. Reopen the rehearsal before continuing.' }, 409);
 const failed = () => privateResponse({ error: 'Rehearsal could not be verified.' }, 503);
+function unavailableProposal(check: Extract<Awaited<ReturnType<typeof checkVisitReservation>>, { ok: false }>) {
+  if (check.status === 503) return failed();
+  const slot = check.error === visitWindowOverlap ? 'overlap' : check.error === visitDayFull ? 'day_full'
+    : check.error === visitDriveNotVerified ? 'drive_not_verified' : 'not_available';
+  // Only a fixed code, not data about a neighbor, goes to Operations.
+  return privateResponse({ reason: 'slot_unavailable', slot, error: 'Choose another day for this test quote.' }, 409);
+}
+const checkedProposal = (revision: number) => privateResponse({ checked: true, revision, testMode: true }, 200);
 const revision = z.number().int().nonnegative();
 const proposalFields = { revision, date: z.string().length(10), time: z.string().length(5),
-  quotedTravelMinutes: proposedTravelMinutes, driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() };
+  quotedTravelMinutes: proposedTravelMinutes, checkOnly: z.literal(true).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() };
 const operatorInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('review'), revision }).strict(),
   z.object({ action: z.literal('resolve_change'), revision, kind: z.enum(visitChangeKinds),
@@ -79,8 +87,8 @@ export async function POST(request: Request) {
       const available = await withTimeout(checkVisitReservation(db, {
         reference: visitId, date: suggestion.date, window: { start: suggestion.start, end: suggestion.end }, now, suggesting: true,
       }), TIMEOUT_LIMITS.DATABASE, 'Check protected replacement availability');
-      if (!available.ok) return available.status === 503 ? failed()
-        : privateResponse({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' }, 409);
+      if (!available.ok) return unavailableProposal(available);
+      if (input.data.checkOnly) return checkedProposal(input.data.revision);
       // This write never changes the original reservation.
       const saved = await withTimeout(Promise.resolve(db.from('projects').update({
         intake_context: { ...row.intake_context, workflow: plan.workflow, protectedReplacement: plan.replacement },
@@ -139,8 +147,8 @@ export async function POST(request: Request) {
         reference: visitId, date: timeSuggestion.date,
         window: { start: timeSuggestion.start, end: timeSuggestion.end }, now, suggesting: true,
       }), TIMEOUT_LIMITS.DATABASE, 'Check protected proposal availability');
-      if (!check.ok) return check.status === 503 ? failed()
-        : privateResponse({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' }, 409);
+      if (!check.ok) return unavailableProposal(check);
+      if (input.data.action === 'propose' && input.data.checkOnly) return checkedProposal(input.data.revision);
     }
     // Match both revision and the observed updated_at to avoid replacing an
     // unrelated concurrent change to the fictional record's JSON.

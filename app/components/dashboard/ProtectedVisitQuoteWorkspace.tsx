@@ -23,7 +23,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
   const [status, setStatus] = useState('');
   const disabled = busy || (result != null && savedRevision !== undefined && result.revision < savedRevision);
 
-  async function save(action: 'review' | 'propose' | 'offer_replacement' | 'offer_terms', form?: HTMLFormElement) {
+  async function save(action: 'review' | 'propose' | 'offer_replacement' | 'offer_terms', form?: HTMLFormElement, checkOnly = false) {
     if (!decisionsEnabled || disabled || !result) return;
     const replacing = action === 'offer_replacement';
     const proposing = action === 'propose' || replacing;
@@ -36,7 +36,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
     if (action === 'offer_terms' && (![travel, work].every(v => typeof v === 'string'
       && v.trim() !== '' && Number.isSafeInteger(Number(v))))) return;
     const details = proposing ? {
-      date: formData?.get('date'), time: formData?.get('time'), quotedTravelMinutes: Number(travel),
+      date: formData?.get('date'), time: formData?.get('time'), quotedTravelMinutes: Number(travel), ...(checkOnly ? { checkOnly: true } : {}),
     } : action === 'offer_terms' ? { caps: { travel: Number(travel), work: Number(work) } } : {};
     setBusy(true);
     setError('');
@@ -47,7 +47,9 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
         body: JSON.stringify({ action, revision: result.revision, ...details }),
       });
       const body = await response.json().catch(() => null);
-      if (response.ok && body?.testMode === true && body.state === (action === 'offer_terms' || replacing ? 'accepted' : 'under_review')
+      if (checkOnly && response.ok && body?.testMode === true && body.checked === true && body.revision === result.revision) {
+        setStatus('This time fits right now. Nothing was saved. Save the quote to offer it.');
+      } else if (!checkOnly && response.ok && body?.testMode === true && body.state === (action === 'offer_terms' || replacing ? 'accepted' : 'under_review')
         && body.revision === result.revision + 1 && (action !== 'propose' || body.proposed === true) && (action !== 'offer_terms' || body.offered === true) && (!replacing || body.replacementOffered === true)) {
         setSavedRevision(body.revision);
         if (proposing) setTravelDraft('');
@@ -55,8 +57,12 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           : replacing ? 'Replacement quote saved. The original time is still booked.' : 'Test limits saved. The customer still needs to agree.');
         refresh();
       } else if (response.status === 409 && body?.reason === 'slot_unavailable' && proposing) {
-        setError(replacing ? 'That day isn’t available. Choose another day. The original time is still booked.'
-          : 'That day isn’t available for this test quote. Choose another day. Nothing was booked.');
+        const next = body.slot === 'overlap' ? 'That time overlaps a booked visit. Try a different time.'
+          : body.slot === 'day_full' ? 'That day is at capacity. Choose another day.'
+          : body.slot === 'drive_not_verified'
+            ? `This test can’t verify the drive to the other visit plus the separate ${VISIT_BREAK_MINUTES}-minute break. Choose another day.`
+            : 'That day isn’t available for this test quote. Choose another day.';
+        setError(next + (replacing ? ' The original time is still booked.' : ' Nothing was booked.'));
       } else if (response.status === 409) {
         setError('This request changed. Check the updated status before trying again.');
         refresh();
@@ -115,7 +121,9 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
 
   function propose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void save(result?.requestChange?.pending === 'reschedule' ? 'offer_replacement' : 'propose', event.currentTarget);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const checkOnly = submitter?.getAttribute('value') === 'check-time';
+    void save(result?.requestChange?.pending === 'reschedule' ? 'offer_replacement' : 'propose', event.currentTarget, checkOnly);
   }
 
   function offerTerms(event: FormEvent<HTMLFormElement>) {
@@ -166,7 +174,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>
           : result.state === 'received' ? <button type="button" className="pf-button pf-button--green"
             onClick={() => { void save('review'); }} disabled={disabled}>Review request</button>
-          : result.state === 'under_review' || result.requestChange?.pending === 'reschedule' ? <form onSubmit={propose} className="my-4">
+          : result.state === 'under_review' || result.requestChange?.pending === 'reschedule' ? <form onSubmit={propose} onChange={() => { setError(''); setStatus(''); }} className="my-4">
             <fieldset disabled={disabled} className="min-w-0 space-y-3">
               <legend>{result.requestChange?.pending === 'reschedule' ? 'Propose a replacement time' : 'Propose a time'}</legend>
               <p>Use Eastern time and choose a daylight slot at least 24 hours ahead.</p>
@@ -177,7 +185,10 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
                 <VisitQuoteEstimate estimate={draftEstimate} />
                 <p>The {VISIT_BREAK_MINUTES}-minute break between visits isn’t charged.</p>
               </section>}
-              <button type="submit" className="pf-button pf-button--green">{result.requestChange?.pending === 'reschedule' ? 'Save replacement quote' : 'Save test quote'}</button>
+              <div className="pf-actions">
+                <button type="submit" className="pf-button pf-button--green">{result.requestChange?.pending === 'reschedule' ? 'Save replacement quote' : 'Save test quote'}</button>
+                <button type="submit" value="check-time" className="pf-button">Check time without saving</button>
+              </div>
             </fieldset>
           </form> : result.decision?.status === 'booked' && !result.terms && !result.requestChange?.pending ? <form onSubmit={offerTerms} className="my-4">
             <fieldset disabled={disabled} className="min-w-0 space-y-3">

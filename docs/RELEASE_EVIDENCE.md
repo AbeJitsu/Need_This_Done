@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER operator time check
+
+The owner-only protected proposal form reuses the existing availability calculation to check a draft without saving. It reports fixed overlap, day capacity and unverified drive outcomes without exposing another booking's details. A passing check is not a reservation, and customer acceptance still rechecks availability. The exact private arrival-estimate commit passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47770818186); hosted phone verification remains pending.
+
 ## CALMER private arrival estimate
 
 The feature branch calculates an approximate arrival from the recorded departure and agreed manual drive estimate. It rounds to five minutes, hides during pause, accounts for the pause after resume, and disappears on arrival. No prior address, location or scheduling buffer is shared. Phone verification is pending.

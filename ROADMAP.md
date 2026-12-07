@@ -12,6 +12,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
+- [ ] Verify the operator can check a proposed or replacement time without saving and see whether overlap, day capacity, or an unverified drive and break prevents the quote.
+
 - [ ] Verify the protected arrival estimate on a phone using manual drive minutes and recorded departure; never show locations or bill a scheduling buffer.
 - [x] Verify a linked customer can save an on-site-only test tip separately from the rating ([disposable checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47767000507)). No payment; no prompt after a no-answer visit. Verify the choice on a physical phone in the hosted walkthrough.
 

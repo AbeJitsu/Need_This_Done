@@ -114,10 +114,14 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
         visit_scheduled_start: date + 'T15:00:00.000Z', visit_scheduled_end: date + 'T16:00:00.000Z' })).error).toBeNull();
       const occupied = await review(post('review', { ...proposed, revision: 1 }));
       expect(occupied.status).toBe(409);
-      expect(await occupied.json()).toEqual({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' });
+      expect(await occupied.json()).toEqual({ reason: 'slot_unavailable', slot: 'overlap', error: 'Choose another day for this test quote.' });
       expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'under_review', revision: 1, testMode: true });
       expect((await db.from('projects').delete().eq('id', busyFixture)).error).toBeNull();
     }
+    const checked = await review(post('review', { ...proposed, revision: 1, checkOnly: true }));
+    expect(checked.status).toBe(200);
+    expect(await checked.json()).toEqual({ checked: true, revision: 1, testMode: true });
+    expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'under_review', revision: 1, testMode: true });
     expect((await review(post('review', { ...proposed, revision: 1 }))).status).toBe(200);
     const first = await (await receipt(new Request(route))).json();
     expect(first).toEqual({ reference, state: 'under_review', revision: 2, testMode: true,
@@ -151,6 +155,9 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
       expect(beforeRequest.status).toBe(409);
       const requested = await decide(post('decide', { ...change, revision: 5 }));
       expect(requested.status).toBe(201);
+      const checkedReplacement = await review(post('review', { ...replacement, revision: 5, checkOnly: true }));
+      expect(await checkedReplacement.json()).toEqual({ checked: true, revision: 5, testMode: true });
+      expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, requestChange: { pending: 'reschedule' } });
       const offered = await review(post('review', { ...replacement, revision: 5 }));
       expect(await offered.json()).toEqual({ state: 'accepted', revision: 6, replacementOffered: true, testMode: true });
       const pending = await (await receipt(new Request(route))).json();

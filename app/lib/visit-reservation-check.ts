@@ -5,6 +5,7 @@ import { bookingTimeIssue, easternDayBounds, formatVisitStart, VISIT_BREAK_MINUT
 
 export const visitDayFull = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 export const visitWindowOverlap = 'That time overlaps another confirmed visit. Choose a different time.';
+export const visitDriveNotVerified = 'Check the drive to or from the other visit and enter its minutes before confirming.';
 const unverifiable = 'Could not verify the route. Retry before confirming.';
 
 type Window = { start: string; end: string };
@@ -32,7 +33,7 @@ export function checkVisitReservationNeighbors(
   }
   if (start < previousEnd && end > nextStart) return { ok: false, error: visitWindowOverlap, status: 409 };
   if (driveMinutes === undefined) {
-    return { ok: false, error: 'Check the drive to or from the other visit and enter its minutes before confirming.', status: 409 };
+    return { ok: false, error: visitDriveNotVerified, status: 409 };
   }
   const travel = visitTravelWindow({ start: neighbor.visit_scheduled_start, end: neighbor.visit_scheduled_end }, driveMinutes);
   if (!travel) return { ok: false, error: unverifiable, status: 503 };

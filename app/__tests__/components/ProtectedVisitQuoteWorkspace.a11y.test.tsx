@@ -97,6 +97,25 @@ it('lets the owner wait for and refresh into the customer’s new test request w
     expect.objectContaining({ cache: 'no-store' }));
 });
 
+it('shows whether a time fits without saving the draft or changing the request', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ ...base, revision: 1, state: 'under_review' }))
+    .mockResolvedValueOnce(json({ checked: true, revision: 1, testMode: true }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  const date = await screen.findByLabelText('Visit date');
+  fireEvent.change(date, { target: { value: '2027-01-04' } });
+  fireEvent.change(screen.getByLabelText('Start time (Eastern)'), { target: { value: '10:00' } });
+  fireEvent.change(screen.getByLabelText(/Estimated drive to customer/), { target: { value: '15' } });
+  const button = screen.getByRole('button', { name: 'Check time without saving' });
+  fireEvent(date.closest('form')!, new SubmitEvent('submit', { submitter: button, cancelable: true, bubbles: true }));
+  expect(await screen.findByText(/This time fits right now. Nothing was saved/)).toBeDefined();
+  expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/review', expect.objectContaining({
+    body: JSON.stringify({ action: 'propose', revision: 1, date: '2027-01-04', time: '10:00', quotedTravelMinutes: 15, checkOnly: true }),
+  }));
+  fireEvent.change(screen.getByLabelText('Start time (Eastern)'), { target: { value: '11:00' } });
+  expect(screen.queryByText(/This time fits right now/)).toBeNull();
+});
+
 it('keeps the quote form open for a different day when availability changed', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(json({ ...base, revision: 1, state: 'under_review' }))
     .mockResolvedValueOnce(json({ reason: 'slot_unavailable' }, 409));
