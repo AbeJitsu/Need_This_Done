@@ -169,7 +169,8 @@ it.each(['completed', 'no_answer', 'change_requested'])('joins the protected fic
       expect(await kept.json()).toEqual({ state: 'accepted', revision: 6, resolved: 'kept', testMode: true });
       expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 6, requestChange: { pending: null } });
       verifyAuth.mockResolvedValue({ user: linked });
-      expect((await decide(post('decide', { ...change, revision: 6 }))).status.toBe(201);
+      const requestedAgain = await decide(post('decide', { ...change, revision: 6 }));
+      expect(requestedAgain.status).toBe(201);
       expect((await review(post('review', { ...resolve, resolution: 'cancel_booking' }))).status).toBe(409);
       const canceled = await review(post('review', { ...resolve, revision: 6, resolution: 'cancel_booking' }));
       expect(canceled.status).toBe(200);
