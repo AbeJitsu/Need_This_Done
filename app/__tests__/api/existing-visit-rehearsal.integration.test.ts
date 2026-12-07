@@ -4,6 +4,7 @@ import { getAdminClient } from '@/__tests__/lib/db-security-helpers';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { formatVisitStart } from '@/lib/visit-scheduling';
+import { simulateProtectedVisitNotice } from '@/lib/protected-visit-notice-delivery';
 
 const { getSupabaseAdmin, verifyAdmin, verifyAuth } = vi.hoisted(() => ({
   getSupabaseAdmin: vi.fn(), verifyAdmin: vi.fn(), verifyAuth: vi.fn(),
@@ -448,7 +449,38 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
     const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
     expect(operations.error).toBeNull();
     expect(operations.data).toEqual([]);
+
+    if (outcome === 'completed') {
+      const notice = { reference, revision: 14, savedContext: receiptRow.data?.intake_context };
+      expect(await simulateProtectedVisitNotice(notice)).toBe('disabled');
+      // Only after the guarded flow has ended, reconnect its saved record to
+      // the original disposable environment and explicitly fake transport.
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
+      vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://localhost:3000');
+      vi.stubEnv('VISIT_REQUEST_TEST_MODE', 'true');
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
+      vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+      expect(await simulateProtectedVisitNotice({ ...notice, revision: 15 })).toBe('failed');
+      expect(await simulateProtectedVisitNotice(notice)).toBe('simulated');
+      expect(await simulateProtectedVisitNotice(notice)).toBe('simulated');
+      const entry = await db.from('provider_operations').select('idempotency_key,status,provider_reference,request_metadata')
+        .like('idempotency_key', 'visit-v2-offline:' + reference + ':%');
+      expect(entry.error).toBeNull();
+      expect(entry.data).toHaveLength(1);
+      const key = 'visit-v2-offline:' + reference + ':14:checkout';
+      expect(entry.data?.[0]).toMatchObject({
+        idempotency_key: key, status: 'succeeded', provider_reference: 'fake-resend-' + key,
+        request_metadata: { domain_reference: key },
+      });
+      expect(JSON.stringify(entry.data)).not.toMatch(/@example|\/my-visits/);
+    }
   } finally {
+    const queued = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-v2-offline:' + reference + ':%');
+    const noticeIds = (queued.data ?? []).map(row => row.id);
+    if (noticeIds.length) {
+      await db.from('resend_transactional_messages').delete().in('operation_id', noticeIds);
+      await db.from('provider_operations').delete().in('id', noticeIds);
+    }
     await db.from('projects').delete().in('id', [reference, busyFixture]);
     await db.auth.admin.deleteUser(linked.id);
     if (operatorId) await db.auth.admin.deleteUser(operatorId);
