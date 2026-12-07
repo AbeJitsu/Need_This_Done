@@ -6,7 +6,7 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitStatusRenewalTestEnabled, isSameLocalVisitOrigin } from '@/lib/visit-request-test-mode';
-import { activeVisitTracking, issueTestTracking, verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
+import { activeVisitTracking, issueTestTracking, verifiedVisitStatusPath, verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 export const dynamic = 'force-dynamic';
@@ -42,6 +42,8 @@ export async function POST(request: Request) {
     if (activeVisitTracking(context.tracking)) return response({ error: 'The current status link is still active.' }, 409);
     if (context.billingArrivalClaim !== undefined) return response({ error: 'Arrival is being checked. Try again shortly.' }, 409);
     const issued = issueTestTracking();
+    const trackingPath = verifiedVisitStatusPath({ reference, tracking: issued.record, arrivalTracking: context.arrivalTracking }, issued.token);
+    if (!trackingPath) return response({ error: 'Could not renew the test status link.' }, 503);
     const pending = db.from('projects').update({
       intake_context: { ...context, tracking: issued.record, workflow: { ...workflow.data, revision: workflow.data.revision + 1 } },
     }).eq('id', reference).eq('service', 'visit-request').eq('user_id', user.id).eq('email', email)
@@ -53,7 +55,7 @@ export async function POST(request: Request) {
     TIMEOUT_LIMITS.DATABASE, 'Rotate test status link');
     if (updated.error) return response({ error: 'Could not renew the test status link.' }, 503);
     if (!updated.data) return response({ error: 'The visit changed. Refresh before retrying.' }, 409);
-    return response({ trackingPath: '/visit#' + reference + '.' + issued.token }, 200);
+    return response({ trackingPath }, 200);
   } catch {
     return response({ error: 'Could not renew the test status link.' }, 503);
   }
