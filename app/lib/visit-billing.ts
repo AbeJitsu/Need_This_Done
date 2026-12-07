@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { calculateCalmerLaborCents, CALMER_RATES } from '@/lib/calmer-public';
 import { calculateVisitSettlement } from '@/lib/visit-workflow';
 import { visitBillingAuthorization, visitBillingTermsVersion } from '@/lib/visit-billing-consent';
+import { prepareLoopbackCardSetup, verifiedTestSetupMethod } from '@/lib/visit-card-setup';
 export { visitBillingTermsVersion } from '@/lib/visit-billing-consent';
 
 const arrivalCents = CALMER_RATES.firstHour * 100;
@@ -39,38 +40,12 @@ function operationKey(agreement: Agreement, p: Purpose) {
 export function prepareVisitCardSetup(value: unknown, siteUrl: string) {
   const agreement = visitBillingAgreementSchema.safeParse(value);
   if (!agreement.success) return null;
-  try {
-    const url = new URL(siteUrl);
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-        || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
-    const tags = metadata(agreement.data, 'setup');
-    const parameters: Stripe.Checkout.SessionCreateParams = {
-      mode: 'setup',
-      currency: 'usd',
-      customer: agreement.data.customerId,
-      payment_method_types: ['card'],
-      success_url: new URL('/my-visits', url.origin).href,
-      cancel_url: new URL('/my-visits', url.origin).href,
-      client_reference_id: agreement.data.visitId,
-      metadata: tags,
-      setup_intent_data: { metadata: tags },
-    };
-    return { parameters, idempotencyKey: operationKey(agreement.data, 'setup') };
-  } catch {
-    return null;
-  }
+  return prepareLoopbackCardSetup({
+    visitId: agreement.data.visitId, customerId: agreement.data.customerId, siteUrl,
+    tags: metadata(agreement.data, 'setup'), idempotencyKey: operationKey(agreement.data, 'setup'),
+  });
 }
 
-const setupEvidence = z.object({
-  id: z.string().regex(/^seti_[A-Za-z0-9]+$/),
-  object: z.literal('setup_intent'),
-  livemode: z.literal(false),
-  status: z.literal('succeeded'),
-  customer: z.string(),
-  payment_method: z.string().regex(/^pm_[A-Za-z0-9]+$/),
-  usage: z.literal('off_session'),
-  metadata: z.record(z.string(), z.string()),
-});
 const intentEvidence = z.object({
   id: z.string().regex(/^pi_[A-Za-z0-9]+$/),
   object: z.literal('payment_intent'),
@@ -92,9 +67,9 @@ function tagsMatch(actual: Record<string, string>, expected: ReturnType<typeof m
 function verifiedCard(agreement: Agreement, expectedSetupIntent: string, evidence: unknown) {
   // Matching the payload is not signature verification. Pass only a trusted
   // Stripe retrieval or verified webhook object and the server-persisted ID.
-  const setup = setupEvidence.safeParse(evidence);
-  return setup.success && setup.data.id === expectedSetupIntent && setup.data.customer === agreement.customerId
-    && tagsMatch(setup.data.metadata, metadata(agreement, 'setup')) ? setup.data.payment_method : null;
+  return verifiedTestSetupMethod({
+    customerId: agreement.customerId, expectedIntent: expectedSetupIntent, tags: metadata(agreement, 'setup'),
+  }, evidence);
 }
 
 function chargePlan(agreement: Agreement, method: string, p: 'arrival' | 'checkout', amount: number) {
