@@ -29,3 +29,13 @@ export function verifiedVisitTrackingEmail(user: { email?: string; email_confirm
   const email = user.email?.toLowerCase();
   return email?.endsWith('.invalid') && user.email_confirmed_at && !user.is_anonymous ? email : null;
 }
+// For a future notice, build a status-only URL only from an existing verified
+// capability on the same saved visit. Do not accept claim or arrival tokens.
+// The raw token is used to form the fragment; it is not returned separately.
+export function verifiedVisitStatusPath(saved: { reference: unknown; tracking: unknown; arrivalTracking?: unknown },
+  token: unknown, now = Date.now()) {
+  const input = trackingInputSchema.safeParse({ reference: saved.reference, token });
+  if (!input.success || !Number.isFinite(now) || !validTracking(saved.tracking, input.data.token, now)
+    || validTracking(saved.arrivalTracking, input.data.token, now)) return null;
+  return '/visit#' + input.data.reference + '.' + input.data.token;
+}
