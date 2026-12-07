@@ -10,6 +10,12 @@ Status: **Informational site is live; hosted intake and paid bookings remain off
 
 Check a box only when its acceptance evidence is recorded in [Release Evidence](docs/RELEASE_EVIDENCE.md). Use [Project Status](docs/PROJECT_STATUS.md) for the active blocker, next step and rollback. The full milestone definitions below still apply. A successful preview build, test double or green isolated test is not approval to launch.
 
+### Current private handoff
+
+- **Built on the feature branch:** fictional request and quote, booking and replacement, terms and no-charge card readiness, travel and visit timer, checkout review, rating and optional tip. Operations also has a private milestone history and no-send email previews.
+- **Proved with disposable data:** [private history and email layout](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47804159849) and [replacement versus confirmed reschedule](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47808777880). This does not prove the existing hosted database or delivery.
+- **Next after database approval:** follow the [one private iPhone walkthrough](docs/launch/PRIVATE_PHONE_WALKTHROUGH.md). Real Stripe payment, Resend delivery and public booking are separate release decisions.
+
 ### Protected walkthrough on the existing project
 
 - [ ] Verify the owner-only history shows recorded milestones without exposing actors, internal notes, or the history in the customer receipt.
