@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { verifyAdmin } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -59,7 +60,8 @@ export async function POST(request: Request) {
 
     const saved = await withTimeout(Promise.resolve(db.from('projects').update({
       intake_context: { ...row.intake_context, workflow: plan.workflow, meteredVisitClock: plan.clock,
-        ...(plan.checkout ? { meteredCheckoutPreview: plan.checkout } : {}) },
+        ...(plan.checkout ? { meteredCheckoutPreview: plan.checkout } : {}),
+        ...protectedVisitNoticePatch(row.intake_context, input.data.step, plan.workflow.revision) },
     }).eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email).eq('user_id', plan.match.userId)
       .eq('intake_context->>requestMode', existingVisitRehearsalMode).eq('intake_context->>kind', 'visit_request')
       .eq('updated_at', row.updated_at).eq('intake_context->workflow->>revision', String(plan.match.revision))

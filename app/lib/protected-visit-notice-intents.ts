@@ -1,0 +1,37 @@
+import { z } from 'zod';
+import type { VisitEmailKind } from '@/lib/visit-email-content';
+import type { visitMeterActions } from '@/lib/visit-meter';
+
+const templates = {
+  booked: 'customer_confirmed',
+  rescheduled: 'customer_rescheduled',
+  depart: 'customer_on_the_way',
+  arrive: 'customer_arrival_account',
+  checkout: 'customer_feedback_ready',
+  no_answer: 'customer_no_answer',
+} as const satisfies Record<string, VisitEmailKind>;
+
+type NoticeEvent = keyof typeof templates;
+type VisitAction = 'booked' | 'rescheduled' | typeof visitMeterActions[number];
+const notice = z.object({
+  revision: z.number().int().positive(),
+  event: z.enum(['booked', 'rescheduled', 'depart', 'arrive', 'checkout', 'no_answer']),
+  template: z.string(),
+  delivery: z.literal('disabled'),
+}).strict();
+const maxIntents = 32;
+
+// Commit a provider-free notice alongside the same guarded visit revision.
+// This is not a delivery queue: no destination, content or access token is saved.
+export function protectedVisitNoticePatch(context: unknown, event: VisitAction, revision: number) {
+  if (!Object.hasOwn(templates, event) || !Number.isSafeInteger(revision) || revision < 1) return {};
+  const key = event as NoticeEvent;
+  const current = z.object({ protectedNoticeIntents: z.array(notice).max(maxIntents) }).safeParse(context);
+  const previous = current.success ? current.data.protectedNoticeIntents.filter(entry => templates[entry.event] === entry.template) : [];
+  if (previous.some(entry => entry.revision === revision)) return {};
+  return {
+    protectedNoticeIntents: [...previous, {
+      revision, event: key, template: templates[key], delivery: 'disabled' as const,
+    }].slice(-maxIntents),
+  };
+}

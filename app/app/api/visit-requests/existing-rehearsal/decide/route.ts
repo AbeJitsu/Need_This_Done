@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { verifyAuth } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -103,7 +104,8 @@ export async function POST(request: Request) {
       // Switch both the priced quote and the slot in one compare-and-write.
       // A failed availability check, stale revision, or DB constraint leaves the old slot intact.
       const saved = await withTimeout(Promise.resolve(db.from('projects').update({
-        intake_context: { ...row.intake_context, ...acceptedQuote, workflow: plan.workflow, protectedReplacement: null },
+        intake_context: { ...row.intake_context, ...acceptedQuote, workflow: plan.workflow, protectedReplacement: null,
+          ...(plan.action === 'accept_replacement' ? protectedVisitNoticePatch(row.intake_context, 'rescheduled', plan.workflow.revision) : {}) },
         visit_change_request: null, ...booking,
       }).eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email).eq('user_id', plan.match.userId)
         .eq('intake_context->>requestMode', existingVisitRehearsalMode).eq('intake_context->>kind', 'visit_request')
@@ -138,7 +140,8 @@ export async function POST(request: Request) {
     }
 
     const saved = await withTimeout(Promise.resolve(db.from('projects').update({
-      intake_context: plan.action === 'book' ? { ...context, customerBookedSuggestionId: plan.match.suggestionId } : context,
+      intake_context: plan.action === 'book' ? { ...context, customerBookedSuggestionId: plan.match.suggestionId,
+        ...protectedVisitNoticePatch(row.intake_context, 'booked', plan.workflow.revision) } : context,
       ...booking,
     }).eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email).eq('user_id', plan.match.userId)
       .eq('intake_context->>requestMode', existingVisitRehearsalMode).eq('intake_context->>kind', 'visit_request')
