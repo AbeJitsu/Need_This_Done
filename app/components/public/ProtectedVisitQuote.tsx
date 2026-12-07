@@ -10,7 +10,7 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
 export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, notFound, delayed, refresh } = useProtectedVisitReceipt(true);
+  const { result, notFound, delayed, reloadSaved, refresh } = useProtectedVisitReceipt(true);
   const [pending, setPending] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -56,7 +56,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
         {result.terms && !result.meter?.checkout && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
           approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}
           meteredOffer={{ rates: visitMeteredRates, estimateMinutes: result.terms.estimateMinutes, capMinutes: result.terms.capMinutes }}
-          rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled }} />}
+          rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled, onRecorded: reloadSaved }} />}
       </>
       : result.decision?.status === 'declined' ? <p role="status">You declined this time. Nothing was booked.</p>
       : result.quote ? <RespondToVisitTime key={result.quote.id} reference={result.reference}

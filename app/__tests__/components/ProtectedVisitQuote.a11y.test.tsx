@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ProtectedVisitQuote from '@/components/public/ProtectedVisitQuote';
-import { protectedVisitRefreshMs } from '@/hooks/useProtectedVisitReceipt';
+import { protectedVisitRefreshMs, protectedVisitWaitingRefreshMs } from '@/hooks/useProtectedVisitReceipt';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
@@ -57,10 +57,13 @@ it('offers another-time follow-up without booking a slot that became unavailable
 });
 
 it('shows test estimates and caps, requiring a separate checked customer agreement', async () => {
-  const fetch = vi.fn().mockResolvedValueOnce(json({ reference, revision: 6, testMode: true, state: 'accepted',
-    decision: { status: 'booked', start: quote.start }, terms: { approvalRevision: 6, recorded: false,
-      estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 } } }))
-    .mockResolvedValueOnce(json({ recorded: true, testMode: true }));
+  const booked = { reference, revision: 6, testMode: true, state: 'accepted', decision: { status: 'booked', start: quote.start } };
+  const terms = { approvalRevision: 6, recorded: false,
+    estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 } };
+  const fetch = vi.fn().mockResolvedValueOnce(json({ ...booked, terms }))
+    .mockResolvedValueOnce(json({ recorded: true, testMode: true }))
+    .mockResolvedValueOnce(json({ ...booked, revision: 7, terms: { ...terms, recorded: true },
+      meter: { status: null, elapsedSeconds: 0 } }));
   vi.stubGlobal('fetch', fetch);
   render(<ProtectedVisitQuote decisionsEnabled />);
   expect(await screen.findByText(/65.*20 travel min/)).toBeDefined();
@@ -69,7 +72,8 @@ it('shows test estimates and caps, requiring a separate checked customer agreeme
   fireEvent.click(screen.getByRole('checkbox', { name: 'I agree to these test payment terms.' }));
   fireEvent.click(save);
   expect(await screen.findByText('Test payment consent saved. No card or payment was collected.')).toBeDefined();
-  expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/consent', expect.objectContaining({
+  expect(await screen.findByText('Waiting for Abe to head out.')).toBeDefined();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/consent', expect.objectContaining({
     body: JSON.stringify({ revision: 6, approvalRevision: 6, agreed: true }),
   }));
 });
@@ -181,6 +185,28 @@ it('follows saved active time through pause and stops checking after checkout', 
     expect(screen.getByRole('heading', { name: 'Test checkout summary' })).toBeDefined();
     await next();
     expect(fetch).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+});
+
+it('checks for departure after agreement without the customer refreshing', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const booked = { reference, revision: 7, testMode: true, state: 'accepted', decision: { status: 'booked', start: quote.start } };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json({ ...booked, meter: { status: null, elapsedSeconds: 0 } }))
+      .mockResolvedValueOnce(json({ ...booked, revision: 8, meter: { status: 'on_my_way', elapsedSeconds: 5 } }));
+    vi.stubGlobal('fetch', fetch);
+    await act(async () => { render(<ProtectedVisitQuote decisionsEnabled />); });
+    expect(screen.getByText('Waiting for Abe to head out.')).toBeDefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(protectedVisitWaitingRefreshMs - 1); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByText('On the way')).toBeDefined();
+    expect(screen.getByText('Elapsed: 0 min 5 sec.')).toBeDefined();
   } finally {
     vi.restoreAllMocks();
     vi.useRealTimers();

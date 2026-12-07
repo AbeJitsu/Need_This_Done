@@ -11,7 +11,7 @@ type Props = { reference: string; approvalRevision: number } & (
   | { maximumLaborCents: number; meteredOffer?: never; recorded?: never }
   | { maximumLaborCents?: never; meteredOffer: Pick<NonNullable<ReturnType<typeof readTestMeteredOffer>>,
       'rates' | 'estimateMinutes' | 'capMinutes'>; recorded: boolean }
-) & { rehearsal?: { revision: number; readOnly: boolean }
+) & { rehearsal?: { revision: number; readOnly: boolean; onRecorded?: () => void }
 };
 
 export default function VisitBillingConsent({ reference, approvalRevision, maximumLaborCents, meteredOffer, recorded, rehearsal }: Props) {
@@ -44,7 +44,8 @@ export default function VisitBillingConsent({ reference, approvalRevision, maxim
       const body = await response.json();
       if (body.recorded !== true || (rehearsal && body.testMode !== true)) { setError('Consent was not confirmed. Try again.'); return; }
       setSaved(true);
-      if (!rehearsal) router.refresh();
+      if (rehearsal) rehearsal.onRecorded?.();
+      else router.refresh();
     } catch { setError('Consent was not confirmed. Try again.'); }
     finally { setBusy(false); }
   }

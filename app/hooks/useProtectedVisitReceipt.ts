@@ -29,6 +29,7 @@ const receipt = z.object({
 export type ProtectedVisitMeter = NonNullable<z.infer<typeof receipt>['meter']>;
 
 export const protectedVisitRefreshMs = 10_000;
+export const protectedVisitWaitingRefreshMs = 30_000;
 
 export function useProtectedVisitReceipt(followVisit = false) {
   const [refreshKey, setRefreshKey] = useState(0);
@@ -38,11 +39,11 @@ export function useProtectedVisitReceipt(followVisit = false) {
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
-    function schedule() {
+    function schedule(delay = protectedVisitRefreshMs) {
       timer = window.setTimeout(() => {
-        if (document.visibilityState === 'hidden') schedule();
+        if (document.visibilityState === 'hidden') schedule(delay);
         else void read(true);
-      }, protectedVisitRefreshMs);
+      }, delay);
     }
     function retry() {
       setDelayed(true);
@@ -60,7 +61,9 @@ export function useProtectedVisitReceipt(followVisit = false) {
         const meter = value?.success ? value.data.meter : null;
         // Poll only ongoing customer visits. These are authoritative readbacks,
         // not a device clock or an update to the saved meter.
-        if (followVisit && meter?.status && meter.status !== 'visit_ended' && meter.status !== 'no_answer' && !meter.checkout) schedule();
+        if (followVisit && meter && meter.status !== 'visit_ended' && meter.status !== 'no_answer' && !meter.checkout) {
+          schedule(meter.status ? protectedVisitRefreshMs : protectedVisitWaitingRefreshMs);
+        }
       } catch {
         if (controller.signal.aborted) return;
         if (polling) retry();
@@ -71,7 +74,7 @@ export function useProtectedVisitReceipt(followVisit = false) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [followVisit, refreshKey]);
 
-  return { result, notFound, delayed, refresh: () => {
+  return { result, notFound, delayed, reloadSaved: () => setRefreshKey(value => value + 1), refresh: () => {
     setNotFound(false); setDelayed(false); setResult(undefined); setRefreshKey(value => value + 1);
   } };
 }

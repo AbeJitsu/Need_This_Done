@@ -22,7 +22,7 @@ export default function ProtectedVisitMeter({ meter, onStep, disabled = false, c
   const elapsed = display?.elapsedSeconds ?? meter.elapsedSeconds;
   return <section aria-label="Test visit progress" className="my-4 space-y-3">
     <h3>Visit progress (test)</h3>
-    <p role="status">{meter.status ? visitCustomerMeterLabels[meter.status] : 'Ready to start.'}</p>
+    <p role="status">{meter.status ? visitCustomerMeterLabels[meter.status] : (onStep ? 'Ready to start.' : 'Waiting for Abe to head out.')}</p>
     {meter.status && !meter.checkout && <p>Elapsed: {Math.floor(elapsed / 60)} min {elapsed % 60} sec.</p>}
     {display?.contactRemainingSeconds != null && <p>Time to connect: {Math.ceil(display.contactRemainingSeconds / 60)} min.</p>}
     {onStep && display?.actions.length ? <div className="pf-actions">
