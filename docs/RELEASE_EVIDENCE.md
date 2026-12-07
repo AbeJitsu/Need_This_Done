@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER rendered email preview
+
+The protected preview renders the same React Email template without using the mail provider. The visual preview is sandboxed with only local fragment buttons; the separate authenticated link stays outside it. This change also updates the missed owner-only history assertion from [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47799031777). No real inbox or hosted path was exercised.
+
 ## CALMER private Operations history
 
 Operations now shows timestamped request and timer milestones from the saved record. The projection returns only known event types and timestamps to the pinned owner; there are no new writes or public fields. Quotes without recorded timestamps are not shown as historical events. The previous checkout review passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47794091165).

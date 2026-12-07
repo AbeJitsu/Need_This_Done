@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: Added the actual React Email layout to the owner’s no-send preview. Buttons inside the layout do not navigate to the appointment, and the preview cannot load external assets. The separate linked appointment stays behind sign-in.
+
 - 2026-12-07 UTC: Added a private Operations history for saved request and timer milestones. It reads existing records, omits account identifiers and internal notes, and is not included in the customer receipt.
 
 - 2026-12-07 UTC: Protected checkout now asks the owner to review before ending the timer. Keeping the visit open changes nothing; confirming records the final no-charge summary.

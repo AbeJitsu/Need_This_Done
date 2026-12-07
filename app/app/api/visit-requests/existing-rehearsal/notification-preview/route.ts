@@ -4,13 +4,15 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { matchesExistingVisitRehearsalOrigin } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
 import { readProtectedVisitReceipt } from '@/lib/existing-visit-rehearsal-receipt';
-import { describeVisitEmail, type VisitEmailKind } from '@/lib/visit-email-content';
+import { describeVisitEmail, renderVisitEmail, type VisitEmailKind } from '@/lib/visit-email-content';
 
 export const dynamic = 'force-dynamic';
 const respond = (body: object, status = 200) => NextResponse.json(body, { status, headers: {
   'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
 } });
 const unavailable = () => respond({ error: 'Notification preview unavailable.' }, 404);
+// This preview never needs scripts, external assets, forms, or real links.
+const sandboxPolicy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`;
 const stateInput = z.object({
   state: z.enum(['received', 'under_review', 'declined', 'accepted', 'canceled']),
   revision: z.number().int().nonnegative(),
@@ -56,7 +58,11 @@ export async function GET(request: Request) {
     if (!kind) return respond({ preview: null, revision: snapshot.data.revision, testMode: true });
     const link = new URL('/my-visits', request.url).href;
     const template = describeVisitEmail(kind, { portal: link, suggestion: link }, true);
-    return respond({ preview: { subject: '[Test] ' + template.title, body: template.body,
+    // Only the separate text preview has a functioning authenticated link.
+    // Use the same React Email layout, but give any button a local fragment.
+    const rendered = await renderVisitEmail(kind, { portal: '#', suggestion: '#' }, true);
+    const layout = /<head>/i.test(rendered.html) ? rendered.html.replace(/<head>/i, '$&' + sandboxPolicy) : null;
+    return respond({ preview: { subject: rendered.subject, body: template.body, layout,
       action: template.action ? { label: template.action.label, path: '/my-visits' } : null, note: template.note ?? null },
       revision: snapshot.data.revision, testMode: true });
   } catch {

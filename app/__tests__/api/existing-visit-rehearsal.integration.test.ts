@@ -12,6 +12,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
 
+import { GET as notificationPreview } from '@/app/api/visit-requests/existing-rehearsal/notification-preview/route';
 import { GET as receipt } from '@/app/api/visit-requests/existing-rehearsal/route';
 import { POST as review } from '@/app/api/visit-requests/existing-rehearsal/review/route';
 import { POST as intake } from '@/app/api/visit-requests/existing-rehearsal/intake/route';
@@ -110,6 +111,11 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
     const date = new Date(Date.now() + 28 * 86_400_000).toISOString().slice(0, 10);
     const proposed = { action: 'propose', date, time: '10:00', quotedTravelMinutes: 15 };
     if (outcome === 'completed') {
+      const preview = new Request(route + '/notification-preview');
+      verifyAdmin.mockResolvedValueOnce({ user: linked });
+      expect((await notificationPreview(preview)).status).toBe(404);
+      const beforeQuote = await notificationPreview(preview);
+      expect(await beforeQuote.json()).toEqual({ preview: null, revision: 1, testMode: true });
       expect((await db.from('projects').insert({ id: busyFixture, service: 'visit-request', name: 'Fictional reserved slot',
         email: 'busy-fixture@example.invalid', message: 'Keep this slot intact',
         visit_scheduled_start: date + 'T15:00:00.000Z', visit_scheduled_end: date + 'T16:00:00.000Z' })).error).toBeNull();
@@ -129,6 +135,18 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       quote: { id: expect.any(String), start: expect.any(String), travelMinutes: 15, workMinutes: 30,
         travelCents: 1500, workCents: 3000 } });
     expect(formatVisitStart(first.quote.start)).toContain('10:00');
+    if (outcome === 'completed') {
+      const preview = await notificationPreview(new Request(route + '/notification-preview'));
+      expect(preview.status).toBe(200);
+      const body = await preview.json();
+      expect(body).toMatchObject({ revision: 2, testMode: true, preview: {
+        subject: '[Test] Your visit quote is ready', action: { path: '/my-visits' },
+      } });
+      expect(body.preview.layout).toContain('Content-Security-Policy');
+      expect(body.preview.layout).toContain('href="#"');
+      expect(body.preview.layout).not.toContain('/my-visits');
+      expect(JSON.stringify(body)).not.toContain(existingVisitRehearsalEmail);
+    }
     if (outcome === 'declined_by_owner') {
       const close = { action: 'decline_request', revision: 2 };
       verifyAdmin.mockResolvedValueOnce({ user: linked });
@@ -268,7 +286,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
     expect(offered.status).toBe(200);
     expect(await offered.json()).toEqual({ state: 'accepted', revision: 6, offered: true, testMode: true });
     expect((await review(post('review', { ...terms, revision: 6 }))).status).toBe(409);
-    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 6, terms: {
+    expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...confirmed, revision: 6, history: expect.any(Array), terms: {
       approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: false,
     } });
     expect((await meter(post('meter', { step: 'depart', revision: 6 }))).status).toBe(409);
