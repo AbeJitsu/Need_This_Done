@@ -4,6 +4,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { matchesExistingVisitRehearsalOrigin } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
 import { readProtectedVisitReceipt } from '@/lib/existing-visit-rehearsal-receipt';
+import { protectedVisitHistory } from '@/lib/protected-visit-history';
 import { describeVisitEmail, renderVisitEmail, type VisitEmailKind } from '@/lib/visit-email-content';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,7 @@ const stateInput = z.object({
   revision: z.number().int().nonnegative(),
   quote: z.object({ id: z.uuid() }).optional(),
   replacementQuote: z.object({ id: z.uuid() }).optional(),
+  history: protectedVisitHistory.optional(),
   meter: z.object({
     status: z.enum(['on_my_way', 'arrived', 'with_customer', 'paused', 'visit_ended', 'no_answer']).nullable(),
     checkout: z.object({ outcome: z.literal('no_answer').optional() }).optional(),
@@ -36,7 +38,8 @@ function notificationFor(snapshot: z.infer<typeof stateInput>): VisitEmailKind |
   if (status === 'arrived' || status === 'with_customer') return 'customer_arrival_account';
   if (status === 'on_my_way') return 'customer_on_the_way';
   if (status === 'paused') return null;
-  return 'customer_confirmed';
+  const booking = snapshot.history?.slice().reverse().find(event => event.kind === 'reschedule_test' || event.kind === 'accept_test');
+  return booking?.kind === 'reschedule_test' ? 'customer_rescheduled' : 'customer_confirmed';
 }
 
 // Reads the saved fictional state and shares only the matching template text.

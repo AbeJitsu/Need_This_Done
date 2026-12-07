@@ -202,6 +202,11 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
           travelCents: 2000, workCents: 3000 } });
       verifyAuth.mockResolvedValue({ user: owner.data.user });
       expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...pending, history: expect.any(Array) });
+      const offeredPreview = await notificationPreview(new Request(route + '/notification-preview'));
+      expect(offeredPreview.status).toBe(200);
+      expect(await offeredPreview.json()).toMatchObject({ revision: 6, preview: {
+        action: { label: 'Review the new time', path: '/my-visits' },
+      } });
       verifyAuth.mockResolvedValue({ user: linked });
       const stale = await decide(post('decide', { action: 'accept_replacement', revision: 5, suggestionId: pending.replacementQuote.id }));
       expect(stale.status).toBe(409);
@@ -223,6 +228,11 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       expect(await (await receipt(new Request(route))).json()).toEqual(movedReceipt);
       verifyAuth.mockResolvedValue({ user: owner.data.user });
       expect(await (await receipt(new Request(route))).json()).toMatchObject({ ...movedReceipt, history: expect.any(Array) });
+      const movedPreview = await notificationPreview(new Request(route + '/notification-preview'));
+      expect(movedPreview.status).toBe(200);
+      expect(await movedPreview.json()).toMatchObject({ revision: 9, preview: {
+        subject: '[Test] Your visit time changed', action: { label: 'See the new time', path: '/my-visits' },
+      } });
       const stored = await db.from('projects').select('visit_scheduled_start,visit_change_request,intake_context').eq('id', reference).single();
       expect(stored.error).toBeNull();
       expect(Date.parse(stored.data!.visit_scheduled_start)).toBe(Date.parse(active.replacementQuote.start));
