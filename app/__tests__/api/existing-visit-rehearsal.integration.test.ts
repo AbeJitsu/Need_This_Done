@@ -5,6 +5,9 @@ import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/e
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { simulateProtectedVisitNotice } from '@/lib/protected-visit-notice-delivery';
+import { recordVisitV2SimulatedReceipt } from '@/lib/visit-v2-disposable-settlement-ledger';
+import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
+import { readVisitMeter } from '@/lib/visit-meter';
 
 const { getSupabaseAdmin, verifyAdmin, verifyAuth } = vi.hoisted(() => ({
   getSupabaseAdmin: vi.fn(), verifyAdmin: vi.fn(), verifyAuth: vi.fn(),
@@ -483,6 +486,37 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         request_metadata: { domain_reference: key },
       });
       expect(JSON.stringify(entry.data)).not.toMatch(/@example|\/my-visits/);
+
+      const context = receiptRow.data?.intake_context;
+      const scheduledStart = final.data?.visit_scheduled_start;
+      const scheduledEnd = final.data?.visit_scheduled_end;
+      const offer = readTestMeteredOffer(context, scheduledStart, scheduledEnd);
+      const agreement = matchingTestMeteredConsent(context?.meteredBillingConsentHistory, linked.id, offer);
+      const savedClock = savedTestVisitMeter.parse(context?.meteredVisitClock);
+      if (!agreement || savedClock.agreementId !== agreement.agreementId) throw new Error('Missing the saved V2 agreement.');
+      const settlement = {
+        setup: { visitId: reference, userId: linked.id, customerId: 'cus_FakeV2' + linked.id.replace(/-/g, ''),
+          context, scheduledStart, scheduledEnd, siteUrl: 'http://localhost:3000' },
+        handoff: context?.protectedCheckoutHandoff,
+        checkout: { bookingId: latest.quote.id, checkoutRevision: 14, agreement,
+          meter: readVisitMeter(savedClock.events, epoch + 50 * 60_000), checkout: context?.meteredCheckoutPreview },
+      };
+      expect(await recordVisitV2SimulatedReceipt(settlement)).toEqual({ outcome: 'unverified' });
+      vi.stubEnv('VISIT_BILLING_CONSENT_TEST_MODE', 'true');
+      vi.stubEnv('VISIT_METERED_CONSENT_TEST_MODE', 'true');
+      expect(await recordVisitV2SimulatedReceipt({
+        ...settlement, checkout: { ...settlement.checkout, checkoutRevision: 15 },
+      })).toEqual({ outcome: 'unverified' });
+      const simulated = await recordVisitV2SimulatedReceipt(settlement);
+      expect(simulated).toMatchObject({ outcome: 'simulated', receipt: {
+        kind: 'simulated_visit_v2_receipt', testMode: true, currency: 'usd',
+        travelCents: 1500, workCents: 2500, totalCents: 4000,
+      } });
+      expect(await recordVisitV2SimulatedReceipt(settlement)).toEqual(simulated);
+      const persisted = await db.from('provider_operations').select('operation_type,status')
+        .eq('provider', 'stripe').eq('idempotency_key', 'visit-v2-offline:' + reference + ':checkout:14');
+      expect(persisted.error).toBeNull();
+      expect(persisted.data).toEqual([{ operation_type: 'visit_v2_checkout_simulation', status: 'succeeded' }]);
     }
   } finally {
     const queued = await db.from('provider_operations').select('id').like('idempotency_key', 'visit-v2-offline:' + reference + ':%');
