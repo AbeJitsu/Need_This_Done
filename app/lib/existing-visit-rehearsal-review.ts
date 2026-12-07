@@ -16,7 +16,7 @@ type Input = Pick<GuardInput, 'request' | 'session'> & {
   expectedRevision: number;
 };
 
-function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'request_change' | 'resolve_change' | 'offer_terms' | 'consent' | 'meter',
+function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'request_change' | 'resolve_change' | 'offer_replacement' | 'decide_replacement' | 'offer_terms' | 'consent' | 'meter',
   state: 'received' | 'under_review' | 'accepted') {
   const visitId = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
   const { request, session, fixture, expectedRevision } = input;
@@ -53,7 +53,15 @@ export function planExistingRehearsalProposal(env: Record<string, string | undef
 }) {
   const plan = privateTransition(env, input, 'propose', 'under_review');
   if (!plan.ok) return plan;
-  const work = plan.fixture.intake_context.estimatedMinutes;
+  const proposal = buildProtectedProposal(plan.fixture.intake_context.estimatedMinutes, input);
+  if (!proposal.ok) return proposal;
+  return { ok: true, action: 'propose', match: plan.match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
+    timeSuggestion: proposal.suggestion } as const;
+}
+
+type ProposedTime = { suggestionId: string; date: string; time: string; quotedTravelMinutes: number; driveMinutes?: number; now: number };
+
+function buildProtectedProposal(work: unknown, input: ProposedTime) {
   if (typeof work !== 'number' || !Number.isSafeInteger(work) || work < 1) return { ok: false, status: 409 } as const;
   const window = buildVisitWindow(input.date, input.time, Math.max(MIN_VISIT_RESERVATION_MINUTES, work), input.now);
   if (!window || bookingTimeIssue(input.date, window, input.now)) return { ok: false, status: 400 } as const;
@@ -61,8 +69,7 @@ export function planExistingRehearsalProposal(env: Record<string, string | undef
     ...(input.driveMinutes === undefined ? {} : { driveMinutes: input.driveMinutes }) },
     { travel: input.quotedTravelMinutes, work });
   if (!suggestion) return { ok: false, status: 400 } as const;
-  return { ok: true, action: 'propose', match: plan.match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
-    timeSuggestion: suggestion } as const;
+  return { ok: true, suggestion } as const;
 }
 
 type DecisionFixture = Fixture & {
@@ -170,6 +177,55 @@ export function planExistingRehearsalChangeResolution(env: Record<string, string
     : { ...plan.workflow, revision: plan.workflow.revision + 1 };
   if (!workflow) return { ok: false, status: 409 } as const;
   return { ok: true, cancel, workflow, match: { ...plan.match, ...booking, pendingId: pending.id, pendingKind: pending.kind } } as const;
+}
+
+// A replacement quote lives alongside the original booking; only accepting
+// the exact quote may change the reserved window.
+export function planExistingRehearsalReplacementOffer(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> &
+  ProposedTime & { fixture: BookedFixture | null }) {
+  const plan = privateTransition(env, input, 'offer_replacement', 'accepted');
+  if (!plan.ok) return plan;
+  const row = input.fixture;
+  const booking = eligibleChangeBooking(row, input.now);
+  const pending = readPendingVisitChange(row?.visit_change_request);
+  if (!row || !booking || pending?.kind !== 'reschedule') return { ok: false, status: 409 } as const;
+  const proposal = buildProtectedProposal(row.intake_context.estimatedMinutes, input);
+  if (!proposal.ok) return proposal;
+  if (Date.parse(proposal.suggestion.start) === Date.parse(booking.scheduledStart)) return { ok: false, status: 400 } as const;
+  return { ok: true, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
+    replacement: { changeId: pending.id, suggestion: proposal.suggestion },
+    match: { ...plan.match, ...booking, pendingId: pending.id } } as const;
+}
+
+export function planExistingRehearsalReplacementDecision(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
+  fixture: BookedFixture | null; action: 'accept_replacement' | 'decline_replacement'; suggestionId: string; now: number;
+}) {
+  const plan = privateTransition(env, input, 'decide_replacement', 'accepted');
+  if (!plan.ok) return plan;
+  const row = input.fixture;
+  const booking = eligibleChangeBooking(row, input.now);
+  const pending = readPendingVisitChange(row?.visit_change_request);
+  if (!row || !booking || pending?.kind !== 'reschedule') return { ok: false, status: 409 } as const;
+  const raw = row.intake_context.protectedReplacement;
+  const replacement = raw && typeof raw === 'object' && 'changeId' in raw && 'suggestion' in raw && raw.changeId === pending.id
+    ? readTimeSuggestion(raw.suggestion) : null;
+  if (!replacement || replacement.id !== input.suggestionId || replacement.reply || !replacement.priceEstimate
+    || replacement.priceEstimate.workMinutes !== row.intake_context.estimatedMinutes) return { ok: false, status: 409 } as const;
+  const match = { ...plan.match, ...booking, pendingId: pending.id, replacementId: replacement.id };
+  if (input.action === 'decline_replacement') {
+    return { ok: true, action: input.action, match, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 } } as const;
+  }
+  const quote = readPendingRehearsalQuote(replacement, input.now);
+  const window = quote && buildVisitWindow(replacement.date, replacement.time,
+    Math.max(MIN_VISIT_RESERVATION_MINUTES, quote.workMinutes), input.now);
+  if (!window || window.start !== replacement.start || window.end !== replacement.end
+    || Date.parse(window.start) === Date.parse(booking.scheduledStart) || bookingTimeIssue(replacement.date, window, input.now)) {
+    return { ok: false, status: 409, reason: 'slot_unavailable' } as const;
+  }
+  const workflow = advanceTestVisit(plan.workflow, 'reschedule_test', new Date(input.now).toISOString(), plan.session.userId);
+  if (!workflow) return { ok: false, status: 409 } as const;
+  return { ok: true, action: input.action, match, workflow, date: replacement.date, window,
+    suggestion: { ...replacement, reply: 'works' } } as const;
 }
 
 // A priced booking is not customer consent. Create only a test offer bound to

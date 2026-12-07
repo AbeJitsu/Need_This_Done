@@ -10,7 +10,7 @@ import {
   matchesExistingVisitRehearsalOrigin,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
-import { planExistingRehearsalChangeResolution, planExistingRehearsalProposal, planExistingRehearsalReview, planExistingRehearsalTerms } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalChangeResolution, planExistingRehearsalProposal, planExistingRehearsalReplacementOffer, planExistingRehearsalReview, planExistingRehearsalTerms } from '@/lib/existing-visit-rehearsal-review';
 import { testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
 import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 import { proposedTravelMinutes } from '@/lib/visit-time-suggestion';
@@ -27,14 +27,15 @@ const unavailable = () => privateResponse({ error: 'Rehearsal unavailable.' }, 4
 const conflict = () => privateResponse({ error: 'The fictional visit changed. Reopen the rehearsal before continuing.' }, 409);
 const failed = () => privateResponse({ error: 'Rehearsal could not be verified.' }, 503);
 const revision = z.number().int().nonnegative();
+const proposalFields = { revision, date: z.string().length(10), time: z.string().length(5),
+  quotedTravelMinutes: proposedTravelMinutes, driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() };
 const operatorInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('review'), revision }).strict(),
   z.object({ action: z.literal('resolve_change'), revision, kind: z.enum(visitChangeKinds),
     resolution: z.enum(['keep_booking', 'cancel_booking']) }).strict(),
   z.object({ action: z.literal('offer_terms'), revision, caps: testMeteredQuoteMinutes.shape.capMinutes }).strict(),
-  z.object({ action: z.literal('propose'), revision, date: z.string().length(10), time: z.string().length(5),
-    quotedTravelMinutes: proposedTravelMinutes,
-    driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() }).strict(),
+  z.object({ action: z.literal('propose'), ...proposalFields }).strict(),
+  z.object({ action: z.literal('offer_replacement'), ...proposalFields }).strict(),
 ]);
 
 // A separate opt-in, only for the immutable protected preview after backup
@@ -70,11 +71,38 @@ export async function POST(request: Request) {
     const base = { request, fixture: row, session: { userId: auth.user.id, isAdmin: true },
       expectedRevision: input.data.revision };
     const now = Date.now();
+    if (input.data.action === 'offer_replacement') {
+      const plan = planExistingRehearsalReplacementOffer(env, { ...base, ...input.data, suggestionId: randomUUID(), now });
+      if (!plan.ok) return plan.status === 404 ? unavailable() : plan.status === 409 ? conflict()
+        : privateResponse({ error: 'Choose a different future Eastern time and travel estimate.' }, 400);
+      const suggestion = plan.replacement.suggestion;
+      const available = await withTimeout(checkVisitReservation(db, {
+        reference: visitId, date: suggestion.date, window: { start: suggestion.start, end: suggestion.end }, now, suggesting: true,
+      }), TIMEOUT_LIMITS.DATABASE, 'Check protected replacement availability');
+      if (!available.ok) return available.status === 503 ? failed()
+        : privateResponse({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' }, 409);
+      // This write never changes the original reservation.
+      const saved = await withTimeout(Promise.resolve(db.from('projects').update({
+        intake_context: { ...row.intake_context, workflow: plan.workflow, protectedReplacement: plan.replacement },
+      }).eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email)
+        .eq('user_id', plan.match.userId).eq('intake_context->>requestMode', existingVisitRehearsalMode)
+        .eq('intake_context->>kind', 'visit_request').eq('updated_at', row.updated_at)
+        .eq('intake_context->workflow->>revision', String(plan.match.revision)).eq('intake_context->workflow->>state', plan.match.state)
+        .eq('intake_context->>customerBookedSuggestionId', plan.match.suggestionId)
+        .eq('visit_scheduled_start', plan.match.scheduledStart).eq('visit_scheduled_end', plan.match.scheduledEnd)
+        .gt('visit_scheduled_start', new Date(now).toISOString())
+        .eq('visit_change_request->>id', plan.match.pendingId).eq('visit_change_request->>kind', 'reschedule')
+        .is('intake_context->>meteredBillingOffer', null).select('id').maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Save protected replacement quote without changing the reservation');
+      if (saved.error) return failed();
+      return saved.data ? privateResponse({ state: plan.workflow.state, revision: plan.workflow.revision,
+        replacementOffered: true, testMode: true }, 200) : conflict();
+    }
     if (input.data.action === 'resolve_change') {
       const resolution = planExistingRehearsalChangeResolution(env, { ...base, ...input.data, now });
       if (!resolution.ok) return resolution.status === 404 ? unavailable() : conflict();
       const saved = await withTimeout(Promise.resolve(db.from('projects').update({
-        intake_context: { ...row.intake_context, workflow: resolution.workflow },
+        intake_context: { ...row.intake_context, workflow: resolution.workflow, protectedReplacement: null },
         visit_change_request: null,
         ...(resolution.cancel ? { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null } : {}),
       }).eq('id', resolution.match.id).eq('service', resolution.match.service).eq('email', resolution.match.email)

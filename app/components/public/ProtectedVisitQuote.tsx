@@ -56,6 +56,9 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
         </ProtectedVisitMeter>}
         {result.requestChange && <RequestVisitChange reference={result.reference} scheduledStart={result.decision.start}
           initialPending={result.requestChange.pending} rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled, onPending: reloadSaved }} />}
+        {result.replacementQuote && <RespondToVisitTime key={result.replacementQuote.id} reference={result.reference}
+          id={result.replacementQuote.id} start={result.replacementQuote.start} priceEstimate={result.replacementQuote}
+          rehearsalRevision={result.revision} replacement readOnly={!decisionsEnabled} onSaved={refresh} />}
         {!result.terms && !result.requestChange?.pending && !result.meter?.checkout && <p>Waiting for Abe to send the test limits.</p>}
         {result.terms && !result.meter?.checkout && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
           approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}

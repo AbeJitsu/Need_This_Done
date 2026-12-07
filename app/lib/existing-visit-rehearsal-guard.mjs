@@ -10,8 +10,8 @@ export const existingVisitRehearsalSample = Object.freeze({
 export const existingVisitRehearsalEmail = 'private-visit-rehearsal@example.invalid';
 
 const operationRole = new Map([
-  ['owner_read', 'owner'], ['review', 'owner'], ['propose', 'owner'], ['offer_terms', 'owner'], ['resolve_change', 'owner'], ['meter', 'owner'],
-  ['customer_read', 'customer'], ['decide', 'customer'], ['request_change', 'customer'], ['consent', 'customer'],
+  ['owner_read', 'owner'], ['review', 'owner'], ['propose', 'owner'], ['offer_terms', 'owner'], ['resolve_change', 'owner'], ['offer_replacement', 'owner'], ['meter', 'owner'],
+  ['customer_read', 'customer'], ['decide', 'customer'], ['request_change', 'customer'], ['decide_replacement', 'customer'], ['consent', 'customer'],
   ['feedback', 'customer'], ['simulated_tip', 'customer'],
 ]);
 

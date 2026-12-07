@@ -1,9 +1,11 @@
 # NeedThisDone — Project Status
 
 **Branch:** `feature/calmer-home-services-2026-12-04` (informational production baseline `a17d6fd`; includes the approved production branding).
-**Last updated:** 2026-12-06 UTC
+**Last updated:** 2026-12-07 UTC
 
 ## Latest change
+
+- 2026-12-07 UTC: Built the private replacement flow using the existing priced quote and availability checks. Declining keeps the reserved time. Accepting the exact current quote rechecks the slot and switches the appointment and agreed quote in one update. Hosted intake and providers remain off. Disposable verification is pending.
 
 - 2026-12-06 UTC: The customer screen now checks saved visit time during an active private visit and stops at checkout. Added the iPhone guide to the retained documentation inventory after its first code check flagged the new file. [Full verification passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47718512488). [Departure refresh after consent passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47721762958). [The quote availability check passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47724985471). [The shared quote total passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47728249310). [Pending private change intake passed its initial server checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47731480332). [Both private screens and saved pending readback passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47734692699). The next build lets the owner keep the reservation or explicitly approve a pending cancellation before test limits. A reschedule never releases the existing time on that path. The first build failed on a syntax error in the new test; the corrected build also adds the owner controls.
 

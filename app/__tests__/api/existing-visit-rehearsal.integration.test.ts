@@ -29,7 +29,7 @@ const post = (suffix: string, body: object) => new Request(route + '/' + suffix,
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
-it.each(['completed', 'no_answer', 'change_requested'])('joins the protected fictional visit through %s on disposable Supabase', async outcome => {
+it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins the protected fictional visit through %s on disposable Supabase', async outcome => {
   // Capture and verify the actual transport before stubbing the configuration
   // guard's preview metadata. Route auth is simulated; all queries are real.
   expect(process.env.ENV_TARGET).toBe('local');
@@ -144,6 +144,52 @@ it.each(['completed', 'no_answer', 'change_requested'])('joins the protected fic
     const confirmed = { reference, state: 'accepted', revision: 5, testMode: true,
       decision: { status: 'booked', start: latest.quote.start } };
     expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, requestChange: { pending: null } });
+    if (outcome === 'rescheduled') {
+      const change = { action: 'request_change', kind: 'reschedule' };
+      const replacement = { action: 'offer_replacement', date, time: '13:00', quotedTravelMinutes: 20 };
+      const beforeRequest = await review(post('review', { ...replacement, revision: 5 }));
+      expect(beforeRequest.status).toBe(409);
+      const requested = await decide(post('decide', { ...change, revision: 5 }));
+      expect(requested.status).toBe(201);
+      const offered = await review(post('review', { ...replacement, revision: 5 }));
+      expect(await offered.json()).toEqual({ state: 'accepted', revision: 6, replacementOffered: true, testMode: true });
+      const pending = await (await receipt(new Request(route))).json();
+      expect(pending).toEqual({ ...confirmed, revision: 6, requestChange: { pending: 'reschedule' },
+        replacementQuote: { id: expect.any(String), start: expect.any(String), travelMinutes: 20, workMinutes: 30,
+          travelCents: 2000, workCents: 3000 } });
+      verifyAuth.mockResolvedValue({ user: owner.data.user });
+      expect(await (await receipt(new Request(route))).json()).toEqual(pending);
+      verifyAuth.mockResolvedValue({ user: linked });
+      const stale = await decide(post('decide', { action: 'accept_replacement', revision: 5, suggestionId: pending.replacementQuote.id }));
+      expect(stale.status).toBe(409);
+      const declinedReplacement = await decide(post('decide', { action: 'decline_replacement', revision: 6, suggestionId: pending.replacementQuote.id }));
+      expect(await declinedReplacement.json()).toEqual({ replacement: 'declined', revision: 7, testMode: true });
+      expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 7, requestChange: { pending: null } });
+      const requestedAgain = await decide(post('decide', { ...change, revision: 7 }));
+      expect(requestedAgain.status).toBe(201);
+      const offeredAgain = await review(post('review', { ...replacement, revision: 7 }));
+      expect(offeredAgain.status).toBe(200);
+      const active = await (await receipt(new Request(route))).json();
+      const accept = { action: 'accept_replacement', revision: 8 };
+      const outdatedQuote = await decide(post('decide', { ...accept, suggestionId: pending.replacementQuote.id }));
+      expect(outdatedQuote.status).toBe(409);
+      const moved = await decide(post('decide', { ...accept, suggestionId: active.replacementQuote.id }));
+      expect(await moved.json()).toEqual({ replacement: 'accepted', revision: 9, testMode: true });
+      const movedReceipt = { ...confirmed, revision: 9, decision: { status: 'booked', start: active.replacementQuote.start },
+        requestChange: { pending: null } };
+      expect(await (await receipt(new Request(route))).json()).toEqual(movedReceipt);
+      verifyAuth.mockResolvedValue({ user: owner.data.user });
+      expect(await (await receipt(new Request(route))).json()).toEqual(movedReceipt);
+      const stored = await db.from('projects').select('visit_scheduled_start,visit_change_request,intake_context').eq('id', reference).single();
+      expect(stored.error).toBeNull();
+      expect(Date.parse(stored.data!.visit_scheduled_start)).toBe(Date.parse(active.replacementQuote.start));
+      expect(stored.data).toMatchObject({ visit_change_request: null, intake_context: {
+        customerBookedSuggestionId: active.replacementQuote.id, protectedReplacement: null,
+      } });
+      const termsAfterMove = await review(post('review', { action: 'offer_terms', revision: 9, caps: { travel: 20, work: 45 } }));
+      expect(termsAfterMove.status).toBe(200);
+      return;
+    }
     if (outcome === 'change_requested') {
       const change = { action: 'request_change', revision: 5, kind: 'cancel' };
       const saved = await decide(post('decide', change));

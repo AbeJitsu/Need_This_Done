@@ -22,17 +22,19 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
   const [status, setStatus] = useState('');
   const disabled = busy || (result != null && savedRevision !== undefined && result.revision < savedRevision);
 
-  async function save(action: 'review' | 'propose' | 'offer_terms', form?: HTMLFormElement) {
+  async function save(action: 'review' | 'propose' | 'offer_replacement' | 'offer_terms', form?: HTMLFormElement) {
     if (!decisionsEnabled || disabled || !result) return;
-    if ((action === 'review' && result.state !== 'received') || (action === 'propose' && result.state !== 'under_review')
+    const replacing = action === 'offer_replacement';
+    const proposing = action === 'propose' || replacing;
+    if ((replacing && result.requestChange?.pending !== 'reschedule') || (action === 'review' && result.state !== 'received') || (action === 'propose' && result.state !== 'under_review')
       || (action === 'offer_terms' && (result.decision?.status !== 'booked' || result.terms || result.requestChange?.pending))) return;
     const formData = form ? new FormData(form) : null;
     const travel = formData?.get('quotedTravel');
-    if (action === 'propose' && (typeof travel !== 'string' || travel.trim() === '' || !Number.isSafeInteger(Number(travel)))) return;
+    if (proposing && (typeof travel !== 'string' || travel.trim() === '' || !Number.isSafeInteger(Number(travel)))) return;
     const work = formData?.get('workLimit');
     if (action === 'offer_terms' && (![travel, work].every(v => typeof v === 'string'
       && v.trim() !== '' && Number.isSafeInteger(Number(v))))) return;
-    const details = action === 'propose' ? {
+    const details = proposing ? {
       date: formData?.get('date'), time: formData?.get('time'), quotedTravelMinutes: Number(travel),
     } : action === 'offer_terms' ? { caps: { travel: Number(travel), work: Number(work) } } : {};
     setBusy(true);
@@ -44,15 +46,15 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
         body: JSON.stringify({ action, revision: result.revision, ...details }),
       });
       const body = await response.json().catch(() => null);
-      if (response.ok && body?.testMode === true && body.state === (action === 'offer_terms' ? 'accepted' : 'under_review')
-        && body.revision === result.revision + 1 && (action !== 'propose' || body.proposed === true) && (action !== 'offer_terms' || body.offered === true)) {
+      if (response.ok && body?.testMode === true && body.state === (action === 'offer_terms' || replacing ? 'accepted' : 'under_review')
+        && body.revision === result.revision + 1 && (action !== 'propose' || body.proposed === true) && (action !== 'offer_terms' || body.offered === true) && (!replacing || body.replacementOffered === true)) {
         setSavedRevision(body.revision);
-        if (action === 'propose') setTravelDraft('');
+        if (proposing) setTravelDraft('');
         setStatus(action === 'review' ? 'Reviewed. You can now propose a time.' : action === 'propose' ? 'Quote saved. No time was booked and no message was sent.'
-          : 'Test limits saved. The customer still needs to agree.');
+          : replacing ? 'Replacement quote saved. The original time is still booked.' : 'Test limits saved. The customer still needs to agree.');
         refresh();
-      } else if (response.status === 409 && body?.reason === 'slot_unavailable' && action === 'propose') {
-        setError('That day isn’t available for this test quote. Choose another day. Nothing was booked.');
+      } else if (response.status === 409 && body?.reason === 'slot_unavailable' && proposing) {
+        setError('That day isn’t available for this test quote. Choose another day. No reservation changed.');
       } else if (response.status === 409) {
         setError('This request changed. Check the updated status before trying again.');
         refresh();
@@ -111,7 +113,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
 
   function propose(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void save('propose', event.currentTarget);
+    void save(result?.requestChange?.pending === 'reschedule' ? 'offer_replacement' : 'propose', event.currentTarget);
   }
 
   function offerTerms(event: FormEvent<HTMLFormElement>) {
@@ -150,14 +152,18 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
               onClick={() => { void resolveChange('cancel_booking'); }}>Approve cancellation (test)</button>}
           </div>}
         </>}
+        {result.replacementQuote && <section aria-label="Pending replacement">
+          <p>Replacement offered: {formatVisitStart(result.replacementQuote.start)}. Waiting for the customer.</p>
+          <VisitQuoteEstimate estimate={result.replacementQuote} />
+        </section>}
         {result.terms && <p>{result.terms.recorded ? 'The customer agreed to the test limits.'
           : 'Waiting for the customer to agree to the test limits.'}</p>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>
           : result.state === 'received' ? <button type="button" className="pf-button pf-button--green"
             onClick={() => { void save('review'); }} disabled={disabled}>Review request</button>
-          : result.state === 'under_review' ? <form onSubmit={propose} className="my-4">
+          : result.state === 'under_review' || result.requestChange?.pending === 'reschedule' ? <form onSubmit={propose} className="my-4">
             <fieldset disabled={disabled} className="min-w-0 space-y-3">
-              <legend>Propose a time</legend>
+              <legend>{result.requestChange?.pending === 'reschedule' ? 'Propose a replacement time' : 'Propose a time'}</legend>
               <p>Use Eastern time and choose a daylight slot at least 24 hours ahead.</p>
               <label className="block">Visit date<input name="date" type="date" required className="block min-h-11 w-full rounded border p-2" /></label>
               <label className="block">Start time (Eastern)<input name="time" type="time" required className="block min-h-11 w-full rounded border p-2" /></label>
@@ -166,7 +172,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
                 <VisitQuoteEstimate estimate={draftEstimate} />
                 <p>The {VISIT_BREAK_MINUTES}-minute break between visits isn’t charged.</p>
               </section>}
-              <button type="submit" className="pf-button pf-button--green">Save test quote</button>
+              <button type="submit" className="pf-button pf-button--green">{result.requestChange?.pending === 'reschedule' ? 'Save replacement quote' : 'Save test quote'}</button>
             </fieldset>
           </form> : result.decision?.status === 'booked' && !result.terms && !result.requestChange?.pending ? <form onSubmit={offerTerms} className="my-4">
             <fieldset disabled={disabled} className="min-w-0 space-y-3">

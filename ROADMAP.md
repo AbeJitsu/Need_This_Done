@@ -1,6 +1,6 @@
 # CALMER Home Services — Master Roadmap
 
-Updated: 2026-12-06 UTC
+Updated: 2026-12-07 UTC
 Working branch: `feature/calmer-home-services-2026-12-04`
 Status: **Informational site is live; hosted intake and paid bookings remain off.** The dated branch passed the [fictional request-to-feedback walkthrough and all required checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667). This is disposable evidence, not a hosted or paid launch.
 
@@ -34,7 +34,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 - [x] Verify Operations blocks unavailable private quotes without changing a request in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47724985471); acceptance still rechecks and reserves separately.
 - [x] Verify one itemized estimate total with no added break charge in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47728249310).
 - [x] Verify the private change request stays pending and does not alter the booked time in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47734692699).
-- [ ] Verify an explicit owner decision can keep the time or approve a pending cancellation, with no payment or email. Offer and accept a replacement time separately.
+- [x] Verify the owner can keep the time or approve a pending cancellation with no payment or email ([disposable checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47744974747)).
+- [ ] Verify replacement offers and customer acceptance on the protected branch. Both screens and the atomic swap are implemented; the existing booking stays in place until the latest replacement is accepted and still available.
 - [ ] Follow the [one-phone checklist](docs/launch/PRIVATE_PHONE_WALKTHROUGH.md) for the private hosted walkthrough after the backup and database change gates.
 - [ ] Confirm public pages and metadata use only Abe after an approved production promotion. The current dated branch app sources pass the surname search; the documented production baseline predates that cleanup.
 

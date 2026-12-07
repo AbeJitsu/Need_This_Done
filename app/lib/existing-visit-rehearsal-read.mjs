@@ -9,12 +9,13 @@ import { existingVisitRehearsalSample, matchesExistingVisitRehearsalOrigin, perm
  * @param {Request} request
  * @param {{
  *  getSession: (ownerId: string, customerId: string) => Promise<{userId: string,isAdmin: boolean}|null>,
- *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, goal?: unknown, estimatedMinutes?: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown, changeRequest?: unknown }) | null>,
+ *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, goal?: unknown, estimatedMinutes?: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown, changeRequest?: unknown, replacement?: unknown }) | null>,
  *  projectDecision?: (row: { state: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown }) => { status: 'booked', start: string } | { status: 'declined' } | null,
  *  projectTerms?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, scheduledStart?: unknown, scheduledEnd?: unknown, user_id: string }) => { approvalRevision: number, estimateMinutes: { travel: number, work: number }, capMinutes: { travel: number, work: number }, recorded: boolean } | null,
  *  projectMeter?: (row: { user_id: string }, owner: boolean) => object | null,
  *  projectChange?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, changeRequest?: unknown }, start: string) => { pending: 'reschedule' | 'cancel' | null } | null,
  *  projectQuote?: (value: unknown) => ReceiptQuote | null,
+ *  projectReplacement?: (row: { replacement?: unknown, changeRequest?: unknown, estimatedMinutes?: unknown }) => ReceiptQuote | null,
  * }} deps
  */
 export async function readExistingVisitRehearsalReceipt(env, request, deps) {
@@ -56,6 +57,10 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       estimateMinutes: { travel: offer.estimateMinutes.travel, work: offer.estimateMinutes.work },
       capMinutes: { travel: offer.capMinutes.travel, work: offer.capMinutes.work } } : null;
     const meter = terms?.recorded ? deps.projectMeter?.(row, operation === 'owner_read') : null;
+    const replacement = requestChange?.pending === 'reschedule' ? deps.projectReplacement?.(row) : null;
+    const replacementQuote = replacement ? { id: replacement.id, start: replacement.start,
+      travelMinutes: replacement.travelMinutes, workMinutes: replacement.workMinutes,
+      travelCents: replacement.travelCents, workCents: replacement.workCents } : null;
     const proposed = row.state === 'under_review' ? deps.projectQuote?.(row.suggestion) : null;
     // Explicitly allowlist the public fields even if the adapter returns more.
     const quote = proposed ? { id: proposed.id, start: proposed.start,
@@ -66,7 +71,7 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       && row.goal === existingVisitRehearsalSample.goal && row.estimatedMinutes === existingVisitRehearsalSample.estimatedMinutes
       ? existingVisitRehearsalSample : null;
     return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision,
-      testMode: true, ...(requestSummary ? { requestSummary } : {}), ...(decision ? { decision } : {}), ...(requestChange ? { requestChange: { pending: requestChange.pending } } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
+      testMode: true, ...(requestSummary ? { requestSummary } : {}), ...(decision ? { decision } : {}), ...(requestChange ? { requestChange: { pending: requestChange.pending } } : {}), ...(replacementQuote ? { replacementQuote } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
   } catch {
     return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
   }
