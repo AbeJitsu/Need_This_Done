@@ -20,7 +20,7 @@ const receipt = z.object({
   revision: z.number().int().nonnegative(), testMode: z.literal(true), quote: quote.optional(), replacementQuote: quote.optional(),
   requestChange: z.object({ pending: z.enum(visitChangeKinds).nullable() }).strict().optional(),
   requestSummary: z.object({ goal: z.string(), estimatedMinutes: z.number().int().positive() }).strict().optional(),
-  terms: z.object({ approvalRevision: z.number().int().positive(), recorded: z.boolean(),
+  terms: z.object({ approvalRevision: z.number().int().positive(), recorded: z.boolean(), cardReady: z.literal(true).optional(),
     estimateMinutes: minuteCounts, capMinutes: minuteCounts }).strict().optional(),
   meter: z.object({ status: z.enum(['on_my_way', 'arrived', 'with_customer', 'paused', 'visit_ended', 'no_answer']).nullable(),
     elapsedSeconds: nonnegative, operator: operator.optional(), checkout: checkout.optional(), rating: visitRating.nullable().optional() }).strict().optional(),

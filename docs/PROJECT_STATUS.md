@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: Added separate no-charge test-card readiness tied to the current agreement and booking. The protected timer waits for the linked customer’s confirmation. Also fixed the receipt query that broke the previous automatic build.
+
 - 2026-12-07 UTC: Added an owner-only customer email preview in the protected rehearsal. It selects a template from the saved visit, reuses the email copy, and points to the fictional customer’s signed-in appointment. No delivery, guest link, or production activation.
 
 - 2026-12-07 UTC: The private request inbox now filters needs-reply and replied requests and records one timestamp after the owner replies manually. It does not send anything or change the visit. The public submit route and operator read/write route are classified separately. No hosted changes.

@@ -1,6 +1,6 @@
 import { permitsExistingVisitRehearsalAction } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { bookingTimeIssue, buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
-import { bookedTermsSource, matchingTestMeteredConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, snapshotTestMeteredConsent, testMeteredConsentHistory } from '@/lib/visit-billing-consent';
+import { bookedTermsSource, hasRehearsalTestCard, matchingTestMeteredConsent, prepareTestMeteredOffer, readTestMeteredOffer, savedTestVisitMeter, snapshotTestMeteredConsent, testMeteredConsentHistory } from '@/lib/visit-billing-consent';
 import { buildSuggestedVisitEstimate, buildVisitTimeSuggestion, readPendingRehearsalQuote, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { canRequestVisitChange, readPendingVisitChange, type VisitChangeKind } from '@/lib/visit-change-request';
 import { readVisitMeter, type VisitMeterAction } from '@/lib/visit-meter';
@@ -262,7 +262,8 @@ export function planExistingRehearsalTerms(env: Record<string, string | undefine
 export function planExistingRehearsalConsent(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
   fixture: BookedFixture | null;
   approvalRevision: number;
-  agreed: boolean;
+  agreed?: boolean;
+  setupTestCard?: boolean;
   agreementId: string;
   now: number;
 }) {
@@ -270,7 +271,7 @@ export function planExistingRehearsalConsent(env: Record<string, string | undefi
   if (!plan.ok) return plan;
   const row = input.fixture;
   const context = row?.intake_context;
-  if (!input.agreed || !row || !context || !Number.isFinite(input.now)
+  if ((!input.agreed && !input.setupTestCard) || !row || !context || !Number.isFinite(input.now)
     || context.billingSandboxAgreement !== undefined || context.billingArrivalClaim !== undefined
     || context.meteredVisitClock !== undefined || row.visit_change_request !== null || !row.visit_scheduled_start
     || !row.visit_scheduled_end) return { ok: false, status: 409 } as const;
@@ -284,7 +285,19 @@ export function planExistingRehearsalConsent(env: Record<string, string | undefi
 
   const history = testMeteredConsentHistory.safeParse(context.meteredBillingConsentHistory ?? []);
   if (!history.success) return { ok: false, status: 409 } as const;
-  if (matchingTestMeteredConsent(history.data, plan.session.userId, offer)) return { ok: true, recorded: true } as const;
+  const match = { ...plan.match, suggestionId: booked.id, scheduledStart: row.visit_scheduled_start,
+    scheduledEnd: row.visit_scheduled_end, approvalRevision: offer.approvalRevision };
+  const agreement = matchingTestMeteredConsent(history.data, plan.session.userId, offer);
+  if (input.setupTestCard) {
+    if (!agreement) return { ok: false, status: 409 } as const;
+    if (hasRehearsalTestCard(context.protectedTestCard, agreement, booked.id)) {
+      return { ok: true, recorded: true } as const;
+    }
+    if (context.protectedTestCard !== undefined) return { ok: false, status: 409 } as const;
+    return { ok: true, recorded: false, cardMarker: { agreementId: agreement.agreementId, bookingId: booked.id },
+      workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 }, match } as const;
+  }
+  if (agreement) return { ok: true, recorded: true } as const;
   // One offer, one fictional assent. Do not rewrite a different history.
   if (history.data.length) return { ok: false, status: 409 } as const;
   const record = snapshotTestMeteredConsent(offer, {
@@ -292,8 +305,7 @@ export function planExistingRehearsalConsent(env: Record<string, string | undefi
   });
   if (!record) return { ok: false, status: 409 } as const;
   return { ok: true, recorded: false, history: [record], workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
-    match: { ...plan.match, suggestionId: booked.id, scheduledStart: row.visit_scheduled_start,
-      scheduledEnd: row.visit_scheduled_end, approvalRevision: offer.approvalRevision } } as const;
+    match } as const;
 }
 
 // The host has no real providers. Only the pinned owner can append one
@@ -316,6 +328,10 @@ export function planExistingRehearsalMeter(env: Record<string, string | undefine
     || booked.start !== offer.startsAt || booked.end !== offer.endsAt) return { ok: false, status: 409 } as const;
   const agreement = matchingTestMeteredConsent(context.meteredBillingConsentHistory, row.user_id, offer);
   if (!agreement) return { ok: false, status: 409, reason: 'agreement_required' } as const;
+  // Old in-progress rehearsals may still finish; only new departures require setup.
+  if (context.meteredVisitClock === undefined && !hasRehearsalTestCard(context.protectedTestCard, agreement, booked.id)) {
+    return { ok: false, status: 409, reason: 'test_card_required' } as const;
+  }
   const prior = savedTestVisitMeter.safeParse(context.meteredVisitClock);
   if (context.meteredVisitClock !== undefined && (!prior.success || prior.data.agreementId !== agreement.agreementId)) {
     return { ok: false, status: 409 } as const;

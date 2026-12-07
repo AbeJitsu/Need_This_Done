@@ -250,13 +250,14 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
     const limits = { revision: 6, approvalRevision: 6, agreed: true };
     expect((await consent(post('consent', limits))).status).toBe(404);
     verifyAuth.mockResolvedValue({ user: linked });
+    expect((await consent(post('consent', { revision: 6, approvalRevision: 6, setupTestCard: true }))).status).toBe(409);
     expect((await consent(post('consent', { ...limits, agreed: false }))).status).toBe(400);
     expect((await consent(post('consent', { ...limits, approvalRevision: 5 }))).status).toBe(409);
     const assent = await consent(post('consent', limits));
     expect(assent.status).toBe(200);
     expect(await assent.json()).toEqual({ recorded: true, testMode: true });
     expect((await consent(post('consent', { ...limits, revision: 7 }))).status).toBe(200);
-    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 7, meter: { status: null, elapsedSeconds: 0 }, terms: {
+    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, revision: 7, terms: {
       approvalRevision: 6, estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 45 }, recorded: true,
     } });
     const final = await db.from('projects').select('intake_context,visit_scheduled_start,visit_scheduled_end').eq('id', reference).single();
@@ -275,6 +276,18 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
     expect((await meter(post('meter', { step: 'depart', revision: 7 }))).status).toBe(404);
     expect((await meter(post('meter', { step: 'arrive', revision: 7 }))).status).toBe(409);
     expect((await feedback(post('feedback', { rating: 'happy', revision: 7 }))).status).toBe(404);
+    expect((await meter(post('meter', { step: 'depart', revision: 7 }))).status).toBe(409);
+    const setup = { revision: 7, approvalRevision: 6, setupTestCard: true };
+    expect((await consent(post('consent', { ...setup, approvalRevision: 5 }))).status).toBe(409);
+    verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
+    expect((await consent(post('consent', setup))).status).toBe(404);
+    const ready = await consent(post('consent', setup));
+    expect(ready.status).toBe(200);
+    expect(await ready.json()).toEqual({ cardReady: true, testMode: true });
+    expect((await consent(post('consent', { ...setup, revision: 8 }))).status).toBe(200);
+    const readyReceipt = await (await receipt(new Request(route))).json();
+    expect(readyReceipt).toMatchObject({ revision: 8, terms: { cardReady: true }, meter: { status: null, elapsedSeconds: 0 } });
+    expect(JSON.stringify(readyReceipt)).not.toContain('agreementId');
     const epoch = Date.now();
     const clock = vi.spyOn(Date, 'now');
     try {
@@ -282,21 +295,21 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
         const events = [['depart', 0, 'travel'], ['arrive', 15, 'waiting']] as const;
         for (const [index, [step, minutes, stage]] of events.entries()) {
           clock.mockReturnValue(epoch + minutes * 60_000);
-          const response = await meter(post('meter', { step, revision: 7 + index }));
+          const response = await meter(post('meter', { step, revision: 8 + index }));
           expect(response.status).toBe(200);
-          expect(await response.json()).toEqual({ stage, revision: 8 + index, testMode: true });
+          expect(await response.json()).toEqual({ stage, revision: 9 + index, testMode: true });
         }
         clock.mockReturnValue(epoch + 34 * 60_000);
-        expect((await meter(post('meter', { step: 'no_answer', revision: 9 }))).status).toBe(409);
-        clock.mockReturnValue(epoch + 45 * 60_000);
-        expect((await meter(post('meter', { step: 'with_customer', revision: 9 }))).status).toBe(409);
-        const ended = await meter(post('meter', { step: 'no_answer', revision: 9 }));
-        expect(ended.status).toBe(200);
-        expect(await ended.json()).toEqual({ stage: 'no_answer', revision: 10, testMode: true });
         expect((await meter(post('meter', { step: 'no_answer', revision: 10 }))).status).toBe(409);
-        expect((await feedback(post('feedback', { rating: 'happy', revision: 10 }))).status).toBe(404);
+        clock.mockReturnValue(epoch + 45 * 60_000);
+        expect((await meter(post('meter', { step: 'with_customer', revision: 10 }))).status).toBe(409);
+        const ended = await meter(post('meter', { step: 'no_answer', revision: 10 }));
+        expect(ended.status).toBe(200);
+        expect(await ended.json()).toEqual({ stage: 'no_answer', revision: 11, testMode: true });
+        expect((await meter(post('meter', { step: 'no_answer', revision: 11 }))).status).toBe(409);
+        expect((await feedback(post('feedback', { rating: 'happy', revision: 11 }))).status).toBe(404);
         const noAnswer = await (await receipt(new Request(route))).json();
-        expect(noAnswer.revision).toBe(10);
+        expect(noAnswer.revision).toBe(11);
         expect(noAnswer.meter).toEqual({ status: 'no_answer', elapsedSeconds: 2100, checkout: {
           outcome: 'no_answer', travelMinutes: 15, onSiteMinutes: 20, travelCents: 1500, onSiteCents: 2000, totalCents: 3500,
         } });
@@ -313,11 +326,11 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
         ] as const;
         for (const [index, [step, minutes, stage]] of events.entries()) {
           clock.mockReturnValue(epoch + minutes * 60_000);
-          const response = await meter(post('meter', { step, revision: 7 + index }));
-          expect(await response.json()).toEqual({ stage, revision: 8 + index, testMode: true });
+          const response = await meter(post('meter', { step, revision: 8 + index }));
+          expect(await response.json()).toEqual({ stage, revision: 9 + index, testMode: true });
           expect(response.status).toBe(200);
         }
-        expect((await meter(post('meter', { step: 'checkout', revision: 13 }))).status).toBe(409);
+        expect((await meter(post('meter', { step: 'checkout', revision: 14 }))).status).toBe(409);
         const customerReceipt = await (await receipt(new Request(route))).json();
         expect(customerReceipt.meter).toEqual({ status: 'visit_ended', elapsedSeconds: 2400, rating: null, checkout: {
           travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000,
@@ -326,7 +339,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
         const ownerReceipt = await (await receipt(new Request(route))).json();
         expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
         expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
-        const saveRating = { revision: 13, rating: 'happy' };
+        const saveRating = { revision: 14, rating: 'happy' };
         verifyAuth.mockResolvedValueOnce({ user: owner.data.user });
         expect((await feedback(post('feedback', saveRating))).status).toBe(404);
         expect((await feedback(post('feedback', { ...saveRating, tip: 20 }))).status).toBe(400);
@@ -334,9 +347,9 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
         expect(rated.status).toBe(201);
         expect(await rated.json()).toEqual({ rating: 'happy', testMode: true });
         expect((await feedback(post('feedback', saveRating))).status).toBe(200);
-        expect((await feedback(post('feedback', { revision: 14, rating: 'okay' }))).status).toBe(409);
+        expect((await feedback(post('feedback', { revision: 15, rating: 'okay' }))).status).toBe(409);
         const ratedReceipt = await (await receipt(new Request(route))).json();
-        expect(ratedReceipt.revision).toBe(14);
+        expect(ratedReceipt.revision).toBe(15);
         expect(ratedReceipt.meter.rating).toBe('happy');
       }
     } finally {

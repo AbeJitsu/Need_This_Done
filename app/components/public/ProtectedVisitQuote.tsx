@@ -63,7 +63,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
         {result.terms && !result.meter?.checkout && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
           approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}
           meteredOffer={{ rates: visitMeteredRates, estimateMinutes: result.terms.estimateMinutes, capMinutes: result.terms.capMinutes }}
-          rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled, onRecorded: reloadSaved }} />}
+          rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled, cardReady: result.terms.cardReady, onRecorded: reloadSaved }} />}
       </>
       : result.decision?.status === 'declined' ? <p role="status">You declined this time. Nothing was booked.</p>
       : result.quote ? <RespondToVisitTime key={result.quote.id} reference={result.reference}

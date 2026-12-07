@@ -158,8 +158,10 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           <p>Replacement offered: {formatVisitStart(result.replacementQuote.start)}. Waiting for the customer.</p>
           <VisitQuoteEstimate estimate={result.replacementQuote} />
         </section>}
-        {result.terms && <p>{result.terms.recorded ? 'The customer agreed to the test limits.'
-          : 'Waiting for the customer to agree to the test limits.'}</p>}
+        {result.terms && <p>{result.terms.cardReady ? 'Test card ready. No payment was taken.'
+          : result.terms.recorded ? result.meter ? 'The customer agreed to the test limits.'
+            : 'The customer agreed to the test limits. Waiting for them to mark the test card ready.'
+            : 'Waiting for the customer to agree to the test limits.'}</p>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>
           : result.state === 'received' ? <button type="button" className="pf-button pf-button--green"
             onClick={() => { void save('review'); }} disabled={disabled}>Review request</button>

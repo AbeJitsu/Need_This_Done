@@ -9,9 +9,9 @@ import { existingVisitRehearsalSample, matchesExistingVisitRehearsalOrigin, perm
  * @param {Request} request
  * @param {{
  *  getSession: (ownerId: string, customerId: string) => Promise<{userId: string,isAdmin: boolean}|null>,
- *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, goal?: unknown, estimatedMinutes?: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown, changeRequest?: unknown, replacement?: unknown }) | null>,
+ *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, goal?: unknown, estimatedMinutes?: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, cardMarker?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown, changeRequest?: unknown, replacement?: unknown }) | null>,
  *  projectDecision?: (row: { state: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown }) => { status: 'booked', start: string } | { status: 'declined' } | null,
- *  projectTerms?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, scheduledStart?: unknown, scheduledEnd?: unknown, user_id: string }) => { approvalRevision: number, estimateMinutes: { travel: number, work: number }, capMinutes: { travel: number, work: number }, recorded: boolean } | null,
+ *  projectTerms?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, cardMarker?: unknown, bookedSuggestionId?: unknown, scheduledStart?: unknown, scheduledEnd?: unknown, user_id: string }) => { approvalRevision: number, estimateMinutes: { travel: number, work: number }, capMinutes: { travel: number, work: number }, recorded: boolean, cardReady?: boolean } | null,
  *  projectMeter?: (row: { user_id: string }, owner: boolean) => object | null,
  *  projectChange?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, changeRequest?: unknown }, start: string) => { pending: 'reschedule' | 'cancel' | null } | null,
  *  projectQuote?: (value: unknown) => ReceiptQuote | null,
@@ -53,10 +53,10 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       : outcome?.status === 'declined' ? { status: outcome.status } : null;
     const requestChange = decision?.status === 'booked' ? deps.projectChange?.(row, decision.start) : null;
     const offer = decision?.status === 'booked' ? deps.projectTerms?.(row) : null;
-    const terms = offer ? { approvalRevision: offer.approvalRevision, recorded: offer.recorded,
+    const terms = offer ? { approvalRevision: offer.approvalRevision, recorded: offer.recorded, ...(offer.cardReady ? { cardReady: true } : {}),
       estimateMinutes: { travel: offer.estimateMinutes.travel, work: offer.estimateMinutes.work },
       capMinutes: { travel: offer.capMinutes.travel, work: offer.capMinutes.work } } : null;
-    const meter = terms?.recorded ? deps.projectMeter?.(row, operation === 'owner_read') : null;
+    const meter = terms?.recorded && (offer?.cardReady || row.clock != null) ? deps.projectMeter?.(row, operation === 'owner_read') : null;
     const replacement = requestChange?.pending === 'reschedule' ? deps.projectReplacement?.(row) : null;
     const replacementQuote = replacement ? { id: replacement.id, start: replacement.start,
       travelMinutes: replacement.travelMinutes, workMinutes: replacement.workMinutes,

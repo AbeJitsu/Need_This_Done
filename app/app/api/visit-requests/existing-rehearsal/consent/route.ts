@@ -12,8 +12,11 @@ import { planExistingRehearsalConsent } from '@/lib/existing-visit-rehearsal-rev
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 
 export const dynamic = 'force-dynamic';
-const inputSchema = z.object({ revision: z.number().int().nonnegative(),
-  approvalRevision: z.number().int().positive(), agreed: z.literal(true) }).strict();
+const revisionFields = { revision: z.number().int().nonnegative(), approvalRevision: z.number().int().positive() };
+const inputSchema = z.union([
+  z.object({ ...revisionFields, agreed: z.literal(true) }).strict(),
+  z.object({ ...revisionFields, setupTestCard: z.literal(true) }).strict(),
+]);
 const privateResponse = (body: object, status: number) => NextResponse.json(body, { status, headers: {
   'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
 } });
@@ -56,10 +59,12 @@ export async function POST(request: Request) {
     const plan = planExistingRehearsalConsent(env, { ...input.data, expectedRevision: input.data.revision, request,
       now: Date.now(), agreementId: randomUUID(), fixture: row, session: { userId: auth.user.id, isAdmin: false } });
     if (!plan.ok) return plan.status === 404 ? unavailable() : conflict();
-    if (plan.recorded) return privateResponse({ recorded: true, testMode: true }, 200);
+    const response = 'setupTestCard' in input.data ? { cardReady: true, testMode: true } : { recorded: true, testMode: true };
+    if (plan.recorded) return privateResponse(response, 200);
 
     const saved = await withTimeout(Promise.resolve(db.from('projects').update({
-      intake_context: { ...row.intake_context, workflow: plan.workflow, meteredBillingConsentHistory: plan.history },
+      intake_context: { ...row.intake_context, workflow: plan.workflow,
+        ...('cardMarker' in plan ? { protectedTestCard: plan.cardMarker } : { meteredBillingConsentHistory: plan.history }) },
     }).eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email).eq('user_id', plan.match.userId)
       .eq('intake_context->>requestMode', existingVisitRehearsalMode).eq('intake_context->>kind', 'visit_request')
       .eq('updated_at', row.updated_at).eq('intake_context->workflow->>revision', String(plan.match.revision))
@@ -68,9 +73,9 @@ export async function POST(request: Request) {
       .eq('intake_context->>customerBookedSuggestionId', plan.match.suggestionId)
       .eq('visit_scheduled_start', plan.match.scheduledStart).eq('visit_scheduled_end', plan.match.scheduledEnd)
       .is('visit_change_request', null).select('id').maybeSingle()),
-    TIMEOUT_LIMITS.DATABASE, 'Record separate fictional assent');
+    TIMEOUT_LIMITS.DATABASE, 'Record fictional assent or test card readiness');
     if (saved.error) return failed();
-    return saved.data ? privateResponse({ recorded: true, testMode: true }, 200) : conflict();
+    return saved.data ? privateResponse(response, 200) : conflict();
   } catch {
     return failed();
   }

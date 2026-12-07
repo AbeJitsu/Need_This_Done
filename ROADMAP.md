@@ -12,6 +12,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
+- [ ] Verify the separate fictional card-ready step: only the linked customer can mark it ready after assent; the owner cannot start travel before it. No card details, provider call, or charge.
+
 - [x] Verify the default-off owner quote save without reserving or charging in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147).
 - [x] Verify the default-off receipt exposes only the proposed start and itemized estimate in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47660072491).
 - [x] Verify the protected customer decision adapter with a fresh availability recheck, a single qualified reservation, and no reservation on Decline in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47663321597).

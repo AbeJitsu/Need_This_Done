@@ -196,10 +196,17 @@ export function bookedTermsSource(context: Record<string, unknown>, state: Visit
   return { ...suggestion, priceEstimate: suggestion.priceEstimate };
 }
 
-// Only the display counts and an assent flag leave the private receipt.
+// Internal test marker only. Never accepts a card, a provider token, or client data.
+export function hasRehearsalTestCard(marker: unknown, agreement: { agreementId: string }, bookingId: unknown) {
+  if (typeof bookingId !== 'string' || !bookingId || !marker || typeof marker !== 'object') return false;
+  return 'agreementId' in marker && marker.agreementId === agreement.agreementId
+    && 'bookingId' in marker && marker.bookingId === bookingId;
+}
+
+// Only display counts and readiness flags leave the private receipt.
 export function projectRehearsalTerms(row: {
   offer?: unknown; approvalRevision?: unknown; consentHistory?: unknown;
-  scheduledStart?: unknown; scheduledEnd?: unknown; user_id: string;
+  scheduledStart?: unknown; scheduledEnd?: unknown; user_id: string; cardMarker?: unknown; bookedSuggestionId?: unknown;
 }) {
   const parsed = meteredTerms.safeParse(row.offer);
   if (!parsed.success) return null;
@@ -209,6 +216,8 @@ export function projectRehearsalTerms(row: {
     || Date.parse(row.scheduledEnd) !== Date.parse(offer.endsAt)
     || offer.rates.travelRateCentsPerMinute !== visitMeteredRates.travelRateCentsPerMinute
     || offer.rates.workRateCentsPerMinute !== visitMeteredRates.workRateCentsPerMinute) return null;
+  const agreement = matchingTestMeteredConsent(row.consentHistory, row.user_id, offer);
   return { approvalRevision: offer.approvalRevision, estimateMinutes: offer.estimateMinutes,
-    capMinutes: offer.capMinutes, recorded: Boolean(matchingTestMeteredConsent(row.consentHistory, row.user_id, offer)) };
+    capMinutes: offer.capMinutes, recorded: Boolean(agreement),
+    cardReady: Boolean(agreement && hasRehearsalTestCard(row.cardMarker, agreement, row.bookedSuggestionId)) };
 }

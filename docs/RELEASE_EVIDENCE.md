@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER fictional card readiness
+
+The private rehearsal records readiness separately from assent without collecting card details or contacting a provider. New departures are gated, and the joined exercise now checks that protection. The same change fixes the receipt query result handling reported by [the previous automatic build](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47759146870). New end-to-end verification is deferred until the feature build is complete.
+
 ## CALMER notification preview
 
 Protected Operations can preview the customer wording and the authenticated appointment link that match the saved fictional visit. Received, quote, replacement, confirmed, travel, arrival, canceled, no-answer and completed states reuse the templates; a no-answer ending never offers feedback. This is not a delivery or guest-link test. The branch also isolates the pilot settings import in the staging UI test after the [previous code gate](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47755570000) hit Next’s server-only runtime outside Next.

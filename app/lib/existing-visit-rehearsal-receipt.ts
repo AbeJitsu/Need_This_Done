@@ -43,8 +43,8 @@ export function readProtectedVisitReceipt(request: Request, source: { verifiedOw
       return { userId: auth.user.id, isAdmin: role.data?.role === 'admin' };
     },
     async loadFixture(visitId, customerId) {
-      return withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-        .select('id, service, email, user_id, message, estimate:intake_context->estimatedMinutes, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion, replacement:intake_context->protectedReplacement, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, visit_change_request, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, feedback:intake_context->visitFeedback')
+      const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
+        .select('id, service, email, user_id, message, estimate:intake_context->estimatedMinutes, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion, replacement:intake_context->protectedReplacement, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, visit_change_request, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, card_marker:intake_context->protectedTestCard, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, feedback:intake_context->visitFeedback')
         .eq('id', visitId).eq('service', 'visit-request').eq('email', existingVisitRehearsalEmail)
         .eq('user_id', customerId).eq('intake_context->>requestMode', existingVisitRehearsalMode).maybeSingle()),
       TIMEOUT_LIMITS.DATABASE, 'Read fictional visit rehearsal receipt');
@@ -55,7 +55,7 @@ export function readProtectedVisitReceipt(request: Request, source: { verifiedOw
         intake_context: { requestMode: row.request_mode }, state: row.state, revision: row.revision, suggestion: row.suggestion,
         goal: row.message, estimatedMinutes: row.estimate,
         scheduledStart: row.visit_scheduled_start, bookedSuggestionId: row.booked_suggestion_id,
-        scheduledEnd: row.visit_scheduled_end, offer: row.offer, approvalRevision: row.approval_revision, consentHistory: row.consent_history,
+        scheduledEnd: row.visit_scheduled_end, offer: row.offer, approvalRevision: row.approval_revision, consentHistory: row.consent_history, cardMarker: row.card_marker,
         clock: row.clock, checkout: row.checkout, feedback: row.feedback, changeRequest: row.visit_change_request, replacement: row.replacement,
       } : null;
     },

@@ -51,7 +51,8 @@ export async function POST(request: Request) {
     const plan = planExistingRehearsalMeter(env, { ...input.data, expectedRevision: input.data.revision, request,
       now: Date.now(), fixture: row, session: { userId: auth.user.id, isAdmin: true } });
     if (!plan.ok) return plan.status === 404 ? unavailable() : 'reason' in plan
-      ? privateResponse({ error: 'The customer must agree to the current test limits first.' }, 409) : conflict();
+      ? privateResponse({ error: plan.reason === 'test_card_required' ? 'The customer must mark the test card ready first.'
+        : 'The customer must agree to the current test limits first.' }, 409) : conflict();
 
     const saved = await withTimeout(Promise.resolve(db.from('projects').update({
       intake_context: { ...row.intake_context, workflow: plan.workflow, meteredVisitClock: plan.clock,
