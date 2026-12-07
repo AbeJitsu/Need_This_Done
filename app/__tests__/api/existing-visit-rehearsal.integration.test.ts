@@ -445,7 +445,17 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       outcome: 'no_answer', endedAtMs: epoch + 35 * 60_000, travelMinutes: 15, onSiteMinutes: 20,
       travelCents: 1500, onSiteCents: 2000, totalCents: 3500,
     } : { travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000 });
-    if (outcome === 'no_answer') expect(receiptRow.data?.intake_context).not.toHaveProperty('visitFeedback');
+    if (outcome === 'no_answer') {
+      expect(receiptRow.data?.intake_context).not.toHaveProperty('visitFeedback');
+      expect(receiptRow.data?.intake_context).not.toHaveProperty('protectedCheckoutHandoff');
+    } else {
+      expect(receiptRow.data?.intake_context.protectedCheckoutHandoff).toMatchObject({
+        kind: 'visit_v2_checkout_handoff', status: 'not_collected', bookingId: latest.quote.id,
+        agreementId: receiptRow.data?.intake_context.meteredCheckoutPreview.agreementId,
+        checkoutRevision: 14, approvalRevision: 6, endedAtMs: epoch + 50 * 60_000,
+      });
+      expect(receiptRow.data?.intake_context.protectedCheckoutHandoff).not.toHaveProperty('totalCents');
+    }
     const operations = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
     expect(operations.error).toBeNull();
     expect(operations.data).toEqual([]);

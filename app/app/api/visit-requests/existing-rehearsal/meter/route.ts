@@ -61,6 +61,7 @@ export async function POST(request: Request) {
     const saved = await withTimeout(Promise.resolve(db.from('projects').update({
       intake_context: { ...row.intake_context, workflow: plan.workflow, meteredVisitClock: plan.clock,
         ...(plan.checkout ? { meteredCheckoutPreview: plan.checkout } : {}),
+        ...(plan.checkoutHandoff ? { protectedCheckoutHandoff: plan.checkoutHandoff } : {}),
         ...protectedVisitNoticePatch(row.intake_context, input.data.step, plan.workflow.revision) },
     }).eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email).eq('user_id', plan.match.userId)
       .eq('intake_context->>requestMode', existingVisitRehearsalMode).eq('intake_context->>kind', 'visit_request')

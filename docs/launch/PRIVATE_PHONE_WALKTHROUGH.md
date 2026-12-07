@@ -33,3 +33,5 @@ Optional operator check after the core run: **Preview customer email (no send)**
 The [automatic branch run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47804159849) covered the rendered email preview and private visit history against disposable data, not this hosted walkthrough.
 
 The guarded booking, accepted reschedule, departure, arrival, and completion or no-answer actions now save provider-disabled notice intents in the same visit update. These contain no recipient or link and are never delivered. A separate internal loopback-only adapter can hand an exact saved revision to the existing delivery ledger with a fake recipient and a signed-in appointment link. This hosted run does not call the adapter. Guest link issuance and real delivery are not enabled or proved.
+
+A completed checkout privately records that no payment was collected and binds the handoff to the saved itemization. The separate no-answer ending does not create a payment handoff. Neither path produces a paid receipt.

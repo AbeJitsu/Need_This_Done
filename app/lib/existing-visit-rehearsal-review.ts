@@ -5,6 +5,7 @@ import { buildSuggestedVisitEstimate, buildVisitTimeSuggestion, readPendingRehea
 import { canRequestVisitChange, readPendingVisitChange, type VisitChangeKind } from '@/lib/visit-change-request';
 import { readVisitMeter, type VisitMeterAction } from '@/lib/visit-meter';
 import { buildTestMeteredCheckout } from '@/lib/visit-test-receipt';
+import { prepareVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
 import { advanceTestVisit, workflowSchema } from '@/lib/visit-workflow';
 
 type GuardInput = Parameters<typeof permitsExistingVisitRehearsalAction>[1];
@@ -361,7 +362,12 @@ export function planExistingRehearsalMeter(env: Record<string, string | undefine
   const terminal = input.step === 'checkout' || input.step === 'no_answer';
   const checkout = terminal ? buildTestMeteredCheckout(agreement, meter) : null;
   if (terminal && !checkout) return { ok: false, status: 409 } as const;
-  return { ok: true, clock: clock.data, meter, checkout, workflow: { ...plan.workflow, revision: plan.workflow.revision + 1 },
+  const revision = plan.workflow.revision + 1;
+  const checkoutHandoff = input.step === 'checkout' ? prepareVisitV2CheckoutHandoff({
+    bookingId: booked.id, checkoutRevision: revision, agreement, meter, checkout,
+  }) : null;
+  if (input.step === 'checkout' && !checkoutHandoff) return { ok: false, status: 409 } as const;
+  return { ok: true, clock: clock.data, meter, checkout, checkoutHandoff, workflow: { ...plan.workflow, revision },
     match: { ...plan.match, suggestionId: booked.id, scheduledStart: row.visit_scheduled_start,
       scheduledEnd: row.visit_scheduled_end, approvalRevision: offer.approvalRevision } } as const;
 }
