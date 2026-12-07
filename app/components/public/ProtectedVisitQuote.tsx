@@ -45,6 +45,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
         <button type="button" className="pf-button" disabled={pending}
           onClick={() => { setSaveFailed(false); refresh(); }}>Refresh test appointment</button>
       </>
+      : result.state === 'declined' ? <p role="status">We couldn’t confirm this request. No visit was booked and no payment was taken.</p>
       : result.state === 'canceled' ? <p role="status">Test visit canceled. No payment was collected.</p>
       : result.decision?.status === 'booked' ? <>
         <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
@@ -69,7 +70,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       : result.quote ? <RespondToVisitTime key={result.quote.id} reference={result.reference}
         id={result.quote.id} start={result.quote.start} priceEstimate={result.quote} rehearsalRevision={result.revision} readOnly={!decisionsEnabled} />
       : <p role="status">{result.state === 'received' ? 'Test request received. Abe hasn’t proposed a time yet.' : 'Abe hasn’t proposed a time yet.'}</p>}
-    {result && result.state !== 'canceled' && !result.meter?.checkout && <button type="button" className="pf-button" onClick={refresh}>
+    {result && result.state !== 'canceled' && result.state !== 'declined' && !result.meter?.checkout && <button type="button" className="pf-button" onClick={refresh}>
       {result.decision?.status === 'booked' ? 'Refresh visit status' : 'Check for a reply'}
     </button>}
   </section>;

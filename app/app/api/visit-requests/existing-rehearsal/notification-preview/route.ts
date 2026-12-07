@@ -12,7 +12,7 @@ const respond = (body: object, status = 200) => NextResponse.json(body, { status
 } });
 const unavailable = () => respond({ error: 'Notification preview unavailable.' }, 404);
 const stateInput = z.object({
-  state: z.enum(['received', 'under_review', 'accepted', 'canceled']),
+  state: z.enum(['received', 'under_review', 'declined', 'accepted', 'canceled']),
   revision: z.number().int().nonnegative(),
   quote: z.object({ id: z.uuid() }).optional(),
   replacementQuote: z.object({ id: z.uuid() }).optional(),
@@ -23,6 +23,7 @@ const stateInput = z.object({
 });
 
 function notificationFor(snapshot: z.infer<typeof stateInput>): VisitEmailKind | null {
+  if (snapshot.state === 'declined') return 'customer_declined';
   if (snapshot.state === 'canceled') return 'customer_canceled';
   if (snapshot.state === 'received') return 'customer_received_account';
   if (snapshot.state === 'under_review') return snapshot.quote ? 'customer_quote_ready' : null;

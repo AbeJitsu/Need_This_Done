@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-07 UTC: Added a two-step close action for unbooked requests in private Operations. The old quote cannot be booked afterward; the customer sees that nothing was booked or paid. An already-booked visit is not affected.
+
 - 2026-12-07 UTC: Private Operations can check a proposed or replacement time without saving it. An unavailable time explains whether it overlaps, the day is full, or the protected run cannot verify the separate drive and break. The customer still makes the booking decision.
 
 - 2026-12-07 UTC: The protected visit now shows an approximate arrival while Abe is on the way, using the approved manual drive estimate and the saved departure. There is no live tracking, Maps call, or extra billable time. Updated the phone checklist for card readiness and tip saving.

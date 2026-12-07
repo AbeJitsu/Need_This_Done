@@ -17,7 +17,9 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: spies.auth, verifyAuth: spies.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: spies.from }) }));
 
-vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: spies.availability }));
+vi.mock('@/lib/visit-reservation-check', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/visit-reservation-check')>(), checkVisitReservation: spies.availability,
+}));
 
 import { buildVisitTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { buildVisitWindow } from '@/lib/visit-scheduling';
@@ -114,7 +116,7 @@ it('saves the priced proposal without reserving the slot or making any payment c
   spies.availability.mockResolvedValueOnce({ ok: false, status: 409, error: 'Private conflict details are not returned.' });
   const unavailable = await POST(make(proposal));
   expect(unavailable.status).toBe(409);
-  expect(await unavailable.json()).toEqual({ reason: 'slot_unavailable', error: 'Choose another day for this test quote.' });
+  expect(await unavailable.json()).toEqual({ reason: 'slot_unavailable', slot: 'not_available', error: 'Choose another day for this test quote.' });
   expect(spies.update).not.toHaveBeenCalled();
   expect(spies.availability).toHaveBeenCalledWith(expect.anything(), {
     reference: visit, date, window: expect.objectContaining({ start: expect.any(String), end: expect.any(String) }),

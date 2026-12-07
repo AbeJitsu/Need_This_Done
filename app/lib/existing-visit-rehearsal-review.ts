@@ -16,7 +16,7 @@ type Input = Pick<GuardInput, 'request' | 'session'> & {
   expectedRevision: number;
 };
 
-function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'propose' | 'decide' | 'request_change' | 'resolve_change' | 'offer_replacement' | 'decide_replacement' | 'offer_terms' | 'consent' | 'meter',
+function privateTransition(env: Record<string, string | undefined>, input: Input, operation: 'review' | 'decline_request' | 'propose' | 'decide' | 'request_change' | 'resolve_change' | 'offer_replacement' | 'decide_replacement' | 'offer_terms' | 'consent' | 'meter',
   state: 'received' | 'under_review' | 'accepted') {
   const visitId = env.CALMER_EXISTING_REHEARSAL_VISIT_ID ?? '';
   const { request, session, fixture, expectedRevision } = input;
@@ -44,6 +44,23 @@ export function planExistingRehearsalReview(env: Record<string, string | undefin
   const next = advanceTestVisit(plan.workflow, 'review', input.reviewedAt, plan.session.userId);
   if (!next) return { ok: false, status: 409 } as const;
   return { ok: true, action: 'review', match: plan.match, workflow: next } as const;
+}
+
+// Closing a request before booking is distinct from cancelling a visit.
+export function planExistingRehearsalDecline(env: Record<string, string | undefined>, input: Omit<Input, 'fixture'> & {
+  fixture: BookedFixture | null;
+  closedAt: string;
+}) {
+  const current = workflowSchema.safeParse(input.fixture?.intake_context?.workflow);
+  const plan = privateTransition(env, input, 'decline_request', current.success && current.data.state === 'received' ? 'received' : 'under_review');
+  if (!plan.ok) return plan;
+  const row = input.fixture;
+  if (!row || row.visit_scheduled_start !== null || row.visit_scheduled_end !== null || row.visit_change_request !== null
+    || ['customerBookedSuggestionId', 'meteredBillingOffer', 'meteredBillingConsentHistory', 'meteredVisitClock', 'billingSandboxAgreement']
+      .some(key => row.intake_context[key] != null)) return { ok: false, status: 409 } as const;
+  const workflow = advanceTestVisit(plan.workflow, 'decline', input.closedAt, plan.session.userId);
+  return workflow ? { ok: true, action: 'decline_request', match: plan.match, workflow } as const
+    : { ok: false, status: 409 } as const;
 }
 
 // A proposal is not a reservation. It cannot touch the appointment calendar

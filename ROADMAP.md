@@ -12,6 +12,8 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
+- [ ] Verify the operator can close an unbooked request and the old quote is no longer bookable. Already-booked visits use the separate change flow.
+
 - [ ] Verify the operator can check a proposed or replacement time without saving and see whether overlap, day capacity, or an unverified drive and break prevents the quote.
 
 - [ ] Verify the protected arrival estimate on a phone using manual drive minutes and recorded departure; never show locations or bill a scheduling buffer.

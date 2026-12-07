@@ -10,7 +10,7 @@ import {
   matchesExistingVisitRehearsalOrigin,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
-import { planExistingRehearsalChangeResolution, planExistingRehearsalProposal, planExistingRehearsalReplacementOffer, planExistingRehearsalReview, planExistingRehearsalTerms } from '@/lib/existing-visit-rehearsal-review';
+import { planExistingRehearsalChangeResolution, planExistingRehearsalDecline, planExistingRehearsalProposal, planExistingRehearsalReplacementOffer, planExistingRehearsalReview, planExistingRehearsalTerms } from '@/lib/existing-visit-rehearsal-review';
 import { testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
 import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 import { proposedTravelMinutes } from '@/lib/visit-time-suggestion';
@@ -39,6 +39,7 @@ const proposalFields = { revision, date: z.string().length(10), time: z.string()
   quotedTravelMinutes: proposedTravelMinutes, checkOnly: z.literal(true).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional() };
 const operatorInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('review'), revision }).strict(),
+  z.object({ action: z.literal('decline_request'), revision }).strict(),
   z.object({ action: z.literal('resolve_change'), revision, kind: z.enum(visitChangeKinds),
     resolution: z.enum(['keep_booking', 'cancel_booking']) }).strict(),
   z.object({ action: z.literal('offer_terms'), revision, caps: testMeteredQuoteMinutes.shape.capMinutes }).strict(),
@@ -133,6 +134,7 @@ export async function POST(request: Request) {
     }
     const plan = input.data.action === 'review'
       ? planExistingRehearsalReview(env, { ...base, reviewedAt: new Date(now).toISOString() })
+      : input.data.action === 'decline_request' ? planExistingRehearsalDecline(env, { ...base, closedAt: new Date(now).toISOString() })
       : input.data.action === 'offer_terms' ? planExistingRehearsalTerms(env, { ...base, fixture: row, caps: input.data.caps, now })
       : planExistingRehearsalProposal(env, { ...base, ...input.data, suggestionId: randomUUID(), now });
     if (!plan.ok) return plan.status === 404 ? unavailable() : plan.status === 409 ? conflict()
@@ -165,7 +167,9 @@ export async function POST(request: Request) {
       .eq('visit_scheduled_end', terms.match.scheduledEnd).eq('intake_context->>customerBookedSuggestionId', terms.match.suggestionId)
       .is('visit_change_request', null).is('intake_context->>meteredBillingOffer', null)
       : write.is('visit_scheduled_start', null).is('visit_scheduled_end', null);
-    const saved = await withTimeout(Promise.resolve(scoped.select('id').maybeSingle()),
+    const guarded = plan.action === 'decline_request' ? scoped.is('visit_change_request', null)
+      .is('intake_context->>customerBookedSuggestionId', null).is('intake_context->>meteredBillingOffer', null) : scoped;
+    const saved = await withTimeout(Promise.resolve(guarded.select('id').maybeSingle()),
       TIMEOUT_LIMITS.DATABASE, 'Save one fictional owner action');
     if (saved.error) return failed();
     if (!saved.data) return conflict();

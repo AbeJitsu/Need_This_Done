@@ -29,7 +29,7 @@ const post = (suffix: string, body: object) => new Request(route + '/' + suffix,
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
-it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins the protected fictional visit through %s on disposable Supabase', async outcome => {
+it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_by_owner'])('joins the protected fictional visit through %s on disposable Supabase', async outcome => {
   // Capture and verify the actual transport before stubbing the configuration
   // guard's preview metadata. Route auth is simulated; all queries are real.
   expect(process.env.ENV_TARGET).toBe('local');
@@ -128,6 +128,23 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
       quote: { id: expect.any(String), start: expect.any(String), travelMinutes: 15, workMinutes: 30,
         travelCents: 1500, workCents: 3000 } });
     expect(formatVisitStart(first.quote.start)).toContain('10:00');
+    if (outcome === 'declined_by_owner') {
+      const close = { action: 'decline_request', revision: 2 };
+      verifyAdmin.mockResolvedValueOnce({ user: linked });
+      expect((await review(post('review', close))).status).toBe(404);
+      expect((await review(post('review', { ...close, revision: 1 }))).status).toBe(409);
+      const declinedByOwner = await review(post('review', close));
+      expect(declinedByOwner.status).toBe(200);
+      expect(await declinedByOwner.json()).toEqual({ state: 'declined', revision: 3, testMode: true });
+      expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'declined', revision: 3, testMode: true });
+      expect((await decide(post('decide', { action: 'book', revision: 3, suggestionId: first.quote.id }))).status).toBe(409);
+      expect((await review(post('review', { ...close, revision: 3 }))).status).toBe(409);
+      const closedRow = await db.from('projects').select('visit_scheduled_start,intake_context').eq('id', reference).single();
+      expect(closedRow.error).toBeNull();
+      expect(closedRow.data?.visit_scheduled_start).toBeNull();
+      expect(closedRow.data?.intake_context.workflow.events.at(-1)).toMatchObject({ action: 'decline', state: 'declined', actor: owner.data.user.id });
+      return;
+    }
 
     expect((await decide(post('decide', { action: 'decline', revision: 2, suggestionId: first.quote.id }))).status).toBe(200);
     expect(await (await receipt(new Request(route))).json()).toEqual({ reference, state: 'under_review',

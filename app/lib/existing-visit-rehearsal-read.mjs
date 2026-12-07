@@ -38,14 +38,14 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
     if (!permitsExistingVisitRehearsalAction(env, { request, operation, visitId, session, row })) {
       return unavailable;
     }
-    if (!row || (row.state !== 'received' && row.state !== 'under_review' && row.state !== 'accepted' && row.state !== 'canceled')
+    if (!row || (row.state !== 'received' && row.state !== 'under_review' && row.state !== 'declined' && row.state !== 'accepted' && row.state !== 'canceled')
       || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0) {
       return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
     }
-    if (row.state === 'canceled' && (row.scheduledStart !== null || row.scheduledEnd !== null || row.changeRequest !== null)) {
+    if ((row.state === 'declined' || row.state === 'canceled') && (row.scheduledStart !== null || row.scheduledEnd !== null || row.changeRequest !== null)) {
       return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
     }
-    const outcome = deps.projectDecision?.(row);
+    const outcome = row.state === 'declined' ? null : deps.projectDecision?.(row);
     if (row.state === 'accepted' && outcome?.status !== 'booked') {
       return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
     }

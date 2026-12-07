@@ -15,6 +15,7 @@ import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { decisionsEnabled: boolean }) {
   const { result, notFound, refresh } = useProtectedVisitReceipt();
   const [busy, setBusy] = useState(false);
+  const [confirmDecline, setConfirmDecline] = useState(false);
   const [travelDraft, setTravelDraft] = useState('');
   const draftEstimate = result?.requestSummary && travelDraft.trim() !== ''
     ? buildSuggestedVisitEstimate(Number(travelDraft), result.requestSummary.estimatedMinutes) : null;
@@ -23,8 +24,10 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
   const [status, setStatus] = useState('');
   const disabled = busy || (result != null && savedRevision !== undefined && result.revision < savedRevision);
 
-  async function save(action: 'review' | 'propose' | 'offer_replacement' | 'offer_terms', form?: HTMLFormElement, checkOnly = false) {
+  async function save(action: 'review' | 'decline_request' | 'propose' | 'offer_replacement' | 'offer_terms', form?: HTMLFormElement, checkOnly = false) {
     if (!decisionsEnabled || disabled || !result) return;
+    const closing = action === 'decline_request';
+    if (closing && (!confirmDecline || (result.state !== 'received' && result.state !== 'under_review'))) return;
     const replacing = action === 'offer_replacement';
     const proposing = action === 'propose' || replacing;
     if ((replacing && result.requestChange?.pending !== 'reschedule') || (action === 'review' && result.state !== 'received') || (action === 'propose' && result.state !== 'under_review')
@@ -49,11 +52,12 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
       const body = await response.json().catch(() => null);
       if (checkOnly && response.ok && body?.testMode === true && body.checked === true && body.revision === result.revision) {
         setStatus('This time fits right now. Nothing was saved. Save the quote to offer it.');
-      } else if (!checkOnly && response.ok && body?.testMode === true && body.state === (action === 'offer_terms' || replacing ? 'accepted' : 'under_review')
+      } else if (!checkOnly && response.ok && body?.testMode === true && body.state === (closing ? 'declined' : action === 'offer_terms' || replacing ? 'accepted' : 'under_review')
         && body.revision === result.revision + 1 && (action !== 'propose' || body.proposed === true) && (action !== 'offer_terms' || body.offered === true) && (!replacing || body.replacementOffered === true)) {
         setSavedRevision(body.revision);
         if (proposing) setTravelDraft('');
-        setStatus(action === 'review' ? 'Reviewed. You can now propose a time.' : action === 'propose' ? 'Quote saved. No time was booked and no message was sent.'
+        if (closing) setConfirmDecline(false);
+        setStatus(closing ? 'Request closed. No booking, charge or message.' : action === 'review' ? 'Reviewed. You can now propose a time.' : action === 'propose' ? 'Quote saved. No time was booked and no message was sent.'
           : replacing ? 'Replacement quote saved. The original time is still booked.' : 'Test limits saved. The customer still needs to agree.');
         refresh();
       } else if (response.status === 409 && body?.reason === 'slot_unavailable' && proposing) {
@@ -142,7 +146,8 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           <dt>Fictional request</dt><dd>{result.requestSummary.goal}</dd>
           <dt>Estimated work time</dt><dd>{result.requestSummary.estimatedMinutes} min</dd>
         </dl>}
-        {result.state === 'canceled' ? <p role="status">Test visit canceled. The time was released.</p>
+        {result.state === 'declined' ? <p role="status">Request closed without booking.</p>
+          : result.state === 'canceled' ? <p role="status">Test visit canceled. The time was released.</p>
           : result.decision?.status === 'booked' ? <p>Booked (test): {formatVisitStart(result.decision.start)}.</p>
           : result.decision?.status === 'declined' ? <p>The customer declined. Nothing was booked. You can propose another time.</p>
           : result.quote ? <p>Pending: {formatVisitStart(result.quote.start)}.
@@ -171,6 +176,17 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           : result.terms.recorded ? result.meter ? 'The customer agreed to the test limits.'
             : 'The customer agreed to the test limits. Waiting for them to mark the test card ready.'
             : 'Waiting for the customer to agree to the test limits.'}</p>}
+        {decisionsEnabled && (result.state === 'received' || result.state === 'under_review')
+          && <div className="my-4" aria-label="Close without booking">
+            {!confirmDecline ? <button type="button" className="pf-button" disabled={disabled}
+              onClick={() => setConfirmDecline(true)}>Close request without booking</button>
+              : <div className="pf-actions">
+                <p>Close this request? An outstanding quote will no longer be bookable.</p>
+                <button type="button" className="pf-button" disabled={disabled} onClick={() => setConfirmDecline(false)}>Keep request open</button>
+                <button type="button" className="pf-button" disabled={disabled}
+                  onClick={() => { void save('decline_request'); }}>Confirm close request</button>
+              </div>}
+          </div>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>
           : result.state === 'received' ? <button type="button" className="pf-button pf-button--green"
             onClick={() => { void save('review'); }} disabled={disabled}>Review request</button>
@@ -206,7 +222,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
       </>}
     {result && <ProtectedVisitNotificationPreview key={result.revision} revision={result.revision} />}
     {result !== undefined && <button type="button" className="pf-button" disabled={busy} onClick={() => {
-      setStatus(''); setError(''); refresh();
+      setConfirmDecline(false); setStatus(''); setError(''); refresh();
     }}>{result ? 'Check for a reply' : 'Refresh test request'}</button>}
     {status && <p role="status">{status}</p>}
     {error && <p role="alert">{error}</p>}

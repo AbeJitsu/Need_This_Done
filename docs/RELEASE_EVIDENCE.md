@@ -2,6 +2,10 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER close an unbooked request
+
+The protected operator can close a pending request through the existing decline transition, with a revision check and a clear status for the linked customer. The action cannot cancel an already-booked visit or send anything. Targeted coverage was added for a stale quote; final checks are pending. This change also corrects the partial availability mock that returned a test-only 503 in the [previous automatic run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47775008519).
+
 ## CALMER operator time check
 
 The owner-only protected proposal form reuses the existing availability calculation to check a draft without saving. It reports fixed overlap, day capacity and unverified drive outcomes without exposing another booking's details. A passing check is not a reservation, and customer acceptance still rechecks availability. The exact private arrival-estimate commit passed [automatic verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47770818186); hosted phone verification remains pending.
