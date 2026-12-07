@@ -298,6 +298,13 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled'])('joins th
           const response = await meter(post('meter', { step, revision: 8 + index }));
           expect(response.status).toBe(200);
           expect(await response.json()).toEqual({ stage, revision: 9 + index, testMode: true });
+          if (step === 'depart') {
+            const eta = (await (await receipt(new Request(route))).json()).meter.eta;
+            expect(eta.past).toBe(false);
+            expect(Date.parse(eta.around)).toBe(Math.ceil((epoch + 15 * 60_000) / (5 * 60_000)) * (5 * 60_000));
+          } else {
+            expect((await (await receipt(new Request(route))).json()).meter).not.toHaveProperty('eta');
+          }
         }
         clock.mockReturnValue(epoch + 34 * 60_000);
         expect((await meter(post('meter', { step: 'no_answer', revision: 10 }))).status).toBe(409);

@@ -2,9 +2,13 @@
 
 **Last updated:** 2026-12-07 UTC
 
+## CALMER private arrival estimate
+
+The feature branch calculates an approximate arrival from the recorded departure and agreed manual drive estimate. It rounds to five minutes, hides during pause, accounts for the pause after resume, and disappears on arrival. No prior address, location or scheduling buffer is shared. Phone verification is pending.
+
 ## CALMER fictional tip choice
 
-The protected checkout saves a single test choice (none, 5%, 10%, or 20%) separately from the rating, calculates the amount from verified on-site charges, and shows the saved choice to the linked customer and owner. The card-readiness commit passed the code and disposable protected database checks in [automatic CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47763018759), but the separate local phone run stopped at a decline in the alternate-time flow. The phone test now reports the reply's HTTP status to distinguish a failed save from missing UI. End-to-end verification remains pending.
+The protected checkout saves a single test choice (none, 5%, 10%, or 20%) separately from the rating, calculates the amount from verified on-site charges, and shows the saved choice to the linked customer and owner. The card-readiness commit passed the code and disposable protected database checks in [automatic CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47763018759), but the separate local phone run stopped at a decline in the alternate-time flow. The phone test now reports the reply's HTTP status to distinguish a failed save from missing UI. [The next automatic build passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47767000507), including the disposable card and tip checks and the local phone exercise. The hosted phone walkthrough is still pending.
 
 ## CALMER fictional card readiness
 

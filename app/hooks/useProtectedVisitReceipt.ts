@@ -23,6 +23,7 @@ const receipt = z.object({
   terms: z.object({ approvalRevision: z.number().int().positive(), recorded: z.boolean(), cardReady: z.literal(true).optional(),
     estimateMinutes: minuteCounts, capMinutes: minuteCounts }).strict().optional(),
   meter: z.object({ status: z.enum(['on_my_way', 'arrived', 'with_customer', 'paused', 'visit_ended', 'no_answer']).nullable(),
+    eta: z.object({ around: z.iso.datetime(), past: z.boolean() }).strict().optional(),
     elapsedSeconds: nonnegative, operator: operator.optional(), checkout: checkout.optional(), rating: visitRating.nullable().optional(), tip: visitTipChoice.optional() }).strict().optional(),
   decision: z.discriminatedUnion('status', [z.object({ status: z.literal('booked'), start: z.iso.datetime() }).strict(),
     z.object({ status: z.literal('declined') }).strict()]).optional(),

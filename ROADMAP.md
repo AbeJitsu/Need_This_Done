@@ -12,9 +12,10 @@ Check a box only when its acceptance evidence is recorded in [Release Evidence](
 
 ### Protected walkthrough on the existing project
 
-- [ ] Verify the linked customer can save no tip or a labor-only 5%, 10%, or 20% test tip separately from the rating. No payments or prompts after a no-answer visit.
+- [ ] Verify the protected arrival estimate on a phone using manual drive minutes and recorded departure; never show locations or bill a scheduling buffer.
+- [x] Verify a linked customer can save an on-site-only test tip separately from the rating ([disposable checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47767000507)). No payment; no prompt after a no-answer visit. Verify the choice on a physical phone in the hosted walkthrough.
 
-- [ ] Verify the separate fictional card-ready step: only the linked customer can mark it ready after assent; the owner cannot start travel before it. No card details, provider call, or charge.
+- [x] Verify the separate fictional card-ready step in [disposable checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47767000507): only the linked customer can mark it ready after assent; the owner cannot start travel before it. No card details, provider call, or charge.
 
 - [x] Verify the default-off owner quote save without reserving or charging in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47657225147).
 - [x] Verify the default-off receipt exposes only the proposed start and itemized estimate in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47660072491).
