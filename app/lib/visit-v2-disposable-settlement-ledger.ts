@@ -1,0 +1,42 @@
+import 'server-only';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { prepareVisitV2SimulatedSettlement, projectVisitV2SimulatedReceipt } from '@/lib/visit-v2-simulated-receipt';
+
+type Fixture = NonNullable<ReturnType<typeof prepareVisitV2SimulatedSettlement>>;
+const columns = 'provider,operation_type,idempotency_key,status,provider_reference,request_metadata,response_metadata';
+
+async function readSettlement(db: ReturnType<typeof getSupabaseAdmin>, fixture: Fixture) {
+  const row = await withTimeout(Promise.resolve(db.from('provider_operations').select(columns)
+    .eq('provider', fixture.provider).eq('idempotency_key', fixture.idempotency_key).maybeSingle()),
+  TIMEOUT_LIMITS.DATABASE, 'Read the disposable V2 checkout operation');
+  if (row.error) throw new Error('Could not read the simulated settlement.');
+  return row.data;
+}
+
+// Only the loopback test gate in the fixture builder can reach this ledger.
+// Reuse the existing immutable operation key. An existing mismatched row is
+// never rewritten or accepted, and only read-back evidence can make a receipt.
+export async function recordVisitV2SimulatedReceipt(input: Parameters<typeof prepareVisitV2SimulatedSettlement>[0]) {
+  const fixture = prepareVisitV2SimulatedSettlement(input);
+  if (!fixture) return { outcome: 'unverified' } as const;
+  try {
+    const db = getSupabaseAdmin();
+    let stored = await readSettlement(db, fixture);
+    if (!stored) {
+      // The unique provider/key constraint handles concurrent test retries.
+      // Insert, rather than upsert, so a mismatched record cannot be replaced.
+      const saved = await withTimeout(Promise.resolve(db.from('provider_operations').insert(fixture)),
+        TIMEOUT_LIMITS.DATABASE, 'Save the disposable V2 checkout operation');
+      if (saved.error && saved.error.code !== '23505') return { outcome: 'unverified' } as const;
+      stored = await readSettlement(db, fixture);
+    }
+    const receipt = projectVisitV2SimulatedReceipt({
+      visitId: input.setup.visitId, handoff: input.handoff, checkout: input.checkout,
+      expectedProviderReference: fixture.provider_reference, savedOperation: stored,
+    });
+    return receipt ? { outcome: 'simulated', receipt } as const : { outcome: 'unverified' } as const;
+  } catch {
+    return { outcome: 'unverified' } as const;
+  }
+}
