@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import RequestVisitChange from '@/components/public/RequestVisitChange';
 import VisitFeedback from '@/components/public/VisitFeedback';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
@@ -52,7 +53,9 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
             && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null}
               laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
         </ProtectedVisitMeter>}
-        {!result.terms && !result.meter?.checkout && <p>Waiting for Abe to send the test limits.</p>}
+        {result.requestChange && <RequestVisitChange reference={result.reference} scheduledStart={result.decision.start}
+          initialPending={result.requestChange.pending} rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled, onPending: reloadSaved }} />}
+        {!result.terms && !result.requestChange?.pending && !result.meter?.checkout && <p>Waiting for Abe to send the test limits.</p>}
         {result.terms && !result.meter?.checkout && <VisitBillingConsent key={result.terms.approvalRevision} reference={result.reference}
           approvalRevision={result.terms.approvalRevision} recorded={result.terms.recorded}
           meteredOffer={{ rates: visitMeteredRates, estimateMinutes: result.terms.estimateMinutes, capMinutes: result.terms.capMinutes }}

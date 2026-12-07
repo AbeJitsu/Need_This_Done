@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
+import { visitChangeKinds } from '@/lib/visit-change-request';
 import { visitRating } from '@/lib/visit-feedback';
 
 const quote = z.object({ id: z.uuid(), start: z.iso.datetime(),
@@ -17,6 +18,7 @@ const operator = z.object({ stage: z.enum(['ready', 'travel', 'waiting', 'with_c
 const receipt = z.object({
   reference: z.uuid(), state: z.enum(['received', 'under_review', 'accepted']),
   revision: z.number().int().nonnegative(), testMode: z.literal(true), quote: quote.optional(),
+  requestChange: z.object({ pending: z.enum(visitChangeKinds).nullable() }).strict().optional(),
   requestSummary: z.object({ goal: z.string(), estimatedMinutes: z.number().int().positive() }).strict().optional(),
   terms: z.object({ approvalRevision: z.number().int().positive(), recorded: z.boolean(),
     estimateMinutes: minuteCounts, capMinutes: minuteCounts }).strict().optional(),

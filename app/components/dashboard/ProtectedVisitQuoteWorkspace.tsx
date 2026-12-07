@@ -25,7 +25,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
   async function save(action: 'review' | 'propose' | 'offer_terms', form?: HTMLFormElement) {
     if (!decisionsEnabled || disabled || !result) return;
     if ((action === 'review' && result.state !== 'received') || (action === 'propose' && result.state !== 'under_review')
-      || (action === 'offer_terms' && (result.decision?.status !== 'booked' || result.terms))) return;
+      || (action === 'offer_terms' && (result.decision?.status !== 'booked' || result.terms || result.requestChange?.pending))) return;
     const formData = form ? new FormData(form) : null;
     const travel = formData?.get('quotedTravel');
     if (action === 'propose' && (typeof travel !== 'string' || travel.trim() === '' || !Number.isSafeInteger(Number(travel)))) return;
@@ -114,6 +114,9 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           onStep={decisionsEnabled ? step => { void runMeter(step); } : undefined}>
           {result.meter.rating && <p>Private customer rating: {visitRatingLabels[result.meter.rating]}.</p>}
         </ProtectedVisitMeter>}
+        {result.requestChange?.pending && <p role="status">
+          {result.requestChange.pending === 'cancel' ? 'Cancellation' : 'Reschedule'} requested (test). The original time is still booked.
+        </p>}
         {result.terms && <p>{result.terms.recorded ? 'The customer agreed to the test limits.'
           : 'Waiting for the customer to agree to the test limits.'}</p>}
         {!decisionsEnabled ? <p>Changes are disabled for this test.</p>
@@ -132,7 +135,7 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
               </section>}
               <button type="submit" className="pf-button pf-button--green">Save test quote</button>
             </fieldset>
-          </form> : result.decision?.status === 'booked' && !result.terms ? <form onSubmit={offerTerms} className="my-4">
+          </form> : result.decision?.status === 'booked' && !result.terms && !result.requestChange?.pending ? <form onSubmit={offerTerms} className="my-4">
             <fieldset disabled={disabled} className="min-w-0 space-y-3">
               <legend>Set separate test limits</legend>
               <p>Set a maximum for each. The booked time and price estimate stay the same.</p>

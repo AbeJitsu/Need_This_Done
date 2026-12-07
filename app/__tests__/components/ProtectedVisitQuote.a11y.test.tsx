@@ -213,3 +213,19 @@ it('checks for departure after agreement without the customer refreshing', async
     vi.useRealTimers();
   }
 });
+
+it('asks for cancellation without sending private IDs and explains that the visit stays booked', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(json({ reference, revision: 5, testMode: true, state: 'accepted',
+    decision: { status: 'booked', start: quote.start }, requestChange: { pending: null } }))
+    .mockResolvedValueOnce(json({ pending: 'cancel', testMode: true }, 201))
+    .mockResolvedValueOnce(json({ reference, revision: 5, testMode: true, state: 'accepted',
+      decision: { status: 'booked', start: quote.start }, requestChange: { pending: 'cancel' } }));
+  vi.stubGlobal('fetch', fetch);
+  render(<ProtectedVisitQuote decisionsEnabled />);
+  fireEvent.click(await screen.findByText('Need to change this visit?'));
+  fireEvent.click(screen.getByRole('button', { name: 'Request cancellation (test)' }));
+  expect(await screen.findByText(/Cancellation requested.*still confirmed/)).toBeDefined();
+  expect(fetch).toHaveBeenNthCalledWith(2, '/api/visit-requests/existing-rehearsal/decide', expect.objectContaining({
+    body: JSON.stringify({ action: 'request_change', revision: 5, kind: 'cancel' }),
+  }));
+});

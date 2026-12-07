@@ -7,6 +7,7 @@ import {
   existingVisitRehearsalMode,
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { readExistingVisitRehearsalReceipt } from '@/lib/existing-visit-rehearsal-read.mjs';
+import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
 import { projectExistingRehearsalMeter } from '@/lib/existing-visit-rehearsal-meter-read';
 import { projectRehearsalTerms } from '@/lib/visit-billing-consent';
 import { readPendingRehearsalQuote, readRehearsalQuoteDecision } from '@/lib/visit-time-suggestion';
@@ -20,6 +21,12 @@ export async function GET(request: Request) {
   const result = await readExistingVisitRehearsalReceipt(process.env, request, {
     projectMeter: (row, owner) => projectExistingRehearsalMeter(row, Date.now(), owner),
     projectTerms: projectRehearsalTerms,
+    projectChange: (row, start) => {
+      if (row.offer != null || row.approvalRevision != null || row.consentHistory != null || row.clock != null
+        || !canRequestVisitChange('accepted', start)) return null;
+      const pending = readPendingVisitChange(row.changeRequest);
+      return row.changeRequest == null || pending ? { pending: pending?.kind ?? null } : null;
+    },
     projectDecision: readRehearsalQuoteDecision,
     projectQuote: (value) => readPendingRehearsalQuote(value, Date.now()),
     async getSession(ownerId, customerId) {
@@ -33,7 +40,7 @@ export async function GET(request: Request) {
     },
     async loadFixture(visitId, customerId) {
       const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-        .select('id, service, email, user_id, message, estimate:intake_context->estimatedMinutes, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, feedback:intake_context->visitFeedback')
+        .select('id, service, email, user_id, message, estimate:intake_context->estimatedMinutes, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, suggestion:intake_context->timeSuggestion, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, visit_change_request, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, feedback:intake_context->visitFeedback')
         .eq('id', visitId).eq('service', 'visit-request').eq('email', existingVisitRehearsalEmail)
         .eq('user_id', customerId).eq('intake_context->>requestMode', existingVisitRehearsalMode).maybeSingle()),
       TIMEOUT_LIMITS.DATABASE, 'Read fictional visit rehearsal receipt');
@@ -45,7 +52,7 @@ export async function GET(request: Request) {
         goal: row.message, estimatedMinutes: row.estimate,
         scheduledStart: row.visit_scheduled_start, bookedSuggestionId: row.booked_suggestion_id,
         scheduledEnd: row.visit_scheduled_end, offer: row.offer, approvalRevision: row.approval_revision, consentHistory: row.consent_history,
-        clock: row.clock, checkout: row.checkout, feedback: row.feedback,
+        clock: row.clock, checkout: row.checkout, feedback: row.feedback, changeRequest: row.visit_change_request,
       } : null;
     },
   });

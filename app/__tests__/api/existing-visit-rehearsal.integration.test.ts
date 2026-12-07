@@ -29,7 +29,7 @@ const post = (suffix: string, body: object) => new Request(route + '/' + suffix,
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 
-it.each(['completed', 'no_answer'])('joins the protected fictional visit through %s on disposable Supabase', async outcome => {
+it.each(['completed', 'no_answer', 'change_requested'])('joins the protected fictional visit through %s on disposable Supabase', async outcome => {
   // Capture and verify the actual transport before stubbing the configuration
   // guard's preview metadata. Route auth is simulated; all queries are real.
   expect(process.env.ENV_TARGET).toBe('local');
@@ -143,9 +143,28 @@ it.each(['completed', 'no_answer'])('joins the protected fictional visit through
     expect((await decide(post('decide', choice))).status).toBe(409);
     const confirmed = { reference, state: 'accepted', revision: 5, testMode: true,
       decision: { status: 'booked', start: latest.quote.start } };
-    expect(await (await receipt(new Request(route))).json()).toEqual(confirmed);
+    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, requestChange: { pending: null } });
+    if (outcome === 'change_requested') {
+      const change = { action: 'request_change', revision: 5, kind: 'cancel' };
+      const saved = await decide(post('decide', change));
+      expect(saved.status).toBe(201);
+      expect(await saved.json()).toEqual({ pending: 'cancel', testMode: true });
+      expect((await decide(post('decide', change))).status).toBe(200);
+      const readback = { ...confirmed, requestChange: { pending: 'cancel' } };
+      expect(await (await receipt(new Request(route))).json()).toEqual(readback);
+      verifyAuth.mockResolvedValue({ user: owner.data.user });
+      expect(await (await receipt(new Request(route))).json()).toEqual(readback);
+      expect((await review(post('review', { action: 'offer_terms', revision: 5, caps: { travel: 20, work: 45 } }))).status).toBe(409);
+      const original = await db.from('projects').select('visit_scheduled_start,visit_scheduled_end,visit_change_request')
+        .eq('id', reference).single();
+      expect(original.error).toBeNull();
+      expect(Date.parse(original.data!.visit_scheduled_start)).toBe(Date.parse(latest.quote.start));
+      expect(original.data?.visit_scheduled_end).toBeTruthy();
+      expect(original.data?.visit_change_request).toMatchObject({ kind: 'cancel' });
+      return;
+    }
     verifyAuth.mockResolvedValue({ user: owner.data.user });
-    expect(await (await receipt(new Request(route))).json()).toEqual(confirmed);
+    expect(await (await receipt(new Request(route))).json()).toEqual({ ...confirmed, requestChange: { pending: null } });
 
     const terms = { action: 'offer_terms', revision: 5, caps: { travel: 20, work: 45 } };
     expect((await review(post('review', { ...terms, caps: { travel: 14, work: 45 } }))).status).toBe(400);

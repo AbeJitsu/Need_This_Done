@@ -129,3 +129,11 @@ it('previews the travel and work total before saving, without billing the break'
   expect(screen.getByText('$30')).toBeDefined();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('shows a pending request without releasing the booking or offering new limits', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...base, revision: 5, state: 'accepted',
+    decision: { status: 'booked', start: '2027-01-04T15:00:00.000Z' }, requestChange: { pending: 'reschedule' } })));
+  render(<ProtectedVisitQuoteWorkspace decisionsEnabled />);
+  expect(await screen.findByText(/Reschedule requested.*original time is still booked/)).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Save test limits' })).toBeNull();
+});
