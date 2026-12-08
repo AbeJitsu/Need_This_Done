@@ -22,10 +22,10 @@ export async function simulateProtectedVisitNotice(input: {
   if (!notice) return 'failed';
 
   try {
-    const origin = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? '');
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname)
-      || !['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password) return 'disabled';
-    const links = testVisitEmailLinks(origin.origin, undefined, undefined, input.reference);
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+    if (!siteUrl) return 'disabled';
+    const links = testVisitEmailLinks(siteUrl, undefined, undefined, input.reference);
+    if (!links.portal) return 'disabled';
     if (!links.suggestion) return 'failed';
     // Reuse the sign-in-scoped appointment anchor, not a guest access token.
     const body = await renderVisitEmail(notice.template, { portal: links.suggestion, suggestion: links.suggestion, help: links.help }, true);
