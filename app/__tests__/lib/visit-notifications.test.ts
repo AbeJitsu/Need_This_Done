@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { prepareConfiguredVisitNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -128,5 +128,25 @@ describe('saved operational request notice', () => {
     });
     expect(prepareSavedRequestOwnerNotice({ reference, savedContext: { ...savedContext, operationalRequestNotice: undefined } }, 'https://needthisdone.com')).toBeNull();
     expect(prepareSavedRequestOwnerNotice({ reference, savedContext: { ...savedContext, requestMode: 'request_only_rehearsal' } }, 'https://needthisdone.com')).toBeNull();
+  });
+});
+
+describe('initial operational customer status handoff', () => {
+  it('requires a committed digest and refuses replacing an existing capability', () => {
+    const site = 'https://needthisdone.com';
+    const savedContext = { kind: 'visit_request', requestMode: 'request_only_pilot',
+      workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-08T12:00:00Z', actor: 'intake' }] },
+      operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] } };
+    const issued = prepareRequestStatusIssuance({ reference, savedContext }, site);
+    expect(issued).not.toBeNull();
+    if (!issued) throw new Error('Missing issuance');
+    expect(JSON.stringify(issued.patch)).not.toContain(issued.token);
+    expect(prepareSavedRequestCustomerNotice({ reference, savedContext, token: issued.token }, site)).toBeNull();
+    const committed = { ...savedContext, ...issued.patch };
+    expect(prepareSavedRequestCustomerNotice({ reference, savedContext: committed, token: issued.token }, site)).toMatchObject({
+      audience: 'customer', template: 'customer_received', links: { tracking: site + '/visit#' + reference + '.' + issued.token },
+    });
+    expect(prepareRequestStatusIssuance({ reference, savedContext: committed }, site)).toBeNull();
+    expect(prepareSavedRequestCustomerNotice({ reference, savedContext: committed, token: 'a'.repeat(43) }, site)).toBeNull();
   });
 });
