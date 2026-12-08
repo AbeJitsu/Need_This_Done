@@ -26,6 +26,20 @@ The protected walkthrough and manual request pilot are not the complete automate
 - [ ] **Setup and final proof:** after wiring, handle the existing hosted database and provider configuration with separate approvals. Run one controlled request-to-tip walkthrough, then separately prove the provider integrations before operating live.
 - **Not launch work:** SMS, live GPS/Maps, and AI task/booking automation.
 
+#### Remaining launch implementation — Dec 8
+
+Do not interpret the fictional walkthrough as setup-only readiness. Close these implementation tasks before the operational launch proof; distinguish source code, disposable proof and hosted proof.
+
+| Priority | Remaining implementation | Boundary |
+| --- | --- | --- |
+| 1 | Operational request/owner alerts, scoped guest status and timer link issuance, verified account claim/renewal, delivery and failure recovery using existing templates and ledger | Prepare disabled/disposable transport only |
+| 2 | Versioned payment setup, checkout-to-settlement and verified itemized receipt handoffs; clear missing/unverified/interrupted/zero outcomes | No real provider execution or new charge behavior; separate approval for no-answer and tips |
+| 3 | Production-ready service-area and abuse controls; verify booking, replacement, cancellations, capacity, work-extension consent and customer ownership | Keep public intake disabled |
+| 4 | Complete owner operations visibility, schedule and revenue/capacity summaries; customer history and payment/receipt views | No invented collected revenue |
+| 5 | Public consistency, responsive review and SEO readiness | No production promotion or indexing without approval |
+
+Separate setup/proof: existing Supabase recoverable backup and reviewed migrations, protected hosted walkthrough, actual Google sign-in, Stripe and Resend configuration and provider proof. Deferred: GPS, automated routing, SMS, AI/Dot bridge. Manual drive minutes remain the launch path.
+
 #### What is wired vs. what still has to be connected
 
 - **Public estimator:** [Mobile layout and quote checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47987361407) with the drive-time field below the work slider. This layout is on the feature branch, not the public copy-only release.
@@ -219,7 +233,7 @@ The older first-hour-on-arrival walkthrough remains **version 1 regression only*
 
 ### C2. Post-visit feedback and optional gratuity
 
-- [ ] Verify the optional next-visit action after a normal checkout, with or without a tip or rating. Open the preferred date and time fields on the existing request form. Do not reuse the closed visit, reserve a slot automatically, or bypass intake and availability gates.
+- [x] Verify the optional next-visit action after a normal checkout, with or without a tip or rating in [disposable CI](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48089573572); hosted phone proof remains open. Open the preferred date and time fields on the existing request form. Do not reuse the closed visit, reserve a slot automatically, or bypass intake and availability gates.
 
 - [x] **Fictional feedback and tip preview.** Reuse the receipt email after completed checkout; one private link, no second email. In the verified customer’s portal, show 🙂 Happy, 😐 Meh, or 🙁 Unhappy as labeled buttons. Record one durable private rating and make it available to the owner; skip without consequences. Display a no-payment tip preview using the settled labor total. [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407564564); no tip was charged.
 - [ ] **Separate customer-confirmed tip payment.** Offer No tip (default), 5%, 10%, or 20%; show exact amounts in dollars, based on settled labor only. No tip is required to rate, and no rating is required to tip. Reuse the existing payment provider with a separate operation, explicit confirmation, duplicate protection, and a separate receipt; never add a gratuity to the authorized visit charges. Keep collection disabled until a separately approved no-live-money test passes and launch approval is recorded.
