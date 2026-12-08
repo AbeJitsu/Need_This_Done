@@ -54,7 +54,13 @@ export function projectVisitV2SimulatedReceipt(input: {
     totalCents: summary.totalCents,
   };
 }
-/** Internal fixture for a future disposable ledger run. It cannot write or call Stripe. */
+const savedCheckoutContext = z.object({
+  workflow: z.object({ revision: z.number().int().nonnegative() }),
+  protectedCheckoutHandoff: z.unknown(),
+  meteredCheckoutPreview: z.unknown(),
+});
+
+/** Guarded disposable fixture. It cannot write or call Stripe. */
 export function prepareVisitV2SimulatedSettlement(input: {
   setup: Parameters<typeof prepareVisitV2CardSetup>[0];
   handoff: Parameters<typeof readVisitV2CheckoutHandoff>[0];
@@ -63,7 +69,15 @@ export function prepareVisitV2SimulatedSettlement(input: {
   if (!visitMeteredConsentTestEnabled() || !/^cus_FakeV2[A-Za-z0-9]+$/.test(input.setup.customerId)) return null;
   const plan = prepareVisitV2CardSetup(input.setup);
   const summary = readVisitV2CheckoutHandoff(input.handoff, input.checkout);
-  if (!plan || !summary || summary.totalCents <= 0 || plan.binding.agreementId !== summary.agreementId
+  const saved = savedCheckoutContext.safeParse(input.setup.context);
+  // Independently read the checkout from the persisted visit snapshot. The
+  // caller's amount is not evidence; later feedback may advance the revision.
+  const savedSummary = saved.success && readVisitV2CheckoutHandoff(saved.data.protectedCheckoutHandoff, {
+    ...input.checkout, checkout: saved.data.meteredCheckoutPreview,
+  });
+  if (!saved.success || !savedSummary || !summary || summary.checkoutRevision > saved.data.workflow.revision
+    || savedSummary.totalCents !== summary.totalCents
+    || !plan || summary.totalCents <= 0 || plan.binding.agreementId !== summary.agreementId
     || plan.binding.bookingId !== summary.bookingId || plan.binding.approvalRevision !== summary.approvalRevision
     || plan.binding.rateVersion !== summary.rateVersion) return null;
 
