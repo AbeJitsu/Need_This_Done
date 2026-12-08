@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 const notification = z.object({
   subject: z.string(), body: z.string(), note: z.string().nullable(), layout: z.string().max(60_000).nullable(),
-  action: z.object({ label: z.string(), path: z.literal('/my-visits') }).strict().nullable(),
+  action: z.object({ label: z.string(), path: z.enum(['/my-visits', '/visit']) }).strict().nullable(),
 }).strict();
 const payload = z.object({ preview: notification.nullable(), revision: z.number().int().nonnegative(), testMode: z.literal(true) }).strict();
 
@@ -45,13 +45,14 @@ export default function ProtectedVisitNotificationPreview({ revision }: { revisi
       <h2 className="break-words">{result.subject}</h2>
       <p>{result.body}</p>
       {result.action && <><a className="pf-text-link" href={result.action.path}>{result.action.label}</a>
-        <p>The link opens My Appointments in the fictional customer’s signed-in session.</p></>}
+        <p>{result.action.path === '/visit' ? 'The link opens visit status help. It does not grant access to a visit.'
+          : 'The link opens My Appointments in the fictional customer’s signed-in session.'}</p></>}
       {result.note && <p>{result.note}</p>}
       {result.layout && <details>
         <summary>See email layout</summary>
         <iframe title="Customer email layout (test only)" sandbox="" referrerPolicy="no-referrer"
           loading="lazy" srcDoc={result.layout} className="h-96 w-full rounded border" />
-        <p>The layout’s button is a preview; use the link above to open My Appointments.</p>
+        {result.action && <p>The layout’s button is a preview; use the link above.</p>}
       </details>}
       <p>No email was sent.</p>
     </div>}
