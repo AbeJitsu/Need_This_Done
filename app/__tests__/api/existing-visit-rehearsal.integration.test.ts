@@ -8,6 +8,8 @@ import { prepareProtectedVisitNotice, simulateProtectedVisitNotice, simulateSave
 import { readVisitV2SimulatedReceipt, recordVisitV2SimulatedReceipt } from '@/lib/visit-v2-disposable-settlement-ledger';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
 import { readVisitMeter } from '@/lib/visit-meter';
+import { buildTestMeteredCheckout } from '@/lib/visit-test-receipt';
+import { prepareVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
 
 const { getSupabaseAdmin, verifyAdmin, verifyAuth } = vi.hoisted(() => ({
   getSupabaseAdmin: vi.fn(), verifyAdmin: vi.fn(), verifyAuth: vi.fn(),
@@ -538,6 +540,24 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         ...settlement, setup: { ...settlement.setup, context: { ...context,
           meteredVisitClock: { ...savedClock, events: savedClock.events.slice(0, -1) } } },
       })).toEqual({ outcome: 'unverified' });
+      // One disposable zero-minute fixture, without writing a second visit.
+      const closeAtMs = epoch + 50 * 60_000;
+      const zeroEvents = savedClock.events.map(event => ({ ...event, atMs: closeAtMs }));
+      const zeroMeter = readVisitMeter(zeroEvents, closeAtMs);
+      const zeroCheckout = { ...settlement.checkout, checkoutRevision: 18, meter: zeroMeter,
+        checkout: buildTestMeteredCheckout(agreement, zeroMeter) };
+      const zeroHandoff = prepareVisitV2CheckoutHandoff(zeroCheckout);
+      const zero = { ...settlement, handoff: zeroHandoff, checkout: zeroCheckout, setup: { ...settlement.setup,
+        context: { ...context, workflow: { ...context.workflow, revision: 18 },
+          protectedCheckoutHandoff: zeroHandoff, meteredCheckoutPreview: zeroCheckout.checkout,
+          meteredVisitClock: { ...savedClock, events: zeroEvents } },
+      } };
+      expect(await recordVisitV2SimulatedReceipt(zero)).toEqual({ outcome: 'nothing_due', totalCents: 0, testMode: true });
+      expect(await readVisitV2SimulatedReceipt(zero)).toEqual({ outcome: 'nothing_due', totalCents: 0, testMode: true });
+      const zeroRecord = await db.from('provider_operations').select('id')
+        .eq('provider', 'stripe').eq('idempotency_key', 'visit-v2-offline:' + reference + ':checkout:18');
+      expect(zeroRecord.error).toBeNull();
+      expect(zeroRecord.data).toEqual([]);
       const simulated = await recordVisitV2SimulatedReceipt(settlement);
       expect(simulated).toMatchObject({ outcome: 'simulated', receipt: {
         kind: 'simulated_visit_v2_receipt', testMode: true, currency: 'usd',

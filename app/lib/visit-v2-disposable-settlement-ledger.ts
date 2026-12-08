@@ -3,7 +3,8 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { prepareVisitV2SimulatedSettlement, projectVisitV2SimulatedReceipt } from '@/lib/visit-v2-simulated-receipt';
 
-type Fixture = NonNullable<ReturnType<typeof prepareVisitV2SimulatedSettlement>>;
+type Preparation = NonNullable<ReturnType<typeof prepareVisitV2SimulatedSettlement>>;
+type Fixture = Extract<Preparation, { kind: 'fake_operation' }>['fixture'];
 const columns = 'provider,operation_type,idempotency_key,status,provider_reference,request_metadata,response_metadata';
 
 async function readSettlement(db: ReturnType<typeof getSupabaseAdmin>, fixture: Fixture) {
@@ -28,8 +29,10 @@ function receiptFromStoredOperation(input: SettlementInput, fixture: Fixture, st
 // successful lookup with no record is distinct from unverifiable evidence.
 // Neither result permits a retry or creates a ledger operation.
 export async function readVisitV2SimulatedReceipt(input: SettlementInput) {
-  const fixture = prepareVisitV2SimulatedSettlement(input);
-  if (!fixture) return { outcome: 'unverified' } as const;
+  const staged = prepareVisitV2SimulatedSettlement(input);
+  if (!staged) return { outcome: 'unverified' } as const;
+  if (staged.kind === 'nothing_due') return { outcome: 'nothing_due', totalCents: staged.totalCents, testMode: staged.testMode } as const;
+  const { fixture } = staged;
   try {
     const stored = await readSettlement(getSupabaseAdmin(), fixture);
     if (!stored) return { outcome: 'not_recorded' } as const;
@@ -43,8 +46,10 @@ export async function readVisitV2SimulatedReceipt(input: SettlementInput) {
 // Reuse the existing immutable operation key. An existing mismatched row is
 // never rewritten or accepted, and only read-back evidence can make a receipt.
 export async function recordVisitV2SimulatedReceipt(input: SettlementInput) {
-  const fixture = prepareVisitV2SimulatedSettlement(input);
-  if (!fixture) return { outcome: 'unverified' } as const;
+  const staged = prepareVisitV2SimulatedSettlement(input);
+  if (!staged) return { outcome: 'unverified' } as const;
+  if (staged.kind === 'nothing_due') return { outcome: 'nothing_due', totalCents: staged.totalCents, testMode: staged.testMode } as const;
+  const { fixture } = staged;
   try {
     const db = getSupabaseAdmin();
     let stored = await readSettlement(db, fixture);

@@ -84,9 +84,11 @@ export function prepareVisitV2SimulatedSettlement(input: {
   if (!saved.success || !savedSummary || !summary || summary.checkoutRevision > saved.data.workflow.revision
     || savedSummary.endedAtMs !== summary.endedAtMs || savedSummary.travelCents !== summary.travelCents
     || savedSummary.workCents !== summary.workCents || savedSummary.totalCents !== summary.totalCents
-    || !plan || summary.totalCents <= 0 || plan.binding.agreementId !== summary.agreementId
+    || !plan || plan.binding.agreementId !== summary.agreementId
     || plan.binding.bookingId !== summary.bookingId || plan.binding.approvalRevision !== summary.approvalRevision
     || plan.binding.rateVersion !== summary.rateVersion) return null;
+
+  if (summary.totalCents === 0) return { kind: 'nothing_due', totalCents: 0, testMode: true } as const;
 
   const suffix = plan.binding.agreementId.replace(/-/g, '');
   const setupIntent = 'seti_FakeV2' + suffix;
@@ -105,7 +107,7 @@ export function prepareVisitV2SimulatedSettlement(input: {
     },
   });
   if (!card) return null;
-  return simulatedSettlement.parse({
+  const fixture = simulatedSettlement.parse({
     provider: 'stripe', operation_type: 'visit_v2_checkout_simulation', status: 'succeeded',
     idempotency_key: operationKey(input.setup.visitId, summary.checkoutRevision),
     provider_reference: 'pi_FakeV2' + suffix,
@@ -119,4 +121,5 @@ export function prepareVisitV2SimulatedSettlement(input: {
       amount_cents: summary.totalCents, amount_received_cents: summary.totalCents,
     },
   });
+  return { kind: 'fake_operation', fixture } as const;
 }
