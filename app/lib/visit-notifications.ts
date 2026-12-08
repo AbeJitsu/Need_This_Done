@@ -48,8 +48,8 @@ export async function sendVisitTestNotifications(input: {
   }, capability.token, trackingPurpose) : null;
   if (trackingPurpose && !trackingPath) return 'failed';
   const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, trackingPath ?? undefined, input.claimPath, input.reference);
+  if (!links.portal) return 'disabled';
   if (input.event.startsWith('metered_') && !visitMeteredConsentTestEnabled()) return 'disabled';
-  if (input.event === 'metered_departed' && !links.portal) return 'failed';
   if (input.event === 'receipt') {
     if (!visitBillingConsentTestEnabled()) return 'disabled';
     if (!links.portal || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.reference)) return 'failed';
