@@ -5,6 +5,8 @@
 
 ## Latest change
 
+- 2026-12-08 UTC, afternoon: The saved customer status handoff requires committed digest readback, and the owner/customer email payloads use existing React templates and durable operation keys. [Combined code and disposable walkthrough passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48146789916). The subsequent server-only disposable persistence adapter is newly committed; operational issuance, delivery, renewal and payment wiring remain open. Hosted setup is separate from the prioritized coding queue.
+
 - 2026-12-08 UTC, morning handoff: The feature branch has a phone-friendly estimator, a manual request inbox with itemized drafts, private readback for renewed status links, an owner-only list of staged notifications, and saved no-charge checkout and feedback. [The latest build passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48068820836). These are disposable results. Production remains the informational “Booking opens soon” release at `78534df`. Next hosted action is verifying a recoverable backup of the existing Supabase project, then obtaining approval for the exact reviewed visit migrations before the [one protected walkthrough](launch/PRIVATE_PHONE_WALKTHROUGH.md). Real dispatch, paid checkout and tip collection are not ready; keep providers and public intake off.
 
 - 2026-12-08 UTC: [Automatic checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48028072817) for the itemized manual reply estimate with an explicit travel cap. The protected rehearsal saves staged notifications and no-charge checkout; hosted delivery, payment and the one existing-project walkthrough are not proved.
