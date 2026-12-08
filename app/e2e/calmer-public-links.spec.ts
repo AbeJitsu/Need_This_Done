@@ -129,7 +129,7 @@ test('a new customer can move from services to a clear price and the shared quot
   await main.getByRole('link', { name: 'Request a Visit', exact: true }).first().click();
   await expect(page).toHaveURL(/\/#request-visit$/);
   const form = main.getByRole('form', { name: 'Preview visit request' });
-  await expect(main.getByText('Booking is not open yet.', { exact: true })).toBeVisible();
+  await expect(main.getByText('Booking opens soon.', { exact: true })).toBeVisible();
   await expect(form).toBeVisible();
 
   await main.getByRole('link', { name: 'Open the request form on its own', exact: true }).click();
