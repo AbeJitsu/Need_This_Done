@@ -4,6 +4,8 @@
 
 ## Latest release and private branch evidence
 
+- [48033266766](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48033266766): disposable mobile checks verified that fractional drive minutes do not produce a reply draft and a valid draft says nothing is booked or charged yet. This is not a hosted walkthrough or evidence of email delivery.
+
 - [47990995986](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47990995986): saved quote, booking, travel, arrival, and checkout notices replayed through fake delivery without duplicate records.
 - [48001543847](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48001543847): fake request and arrival notices required different verified link purposes. [48005327861](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48005327861) then verified rejection of hosted-site links in simulated messages.
 - [48009374515](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48009374515): a simulated settlement required the stored checkout snapshot and did not collect a payment.
