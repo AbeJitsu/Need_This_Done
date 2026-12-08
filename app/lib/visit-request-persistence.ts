@@ -47,11 +47,17 @@ async function persistVisitRequest(
   const fingerprint = createHash('sha256').update(JSON.stringify({ name: value.name, email: value.email, context, ...(customerId ? { customerId } : {}) })).digest('hex');
   const db = getSupabaseAdmin();
   const workflow = initialVisitWorkflow(new Date().toISOString());
+  // The normal request-only lane stages delivery intent in the same insert as
+  // the request. Keep the fingerprint unchanged so pre-existing requests can
+  // still be safely retried. No token, email destination or delivery is created.
+  const noticeIntent = context.requestMode === requestOnlyPilotMode ? {
+    operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] },
+  } : {};
   const saved = await withTimeout(Promise.resolve(db.from('projects').insert({
     id: value.requestId, name: value.name, email: value.email, message: value.goals,
     service: 'visit-request', status: 'submitted', user_id: customerId, customer_id: null,
     ...(invite ? { visit_claim_digest: invite.digest, visit_claim_expires_at: invite.expiresAt } : {}),
-    intake_context: { ...context, submissionFingerprint: fingerprint, ...(tracking ? { tracking } : {}), workflow },
+    intake_context: { ...context, ...noticeIntent, submissionFingerprint: fingerprint, ...(tracking ? { tracking } : {}), workflow },
   }).select('id').single()), TIMEOUT_LIMITS.DATABASE, 'Save visit request');
   if (saved.error) {
     if (saved.error.code !== '23505') return { error: 'Could not save request. Retry the same draft.', status: 503 };
