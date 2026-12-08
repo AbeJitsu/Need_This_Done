@@ -4,6 +4,8 @@
 
 ## Latest release and private branch evidence
 
+- [48063324107](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48063324107): preparing a saved notice writes no delivery operation; simulated replay uses the existing deduplicating ledger. [48068820836](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48068820836): private Operations lists saved notice events and nothing is sent; the customer receipt excludes the list. This does not prove dispatch or live inbox delivery.
+
 - [48048479848](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48048479848): disposable renewal returns the expiration saved with the new status-only link. The original expired link still fails; the replacement reveals only request status. No email or hosted writes.
 
 - [48033266766](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48033266766): disposable mobile checks verified that fractional drive minutes do not produce a reply draft and a valid draft says nothing is booked or charged yet. This is not a hosted walkthrough or evidence of email delivery.
