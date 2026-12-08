@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { readVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
 import { visitMeteredConsentTestEnabled } from '@/lib/visit-request-test-mode';
-import { prepareVisitV2CardSetup, verifyVisitV2TestCardSetup } from '@/lib/visit-v2-card-setup';
+import { prepareVisitV2CardSetup, verifyVisitV2CompletedCardSetup } from '@/lib/visit-v2-card-setup';
 
 const operationKey = (visitId: string, revision: number) => ['visit-v2-offline', visitId, 'checkout', revision].join(':');
 
@@ -69,10 +69,19 @@ export function prepareVisitV2SimulatedSettlement(input: {
 
   const suffix = plan.binding.agreementId.replace(/-/g, '');
   const setupIntent = 'seti_FakeV2' + suffix;
-  const card = verifyVisitV2TestCardSetup(plan, setupIntent, {
-    id: setupIntent, object: 'setup_intent', livemode: false, status: 'succeeded',
-    customer: plan.parameters.customer, payment_method: 'pm_FakeV2' + suffix,
-    usage: 'off_session', metadata: plan.parameters.metadata,
+  const sessionId = 'cs_test_FakeV2' + suffix;
+  const card = verifyVisitV2CompletedCardSetup(plan, sessionId, {
+    session: {
+      id: sessionId, object: 'checkout.session', livemode: false, status: 'complete',
+      mode: 'setup', payment_status: 'no_payment_required', payment_intent: null,
+      client_reference_id: input.setup.visitId, customer: plan.parameters.customer,
+      setup_intent: setupIntent, metadata: plan.parameters.metadata,
+    },
+    intent: {
+      id: setupIntent, object: 'setup_intent', livemode: false, status: 'succeeded',
+      customer: plan.parameters.customer, payment_method: 'pm_FakeV2' + suffix,
+      usage: 'off_session', metadata: plan.parameters.metadata,
+    },
   });
   if (!card) return null;
   return simulatedSettlement.parse({
