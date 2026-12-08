@@ -3,6 +3,7 @@ import type { VisitEmailKind } from '@/lib/visit-email-content';
 import type { visitMeterActions } from '@/lib/visit-meter';
 
 const templates = {
+  received: 'customer_received_account',
   quote_ready: 'customer_quote_ready',
   replacement_offered: 'customer_replacement_ready',
   canceled: 'customer_canceled',
@@ -18,11 +19,11 @@ const templates = {
 type NoticeEvent = keyof typeof templates;
 type VisitAction = NoticeEvent | typeof visitMeterActions[number];
 const notice = z.object({
-  revision: z.number().int().positive(),
-  event: z.enum(['booked', 'rescheduled', 'depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'replacement_offered', 'canceled', 'declined']),
+  revision: z.number().int().nonnegative(),
+  event: z.enum(['booked', 'rescheduled', 'depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'replacement_offered', 'canceled', 'declined', 'received']),
   template: z.string(),
   delivery: z.literal('disabled'),
-}).strict();
+}).strict().refine(entry => (entry.revision === 0) === (entry.event === 'received'));
 const maxIntents = 32;
 const intentContext = z.object({ protectedNoticeIntents: z.array(notice).max(maxIntents) });
 
@@ -38,7 +39,7 @@ export function protectedVisitNoticeAtRevision(context: unknown, revision: numbe
 // Commit a provider-free notice alongside the same guarded visit revision.
 // This is not a delivery queue: no destination, content or access token is saved.
 export function protectedVisitNoticePatch(context: unknown, event: VisitAction, revision: number) {
-  if (!Object.prototype.hasOwnProperty.call(templates, event) || !Number.isSafeInteger(revision) || revision < 1) return {};
+  if (!Object.prototype.hasOwnProperty.call(templates, event) || !Number.isSafeInteger(revision) || revision < 0 || (revision === 0) !== (event === 'received')) return {};
   const key = event as NoticeEvent;
   const current = intentContext.safeParse(context);
   const previous = current.success ? current.data.protectedNoticeIntents.filter(entry => templates[entry.event] === entry.template) : [];
