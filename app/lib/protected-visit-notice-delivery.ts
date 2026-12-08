@@ -26,7 +26,7 @@ export async function simulateProtectedVisitNotice(input: {
     const links = testVisitEmailLinks(origin.origin, undefined, undefined, input.reference);
     if (!links.suggestion) return 'failed';
     // Reuse the sign-in-scoped appointment anchor, not a guest access token.
-    const body = await renderVisitEmail(notice.template, { portal: links.suggestion }, true);
+    const body = await renderVisitEmail(notice.template, { portal: links.suggestion, suggestion: links.suggestion }, true);
     const key = 'visit-v2-offline:' + input.reference + ':' + notice.revision + ':' + notice.event;
     return await sendDurableTransactionalEmail({
       ...body, to, projectId: input.reference, operationKey: key, domainReference: key,
