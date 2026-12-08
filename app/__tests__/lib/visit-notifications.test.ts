@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { replaySavedRequestNotice, prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { savedRequestNoticeKey, savedRequestNoticeRecovery, replaySavedRequestNotice, prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -222,5 +222,34 @@ describe('new request durable replay', () => {
       expect(await replaySavedRequestNotice({ ...input, audience: 'owner' })).toBe('disabled');
       expect(send).toHaveBeenCalledTimes(3);
     } finally { vi.unstubAllEnvs(); }
+  });
+});
+
+describe('saved request notice recovery', () => {
+  const savedContext = {
+    kind: 'visit_request', requestMode: 'request_only_pilot',
+    workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-08T12:00:00Z', actor: 'intake' }] },
+    operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] },
+  };
+  const ownerKey = savedRequestNoticeKey(reference, 'owner');
+  const customerKey = savedRequestNoticeKey(reference, 'customer');
+  const verified = (key: string) => ({ idempotency_key: key, status: 'succeeded', provider_reference: 'fake-resend-' + key });
+
+  it('reads independent fake acceptance and flags a saved digest without customer delivery', () => {
+    expect(savedRequestNoticeRecovery({ reference, savedContext, operations: [] }))
+      .toEqual({ owner: 'not_started', customer: 'not_started' });
+    const staged = { ...savedContext, tracking: issueTestTracking().record };
+    expect(savedRequestNoticeRecovery({ reference, savedContext: staged, operations: [verified(ownerKey)] }))
+      .toEqual({ owner: 'simulated', customer: 'needs_review' });
+    expect(savedRequestNoticeRecovery({ reference, savedContext: staged, operations: [verified(ownerKey), verified(customerKey)] }))
+      .toEqual({ owner: 'simulated', customer: 'simulated' });
+  });
+
+  it('fails closed for expired links, unverified acceptance, and non-pilot requests', () => {
+    const expired = { ...fixture.record, expiresAt: '2020-01-01T00:00:00Z' };
+    expect(savedRequestNoticeRecovery({ reference, savedContext: { ...savedContext, tracking: expired }, operations: [
+      { ...verified(ownerKey), status: 'pending' }, verified(customerKey),
+    ] })).toEqual({ owner: 'needs_review', customer: 'needs_review' });
+    expect(savedRequestNoticeRecovery({ reference, savedContext: { ...savedContext, requestMode: 'other' }, operations: [] })).toBeNull();
   });
 });

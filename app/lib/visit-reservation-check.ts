@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { getSupabaseAdmin } from '@/lib/supabase';
-import { bookingTimeIssue, easternDayBounds, formatVisitStart, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, easternDayBounds, formatVisitStart, MAX_BOOKED_MINUTES_PER_DAY, MAX_VISITS_PER_DAY, VISIT_BREAK_MINUTES, visitTravelWindow } from '@/lib/visit-scheduling';
 
 export const visitDayFull = 'That Eastern day is full: up to two visits and eight booked hours. Choose another day.';
 export const visitWindowOverlap = 'That time overlaps another confirmed visit. Choose a different time.';
@@ -17,7 +17,7 @@ type ReservationCheck = { ok: true; routeCheck: RouteCheck | null }
 export function checkVisitReservationNeighbors(
   window: Window, neighbors: readonly Neighbor[], driveMinutes: number | undefined, suggesting: boolean,
 ): ReservationCheck {
-  if (neighbors.length > 1) return { ok: false, error: visitDayFull, status: 409 };
+  if (neighbors.length >= MAX_VISITS_PER_DAY) return { ok: false, error: visitDayFull, status: 409 };
   const neighbor = neighbors[0];
   if (!neighbor) return { ok: true, routeCheck: null };
 
@@ -28,7 +28,7 @@ export function checkVisitReservationNeighbors(
   if ([start, end, previousEnd, nextStart].some(value => !Number.isFinite(value)) || previousEnd <= nextStart || end <= start) {
     return { ok: false, error: unverifiable, status: 503 };
   }
-  if (suggesting && end - start + previousEnd - nextStart > 8 * 60 * 60_000) {
+  if (suggesting && end - start + previousEnd - nextStart > MAX_BOOKED_MINUTES_PER_DAY * 60_000) {
     return { ok: false, error: visitDayFull, status: 409 };
   }
   if (start < previousEnd && end > nextStart) return { ok: false, error: visitWindowOverlap, status: 409 };
@@ -59,7 +59,7 @@ export async function checkVisitReservation(db: ReturnType<typeof getSupabaseAdm
   if (!bounds) return { ok: false, error: 'Could not verify the Eastern service day.', status: 400 };
   const neighbors = await db.from('projects').select('id,visit_scheduled_start,visit_scheduled_end')
     .eq('service', 'visit-request').neq('id', input.reference)
-    .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end).limit(2);
+    .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end).limit(MAX_VISITS_PER_DAY);
   if (neighbors.error) return { ok: false, error: unverifiable, status: 503 };
   return checkVisitReservationNeighbors(input.window, neighbors.data ?? [], input.driveMinutes, input.suggesting === true);
 }

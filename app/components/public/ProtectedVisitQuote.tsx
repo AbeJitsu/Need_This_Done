@@ -7,6 +7,7 @@ import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import RespondToVisitTime from '@/components/public/RespondToVisitTime';
+import { protectedVisitHistoryLabels } from '@/lib/protected-visit-history';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
@@ -55,6 +56,14 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
             && <VisitFeedback key={result.revision} reference={result.reference} initialRating={result.meter.rating ?? null} initialTip={result.meter.tip}
               laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
         </ProtectedVisitMeter>}
+        {!!result.customerHistory?.length && <details className="my-4">
+          <summary>Saved appointment history (test)</summary>
+          <ol className="list-decimal pl-6">
+            {result.customerHistory.map(({ kind, at }, index) => <li key={kind + at + index}>
+              {kind === 'checkout' ? 'Visit finished' : protectedVisitHistoryLabels[kind]} · <time dateTime={at}>{formatVisitStart(at)}</time>
+            </li>)}
+          </ol>
+        </details>}
         {result.requestChange && <RequestVisitChange reference={result.reference} scheduledStart={result.decision.start}
           initialPending={result.requestChange.pending} rehearsal={{ revision: result.revision, readOnly: !decisionsEnabled, onPending: reloadSaved }} />}
         {result.replacementQuote && <RespondToVisitTime key={result.replacementQuote.id} reference={result.reference}

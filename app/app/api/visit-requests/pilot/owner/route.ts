@@ -14,11 +14,16 @@ const respond = (body: object, status = 200) => NextResponse.json(body, { status
 const unavailable = () => respond({ error: 'Request queue unavailable.' }, 404);
 const saveFailed = () => respond({ error: 'Could not verify the reply note. Refresh before trying again.' }, 503);
 const followUpInput = z.object({ reference: z.uuid() }).strict();
+const pageSize = 100;
+const cursorInput = z.object({
+  before: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/).refine(value => Number.isFinite(Date.parse(value))),
+  id: z.uuid(),
+}).strict();
 
 async function authorizePilotOwner(request: Request, write = false) {
   const settings = visitRequestPilotSettings();
   const url = new URL(request.url);
-  if (!settings || url.origin !== settings.origin || url.search) return unavailable();
+  if (!settings || url.origin !== settings.origin || (write && url.search)) return unavailable();
   if (write && !matchesVisitRequestPilotOrigin(request, settings.origin, 'PATCH')) return unavailable();
   const auth = await verifyAdmin();
   if (auth.error) return respond({ error: 'Sign in as the request owner.' }, auth.error.status);
@@ -30,13 +35,26 @@ export async function GET(request: Request) {
   try {
     const error = await authorizePilotOwner(request);
     if (error) return error;
-    const rows = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-      .select('id,name,email,message,estimated_minutes:intake_context->estimatedMinutes,preferred_date:intake_context->>preferredDate,preferred_block:intake_context->>preferredBlock,service_zip:intake_context->>serviceZip,manual_follow_up_at:intake_context->>manualFollowUpAt')
+    const params = new URL(request.url).searchParams;
+    const cursor = params.size ? cursorInput.safeParse(Object.fromEntries(params)) : null;
+    if (cursor && (!cursor.success || params.size !== 2)) return respond({ error: 'Invalid request page.' }, 400);
+    let query = getSupabaseAdmin().from('projects')
+      .select('id,created_at,name,email,message,estimated_minutes:intake_context->estimatedMinutes,preferred_date:intake_context->>preferredDate,preferred_block:intake_context->>preferredBlock,service_zip:intake_context->>serviceZip,manual_follow_up_at:intake_context->>manualFollowUpAt')
       .eq('service', 'visit-request').eq('intake_context->>requestMode', requestOnlyPilotMode).eq('status', 'submitted')
-      .is('user_id', null).order('created_at', { ascending: false }).limit(100)),
+      .is('user_id', null);
+    if (cursor?.success) {
+      const { before, id } = cursor.data;
+      query = query.or(`created_at.lt.${before},and(created_at.eq.${before},id.lt.${id})`);
+    }
+    const rows = await withTimeout(Promise.resolve(query.order('created_at', { ascending: false })
+      .order('id', { ascending: false }).limit(pageSize + 1)),
     TIMEOUT_LIMITS.DATABASE, 'Read the private request-only pilot queue');
     if (rows.error) return respond({ error: 'Could not load requests.' }, 503);
-    return respond({ visits: (rows.data ?? []).map(row => ({
+    const page = (rows.data ?? []).slice(0, pageSize);
+    const last = page.at(-1);
+    const nextCursor = (rows.data?.length ?? 0) > pageSize && last
+      ? { before: last.created_at, id: last.id } : null;
+    return respond({ nextCursor, visits: page.map(row => ({
       reference: row.id, name: row.name, replyEmail: row.email, goals: row.message, estimatedMinutes: row.estimated_minutes,
       preferredDate: row.preferred_date, preferredBlock: row.preferred_block, serviceZip: row.service_zip,
       serviceArea: pilotServiceAreaDecision(row.service_zip ?? ''),

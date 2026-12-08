@@ -419,6 +419,12 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
         expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
         expect(customerReceipt).not.toHaveProperty('history');
+        expect(customerReceipt.customerHistory.at(-1)).toEqual({
+          kind: 'checkout', at: new Date(epoch + 50 * 60_000).toISOString(),
+        });
+        expect(customerReceipt.customerHistory.map((entry: { kind: string }) => entry.kind))
+          .toEqual(['request_received', 'accept_test', 'checkout']);
+        expect(ownerReceipt).not.toHaveProperty('customerHistory');
         expect(customerReceipt).not.toHaveProperty('noticeCount');
         expect(customerReceipt).not.toHaveProperty('noticeEvents');
         expect(ownerReceipt.history.map((entry: { kind: string }) => entry.kind).slice(-6))

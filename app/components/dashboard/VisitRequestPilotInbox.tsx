@@ -11,17 +11,20 @@ type PilotRequest = {
   serviceArea?: 'eligible' | 'outside' | 'manual_review' | 'unavailable';
 };
 
+type QueueCursor = { before: string; id: string };
+
 const ownerInbox = '/api/visit-requests/pilot/owner';
 
 export default function VisitRequestPilotInbox() {
   const [result, setResult] = useState<PilotRequest[]>();
+  const [nextCursor, setNextCursor] = useState<QueueCursor | null>(null);
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<'all' | 'needs-reply' | 'replied'>('all');
   const [marking, setMarking] = useState<string>();
   const [noteMessage, setNoteMessage] = useState<{ text: string; error: boolean }>();
   const awaitingReply = result?.filter(visit => !visit.manualFollowUpAt).length;
-  // The API returns the newest 100 requests. Within that window, show
+  // The API returns pages newest-first. Among loaded requests, show
   // unanswered requests first, earliest requested dates first, and older
   // requests first when the requested dates are equal or flexible.
   const visible = result?.filter(visit => filter === 'all' || Boolean(visit.manualFollowUpAt) === (filter === 'replied'))
@@ -34,16 +37,23 @@ export default function VisitRequestPilotInbox() {
       if (!b.preferredDate) return -1;
       return a.preferredDate.localeCompare(b.preferredDate);
     });
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const load = useCallback(async (signal?: AbortSignal, cursor?: QueueCursor) => {
     try {
-      const response = await fetch(ownerInbox, { cache: 'no-store', signal });
+      const response = await fetch(cursor ? `${ownerInbox}?${new URLSearchParams(cursor)}` : ownerInbox, { cache: 'no-store', signal });
       if (!response.ok) throw new Error('Could not load requests');
       const body = await response.json();
       if (!Array.isArray(body?.visits)) throw new Error('Invalid request queue');
-      if (!signal?.aborted) setResult(body.visits);
+      if (!signal?.aborted) {
+        const next = body.nextCursor;
+        if (next !== null && (typeof next?.before !== 'string' || typeof next?.id !== 'string')) throw new Error('Invalid request cursor');
+        setNextCursor(next);
+        setResult(items => cursor
+          ? [...(items ?? []), ...body.visits.filter((visit: PilotRequest) => !items?.some(item => item.reference === visit.reference))]
+          : body.visits);
+      }
     } catch {
       if (!signal?.aborted) {
-        setResult(undefined);
+        if (!cursor) { setResult(undefined); setNextCursor(null); }
         setFailed(true);
       }
     } finally {
@@ -87,9 +97,9 @@ export default function VisitRequestPilotInbox() {
     {failed && <p role="alert">Could not load requests. Refresh to try again.</p>}
     {noteMessage && <p role={noteMessage.error ? 'alert' : 'status'}>{noteMessage.text}</p>}
     {result && result.length > 0 && <p aria-live="polite">
-      {awaitingReply === 0 ? 'No replies needed' : `${awaitingReply} ${awaitingReply === 1 ? 'request needs' : 'requests need'} a reply`} among the {result.length} most recent {result.length === 1 ? 'request' : 'requests'} shown.
+      {awaitingReply === 0 ? 'No replies needed' : `${awaitingReply} ${awaitingReply === 1 ? 'request needs' : 'requests need'} a reply`} among the {result.length} {result.length === 1 ? 'request' : 'requests'} loaded.
     </p>}
-    {result && result.length === 100 && <p role="status">Showing the newest 100 requests only. Older requests may also need a reply.</p>}
+    {nextCursor && <p role="status">Older requests may also need a reply.</p>}
     {result && result.length > 0 && <p>Unanswered requests appear first, with the earliest requested dates at the top. Flexible dates follow.</p>}
     {result && result.length > 0 && <label className="my-4 block">Show requests
       <select className="block min-h-11 w-full max-w-xs rounded border p-2" value={filter} onChange={event => {
@@ -122,5 +132,7 @@ export default function VisitRequestPilotInbox() {
           onClick={() => { void markReplied(visit.reference); }}>{marking === visit.reference ? 'Marking…' : 'Mark as replied'}</button>
       </>}
     </article>)}
+    {nextCursor && <button type="button" className="pf-button" disabled={busy || Boolean(marking)}
+      onClick={() => { setBusy(true); setFailed(false); void load(undefined, nextCursor); }}>Load older requests</button>}
   </main>;
 }

@@ -8,7 +8,7 @@ import {
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { readExistingVisitRehearsalReceipt } from '@/lib/existing-visit-rehearsal-read.mjs';
 import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
-import { projectProtectedVisitHistory } from '@/lib/protected-visit-history';
+import { projectProtectedCustomerVisitHistory, projectProtectedVisitHistory } from '@/lib/protected-visit-history';
 import { summarizeProtectedVisitNotices } from '@/lib/protected-visit-notice-intents';
 import { projectExistingRehearsalMeter } from '@/lib/existing-visit-rehearsal-meter-read';
 import { projectRehearsalTerms } from '@/lib/visit-billing-consent';
@@ -21,6 +21,7 @@ export function readProtectedVisitReceipt(request: Request, source: { verifiedOw
       : summarizeProtectedVisitNotices({ workflow: { revision: row.revision }, protectedNoticeIntents: row.noticeIntents }) : undefined,
     projectMeter: (row, owner) => projectExistingRehearsalMeter(row, Date.now(), owner),
     projectTerms: projectRehearsalTerms,
+    projectCustomerHistory: (row) => projectProtectedCustomerVisitHistory(row.workflowEvents, row.clock, Date.now()),
     projectHistory: (row, verifiedMeter) => projectProtectedVisitHistory(row.workflowEvents, verifiedMeter ? row.clock : null, Date.now()),
     projectChange: (row, start) => {
       if (row.offer != null || row.approvalRevision != null || row.consentHistory != null || row.clock != null

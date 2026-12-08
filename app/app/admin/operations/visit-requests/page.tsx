@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import VisitRequestPilotInbox from '@/components/dashboard/VisitRequestPilotInbox';
@@ -12,5 +13,10 @@ export default async function VisitRequestsPage() {
   if (!settings) notFound();
   const operator = await requireOperator();
   if (operator.id !== settings.ownerId) notFound();
-  return <VisitRequestPilotInbox />;
+  return <>
+    <nav className="pf-wrap" aria-label="Visit operations">
+      <Link className="pf-text-link" href="/admin/operations/schedule">View visit schedule and capacity</Link>
+    </nav>
+    <VisitRequestPilotInbox />
+  </>;
 }

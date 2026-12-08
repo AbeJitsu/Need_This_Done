@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requestOnlyPilotMode } from '@/lib/visit-request';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
-import { issueTestTracking, verifiedVisitTrackingPath } from '@/lib/visit-tracking';
+import { activeVisitTracking, issueTestTracking, verifiedVisitTrackingPath } from '@/lib/visit-tracking';
 import { configuredVisitEmailLinks, renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
 
 const templates = {
@@ -26,6 +26,13 @@ const templates = {
 } as const satisfies Record<string, Partial<Record<'customer' | 'owner', VisitEmailKind>>>;
 
 export type VisitTestNotice = keyof typeof templates;
+type RequestNoticeAudience = 'customer' | 'owner';
+type RequestNoticeRecovery = 'not_started' | 'simulated' | 'needs_review';
+
+export function savedRequestNoticeKey(reference: string, audience: RequestNoticeAudience) {
+  return 'visit-v2:' + reference + ':request_received:' + audience;
+}
+
 
 export function visitTestCanSimulateEmail(email: string): boolean {
   return visitRequestTestEnabled() && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake'
@@ -52,7 +59,8 @@ export function prepareConfiguredVisitNotice(input: {
     audience: 'customer' as const,
     template: input.event === 'request_received' ? 'customer_received' as const : 'customer_metered_arrived' as const,
     links: { tracking: links.tracking },
-    operationKey: 'visit-v2:' + input.reference + ':' + input.event + ':customer',
+    operationKey: input.event === 'request_received' ? savedRequestNoticeKey(input.reference, 'customer')
+      : 'visit-v2:' + input.reference + ':' + input.event + ':customer',
   };
   return input.event === 'request_received' ? [customer, {
     audience: 'owner' as const, template: 'owner_request' as const,
@@ -80,6 +88,31 @@ function readStagedRequestNotice(savedContext: unknown) {
   const parsed = stagedRequestNotice.safeParse(savedContext);
   return parsed.success && parsed.data.workflow.events[0]?.state === 'received'
     && parsed.data.workflow.events[0]?.actor === 'intake' ? parsed.data : null;
+}
+
+// A read-only recovery projection. Even retryable failures need an explicit
+// operator decision; a digest without ledger evidence cannot recreate a URL.
+export function savedRequestNoticeRecovery(input: {
+  reference: string;
+  savedContext: unknown;
+  operations: readonly { idempotency_key: string; status: string; provider_reference: string | null }[];
+}): Record<RequestNoticeAudience, RequestNoticeRecovery> | null {
+  const saved = readStagedRequestNotice(input.savedContext);
+  if (!saved) return null;
+  const classify = (audience: RequestNoticeAudience): RequestNoticeRecovery => {
+    const key = savedRequestNoticeKey(input.reference, audience);
+    const matching = input.operations.filter(row => row.idempotency_key === key);
+    if (matching.length === 0) {
+      return audience === 'customer' && saved.tracking !== undefined
+        ? 'needs_review' : 'not_started';
+    }
+    const operation = matching[0];
+    if (matching.length !== 1 || !['succeeded', 'reconciled'].includes(operation.status)
+      || operation.provider_reference !== 'fake-resend-' + key) return 'needs_review';
+    if (audience === 'customer' && !activeVisitTracking(saved.tracking)) return 'needs_review';
+    return 'simulated';
+  };
+  return { owner: classify('owner'), customer: classify('customer') };
 }
 
 // Prepare a first issuance for the later guarded persistence adapter. An
@@ -146,7 +179,7 @@ export function prepareSavedRequestOwnerNotice(input: {
   if (!links.review) return null;
   return { audience: 'owner' as const, template: 'owner_request' as const,
     links: { review: links.review },
-    operationKey: 'visit-v2:' + input.reference + ':request_received:owner',
+    operationKey: savedRequestNoticeKey(input.reference, 'owner'),
   };
 }
 
@@ -191,7 +224,7 @@ export async function replaySavedRequestNotice(input: {
   const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, path ?? undefined, undefined, input.reference);
   if (!links.review) return 'disabled';
   if (input.audience === 'customer' && !links.tracking) return 'needs_review';
-  const key = 'visit-v2:' + input.reference + ':request_received:' + input.audience;
+  const key = savedRequestNoticeKey(input.reference, input.audience);
   try {
     const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');
     const content = await renderVisitEmail(input.audience === 'customer' ? 'customer_received' : 'owner_request', links, true);

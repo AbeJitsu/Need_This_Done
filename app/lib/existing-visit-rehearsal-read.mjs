@@ -14,7 +14,8 @@ import { existingVisitRehearsalSample, matchesExistingVisitRehearsalOrigin, perm
  *  projectTerms?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, cardMarker?: unknown, bookedSuggestionId?: unknown, scheduledStart?: unknown, scheduledEnd?: unknown, user_id: string }) => { approvalRevision: number, estimateMinutes: { travel: number, work: number }, capMinutes: { travel: number, work: number }, recorded: boolean, cardReady?: boolean } | null,
  *  projectNoticeEvents?: (row: { revision: unknown, noticeIntents?: unknown }) => readonly { revision: number, event: string }[] | null,
  *  projectHistory?: (row: { workflowEvents?: unknown, clock?: unknown }, verifiedMeter: boolean) => readonly { kind: string, at: string }[],
- *  projectMeter?: (row: { user_id: string }, owner: boolean) => object | null,
+ *  projectCustomerHistory?: (row: { workflowEvents?: unknown, clock?: unknown }) => readonly { kind: string, at: string }[],
+ *  projectMeter?: (row: { user_id: string }, owner: boolean) => { checkout?: object } | null,
  *  projectChange?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, changeRequest?: unknown }, start: string) => { pending: 'reschedule' | 'cancel' | null } | null,
  *  projectQuote?: (value: unknown) => ReceiptQuote | null,
  *  projectReplacement?: (row: { replacement?: unknown, changeRequest?: unknown, estimatedMinutes?: unknown }) => ReceiptQuote | null,
@@ -60,6 +61,8 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       capMinutes: { travel: offer.capMinutes.travel, work: offer.capMinutes.work } } : null;
     const meter = terms?.recorded && (offer?.cardReady || row.clock != null) ? deps.projectMeter?.(row, operation === 'owner_read') : null;
     const history = operation === 'owner_read' ? deps.projectHistory?.(row, meter != null) : undefined;
+    const customerHistory = operation === 'customer_read' && meter?.checkout
+      ? deps.projectCustomerHistory?.(row) : undefined;
     const noticeEvents = operation === 'owner_read' ? deps.projectNoticeEvents?.(row) : undefined;
     const replacement = requestChange?.pending === 'reschedule' ? deps.projectReplacement?.(row) : null;
     const replacementQuote = replacement ? { id: replacement.id, start: replacement.start,
@@ -75,7 +78,7 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       && row.goal === existingVisitRehearsalSample.goal && row.estimatedMinutes === existingVisitRehearsalSample.estimatedMinutes
       ? existingVisitRehearsalSample : null;
     return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision,
-      testMode: true, ...(noticeEvents !== undefined ? { noticeEvents } : {}), ...(history?.length ? { history } : {}), ...(requestSummary ? { requestSummary } : {}), ...(decision ? { decision } : {}), ...(requestChange ? { requestChange: { pending: requestChange.pending } } : {}), ...(replacementQuote ? { replacementQuote } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
+      testMode: true, ...(noticeEvents !== undefined ? { noticeEvents } : {}), ...(history?.length ? { history } : {}), ...(customerHistory?.length ? { customerHistory } : {}), ...(requestSummary ? { requestSummary } : {}), ...(decision ? { decision } : {}), ...(requestChange ? { requestChange: { pending: requestChange.pending } } : {}), ...(replacementQuote ? { replacementQuote } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
   } catch {
     return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
   }

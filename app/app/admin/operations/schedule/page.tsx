@@ -1,0 +1,82 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { requireOperator } from '@/lib/operator-access';
+import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
+import {
+  easternDayBounds, easternVisitDate, formatVisitStart, MAX_BOOKED_MINUTES_PER_DAY, MAX_VISITS_PER_DAY, VISIT_BREAK_MINUTES,
+} from '@/lib/visit-scheduling';
+
+export const dynamic = 'force-dynamic';
+export const metadata: Metadata = { title: 'Private visit schedule', robots: { index: false, follow: false } };
+
+async function daySchedule(bounds: { start: string; end: string }) {
+  try {
+    const rows = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
+      .select('visit_scheduled_start,visit_scheduled_end')
+      .eq('service', 'visit-request')
+      .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end)
+      .order('visit_scheduled_start').limit(MAX_VISITS_PER_DAY + 1)), TIMEOUT_LIMITS.DATABASE, 'Read private visit schedule');
+    if (rows.error || !rows.data || rows.data.length > MAX_VISITS_PER_DAY) return null;
+
+    let bookedMilliseconds = 0;
+    const windows: { start: string; end: string }[] = [];
+    for (const row of rows.data) {
+      const start = row.visit_scheduled_start;
+      const end = row.visit_scheduled_end;
+      if (typeof start !== 'string' || typeof end !== 'string') return null;
+      const startMs = Date.parse(start);
+      const endMs = Date.parse(end);
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs
+        || startMs < Date.parse(bounds.start) || endMs > Date.parse(bounds.end)) return null;
+      windows.push({ start, end });
+      bookedMilliseconds += endMs - startMs;
+    }
+    const bookedMinutes = Math.ceil(bookedMilliseconds / 60_000);
+    if (bookedMinutes > MAX_BOOKED_MINUTES_PER_DAY) return null;
+    return { windows, bookedMinutes };
+  } catch {
+    return null;
+  }
+}
+
+export default async function OwnerVisitSchedulePage({ searchParams }: { searchParams: Promise<{ date?: string | string[] }> }) {
+  const settings = visitRequestPilotSettings();
+  if (!settings) notFound();
+  const operator = await requireOperator();
+  if (operator.id !== settings.ownerId) notFound();
+
+  const { date } = await searchParams;
+  const today = easternVisitDate(new Date().toISOString()) ?? '';
+  const selected = date ?? today;
+  const bounds = typeof selected === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(selected)
+    ? easternDayBounds(selected) : null;
+  const schedule = bounds ? await daySchedule(bounds) : null;
+  const full = schedule && (schedule.windows.length >= MAX_VISITS_PER_DAY
+    || schedule.bookedMinutes >= MAX_BOOKED_MINUTES_PER_DAY);
+
+  return <main id="main-content" className="pf-wrap pf-feature-section">
+    <Link className="pf-text-link" href="/admin/operations/visit-requests">Back to visit requests</Link>
+    <h1>Visit schedule</h1>
+    <p>Review saved reservations and daily limits before suggesting a time. This screen does not reserve time.</p>
+    <form method="get" className="my-4">
+      <label htmlFor="schedule-date">Service date (Eastern)</label>
+      <input id="schedule-date" className="block min-h-11 rounded border p-2" type="date" name="date"
+        defaultValue={bounds && typeof selected === 'string' ? selected : today} required />
+      <button className="pf-button mt-2" type="submit">View date</button>
+    </form>
+    {!bounds ? <p role="alert">Choose a valid Eastern service date.</p>
+      : !schedule ? <p role="alert">The saved schedule could not be verified. Don’t use this screen to confirm a time.</p>
+        : <section aria-label="Saved reservations and capacity">
+          <h2>Saved schedule for {selected}</h2>
+          <p>{schedule.windows.length} of {MAX_VISITS_PER_DAY} visits reserved.</p>
+          <p>{schedule.bookedMinutes} of {MAX_BOOKED_MINUTES_PER_DAY} booking minutes reserved.</p>
+          {full && <p>This day is at its booking limit.</p>}
+          {schedule.windows.length === 0 ? <p>No visits are reserved.</p>
+            : <ul>{schedule.windows.map(({ start, end }) => <li key={start}>{formatVisitStart(start)} to {formatVisitStart(end)}</li>)}</ul>}
+          <p>Unused capacity is not an available slot. Confirm notice, daylight, drive time and the separate {VISIT_BREAK_MINUTES}-minute break before booking.</p>
+        </section>}
+  </main>;
+}

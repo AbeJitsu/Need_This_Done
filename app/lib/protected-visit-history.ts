@@ -30,11 +30,17 @@ const historyLimit = 12;
 export const protectedVisitHistory = z.array(z.object({
   kind: z.enum(eventKinds), at: z.iso.datetime(),
 }).strict()).max(historyLimit);
+const customerKinds = ['request_received', 'accept_test', 'reschedule_test', 'checkout', 'no_answer'] as const;
+export const protectedCustomerVisitHistory = z.array(z.object({
+  kind: z.enum(customerKinds), at: z.iso.datetime(),
+}).strict()).max(historyLimit);
+export type ProtectedCustomerVisitHistory = z.infer<typeof protectedCustomerVisitHistory>;
+
 type History = z.infer<typeof protectedVisitHistory>;
 const workflowEntry = z.object({ state: z.string(), at: z.iso.datetime(), action: z.enum(workflowKinds).optional() });
 
 // Reuse saved events without returning actor/account IDs, notes, or raw JSON.
-export function projectProtectedVisitHistory(workflow: unknown, verifiedMeter: unknown, now: number): History {
+function savedVisitMilestones(workflow: unknown, verifiedMeter: unknown, now: number): History {
   const history: History = [];
   if (Array.isArray(workflow)) {
     for (const entry of workflow.slice(-128)) {
@@ -54,5 +60,19 @@ export function projectProtectedVisitHistory(workflow: unknown, verifiedMeter: u
       }
     }
   }
-  return history.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-historyLimit);
+  return history.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+export function projectProtectedVisitHistory(workflow: unknown, verifiedMeter: unknown, now: number): History {
+  return savedVisitMilestones(workflow, verifiedMeter, now).slice(-historyLimit);
+}
+
+// The customer sees saved milestones, never the owner's exact departure,
+// intermediate clock events, operator notes, or account identifiers.
+export function projectProtectedCustomerVisitHistory(workflow: unknown, verifiedMeter: unknown, now: number): ProtectedCustomerVisitHistory {
+  const schema = protectedCustomerVisitHistory.element;
+  return savedVisitMilestones(workflow, verifiedMeter, now).flatMap(milestone => {
+    const parsed = schema.safeParse(milestone);
+    return parsed.success ? [parsed.data] : [];
+  }).slice(-historyLimit);
 }
