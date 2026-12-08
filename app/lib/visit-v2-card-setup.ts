@@ -53,3 +53,32 @@ export function verifyVisitV2TestCardSetup(plan: NonNullable<ReturnType<typeof p
     tags: plan.parameters.metadata, expectedIntent }, trustedEvidence)
     ? { ...plan.binding, mode: 'test_setup_only' as const } : null;
 }
+
+const completedTestSetupSession = z.object({
+  id: z.string().regex(/^cs_test_[A-Za-z0-9]+$/),
+  object: z.literal('checkout.session'),
+  livemode: z.literal(false),
+  status: z.literal('complete'),
+  mode: z.literal('setup'),
+  payment_status: z.literal('no_payment_required'),
+  payment_intent: z.null(),
+  client_reference_id: z.uuid(),
+  customer: z.string(),
+  setup_intent: z.string().regex(/^seti_[A-Za-z0-9]+$/),
+  metadata: z.record(z.string(), z.string()),
+});
+
+// This checks two trusted test-provider records. Neither a browser redirect
+// nor an ID on its own marks a card ready. Do not return provider identifiers.
+export function verifyVisitV2CompletedCardSetup(
+  plan: NonNullable<ReturnType<typeof prepareVisitV2CardSetup>>,
+  expectedSessionId: string,
+  evidence: { session: unknown; intent: unknown },
+) {
+  const session = completedTestSetupSession.safeParse(evidence.session);
+  if (!session.success || session.data.id !== expectedSessionId
+    || session.data.client_reference_id !== plan.parameters.client_reference_id
+    || session.data.customer !== plan.parameters.customer
+    || !Object.entries(plan.parameters.metadata).every(([key, value]) => session.data.metadata[key] === value)) return null;
+  return verifyVisitV2TestCardSetup(plan, session.data.setup_intent, evidence.intent);
+}
