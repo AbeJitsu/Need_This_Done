@@ -21,7 +21,19 @@ export default function VisitRequestPilotInbox() {
   const [marking, setMarking] = useState<string>();
   const [noteMessage, setNoteMessage] = useState<{ text: string; error: boolean }>();
   const awaitingReply = result?.filter(visit => !visit.manualFollowUpAt).length;
-  const visible = result?.filter(visit => filter === 'all' || Boolean(visit.manualFollowUpAt) === (filter === 'replied'));
+  // The API returns the newest 100 requests. Within that window, show
+  // unanswered requests first, earliest requested dates first, and older
+  // requests first when the requested dates are equal or flexible.
+  const visible = result?.filter(visit => filter === 'all' || Boolean(visit.manualFollowUpAt) === (filter === 'replied'))
+    .reverse()
+    .sort((a, b) => {
+      const replyOrder = Number(Boolean(a.manualFollowUpAt)) - Number(Boolean(b.manualFollowUpAt));
+      if (replyOrder) return replyOrder;
+      if (a.manualFollowUpAt && b.manualFollowUpAt) return Date.parse(b.manualFollowUpAt) - Date.parse(a.manualFollowUpAt);
+      if (!a.preferredDate) return b.preferredDate ? 1 : 0;
+      if (!b.preferredDate) return -1;
+      return a.preferredDate.localeCompare(b.preferredDate);
+    });
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const response = await fetch(ownerInbox, { cache: 'no-store', signal });
@@ -77,6 +89,8 @@ export default function VisitRequestPilotInbox() {
     {result && result.length > 0 && <p aria-live="polite">
       {awaitingReply === 0 ? 'No replies needed' : `${awaitingReply} ${awaitingReply === 1 ? 'request needs' : 'requests need'} a reply`} among the {result.length} most recent {result.length === 1 ? 'request' : 'requests'} shown.
     </p>}
+    {result && result.length === 100 && <p role="status">Showing the newest 100 requests only. Older requests may also need a reply.</p>}
+    {result && result.length > 0 && <p>Unanswered requests appear first, with the earliest requested dates at the top. Flexible dates follow.</p>}
     {result && result.length > 0 && <label className="my-4 block">Show requests
       <select className="block min-h-11 w-full max-w-xs rounded border p-2" value={filter} onChange={event => {
         const next = event.target.value;
