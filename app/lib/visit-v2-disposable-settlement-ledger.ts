@@ -24,13 +24,15 @@ function receiptFromStoredOperation(input: SettlementInput, fixture: Fixture, st
   return receipt ? { outcome: 'simulated', receipt } as const : { outcome: 'unverified' } as const;
 }
 
-// Read-only handoff for revisiting a receipt after disposable checkout. Missing
-// evidence stays unverified; viewing a receipt never creates a ledger operation.
+// Read-only handoff for revisiting a receipt after disposable checkout. A
+// successful lookup with no record is distinct from unverifiable evidence.
+// Neither result permits a retry or creates a ledger operation.
 export async function readVisitV2SimulatedReceipt(input: SettlementInput) {
   const fixture = prepareVisitV2SimulatedSettlement(input);
   if (!fixture) return { outcome: 'unverified' } as const;
   try {
     const stored = await readSettlement(getSupabaseAdmin(), fixture);
+    if (!stored) return { outcome: 'not_recorded' } as const;
     return receiptFromStoredOperation(input, fixture, stored);
   } catch {
     return { outcome: 'unverified' } as const;
