@@ -120,6 +120,12 @@ test('a new customer can move from services to a clear price and the shared quot
   await expect(page).toHaveURL(/\/pricing$/);
 
   await expect(main.getByText('$50', { exact: true })).toBeVisible();
+  const workSlider = main.getByRole('slider', { name: /Estimated work/ });
+  const driveInput = main.getByRole('spinbutton', { name: 'Example drive time' });
+  const workBox = await workSlider.boundingBox();
+  const driveBox = await driveInput.boundingBox();
+  if (!workBox || !driveBox) throw new Error('Estimator controls were not visible.');
+  expect(driveBox.y).toBeGreaterThanOrEqual(workBox.y + workBox.height);
   await main.getByLabel('Example drive time').fill('15');
   await expect(main.getByText('45 min total: 15 min driving + a free 30-min break', { exact: true })).toBeVisible();
   await expect(main.getByText(/After each appointment, we set aside time to drive plus a separate 30-minute break.*You never pay for the break/)).toBeVisible();
