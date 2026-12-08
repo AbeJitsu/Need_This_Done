@@ -10,6 +10,7 @@ import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter }
 import { readVisitMeter } from '@/lib/visit-meter';
 import { buildTestMeteredCheckout } from '@/lib/visit-test-receipt';
 import { prepareVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
+import { prepareVisitV2SimulatedSettlement } from '@/lib/visit-v2-simulated-receipt';
 
 const { getSupabaseAdmin, verifyAdmin, verifyAuth } = vi.hoisted(() => ({
   getSupabaseAdmin: vi.fn(), verifyAdmin: vi.fn(), verifyAuth: vi.fn(),
@@ -558,6 +559,22 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         .eq('provider', 'stripe').eq('idempotency_key', 'visit-v2-offline:' + reference + ':checkout:18');
       expect(zeroRecord.error).toBeNull();
       expect(zeroRecord.data).toEqual([]);
+      // Model an interrupted provider attempt on an independent disposable key.
+      const pendingCheckout = { ...settlement.checkout, checkoutRevision: 17 };
+      const pendingHandoff = prepareVisitV2CheckoutHandoff(pendingCheckout);
+      const unresolved = { ...settlement, checkout: pendingCheckout, handoff: pendingHandoff,
+        setup: { ...settlement.setup, context: { ...context, workflow: { ...context.workflow, revision: 17 },
+          protectedCheckoutHandoff: pendingHandoff } },
+      };
+      const pending = prepareVisitV2SimulatedSettlement(unresolved);
+      if (pending?.kind !== 'fake_operation') throw new Error('Could not stage the interrupted checkout fixture.');
+      expect((await db.from('provider_operations').insert({ ...pending.fixture, status: 'pending', response_metadata: {} })).error).toBeNull();
+      expect(await readVisitV2SimulatedReceipt(unresolved)).toEqual({ outcome: 'needs_review', testMode: true });
+      expect(await recordVisitV2SimulatedReceipt(unresolved)).toEqual({ outcome: 'needs_review', testMode: true });
+      const stillPending = await db.from('provider_operations').select('status')
+        .eq('provider', pending.fixture.provider).eq('idempotency_key', pending.fixture.idempotency_key);
+      expect(stillPending.error).toBeNull();
+      expect(stillPending.data).toEqual([{ status: 'pending' }]);
       const simulated = await recordVisitV2SimulatedReceipt(settlement);
       expect(simulated).toMatchObject({ outcome: 'simulated', receipt: {
         kind: 'simulated_visit_v2_receipt', testMode: true, currency: 'usd',
