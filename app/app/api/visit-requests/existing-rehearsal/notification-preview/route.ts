@@ -18,6 +18,7 @@ const sandboxPolicy = `<meta http-equiv="Content-Security-Policy" content="defau
 const stateInput = z.object({
   state: z.enum(['received', 'under_review', 'declined', 'accepted', 'canceled']),
   revision: z.number().int().nonnegative(),
+  noticeCount: z.number().int().nonnegative().nullable(),
   quote: z.object({ id: z.uuid() }).optional(),
   replacementQuote: z.object({ id: z.uuid() }).optional(),
   history: protectedVisitHistory.optional(),
@@ -60,7 +61,8 @@ export async function GET(request: Request) {
     const snapshot = stateInput.safeParse(receipt.body);
     if (!snapshot.success) return respond({ error: 'Could not verify the saved visit.' }, 503);
     const kind = notificationFor(snapshot.data);
-    if (!kind) return respond({ preview: null, revision: snapshot.data.revision, testMode: true });
+    const { revision, noticeCount } = snapshot.data;
+    if (!kind) return respond({ preview: null, revision, noticeCount, testMode: true });
     const link = new URL('/my-visits', request.url).href;
     const help = new URL('/visit', request.url).href;
     const template = describeVisitEmail(kind, { portal: link, suggestion: link, help }, true);
@@ -70,7 +72,7 @@ export async function GET(request: Request) {
     const layout = /<head>/i.test(rendered.html) ? rendered.html.replace(/<head>/i, '$&' + sandboxPolicy) : null;
     return respond({ preview: { subject: rendered.subject, body: template.body, layout,
       action: template.action ? { label: template.action.label, path: template.action.url === help ? '/visit' : '/my-visits' } : null, note: template.note ?? null },
-      revision: snapshot.data.revision, testMode: true });
+      revision, noticeCount, testMode: true });
   } catch {
     return respond({ error: 'Could not verify the saved visit.' }, 503);
   }

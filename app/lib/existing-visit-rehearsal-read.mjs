@@ -9,9 +9,10 @@ import { existingVisitRehearsalSample, matchesExistingVisitRehearsalOrigin, perm
  * @param {Request} request
  * @param {{
  *  getSession: (ownerId: string, customerId: string) => Promise<{userId: string,isAdmin: boolean}|null>,
- *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, workflowEvents?: unknown, goal?: unknown, estimatedMinutes?: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, cardMarker?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown, tip?: unknown, changeRequest?: unknown, replacement?: unknown }) | null>,
+ *  loadFixture: (visitId: string, customerId: string) => Promise<(NonNullable<Parameters<typeof permitsExistingVisitRehearsalAction>[1]['row']> & { state: unknown, revision: unknown, workflowEvents?: unknown, noticeIntents?: unknown, goal?: unknown, estimatedMinutes?: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown, scheduledEnd?: unknown, offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, cardMarker?: unknown, clock?: unknown, checkout?: unknown, feedback?: unknown, tip?: unknown, changeRequest?: unknown, replacement?: unknown }) | null>,
  *  projectDecision?: (row: { state: unknown, suggestion?: unknown, scheduledStart?: unknown, bookedSuggestionId?: unknown }) => { status: 'booked', start: string } | { status: 'declined' } | null,
  *  projectTerms?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, cardMarker?: unknown, bookedSuggestionId?: unknown, scheduledStart?: unknown, scheduledEnd?: unknown, user_id: string }) => { approvalRevision: number, estimateMinutes: { travel: number, work: number }, capMinutes: { travel: number, work: number }, recorded: boolean, cardReady?: boolean } | null,
+ *  projectNoticeCount?: (row: { revision: unknown, noticeIntents?: unknown }) => number | null,
  *  projectHistory?: (row: { workflowEvents?: unknown, clock?: unknown }, verifiedMeter: boolean) => readonly { kind: string, at: string }[],
  *  projectMeter?: (row: { user_id: string }, owner: boolean) => object | null,
  *  projectChange?: (row: { offer?: unknown, approvalRevision?: unknown, consentHistory?: unknown, clock?: unknown, changeRequest?: unknown }, start: string) => { pending: 'reschedule' | 'cancel' | null } | null,
@@ -59,6 +60,7 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       capMinutes: { travel: offer.capMinutes.travel, work: offer.capMinutes.work } } : null;
     const meter = terms?.recorded && (offer?.cardReady || row.clock != null) ? deps.projectMeter?.(row, operation === 'owner_read') : null;
     const history = operation === 'owner_read' ? deps.projectHistory?.(row, meter != null) : undefined;
+    const noticeCount = operation === 'owner_read' ? deps.projectNoticeCount?.(row) : undefined;
     const replacement = requestChange?.pending === 'reschedule' ? deps.projectReplacement?.(row) : null;
     const replacementQuote = replacement ? { id: replacement.id, start: replacement.start,
       travelMinutes: replacement.travelMinutes, workMinutes: replacement.workMinutes,
@@ -73,7 +75,7 @@ export async function readExistingVisitRehearsalReceipt(env, request, deps) {
       && row.goal === existingVisitRehearsalSample.goal && row.estimatedMinutes === existingVisitRehearsalSample.estimatedMinutes
       ? existingVisitRehearsalSample : null;
     return { status: 200, body: { reference: visitId, state: row.state, revision: row.revision,
-      testMode: true, ...(history?.length ? { history } : {}), ...(requestSummary ? { requestSummary } : {}), ...(decision ? { decision } : {}), ...(requestChange ? { requestChange: { pending: requestChange.pending } } : {}), ...(replacementQuote ? { replacementQuote } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
+      testMode: true, ...(noticeCount !== undefined ? { noticeCount } : {}), ...(history?.length ? { history } : {}), ...(requestSummary ? { requestSummary } : {}), ...(decision ? { decision } : {}), ...(requestChange ? { requestChange: { pending: requestChange.pending } } : {}), ...(replacementQuote ? { replacementQuote } : {}), ...(terms ? { terms } : {}), ...(meter ? { meter } : {}), ...(quote && !decision ? { quote } : {}) } };
   } catch {
     return { status: 503, body: { error: 'Rehearsal could not be verified.' } };
   }

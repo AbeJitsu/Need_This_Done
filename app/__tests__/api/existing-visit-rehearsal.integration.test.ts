@@ -119,7 +119,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       verifyAdmin.mockResolvedValueOnce({ user: linked });
       expect((await notificationPreview(preview)).status).toBe(404);
       const beforeQuote = await notificationPreview(preview);
-      expect(await beforeQuote.json()).toEqual({ preview: null, revision: 1, testMode: true });
+      expect(await beforeQuote.json()).toEqual({ preview: null, revision: 1, noticeCount: 1, testMode: true });
       expect((await db.from('projects').insert({ id: busyFixture, service: 'visit-request', name: 'Fictional reserved slot',
         email: 'busy-fixture@example.invalid', message: 'Keep this slot intact',
         visit_scheduled_start: date + 'T15:00:00.000Z', visit_scheduled_end: date + 'T16:00:00.000Z' })).error).toBeNull();
@@ -143,7 +143,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       const preview = await notificationPreview(new Request(route + '/notification-preview'));
       expect(preview.status).toBe(200);
       const body = await preview.json();
-      expect(body).toMatchObject({ revision: 2, testMode: true, preview: {
+      expect(body).toMatchObject({ revision: 2, noticeCount: 2, testMode: true, preview: {
         subject: '[Test] Your visit quote is ready', action: { path: '/my-visits' },
       } });
       expect(body.preview.layout).toContain('Content-Security-Policy');
@@ -415,6 +415,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
         expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
         expect(customerReceipt).not.toHaveProperty('history');
+        expect(customerReceipt).not.toHaveProperty('noticeCount');
         expect(ownerReceipt.history.map((entry: { kind: string }) => entry.kind).slice(-6))
           .toEqual(['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout']);
         expect(ownerReceipt.history.at(-1)).toEqual({ kind: 'checkout', at: new Date(epoch + 50 * 60_000).toISOString() });
