@@ -4,6 +4,8 @@ import { notFound } from 'next/navigation';
 import { requireOperator } from '@/lib/operator-access';
 import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { summarizeOwnerVisitCheckouts } from '@/lib/owner-visit-checkout-summary';
+import { formatVisitPrice } from '@/lib/visit-pricing';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import {
   easternDayBounds, easternVisitDate, formatVisitStart, MAX_BOOKED_MINUTES_PER_DAY, MAX_VISITS_PER_DAY, VISIT_BREAK_MINUTES,
@@ -15,7 +17,7 @@ export const metadata: Metadata = { title: 'Private visit schedule', robots: { i
 async function daySchedule(bounds: { start: string; end: string }) {
   try {
     const rows = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-      .select('visit_scheduled_start,visit_scheduled_end')
+      .select('visit_scheduled_start,visit_scheduled_end,user_id,request_mode:intake_context->>requestMode,kind:intake_context->>kind,goals:intake_context->>goals,approval_revision:intake_context->billingApprovalRevision,offer:intake_context->meteredBillingOffer,booking_id:intake_context->>customerBookedSuggestionId,suggestion:intake_context->timeSuggestion,consent_history:intake_context->meteredBillingConsentHistory,clock:intake_context->meteredVisitClock,checkout:intake_context->meteredCheckoutPreview,handoff:intake_context->protectedCheckoutHandoff,workflow_revision:intake_context->workflow->revision')
       .eq('service', 'visit-request')
       .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end)
       .order('visit_scheduled_start').limit(MAX_VISITS_PER_DAY + 1)), TIMEOUT_LIMITS.DATABASE, 'Read private visit schedule');
@@ -23,6 +25,7 @@ async function daySchedule(bounds: { start: string; end: string }) {
 
     let bookedMilliseconds = 0;
     const windows: { start: string; end: string }[] = [];
+    const checkoutRows: Parameters<typeof summarizeOwnerVisitCheckouts>[0][number][] = [];
     for (const row of rows.data) {
       const start = row.visit_scheduled_start;
       const end = row.visit_scheduled_end;
@@ -32,11 +35,12 @@ async function daySchedule(bounds: { start: string; end: string }) {
       if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs
         || startMs < Date.parse(bounds.start) || endMs > Date.parse(bounds.end)) return null;
       windows.push({ start, end });
+      checkoutRows.push({ ...row, visit_scheduled_start: start, visit_scheduled_end: end });
       bookedMilliseconds += endMs - startMs;
     }
     const bookedMinutes = Math.ceil(bookedMilliseconds / 60_000);
     if (bookedMinutes > MAX_BOOKED_MINUTES_PER_DAY) return null;
-    return { windows, bookedMinutes };
+    return { windows, bookedMinutes, checkout: summarizeOwnerVisitCheckouts(checkoutRows, Date.now()) };
   } catch {
     return null;
   }
@@ -69,7 +73,8 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
     </form>
     {!bounds ? <p role="alert">Choose a valid Eastern service date.</p>
       : !schedule ? <p role="alert">The saved schedule could not be verified. Don’t use this screen to confirm a time.</p>
-        : <section aria-label="Saved reservations and capacity">
+        : <>
+        <section aria-label="Saved reservations and capacity">
           <h2>Saved schedule for {selected}</h2>
           <p>{schedule.windows.length} of {MAX_VISITS_PER_DAY} visits reserved.</p>
           <p>{schedule.bookedMinutes} of {MAX_BOOKED_MINUTES_PER_DAY} booking minutes reserved.</p>
@@ -77,6 +82,22 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
           {schedule.windows.length === 0 ? <p>No visits are reserved.</p>
             : <ul>{schedule.windows.map(({ start, end }) => <li key={start}>{formatVisitStart(start)} to {formatVisitStart(end)}</li>)}</ul>}
           <p>Unused capacity is not an available slot. Confirm notice, daylight, drive time and the separate {VISIT_BREAK_MINUTES}-minute break before booking.</p>
-        </section>}
+        </section>
+        <section aria-label="Fictional checkout summary" className="mt-6">
+          <h2>Checkout evidence for this service date</h2>
+          <p>Live revenue isn’t available here. There is no verified live settlement connection.</p>
+          {schedule.checkout.notCollected > 0 && <>
+            <p>Verified rehearsal totals, not collected: {formatVisitPrice(schedule.checkout.totalCents)}
+              {' '}({formatVisitPrice(schedule.checkout.travelCents)} travel + {formatVisitPrice(schedule.checkout.workCents)} on-site).
+            </p>
+            <p>Fictional checkouts included: {schedule.checkout.notCollected}.</p>
+          </>}
+          {schedule.checkout.nothingDue > 0 && <p>Verified fictional checkouts with nothing due: {schedule.checkout.nothingDue}.</p>}
+          {schedule.checkout.noAnswer > 0 && <p>Fictional no-answer visits excluded from totals: {schedule.checkout.noAnswer}.</p>}
+          {schedule.checkout.needsReview > 0 && <p>Saved checkout records needing verification: {schedule.checkout.needsReview}. Excluded from totals.</p>}
+          {schedule.checkout.notCollected + schedule.checkout.nothingDue + schedule.checkout.noAnswer + schedule.checkout.needsReview === 0
+            && <p>No checkout evidence was found for these reservations.</p>}
+        </section>
+        </>}
   </main>;
 }

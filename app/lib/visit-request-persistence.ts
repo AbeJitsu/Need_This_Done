@@ -91,16 +91,17 @@ export async function saveDisposableRequestStatusNotice(reference: string, siteU
   try {
     const db = getSupabaseAdmin();
     const scoped = () => db.from('projects');
-    const row = await scoped().select('id,email,updated_at,intake_context')
+    const row = await withTimeout(Promise.resolve(scoped().select('id,email,updated_at,intake_context')
       .eq('id', reference).eq('service', 'visit-request').eq('status', 'submitted')
-      .is('user_id', null).eq('intake_context->>requestMode', requestOnlyPilotMode).maybeSingle();
+      .is('user_id', null).eq('intake_context->>requestMode', requestOnlyPilotMode).maybeSingle()),
+    TIMEOUT_LIMITS.DATABASE, 'Read disposable notice status');
     if (row.error || !row.data || !row.data.email?.endsWith('.invalid')
       || !row.data.updated_at || !row.data.intake_context) return null;
     const saved = row.data;
     return await commitPreparedRequestStatus({
       reference, savedContext: saved.intake_context, rowVersion: saved.updated_at,
     }, siteUrl, async change => {
-      const result = await scoped().update({
+      const result = await withTimeout(Promise.resolve(scoped().update({
         intake_context: { ...saved.intake_context, ...change.patch },
         updated_at: new Date().toISOString(),
       }).eq('id', change.reference).eq('service', 'visit-request').eq('status', 'submitted')
@@ -108,10 +109,10 @@ export async function saveDisposableRequestStatusNotice(reference: string, siteU
         .eq('intake_context->>requestMode', requestOnlyPilotMode)
         .eq('updated_at', change.expectedRowVersion)
         .eq('intake_context', JSON.stringify(change.expectedContext))
-        .select('id,intake_context').maybeSingle();
+        .select('id,intake_context').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save disposable notice status');
       if (result.error || !result.data) return null;
       return { reference: result.data.id, savedContext: result.data.intake_context };
-    });
+    }, 'disposable');
   } catch {
     return null;
   }

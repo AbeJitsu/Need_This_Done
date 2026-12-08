@@ -11,6 +11,7 @@ import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-chang
 import { projectProtectedCustomerVisitHistory, projectProtectedVisitHistory } from '@/lib/protected-visit-history';
 import { summarizeProtectedVisitNotices } from '@/lib/protected-visit-notice-intents';
 import { projectExistingRehearsalMeter } from '@/lib/existing-visit-rehearsal-meter-read';
+import { readProtectedCustomerPayment } from '@/lib/existing-visit-rehearsal-payment-read';
 import { projectRehearsalTerms } from '@/lib/visit-billing-consent';
 import { readPendingRehearsalQuote, readRehearsalQuoteDecision } from '@/lib/visit-time-suggestion';
 
@@ -22,6 +23,7 @@ export function readProtectedVisitReceipt(request: Request, source: { verifiedOw
     projectMeter: (row, owner) => projectExistingRehearsalMeter(row, Date.now(), owner),
     projectTerms: projectRehearsalTerms,
     projectCustomerHistory: (row) => projectProtectedCustomerVisitHistory(row.workflowEvents, row.clock, Date.now()),
+    projectCustomerPayment: (row) => readProtectedCustomerPayment(row, Date.now()),
     projectHistory: (row, verifiedMeter) => projectProtectedVisitHistory(row.workflowEvents, verifiedMeter ? row.clock : null, Date.now()),
     projectChange: (row, start) => {
       if (row.offer != null || row.approvalRevision != null || row.consentHistory != null || row.clock != null
@@ -51,7 +53,7 @@ export function readProtectedVisitReceipt(request: Request, source: { verifiedOw
     },
     async loadFixture(visitId, customerId) {
       const result = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-        .select('id, service, email, user_id, message, estimate:intake_context->estimatedMinutes, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, workflow_events:intake_context->workflow->events, suggestion:intake_context->timeSuggestion, replacement:intake_context->protectedReplacement, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, visit_change_request, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, card_marker:intake_context->protectedTestCard, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, feedback:intake_context->visitFeedback, tip:intake_context->protectedTestTip, notice_intents:intake_context->protectedNoticeIntents')
+        .select('id, service, email, user_id, message, estimate:intake_context->estimatedMinutes, request_mode:intake_context->>requestMode, state:intake_context->workflow->>state, revision:intake_context->workflow->revision, workflow_events:intake_context->workflow->events, suggestion:intake_context->timeSuggestion, replacement:intake_context->protectedReplacement, visit_scheduled_start, booked_suggestion_id:intake_context->>customerBookedSuggestionId, visit_scheduled_end, visit_change_request, offer:intake_context->meteredBillingOffer, approval_revision:intake_context->billingApprovalRevision, consent_history:intake_context->meteredBillingConsentHistory, card_marker:intake_context->protectedTestCard, clock:intake_context->meteredVisitClock, checkout:intake_context->meteredCheckoutPreview, checkout_handoff:intake_context->protectedCheckoutHandoff, feedback:intake_context->visitFeedback, tip:intake_context->protectedTestTip, notice_intents:intake_context->protectedNoticeIntents')
         .eq('id', visitId).eq('service', 'visit-request').eq('email', existingVisitRehearsalEmail)
         .eq('user_id', customerId).eq('intake_context->>requestMode', existingVisitRehearsalMode).maybeSingle()),
       TIMEOUT_LIMITS.DATABASE, 'Read fictional visit rehearsal receipt');
@@ -63,7 +65,7 @@ export function readProtectedVisitReceipt(request: Request, source: { verifiedOw
         goal: row.message, estimatedMinutes: row.estimate,
         scheduledStart: row.visit_scheduled_start, bookedSuggestionId: row.booked_suggestion_id,
         scheduledEnd: row.visit_scheduled_end, offer: row.offer, approvalRevision: row.approval_revision, consentHistory: row.consent_history, cardMarker: row.card_marker,
-        clock: row.clock, checkout: row.checkout, feedback: row.feedback, tip: row.tip, changeRequest: row.visit_change_request, replacement: row.replacement,
+        clock: row.clock, checkout: row.checkout, checkoutHandoff: row.checkout_handoff, feedback: row.feedback, tip: row.tip, changeRequest: row.visit_change_request, replacement: row.replacement,
       } : null;
     },
   });

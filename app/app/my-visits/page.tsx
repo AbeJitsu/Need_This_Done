@@ -24,6 +24,9 @@ import { readVisitRating } from '@/lib/visit-feedback';
 import { visitCustomerMeterLabels, visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
+import ProtectedVisitPayment from '@/components/public/ProtectedVisitPayment';
+import { readProtectedCustomerPayment } from '@/lib/existing-visit-rehearsal-payment-read';
+import { existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import ProtectedVisitQuote from '@/components/public/ProtectedVisitQuote';
 
 export const dynamic = 'force-dynamic';
@@ -56,10 +59,10 @@ export default async function MyVisitsPage() {
   const user = auth.user;
   const verifiedEmail = verifiedVisitTrackingEmail(user);
   const renewalEmail = visitStatusRenewalTestEnabled() ? verifiedEmail : null;
-  const visits = (rows.data || []).flatMap(row => {
+  const visits = (await Promise.all((rows.data || []).map(async row => {
     const c = row.intake_context;
     const w = workflowSchema.safeParse(c?.workflow);
-    if (c?.kind !== 'visit_request' || !w.success) return [];
+    if (c?.kind !== 'visit_request' || !w.success) return null;
     const metered = isMeteredVisitRecord(c);
     const bookedByCustomer = typeof c.customerBookedSuggestionId === 'string';
     const meteredOffer = showMeteredBilling && verifiedEmail?.endsWith('.invalid') && row.email === verifiedEmail && w.data.state === 'accepted'
@@ -70,7 +73,16 @@ export default async function MyVisitsPage() {
     const meteredCheckout = agreement ? readTestMeteredCheckout(c.meteredCheckoutPreview, agreement, meter) : null;
     const offer = showTestBilling && !bookedByCustomer && ['accepted', 'card_ready'].includes(w.data.state)
       ? testVisitBillingOffer(c, row.visit_scheduled_start, row.visit_scheduled_end) : null;
-    return [{ id: row.id, goals: String(c.goals), estimate: metered || bookedByCustomer ? null : Number(c.estimatedLaborCents), state: w.data.state,
+    const customerPayment = meteredCheckout && showMeteredBilling
+      && c.requestMode === existingVisitRehearsalMode && verifiedEmail?.endsWith('.invalid') && row.email === verifiedEmail
+      ? await readProtectedCustomerPayment({
+        id: row.id, user_id: user.id, state: w.data.state, revision: w.data.revision,
+        bookedSuggestionId: c.customerBookedSuggestionId, goal: c.goals, offer: c.meteredBillingOffer,
+        approvalRevision: c.billingApprovalRevision, consentHistory: c.meteredBillingConsentHistory,
+        clock: c.meteredVisitClock, scheduledStart: row.visit_scheduled_start, scheduledEnd: row.visit_scheduled_end,
+        checkout: c.meteredCheckoutPreview, checkoutHandoff: c.protectedCheckoutHandoff,
+      }, Date.now()) : null;
+    return { id: row.id, customerPayment, goals: String(c.goals), estimate: metered || bookedByCustomer ? null : Number(c.estimatedLaborCents), state: w.data.state,
       bookedByCustomer, metered, meteredOffer, meterStatus, meteredCheckout, meteredRecorded: Boolean(agreement),
       suggestion: visitChangeRequestTestEnabled() && verifiedEmail !== null && verifiedEmail === row.email
         && w.data.state === 'under_review' ? readTimeSuggestion(c.timeSuggestion) : null,
@@ -87,8 +99,8 @@ export default async function MyVisitsPage() {
         ? readTestVisitReceipt(c.testReceipt, w.data) : null,
       consent: offer ? { approvalRevision: offer.approvalRevision, maximumLaborCents: offer.maximumLaborCents,
         recorded: Boolean(matchingTestVisitConsent(c.billingConsentHistory, user.id, offer)) } : null,
-    }];
-  });
+    };
+  }))).filter(visit => visit !== null);
   return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Local test only. Only visits linked to this account appear here.</p>{rows.error ? <p role="alert">Appointments could not be loaded.</p> : visits.length ? visits.map(v => <article key={v.id} id={visitPanelId(v.id)}><h2>{v.goals}</h2><p>Status: {v.meterStatus ? visitCustomerMeterLabels[v.meterStatus] : v.metered && !v.bookedByCustomer && v.state === 'accepted' && !v.meteredRecorded ? 'Awaiting agreement' : v.state.replace(/_/g, ' ')}.{v.estimate !== null && <> Estimated labor: {usd.format(v.estimate / 100)}</>}</p>
     {v.scheduledStart && <p>{v.metered && !v.bookedByCustomer && !v.meteredRecorded ? 'Proposed' : 'Confirmed'} start (test): {formatVisitStart(v.scheduledStart)}</p>}
     {v.meteredOffer && <VisitBillingConsent key={v.meteredOffer.approvalRevision} reference={v.id}
@@ -104,6 +116,7 @@ export default async function MyVisitsPage() {
     {v.meteredCheckout && <TestMeteredSummary id={'checkout-heading-' + v.id} details={v.meteredCheckout}>
       {v.feedbackAllowed && v.meteredCheckout.outcome !== 'no_answer' && <VisitFeedback reference={v.id} initialRating={v.feedback} laborCents={v.meteredCheckout.onSiteCents} />}
     </TestMeteredSummary>}
+    {v.customerPayment && <ProtectedVisitPayment status={v.customerPayment} />}
     {v.receipt && (
       <section id={'receipt-' + v.id} aria-labelledby={'receipt-heading-' + v.id} className="my-4">
         <h3 id={'receipt-heading-' + v.id}>Test receipt</h3>

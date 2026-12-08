@@ -111,11 +111,16 @@ export function easternDayBounds(date: string) {
 }
 
 export function bookingTimeIssue(date: string, slot: { start: string; end: string }, now: number) {
-  if (Date.parse(slot.start) < now + VISIT_NOTICE_HOURS * 3_600_000) {
+  const start = Date.parse(slot.start);
+  const end = Date.parse(slot.end);
+  if (![start, end, now].every(Number.isFinite) || end <= start) {
+    return 'Choose a valid visit start and end.';
+  }
+  if (start < now + VISIT_NOTICE_HOURS * 3_600_000) {
     return 'Choose a start at least 24 hours from now.';
   }
   const daylight = citrusDaylightWindow(date);
-  if (!daylight || Date.parse(slot.start) < Date.parse(daylight.start) || Date.parse(slot.end) > Date.parse(daylight.end)) {
+  if (!daylight || start < Date.parse(daylight.start) || end > Date.parse(daylight.end)) {
     return daylight
       ? `Choose a time entirely within the daylight window: ${formatVisitStart(daylight.start)} to ${formatVisitStart(daylight.end)}.`
       : 'Daylight could not be verified. Choose another day.';

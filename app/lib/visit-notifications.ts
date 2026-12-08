@@ -4,7 +4,7 @@ import { requestOnlyPilotMode } from '@/lib/visit-request';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { activeVisitTracking, issueTestTracking, verifiedVisitTrackingPath } from '@/lib/visit-tracking';
-import { configuredVisitEmailLinks, renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
+import { configuredVisitEmailLinks, renderVisitEmail, testVisitEmailLinks, type VisitEmailKind, type VisitEmailLinks } from '@/lib/visit-email-content';
 
 const templates = {
   request_received: { customer: 'customer_received', owner: 'owner_request' },
@@ -47,13 +47,21 @@ export function prepareConfiguredVisitNotice(input: {
   event: 'request_received' | 'metered_arrived';
   trackingCapability: { token: string; tracking?: unknown; arrivalTracking?: unknown };
 }, siteUrl: string | undefined) {
+  return prepareScopedVisitNotice(input, siteUrl, 'configured');
+}
+
+function prepareScopedVisitNotice(input: {
+  reference: string;
+  event: 'request_received' | 'metered_arrived';
+  trackingCapability: { token: string; tracking?: unknown; arrivalTracking?: unknown };
+}, siteUrl: string | undefined, mode: RequestNoticeOrigin) {
   const capability = input.trackingCapability;
   const purpose = input.event === 'request_received' ? 'status' : 'arrival';
   const path = verifiedVisitTrackingPath({
     reference: input.reference, tracking: capability.tracking, arrivalTracking: capability.arrivalTracking,
   }, capability.token, purpose);
   if (!path) return null;
-  const links = configuredVisitEmailLinks(siteUrl, input.reference, path);
+  const links = requestNoticeLinks(siteUrl, input.reference, mode, path);
   if (!links.tracking || !links.review) return null;
   const customer = {
     audience: 'customer' as const,
@@ -115,16 +123,24 @@ export function savedRequestNoticeRecovery(input: {
   return { owner: classify('owner'), customer: classify('customer') };
 }
 
+type RequestNoticeOrigin = 'configured' | 'disposable';
+
+function requestNoticeLinks(siteUrl: string | undefined, reference: string, mode: RequestNoticeOrigin, trackingPath?: string): VisitEmailLinks {
+  return mode === 'disposable'
+    ? siteUrl ? testVisitEmailLinks(siteUrl, trackingPath, undefined, reference) : {}
+    : configuredVisitEmailLinks(siteUrl, reference, trackingPath);
+}
+
 // Prepare a first issuance for the later guarded persistence adapter. An
 // existing token record must go through explicit renewal instead. The record
 // contains only the digest and expiration; the raw token must stay ephemeral.
 export function prepareRequestStatusIssuance(input: {
   reference: string; savedContext: unknown;
-}, siteUrl: string | undefined) {
+}, siteUrl: string | undefined, mode: RequestNoticeOrigin = 'configured') {
   const saved = readStagedRequestNotice(input.savedContext);
   if (!saved || saved.workflow.revision !== 0 || saved.workflow.state !== 'received'
     || saved.tracking !== undefined || saved.arrivalTracking !== undefined
-    || !configuredVisitEmailLinks(siteUrl, input.reference).review) return null;
+    || !requestNoticeLinks(siteUrl, input.reference, mode).review) return null;
   const issued = issueTestTracking();
   return { expectedRevision: 0, patch: { tracking: issued.record }, token: issued.token };
 }
@@ -137,9 +153,9 @@ export async function commitPreparedRequestStatus(input: {
 }, siteUrl: string | undefined, compareAndSave: (change: {
   reference: string; expectedContext: unknown; expectedRowVersion: string;
   patch: NonNullable<ReturnType<typeof prepareRequestStatusIssuance>>['patch'];
-}) => Promise<{ reference: string; savedContext: unknown } | null>) {
+}) => Promise<{ reference: string; savedContext: unknown } | null>, mode: RequestNoticeOrigin = 'configured') {
   if (!input.rowVersion) return null;
-  const prepared = prepareRequestStatusIssuance(input, siteUrl);
+  const prepared = prepareRequestStatusIssuance(input, siteUrl, mode);
   if (!prepared) return null;
   try {
     const committed = await compareAndSave({
@@ -149,7 +165,7 @@ export async function commitPreparedRequestStatus(input: {
     if (!committed || committed.reference !== input.reference) return null;
     return prepareSavedRequestCustomerNotice({
       reference: committed.reference, savedContext: committed.savedContext, token: prepared.token,
-    }, siteUrl);
+    }, siteUrl, mode);
   } catch {
     // A lost response could mean the digest was saved; never send or silently
     // replace it. Explicit renewal is required to recover an unknown token.
@@ -161,13 +177,13 @@ export async function commitPreparedRequestStatus(input: {
 // It cannot activate delivery or create an account claim.
 export function prepareSavedRequestCustomerNotice(input: {
   reference: string; savedContext: unknown; token: string;
-}, siteUrl: string | undefined) {
+}, siteUrl: string | undefined, mode: RequestNoticeOrigin = 'configured') {
   const saved = readStagedRequestNotice(input.savedContext);
   if (!saved) return null;
-  const plan = prepareConfiguredVisitNotice({
+  const plan = prepareScopedVisitNotice({
     reference: input.reference, event: 'request_received',
     trackingCapability: { token: input.token, tracking: saved.tracking, arrivalTracking: saved.arrivalTracking },
-  }, siteUrl);
+  }, siteUrl, mode);
   return plan?.find(entry => entry.audience === 'customer') ?? null;
 }
 

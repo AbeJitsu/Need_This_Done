@@ -19,6 +19,7 @@ const operator = z.object({ stage: z.enum(['ready', 'travel', 'waiting', 'with_c
 const receipt = z.object({
   reference: z.uuid(), state: z.enum(['received', 'under_review', 'declined', 'accepted', 'canceled']),
   revision: z.number().int().nonnegative(), testMode: z.literal(true), quote: quote.optional(), replacementQuote: quote.optional(),
+  customerPayment: z.enum(['not_collected', 'nothing_due', 'unavailable', 'needs_review', 'simulated_receipt']).optional(),
   history: protectedVisitHistory.optional(), customerHistory: protectedCustomerVisitHistory.optional(),
   requestChange: z.object({ pending: z.enum(visitChangeKinds).nullable() }).strict().optional(),
   requestSummary: z.object({ goal: z.string(), estimatedMinutes: z.number().int().positive() }).strict().optional(),

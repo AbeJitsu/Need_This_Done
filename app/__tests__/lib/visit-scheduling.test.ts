@@ -38,6 +38,21 @@ describe('booking guardrails', () => {
     expect(bookingTimeIssue('2026-07-03', sameHour, now - 15 * 60_000)).toBeNull();
   });
 
+  it('rejects invalid timestamps, reversed or empty windows, and an invalid reference clock', () => {
+    const date = '2026-07-03';
+    const now = Date.parse('2026-07-01T12:00:00Z');
+    const valid = { start: '2026-07-03T14:00:00Z', end: '2026-07-03T15:00:00Z' };
+    for (const invalid of [
+      { ...valid, start: 'not a date' },
+      { ...valid, end: 'not a date' },
+      { start: valid.end, end: valid.start },
+      { ...valid, end: valid.start },
+    ]) {
+      expect(bookingTimeIssue(date, invalid, now)).toContain('valid visit start and end');
+    }
+    expect(bookingTimeIssue(date, valid, NaN)).toContain('valid visit start and end');
+  });
+
   it('uses seasonally different daylight and rejects a visit that ends after sunset', () => {
     const winter = citrusDaylightWindow('2026-12-20')!;
     const summer = citrusDaylightWindow('2026-06-20')!;

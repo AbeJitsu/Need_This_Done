@@ -15,20 +15,27 @@ type ReservationCheck = { ok: true; routeCheck: RouteCheck | null }
   | { ok: false; error: string; status: 400 | 409 | 503 };
 
 export function checkVisitReservationNeighbors(
-  window: Window, neighbors: readonly Neighbor[], driveMinutes: number | undefined, suggesting: boolean,
+  window: Window, neighbors: readonly Neighbor[], driveMinutes: number | undefined,
 ): ReservationCheck {
-  if (neighbors.length >= MAX_VISITS_PER_DAY) return { ok: false, error: visitDayFull, status: 409 };
+  const start = Date.parse(window.start);
+  const end = Date.parse(window.end);
+  if (![start, end].every(Number.isFinite) || end <= start) {
+    return { ok: false, error: unverifiable, status: 503 };
+  }
+  const duration = end - start;
+  const maxDuration = MAX_BOOKED_MINUTES_PER_DAY * 60_000;
+  if (neighbors.length >= MAX_VISITS_PER_DAY || duration > maxDuration) {
+    return { ok: false, error: visitDayFull, status: 409 };
+  }
   const neighbor = neighbors[0];
   if (!neighbor) return { ok: true, routeCheck: null };
 
-  const start = Date.parse(window.start);
-  const end = Date.parse(window.end);
   const previousEnd = Date.parse(neighbor.visit_scheduled_end);
   const nextStart = Date.parse(neighbor.visit_scheduled_start);
-  if ([start, end, previousEnd, nextStart].some(value => !Number.isFinite(value)) || previousEnd <= nextStart || end <= start) {
+  if (![previousEnd, nextStart].every(Number.isFinite) || previousEnd <= nextStart) {
     return { ok: false, error: unverifiable, status: 503 };
   }
-  if (suggesting && end - start + previousEnd - nextStart > MAX_BOOKED_MINUTES_PER_DAY * 60_000) {
+  if (duration + previousEnd - nextStart > maxDuration) {
     return { ok: false, error: visitDayFull, status: 409 };
   }
   if (start < previousEnd && end > nextStart) return { ok: false, error: visitWindowOverlap, status: 409 };
@@ -51,7 +58,9 @@ export function checkVisitReservationNeighbors(
 // The database triggers still own the atomic capacity, overlap and stale-route
 // checks. This shared read never reserves a slot or changes a record.
 export async function checkVisitReservation(db: ReturnType<typeof getSupabaseAdmin>, input: {
-  reference: string; date: string; window: Window; now: number; driveMinutes?: number; suggesting?: boolean;
+  reference: string; date: string; window: Window; now: number; driveMinutes?: number;
+  // Existing callers distinguish suggestions; both paths use the same capacity check.
+  suggesting?: boolean;
 }): Promise<ReservationCheck> {
   const issue = bookingTimeIssue(input.date, input.window, input.now);
   if (issue) return { ok: false, error: issue, status: 400 };
@@ -61,5 +70,5 @@ export async function checkVisitReservation(db: ReturnType<typeof getSupabaseAdm
     .eq('service', 'visit-request').neq('id', input.reference)
     .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end).limit(MAX_VISITS_PER_DAY);
   if (neighbors.error) return { ok: false, error: unverifiable, status: 503 };
-  return checkVisitReservationNeighbors(input.window, neighbors.data ?? [], input.driveMinutes, input.suggesting === true);
+  return checkVisitReservationNeighbors(input.window, neighbors.data ?? [], input.driveMinutes);
 }

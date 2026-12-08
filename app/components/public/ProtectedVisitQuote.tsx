@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import RequestVisitChange from '@/components/public/RequestVisitChange';
 import VisitFeedback from '@/components/public/VisitFeedback';
+import ProtectedVisitPayment from '@/components/public/ProtectedVisitPayment';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
 import { visitMeteredRates } from '@/lib/visit-pricing';
@@ -56,6 +57,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
             && <VisitFeedback key={result.revision} reference={result.reference} initialRating={result.meter.rating ?? null} initialTip={result.meter.tip}
               laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
         </ProtectedVisitMeter>}
+        {result.customerPayment && <ProtectedVisitPayment status={result.customerPayment} />}
         {!!result.customerHistory?.length && <details className="my-4">
           <summary>Saved appointment history (test)</summary>
           <ol className="list-decimal pl-6">

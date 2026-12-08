@@ -383,6 +383,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         expect((await feedback(post('feedback', { rating: 'happy', revision: 11 }))).status).toBe(404);
         const noAnswer = await (await receipt(new Request(route))).json();
         expect(noAnswer.revision).toBe(11);
+        expect(noAnswer.customerPayment).toBe('not_collected');
         expect((await feedback(post('feedback', { revision: 11, tipPercent: 20 }))).status).toBe(404);
         expect(noAnswer.meter).toEqual({ status: 'no_answer', elapsedSeconds: 2100, checkout: {
           outcome: 'no_answer', travelMinutes: 15, onSiteMinutes: 20, travelCents: 1500, onSiteCents: 2000, totalCents: 3500,
@@ -419,6 +420,8 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         expect(ownerReceipt.meter.operator).toMatchObject({ stage: 'checked_out', elapsedSeconds: 2400 });
         expect(ownerReceipt.meter.operator).not.toHaveProperty('events');
         expect(customerReceipt).not.toHaveProperty('history');
+        expect(customerReceipt.customerPayment).toBe('not_collected');
+        expect(ownerReceipt).not.toHaveProperty('customerPayment');
         expect(customerReceipt.customerHistory.at(-1)).toEqual({
           kind: 'checkout', at: new Date(epoch + 50 * 60_000).toISOString(),
         });
@@ -588,6 +591,23 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       } });
       expect(await recordVisitV2SimulatedReceipt(settlement)).toEqual(simulated);
       expect(await readVisitV2SimulatedReceipt(settlement)).toEqual(simulated);
+      const { readProtectedCustomerPayment } = await import('@/lib/existing-visit-rehearsal-payment-read');
+      const paymentRow = {
+        id: reference, user_id: linked.id, state: context.workflow.state, revision: context.workflow.revision,
+        bookedSuggestionId: latest.quote.id, goal: context.goals, offer: context.meteredBillingOffer,
+        approvalRevision: context.billingApprovalRevision, consentHistory: context.meteredBillingConsentHistory,
+        clock: savedClock, scheduledStart, scheduledEnd, checkout: context.meteredCheckoutPreview,
+        checkoutHandoff: context.protectedCheckoutHandoff,
+      };
+      expect(await readProtectedCustomerPayment(paymentRow, closeAtMs)).toBe('simulated_receipt');
+      expect(await readProtectedCustomerPayment({ ...paymentRow, checkoutHandoff: undefined }, closeAtMs)).toBe('unavailable');
+      expect(await readProtectedCustomerPayment({
+        ...paymentRow, revision: 17, checkoutHandoff: pendingHandoff,
+      }, closeAtMs)).toBe('needs_review');
+      expect(await readProtectedCustomerPayment({
+        ...paymentRow, revision: 18, checkoutHandoff: zeroHandoff,
+        clock: { ...savedClock, events: zeroEvents }, checkout: zeroCheckout.checkout,
+      }, closeAtMs)).toBe('nothing_due');
       const persisted = await db.from('provider_operations').select('operation_type,status')
         .eq('provider', 'stripe').eq('idempotency_key', 'visit-v2-offline:' + reference + ':checkout:14');
       expect(persisted.error).toBeNull();
