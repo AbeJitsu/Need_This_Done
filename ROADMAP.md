@@ -42,6 +42,8 @@ Separate setup/proof: existing Supabase recoverable backup and reviewed migratio
 
 #### What is wired vs. what still has to be connected
 
+- **Operational notice handoff:** The default-off request-only intake records customer/owner intent atomically with the request, and [the owner preparation and scoped HTTPS link checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48128916850). First status issuance and acknowledgment preparation now require a saved digest; the guarded persistence adapter, delivery and renewal remain open. No token issuance or send occurs in the request-only pilot.
+
 - **Public estimator:** [Mobile layout and quote checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47987361407) with the drive-time field below the work slider. This layout is on the feature branch, not the public copy-only release.
 - **Customer communications:** Saved request, quote, booking, change and visit events stage disabled notices. The private preview shares their templates. [Disposable delivery replay includes earlier saved events without duplicates](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47990995986). The ordinary booking flow does not yet dispatch notices or issue customer links. Leave hosted delivery off until separately authorized.
 - **Payments:** The [setup rejection checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47985568637). The disposable path requires matching completed test setup and intent before marking a card ready. The no-charge summary and fake settlement receipt are separate, and the latter can be read without creating another operation. There is no operational Stripe execution, paid receipt, or tip collection.
