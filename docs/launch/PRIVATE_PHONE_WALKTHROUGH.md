@@ -22,6 +22,8 @@
 | 5. Test the timer | Abe: **On my way**, **Arrived**, **With customer**, **Pause**, **Resume**, then **Check out**. Review the current total, then tap **Confirm test checkout** to stop the timer and save. Customer: after marking the test card ready, leave the visit open. It checks for departure about every 30 seconds, then checks about every 10 seconds while active. Use **Refresh visit status** if you want the latest status immediately. Leave enough active time to see elapsed time change, and check twice during pause. | Status moves in the same order on both screens. **On the way** shows an approximate arrival based on the saved drive estimate, with no live location. The customer sees the pause; unpaid pause time increases neither elapsed billable time nor the running test total. When active, the total shows travel and on-site amounts separately. Checkout shows separate travel and work and no payment collected. |
 | 6. Finish | Customer: open **Optional tip (test only)** and choose **No tip**, **5%**, **10%**, or **20%**. Tap **Save test tip choice**. Choose a rating separately, then reload. | Tips are optional, based on work only, and never charged. Both saved choices persist and are visible privately to Abe. |
 
+After step 6, tap **Choose a date and time** below the thank-you. Verify that the existing request form opens at **Preferred date** with **Preferred time** next to it. Don't submit a second request; opening this form must not create a reservation or charge.
+
 For the 20-minute no-answer path, use the existing disposable evidence. Don't reset the completed hosted visit to test the alternate ending.
 
 ## Record the result
