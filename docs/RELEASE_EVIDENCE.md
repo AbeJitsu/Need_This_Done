@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+**Dec 8 parallel implementation:** Added a disabled account-scoped lifecycle delivery handoff with exact revision/recipient ledger checks; hardened existing linked-account status renewal with atomic saved-context comparison and digest readback; added versioned no-charge settlement preparation from saved meter and verified setup; prepared a revision-bound work-extension consent guard within existing reservations; aligned public planning CTA, buffer wording and short-screen mobile navigation. These are code-level changes: ordinary notification dispatch, guest claim/renewal, work-extension route/persistence and live payment settlement remain unconnected. No hosted or production changes. Local TypeScript, changed-file lint and 16 focused tests passed; full CI pending.
+
+
 **Last updated:** 2026-12-08 UTC
 
 ## Latest release and private branch evidence

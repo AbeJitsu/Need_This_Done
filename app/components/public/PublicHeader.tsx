@@ -92,7 +92,7 @@ export default function PublicHeader() {
         <nav
           id="public-mobile-navigation"
           aria-label="Mobile navigation"
-          className="border-t border-[var(--public-ink)]/10 bg-[var(--public-cream)] px-5 py-3 lg:hidden"
+          className="max-h-[calc(100dvh_-_72px)] overflow-y-auto overscroll-contain border-t border-[var(--public-ink)]/10 bg-[var(--public-cream)] px-5 py-3 lg:hidden"
         >
           {links.map((link) => (
             <Link

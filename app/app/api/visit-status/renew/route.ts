@@ -6,8 +6,8 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitStatusRenewalTestEnabled, isSameLocalVisitOrigin } from '@/lib/visit-request-test-mode';
-import { activeVisitTracking, issueTestTracking, verifiedVisitStatusPath, verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
-import { workflowSchema } from '@/lib/visit-workflow';
+import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
+import { renewLinkedVisitStatus } from '@/lib/visit-status-renewal';
 
 export const dynamic = 'force-dynamic';
 const inputSchema = z.object({ reference: z.uuid() }).strict();
@@ -32,30 +32,37 @@ export async function POST(request: Request) {
     if (!input.success) return response({ error: 'Invalid request.' }, 400);
     const { reference } = input.data;
     const db = getSupabaseAdmin();
-    const row = await withTimeout(Promise.resolve(db.from('projects').select('email,intake_context')
-      .eq('id', reference).eq('service', 'visit-request').eq('user_id', user.id).maybeSingle()),
+    const projection = 'id,user_id,email,updated_at,intake_context';
+    const scoped = () => db.from('projects');
+    const row = await withTimeout(Promise.resolve(scoped().select(projection)
+      .eq('id', reference).eq('service', 'visit-request').eq('user_id', user.id).eq('email', email).maybeSingle()),
     TIMEOUT_LIMITS.DATABASE, 'Read linked test visit');
     if (row.error) return response({ error: 'Could not check the test visit.' }, 503);
-    const context = row.data?.intake_context;
-    const workflow = workflowSchema.safeParse(context?.workflow);
-    if (row.data?.email !== email || context?.kind !== 'visit_request' || !workflow.success) return unavailable();
-    if (activeVisitTracking(context.tracking)) return response({ error: 'The current status link is still active.' }, 409);
-    if (context.billingArrivalClaim !== undefined) return response({ error: 'Arrival is being checked. Try again shortly.' }, 409);
-    const issued = issueTestTracking();
-    const trackingPath = verifiedVisitStatusPath({ reference, tracking: issued.record, arrivalTracking: context.arrivalTracking }, issued.token);
-    if (!trackingPath) return response({ error: 'Could not renew the test status link.' }, 503);
-    const pending = db.from('projects').update({
-      intake_context: { ...context, tracking: issued.record, workflow: { ...workflow.data, revision: workflow.data.revision + 1 } },
-    }).eq('id', reference).eq('service', 'visit-request').eq('user_id', user.id).eq('email', email)
-      .eq('intake_context->workflow->>revision', String(workflow.data.revision))
-      .is('intake_context->>billingArrivalClaim', null);
-    const updated = await withTimeout(Promise.resolve((workflow.data.endedAt
-      ? pending.eq('intake_context->workflow->>endedAt', workflow.data.endedAt)
-      : pending.is('intake_context->workflow->>endedAt', null)).select('id').maybeSingle()),
-    TIMEOUT_LIMITS.DATABASE, 'Rotate test status link');
-    if (updated.error) return response({ error: 'Could not renew the test status link.' }, 503);
-    if (!updated.data) return response({ error: 'The visit changed. Refresh before retrying.' }, 409);
-    return response({ trackingPath, expiresAt: issued.record.expiresAt }, 200);
+    if (!row.data) return unavailable();
+    const expectedContext = row.data.intake_context;
+    const snapshot = (data: NonNullable<typeof row.data>) => ({
+      reference: data.id, ownerId: data.user_id, email: data.email,
+      rowVersion: data.updated_at, context: data.intake_context,
+    });
+    const renewed = await renewLinkedVisitStatus({
+      reference, verifiedAccount: { id: user.id, email }, saved: snapshot(row.data),
+    }, async (before, nextContext) => {
+      const updated = await withTimeout(Promise.resolve(scoped().update({
+        intake_context: nextContext, updated_at: new Date().toISOString(),
+      }).eq('id', reference).eq('service', 'visit-request').eq('user_id', user.id).eq('email', email)
+        .eq('updated_at', before.rowVersion).eq('intake_context', JSON.stringify(expectedContext))
+        .select(projection).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Rotate test status link');
+      if (updated.error) throw updated.error;
+      return updated.data && snapshot(updated.data);
+    });
+    switch (renewed.state) {
+      case 'unavailable': return unavailable();
+      case 'still_active': return response({ error: 'The current status link is still active.' }, 409);
+      case 'busy': return response({ error: 'Arrival is being checked. Try again shortly.' }, 409);
+      case 'conflict': return response({ error: 'The visit changed. Refresh before retrying.' }, 409);
+      case 'uncertain': return response({ error: 'Could not renew the test status link.' }, 503);
+      case 'renewed': return response({ trackingPath: renewed.trackingPath, expiresAt: renewed.expiresAt }, 200);
+    }
   } catch {
     return response({ error: 'Could not renew the test status link.' }, 503);
   }

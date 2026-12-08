@@ -32,7 +32,7 @@ for (const entry of ['/', '/booking']) {
         'Tell us what you need', 'Agree on a time', 'Follow your visit', 'Review and pay',
       ]);
       await expect(main.getByRole('region', { name: 'A visit in four steps' }).getByText('This preview doesn’t send requests or take payments.', { exact: false })).toBeVisible();
-      await page.getByRole('main').getByRole('link', { name: 'Request a Visit', exact: true }).first().click();
+      await page.getByRole('main').getByRole('link', { name: 'Plan a visit', exact: true }).first().click();
       await expect(page).toHaveURL(/#request-visit$/);
     }
 

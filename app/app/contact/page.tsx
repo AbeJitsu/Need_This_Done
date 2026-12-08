@@ -22,7 +22,7 @@ export default function ContactPage() {
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>Get an estimate</h3>
             <p>See what a visit could cost before booking opens.</p>
-            <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Try the quote preview</Link>
+            <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label}</Link>
           </div></article>
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>See what fits</h3>

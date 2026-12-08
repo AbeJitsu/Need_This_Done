@@ -22,8 +22,8 @@ export const CALMER_NAVIGATION = [
   { href: "/faq", label: "FAQ" },
 ] as const;
 
-// Until secure intake is implemented, these lead to local-only preview interfaces.
-export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Request a Visit" } as const;
+// Public planning links use neutral copy whether request intake is open or still in preview.
+export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Plan a visit" } as const;
 export const CALMER_HELP_ACTION = { href: "/contact", label: "Find help" } as const;
 export const CALMER_VISIT_IDEAS = { href: "/work", label: "Visit Ideas" } as const;
 export const CALMER_CHECK_VISIT = { href: "/visit", label: "Check your visit" } as const;
@@ -45,7 +45,7 @@ export const CALMER_OUTCOMES = [
 export const CALMER_STEPS = [
   { title: "Tell us what you need", detail: "Use your own words. Pick how much time you’d like to start with. A rough estimate is fine." },
   { title: "Agree on a time", detail: `Agree with us on the work, time and cost before you have an appointment. ${CALMER_VISIT_SPACING_MESSAGE}` },
-  { title: "Follow your visit", detail: "Check your status from a private email link. At arrival, a separate email link shows elapsed work time. No sign-in needed for either." },
+  { title: "Follow your visit", detail: "Check your status from a private email link. At arrival, a separate email link lets you follow the visit timer. No sign-in needed for either." },
   { title: "Review and pay", detail: "See travel and work separately. The plan is one itemized payment at checkout, not a charge when we arrive." },
 ] as const;
 

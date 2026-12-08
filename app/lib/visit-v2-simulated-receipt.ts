@@ -2,9 +2,10 @@ import 'server-only';
 import { z } from 'zod';
 import { readVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
 import { visitMeteredConsentTestEnabled } from '@/lib/visit-request-test-mode';
-import { prepareVisitV2CardSetup, verifyVisitV2CompletedCardSetup } from '@/lib/visit-v2-card-setup';
-import { savedTestVisitMeter } from '@/lib/visit-billing-consent';
-import { readVisitMeter } from '@/lib/visit-meter';
+import { prepareVisitV2CardSetup } from '@/lib/visit-v2-card-setup';
+import {
+  matchingVisitV2SettlementSummaries, prepareDisabledVisitV2Settlement, readSavedVisitV2SettlementSummary,
+} from '@/lib/visit-v2-settlement-handoff';
 
 const operationKey = (visitId: string, revision: number) => ['visit-v2-offline', visitId, 'checkout', revision].join(':');
 
@@ -56,13 +57,6 @@ export function projectVisitV2SimulatedReceipt(input: {
     totalCents: summary.totalCents,
   };
 }
-const savedCheckoutContext = z.object({
-  workflow: z.object({ revision: z.number().int().nonnegative() }),
-  protectedCheckoutHandoff: z.unknown(),
-  meteredCheckoutPreview: z.unknown(),
-  meteredVisitClock: savedTestVisitMeter,
-});
-
 /** Guarded disposable fixture. It cannot write or call Stripe. */
 export function prepareVisitV2SimulatedSettlement(input: {
   setup: Parameters<typeof prepareVisitV2CardSetup>[0];
@@ -72,18 +66,8 @@ export function prepareVisitV2SimulatedSettlement(input: {
   if (!visitMeteredConsentTestEnabled() || !/^cus_FakeV2[A-Za-z0-9]+$/.test(input.setup.customerId)) return null;
   const plan = prepareVisitV2CardSetup(input.setup);
   const summary = readVisitV2CheckoutHandoff(input.handoff, input.checkout);
-  const saved = savedCheckoutContext.safeParse(input.setup.context);
-  // Rebuild the closed timer from the saved events, not the caller's
-  // meter or amount. Later feedback may have advanced the visit revision.
-  const events = saved.success ? saved.data.meteredVisitClock.events : [];
-  const clock = summary && saved.success && saved.data.meteredVisitClock.agreementId === summary.agreementId
-    && readVisitMeter(events, events.at(-1)?.atMs ?? -1);
-  const savedSummary = saved.success && clock && readVisitV2CheckoutHandoff(saved.data.protectedCheckoutHandoff, {
-    ...input.checkout, meter: clock, checkout: saved.data.meteredCheckoutPreview,
-  });
-  if (!saved.success || !savedSummary || !summary || summary.checkoutRevision > saved.data.workflow.revision
-    || savedSummary.endedAtMs !== summary.endedAtMs || savedSummary.travelCents !== summary.travelCents
-    || savedSummary.workCents !== summary.workCents || savedSummary.totalCents !== summary.totalCents
+  const savedSummary = readSavedVisitV2SettlementSummary(input.setup.context, input.checkout);
+  if (!savedSummary || !summary || !matchingVisitV2SettlementSummaries(savedSummary, summary)
     || !plan || plan.binding.agreementId !== summary.agreementId
     || plan.binding.bookingId !== summary.bookingId || plan.binding.approvalRevision !== summary.approvalRevision
     || plan.binding.rateVersion !== summary.rateVersion) return null;
@@ -93,7 +77,7 @@ export function prepareVisitV2SimulatedSettlement(input: {
   const suffix = plan.binding.agreementId.replace(/-/g, '');
   const setupIntent = 'seti_FakeV2' + suffix;
   const sessionId = 'cs_test_FakeV2' + suffix;
-  const card = verifyVisitV2CompletedCardSetup(plan, sessionId, {
+  const evidence = {
     session: {
       id: sessionId, object: 'checkout.session', livemode: false, status: 'complete',
       mode: 'setup', payment_status: 'no_payment_required', payment_intent: null,
@@ -105,17 +89,16 @@ export function prepareVisitV2SimulatedSettlement(input: {
       customer: plan.parameters.customer, payment_method: 'pm_FakeV2' + suffix,
       usage: 'off_session', metadata: plan.parameters.metadata,
     },
+  };
+  const handoff = prepareDisabledVisitV2Settlement({
+    visitId: input.setup.visitId, context: input.setup.context, checkout: input.checkout, setupEvidence: [plan, sessionId, evidence],
   });
-  if (!card) return null;
+  if (handoff.outcome !== 'disabled') return null;
   const fixture = simulatedSettlement.parse({
     provider: 'stripe', operation_type: 'visit_v2_checkout_simulation', status: 'succeeded',
     idempotency_key: operationKey(input.setup.visitId, summary.checkoutRevision),
     provider_reference: 'pi_FakeV2' + suffix,
-    request_metadata: {
-      visit_id: input.setup.visitId, booking_id: card.bookingId, agreement_id: card.agreementId,
-      approval_revision: card.approvalRevision, checkout_revision: summary.checkoutRevision,
-      rate_version: card.rateVersion,
-    },
+    request_metadata: handoff.requestMetadata,
     response_metadata: {
       simulated: true, mode: 'payment', currency: summary.currency,
       amount_cents: summary.totalCents, amount_received_cents: summary.totalCents,
