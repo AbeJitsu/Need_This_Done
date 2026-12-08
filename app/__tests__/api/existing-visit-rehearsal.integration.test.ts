@@ -4,7 +4,7 @@ import { getAdminClient } from '@/__tests__/lib/db-security-helpers';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-import { simulateProtectedVisitNotice, simulateSavedProtectedVisitNotices } from '@/lib/protected-visit-notice-delivery';
+import { prepareProtectedVisitNotice, simulateProtectedVisitNotice, simulateSavedProtectedVisitNotices } from '@/lib/protected-visit-notice-delivery';
 import { readVisitV2SimulatedReceipt, recordVisitV2SimulatedReceipt } from '@/lib/visit-v2-disposable-settlement-ledger';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
 import { readVisitMeter } from '@/lib/visit-meter';
@@ -467,6 +467,13 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
     if (outcome === 'completed') {
       const notice = { reference, revision: 14, savedContext: receiptRow.data?.intake_context };
       expect(await simulateProtectedVisitNotice(notice)).toBe('disabled');
+      expect(prepareProtectedVisitNotice(notice, 'https://example.invalid')).toEqual({ outcome: 'disabled' });
+      expect(prepareProtectedVisitNotice(notice, 'http://localhost:3000')).toMatchObject({
+        outcome: 'prepared', operationKey: 'visit-v2-offline:' + reference + ':14:checkout',
+      });
+      const afterPreparation = await db.from('provider_operations').select('id').like('idempotency_key', '%' + reference + '%');
+      expect(afterPreparation.error).toBeNull();
+      expect(afterPreparation.data).toEqual([]);
       // Only after the guarded flow has ended, reconnect its saved record to
       // the original disposable environment and explicitly fake transport.
       vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
