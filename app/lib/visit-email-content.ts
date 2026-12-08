@@ -1,6 +1,6 @@
 import { render } from '@react-email/components';
 import { createElement } from 'react';
-import { isVisitClaimPath, visitPanelId, visitReference } from '@/lib/visit-link';
+import { isVisitClaimPath, matchesVisitStatusPath, visitPanelId, visitReference } from '@/lib/visit-link';
 import VisitUpdateEmail, { type VisitUpdateEmailProps } from '@/emails/VisitUpdateEmail';
 
 // Use one clear action per update. A receipt has its own durable event and
@@ -124,22 +124,39 @@ export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, cla
     // Test emails must never direct a customer to the hosted site.
     if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
       || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) return {};
-    if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) return {};
-    const anchor = reference && visitReference.test(reference) ? '#' + visitPanelId(reference) : null;
-    return {
-      ...(anchor ? {
-        review: new URL('/admin/operations' + anchor, url.origin).href,
-        suggestion: new URL('/my-visits' + anchor, url.origin).href,
-      } : {}),
-      portal: new URL('/my-visits', url.origin).href,
-      help: new URL('/visit', url.origin).href,
-      owner: new URL('/admin/operations', url.origin).href,
-      ...(isVisitClaimPath(claimPath) ? { claim: new URL(claimPath, url.origin).href } : {}),
-      ...(trackingPath && /^\/visit#[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(trackingPath) ? { tracking: new URL(trackingPath, url.origin).href } : {}),
-    };
+    return buildVisitEmailLinks(url.origin, trackingPath, claimPath, reference);
   } catch {
     return {};
   }
+}
+
+// Shared destination builder; callers must establish the origin and verify
+// capability ownership before supplying a token-bearing path.
+function buildVisitEmailLinks(origin: string, trackingPath?: string, claimPath?: string, reference?: string): VisitEmailLinks {
+  const anchor = reference && visitReference.test(reference) ? '#' + visitPanelId(reference) : null;
+  return {
+      ...(anchor ? {
+        review: new URL('/admin/operations' + anchor, origin).href,
+        suggestion: new URL('/my-visits' + anchor, origin).href,
+      } : {}),
+      portal: new URL('/my-visits', origin).href,
+      help: new URL('/visit', origin).href,
+      owner: new URL('/admin/operations', origin).href,
+      ...(isVisitClaimPath(claimPath) ? { claim: new URL(claimPath, origin).href } : {}),
+      ...(trackingPath && /^\/visit#[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(trackingPath) ? { tracking: new URL(trackingPath, origin).href } : {}),
+    };
+}
+
+// Pure preparation for a configured HTTPS deployment. This does not issue
+// links or send email. The caller must provide a verified capability path.
+export function configuredVisitEmailLinks(siteUrl: string | undefined, reference: string, verifiedTrackingPath?: string): VisitEmailLinks {
+  if (!siteUrl || !visitReference.test(reference)) return {};
+  try {
+    const url = new URL(siteUrl);
+    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return {};
+    if (verifiedTrackingPath && !matchesVisitStatusPath(verifiedTrackingPath, reference)) return {};
+    return buildVisitEmailLinks(url.origin, verifiedTrackingPath, undefined, reference);
+  } catch { return {}; }
 }
 
 export function describeVisitEmail(kind: VisitEmailKind, links: VisitEmailLinks, test: boolean) {

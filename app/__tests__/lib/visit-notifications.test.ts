@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { prepareConfiguredVisitNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -85,5 +85,33 @@ describe('visit delivery boundary', () => {
   it('returns a fake delivery failure to its caller', async () => {
     send.mockRejectedValueOnce(new Error('synthetic provider failure'));
     expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingCapability })).toBe('failed');
+  });
+});
+
+describe('configured appointment notice preparation', () => {
+  it('plans separate customer and owner notices without sending either', () => {
+    const saved = issueTestTracking();
+    const input = { reference, event: 'request_received' as const,
+      trackingCapability: { token: saved.token, tracking: saved.record } };
+    const plan = prepareConfiguredVisitNotice(input, 'https://needthisdone.com');
+    expect(plan).toEqual([
+      { audience: 'customer', template: 'customer_received',
+        links: { tracking: 'https://needthisdone.com/visit#' + reference + '.' + saved.token },
+        operationKey: 'visit-v2:' + reference + ':request_received:customer' },
+      { audience: 'owner', template: 'owner_request',
+        links: { review: 'https://needthisdone.com/admin/operations#visit-' + reference },
+        operationKey: 'visit-v2:' + reference + ':request_received:owner' },
+    ]);
+    expect(prepareConfiguredVisitNotice({ ...input, event: 'metered_arrived' }, 'https://needthisdone.com')).toBeNull();
+    expect(prepareConfiguredVisitNotice(input, 'http://needthisdone.com')).toBeNull();
+    expect(prepareConfiguredVisitNotice(input, 'https://needthisdone.com/?next=bad')).toBeNull();
+  });
+
+  it('accepts only the distinct arrival capability for the timer notice', () => {
+    const saved = issueTestTracking();
+    const plan = prepareConfiguredVisitNotice({ reference, event: 'metered_arrived',
+      trackingCapability: { token: saved.token, arrivalTracking: saved.record } }, 'https://needthisdone.com');
+    expect(plan).toHaveLength(1);
+    expect(plan?.[0]).toMatchObject({ audience: 'customer', template: 'customer_metered_arrived' });
   });
 });

@@ -1,7 +1,7 @@
 import 'server-only';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { verifiedVisitTrackingPath } from '@/lib/visit-tracking';
-import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
+import { configuredVisitEmailLinks, renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
 
 const templates = {
   request_received: { customer: 'customer_received', owner: 'owner_request' },
@@ -27,6 +27,35 @@ export type VisitTestNotice = keyof typeof templates;
 export function visitTestCanSimulateEmail(email: string): boolean {
   return visitRequestTestEnabled() && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake'
     && process.env.OFFLINE_ASSEMBLY_PROOF === 'true' && email.endsWith('.invalid');
+}
+
+// Prepare the operational request/arrival handoff from saved capabilities.
+// This is deliberately a pure plan: no provider, database write or token
+// generation. The origin must come from server deployment configuration.
+export function prepareConfiguredVisitNotice(input: {
+  reference: string;
+  event: 'request_received' | 'metered_arrived';
+  trackingCapability: { token: string; tracking?: unknown; arrivalTracking?: unknown };
+}, siteUrl: string | undefined) {
+  const capability = input.trackingCapability;
+  const purpose = input.event === 'request_received' ? 'status' : 'arrival';
+  const path = verifiedVisitTrackingPath({
+    reference: input.reference, tracking: capability.tracking, arrivalTracking: capability.arrivalTracking,
+  }, capability.token, purpose);
+  if (!path) return null;
+  const links = configuredVisitEmailLinks(siteUrl, input.reference, path);
+  if (!links.tracking || !links.review) return null;
+  const customer = {
+    audience: 'customer' as const,
+    template: input.event === 'request_received' ? 'customer_received' as const : 'customer_metered_arrived' as const,
+    links: { tracking: links.tracking },
+    operationKey: 'visit-v2:' + input.reference + ':' + input.event + ':customer',
+  };
+  return input.event === 'request_received' ? [customer, {
+    audience: 'owner' as const, template: 'owner_request' as const,
+    links: { review: links.review },
+    operationKey: 'visit-v2:' + input.reference + ':' + input.event + ':owner',
+  }] : [customer];
 }
 
 // Reuse the durable transactional ledger. These calls cannot send live email.
