@@ -5,7 +5,7 @@ import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/e
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { simulateProtectedVisitNotice } from '@/lib/protected-visit-notice-delivery';
-import { recordVisitV2SimulatedReceipt } from '@/lib/visit-v2-disposable-settlement-ledger';
+import { readVisitV2SimulatedReceipt, recordVisitV2SimulatedReceipt } from '@/lib/visit-v2-disposable-settlement-ledger';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
 import { readVisitMeter } from '@/lib/visit-meter';
 
@@ -507,12 +507,14 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       expect(await recordVisitV2SimulatedReceipt({
         ...settlement, checkout: { ...settlement.checkout, checkoutRevision: 15 },
       })).toEqual({ outcome: 'unverified' });
+      expect(await readVisitV2SimulatedReceipt(settlement)).toEqual({ outcome: 'unverified' });
       const simulated = await recordVisitV2SimulatedReceipt(settlement);
       expect(simulated).toMatchObject({ outcome: 'simulated', receipt: {
         kind: 'simulated_visit_v2_receipt', testMode: true, currency: 'usd',
         travelCents: 1500, workCents: 2500, totalCents: 4000,
       } });
       expect(await recordVisitV2SimulatedReceipt(settlement)).toEqual(simulated);
+      expect(await readVisitV2SimulatedReceipt(settlement)).toEqual(simulated);
       const persisted = await db.from('provider_operations').select('operation_type,status')
         .eq('provider', 'stripe').eq('idempotency_key', 'visit-v2-offline:' + reference + ':checkout:14');
       expect(persisted.error).toBeNull();
