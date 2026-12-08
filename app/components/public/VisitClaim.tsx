@@ -6,7 +6,7 @@ import { visitReferenceAndToken } from '@/lib/visit-link';
 
 type State = 'missing' | 'ready' | 'working' | 'sign-in' | 'unavailable' | 'retry' | 'linked';
 
-export default function VisitClaim() {
+export default function VisitClaim({ testMode = true }: { testMode?: boolean }) {
   const [state, setState] = useState<State>('missing');
   const capability = useRef<{ reference: string; token: string } | null>(null);
   const pending = useRef<AbortController | null>(null);
@@ -60,7 +60,7 @@ export default function VisitClaim() {
   }
 
   const messages: Record<State, string> = {
-    missing: 'Open the private invitation link from the simulated email.',
+    missing: testMode ? 'Open the private invitation link from the simulated email.' : 'Open the private invitation link from your email.',
     ready: 'Use the same email address you used to request the visit.',
     working: 'Linking your visit…',
     'sign-in': 'Sign in in a new tab, then come back here and select Link my visit.',
@@ -71,7 +71,7 @@ export default function VisitClaim() {
   return (
     <section className="pf-wrap pf-feature-section">
       <h1>Link your appointment</h1>
-      <p>Local fictional-data test. No real email or appointment.</p>
+      {testMode && <p>Local fictional-data test. No real email or appointment.</p>}
       <p role="status">{messages[state]}</p>
       {state === 'linked' ? (
         <Link href="/my-visits">See my appointments</Link>

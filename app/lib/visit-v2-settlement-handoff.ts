@@ -54,7 +54,7 @@ export function prepareDisabledVisitV2Settlement(input: {
     : null;
   if (!setup || setup.mode !== 'test_setup_only' || setup.bookingId !== summary.bookingId
     || setup.agreementId !== summary.agreementId || setup.approvalRevision !== summary.approvalRevision
-    || setup.rateVersion !== summary.rateVersion) return { outcome: 'setup_unverified' } as const;
+    || setup.rateVersion !== summary.rateVersion) return { outcome: 'setup_unverified', summary } as const;
   return {
     outcome: 'disabled' as const,
     version: 1 as const,

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import VisitTracking from '@/components/public/VisitTracking';
+import { operationalVisitAccessSettings } from '@/lib/operational-visit-access';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,8 @@ export const metadata: Metadata = {
 };
 
 export default function VisitStatusPage() {
-  if (visitRequestTestEnabled()) return <main id="main-content"><VisitTracking /></main>;
+  const testMode = visitRequestTestEnabled();
+  if (testMode || operationalVisitAccessSettings()) return <main id="main-content"><VisitTracking testMode={testMode} /></main>;
 
   return (
     <main id="main-content" className="pf-page">

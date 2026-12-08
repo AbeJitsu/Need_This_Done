@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import VisitClaim from '@/components/public/VisitClaim';
+import { operationalVisitAccessSettings } from '@/lib/operational-visit-access';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,8 @@ export const metadata: Metadata = {
 };
 
 export default function VisitClaimPage() {
-  if (!visitRequestTestEnabled() || process.env.TRANSACTIONAL_RESEND_PROVIDER !== 'fake'
-      || process.env.OFFLINE_ASSEMBLY_PROOF !== 'true') notFound();
-  return <main id="main-content"><VisitClaim /></main>;
+  const local = visitRequestTestEnabled() && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake'
+    && process.env.OFFLINE_ASSEMBLY_PROOF === 'true';
+  if (!local && !operationalVisitAccessSettings()) notFound();
+  return <main id="main-content"><VisitClaim testMode={local} /></main>;
 }

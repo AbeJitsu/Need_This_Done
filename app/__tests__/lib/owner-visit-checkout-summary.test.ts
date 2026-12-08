@@ -37,7 +37,7 @@ function savedVisit(outcome: 'completed' | 'zero' | 'no_answer') {
   });
   const suggestion = buildVisitTimeSuggestion({ id: booking, date: '2026-12-10', time: '10:00', start, end }, { travel: 10, work: 30 })!;
   return {
-    user_id: user, visit_scheduled_start: start, visit_scheduled_end: end, request_mode: existingVisitRehearsalMode,
+    id: '40000000-0000-4000-8000-000000000004', user_id: user, visit_scheduled_start: start, visit_scheduled_end: end, request_mode: existingVisitRehearsalMode,
     kind: 'visit_request', goals: scope, approval_revision: 4, offer, booking_id: booking,
     suggestion: { ...suggestion, reply: 'works' }, consent_history: [agreement], clock: { agreementId, events },
     checkout, handoff, workflow_revision: 12,
@@ -59,9 +59,10 @@ describe('owner visit checkout summary', () => {
       { ...row, checkout: { ...row.checkout, totalCents: 1 } },
       { ...row, workflow_revision: 9 },
       { ...row, request_mode: 'unknown' },
+      { ...row, id: 'invalid-visit-id' },
       { ...row, checkout: null, handoff: null },
     ], now)).toEqual({
-      notCollected: 0, nothingDue: 0, noAnswer: 0, needsReview: 3,
+      notCollected: 0, nothingDue: 0, noAnswer: 0, needsReview: 4,
       travelCents: 0, workCents: 0, totalCents: 0,
     });
   });

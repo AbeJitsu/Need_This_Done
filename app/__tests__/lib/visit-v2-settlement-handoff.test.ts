@@ -82,7 +82,7 @@ describe('disabled versioned settlement handoff', () => {
   });
 
   it('separates missing setup, zero balance and no-answer checkout', () => {
-    expect(prepareDisabledVisitV2Settlement(savedVisit('completed'))).toEqual({ outcome: 'setup_unverified' });
+    expect(prepareDisabledVisitV2Settlement(savedVisit('completed'))).toMatchObject({ outcome: 'setup_unverified', summary: { totalCents: 3000 } });
     expect(prepareDisabledVisitV2Settlement(savedVisit('zero'))).toEqual({ outcome: 'nothing_due', totalCents: 0 });
     expect(prepareDisabledVisitV2Settlement(savedVisit('no_answer'))).toEqual({ outcome: 'unverified' });
   });
@@ -91,7 +91,7 @@ describe('disabled versioned settlement handoff', () => {
     const input = savedVisit('completed');
     const evidence = setupEvidence(input);
     expect(prepareDisabledVisitV2Settlement({ ...input, visitId: booking, setupEvidence: [...evidence] }))
-      .toEqual({ outcome: 'setup_unverified' });
+      .toMatchObject({ outcome: 'setup_unverified', summary: { totalCents: 3000 } });
     expect(prepareDisabledVisitV2Settlement({
       ...input, context: { ...input.context, workflow: { revision: 9 } },
     })).toEqual({ outcome: 'unverified' });

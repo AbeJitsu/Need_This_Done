@@ -62,8 +62,13 @@ describe('HTTP capability manifest', () => {
       const source = readFileSync(file!, 'utf8');
       expect(entry.methods.slice().sort()).toEqual(methodsForSource(source));
 
-      if (['/api/visit-claims', '/api/visit-requests', '/api/visit-requests/owner', '/api/visit-status'].includes(entry.route)) {
+      if (['/api/visit-requests', '/api/visit-requests/owner'].includes(entry.route)) {
         expect(source).toMatch(/if\s*\(!visitRequestTestEnabled\(\)\)\s*return/);
+      }
+      if (['/api/visit-claims', '/api/visit-status', '/api/visit-status/renew'].includes(entry.route)) {
+        expect(source).toContain('const operational = local ? null : operationalVisitAccessSettings()');
+        expect(source).toContain('if (!local && !operational) return unavailable()');
+        expect(source).toContain('matchesVisitRequestPilotOrigin');
       }
       if (entry.route === '/api/visit-requests/pilot') {
         expect(entry.exposure).toBe('public');
@@ -78,7 +83,7 @@ describe('HTTP capability manifest', () => {
       }
       if (entry.route === '/api/visit-status/renew') {
         expect(entry.exposure).toBe('authenticated');
-        expect(source).toContain('if (!visitStatusRenewalTestEnabled()) return unavailable()');
+        expect(source).toContain('const local = visitStatusRenewalTestEnabled()');
         expect(source).toContain("eq('user_id', user.id)");
       }
       if (entry.route === '/api/visit-requests/feedback') {
@@ -109,7 +114,12 @@ describe('HTTP capability manifest', () => {
       }
       if (entry.exposure === 'authenticated') {
         expect(source).toMatch(/verifyAuth\s*\(/);
-        expect(source).not.toMatch(/verifyAdmin(?:Auth)?\s*\(/);
+        if (entry.route === '/api/visit-requests/existing-rehearsal/work-extension') {
+          expect(source).toContain("role === 'owner' ? await verifyAdmin() : await verifyAuth()");
+          expect(source).toContain("input.data.action === 'propose' ? 'owner' : 'customer'");
+          expect(source).toContain('CALMER_EXISTING_REHEARSAL_OWNER_ID');
+          expect(source).toContain('CALMER_EXISTING_REHEARSAL_CUSTOMER_ID');
+        } else expect(source).not.toMatch(/verifyAdmin(?:Auth)?\s*\(/);
       }
       if (entry.exposure === 'mcp_client') {
         expect(source).toMatch(/handleMcpRequest/);

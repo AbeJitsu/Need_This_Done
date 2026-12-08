@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: 'Private visit schedule', robots: { i
 async function daySchedule(bounds: { start: string; end: string }) {
   try {
     const rows = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-      .select('visit_scheduled_start,visit_scheduled_end,user_id,request_mode:intake_context->>requestMode,kind:intake_context->>kind,goals:intake_context->>goals,approval_revision:intake_context->billingApprovalRevision,offer:intake_context->meteredBillingOffer,booking_id:intake_context->>customerBookedSuggestionId,suggestion:intake_context->timeSuggestion,consent_history:intake_context->meteredBillingConsentHistory,clock:intake_context->meteredVisitClock,checkout:intake_context->meteredCheckoutPreview,handoff:intake_context->protectedCheckoutHandoff,workflow_revision:intake_context->workflow->revision')
+      .select('id,visit_scheduled_start,visit_scheduled_end,user_id,request_mode:intake_context->>requestMode,kind:intake_context->>kind,goals:intake_context->>goals,approval_revision:intake_context->billingApprovalRevision,offer:intake_context->meteredBillingOffer,booking_id:intake_context->>customerBookedSuggestionId,suggestion:intake_context->timeSuggestion,consent_history:intake_context->meteredBillingConsentHistory,clock:intake_context->meteredVisitClock,checkout:intake_context->meteredCheckoutPreview,handoff:intake_context->protectedCheckoutHandoff,workflow_revision:intake_context->workflow->revision')
       .eq('service', 'visit-request')
       .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end)
       .order('visit_scheduled_start').limit(MAX_VISITS_PER_DAY + 1)), TIMEOUT_LIMITS.DATABASE, 'Read private visit schedule');
@@ -90,7 +90,7 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
             <p>Verified rehearsal totals, not collected: {formatVisitPrice(schedule.checkout.totalCents)}
               {' '}({formatVisitPrice(schedule.checkout.travelCents)} travel + {formatVisitPrice(schedule.checkout.workCents)} on-site).
             </p>
-            <p>Fictional checkouts included: {schedule.checkout.notCollected}.</p>
+            <p>Fictional checkouts included: {schedule.checkout.notCollected}. No verified card setup evidence is connected.</p>
           </>}
           {schedule.checkout.nothingDue > 0 && <p>Verified fictional checkouts with nothing due: {schedule.checkout.nothingDue}.</p>}
           {schedule.checkout.noAnswer > 0 && <p>Fictional no-answer visits excluded from totals: {schedule.checkout.noAnswer}.</p>}

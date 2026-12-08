@@ -18,7 +18,7 @@ const labels: Record<string, string> = {
   canceled: 'Canceled (test)',
 };
 
-export default function VisitTracking() {
+export default function VisitTracking({ testMode = true }: { testMode?: boolean }) {
   const [message, setMessage] = useState('Checking status...');
   const [elapsedMinutes, setElapsedMinutes] = useState<number | null>(null);
   const [checking, setChecking] = useState(true);
@@ -80,7 +80,7 @@ export default function VisitTracking() {
         if (controller.signal.aborted) return;
         if (result.ok && typeof body.status === 'string' && Object.prototype.hasOwnProperty.call(labels, body.status)) {
           setLinkUnavailable(false);
-          setMessage(labels[body.status]);
+          setMessage(testMode ? labels[body.status] : labels[body.status].replace(/ \(test\)$/, ''));
           const minutes = Number.isInteger(body.elapsedMinutes) && body.elapsedMinutes >= 0 ? body.elapsedMinutes : null;
           setElapsedMinutes(minutes);
           if (['in_progress', 'on_my_way', 'arrived', 'with_customer', 'paused'].includes(body.status) && minutes !== null) timer = setTimeout(() => { void check(); }, 30_000);
@@ -105,12 +105,12 @@ export default function VisitTracking() {
       controller.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [refresh]);
+  }, [refresh, testMode]);
 
   return (
     <section className="pf-wrap pf-feature-section">
       <h1>Your appointment status</h1>
-      <p>Local fictional-data test. No actual appointment or payment.</p>
+      {testMode && <p>Local fictional-data test. No actual appointment or payment.</p>}
       <p role="status">{checking ? 'Checking status...' : message}</p>
       {elapsedMinutes !== null && (
         <p><strong>{['Completed (test)', visitCustomerMeterLabels.visit_ended, visitCustomerMeterLabels.no_answer].includes(message) ? 'Total time:' : 'Time so far:'}</strong> {elapsedMinutes === 0 ? 'Less than a minute' : elapsedMinutes + (elapsedMinutes === 1 ? ' minute' : ' minutes')}</p>
@@ -128,7 +128,7 @@ export default function VisitTracking() {
           Check status again
         </button>
       )}
-      <p>{linkUnavailable ? 'If you already linked this test visit, sign in to My Appointments to get a new status link.'
+      <p>{linkUnavailable ? (testMode ? 'If you already linked this test visit, sign in to My Appointments to get a new status link.' : 'If you already linked this visit, sign in to My Appointments to check for updates.')
         : 'Sign in to see appointment details associated with your verified account.'}</p>
       <Link href="/login?next=/my-visits" className="pf-button pf-button--green">Sign in to see details</Link>
     </section>

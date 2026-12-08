@@ -6,9 +6,10 @@ import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter }
 import { readVisitMeter } from '@/lib/visit-meter';
 import { readTestMeteredCheckout } from '@/lib/visit-test-receipt';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
-import { readVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
+import { prepareDisabledVisitV2Settlement } from '@/lib/visit-v2-settlement-handoff';
 
 type SavedWindow = {
+  id: string;
   user_id: string | null;
   visit_scheduled_start: string;
   visit_scheduled_end: string;
@@ -47,11 +48,20 @@ function verifiedFictionalCheckout(row: SavedWindow, now: number) {
   const current = positiveRevision.safeParse(row.workflow_revision);
   const handoff = z.object({ checkoutRevision: positiveRevision }).safeParse(row.handoff);
   if (!current.success || !handoff.success || handoff.data.checkoutRevision > current.data) return null;
-  const summary = readVisitV2CheckoutHandoff(row.handoff, {
-    bookingId: booked.id, checkoutRevision: handoff.data.checkoutRevision, agreement, meter, checkout: row.checkout,
+  if (meter?.stage !== 'checked_out') return null;
+  // The rehearsal card marker is not verified provider setup evidence.
+  const settlement = prepareDisabledVisitV2Settlement({
+    visitId: row.id,
+    context: {
+      workflow: { revision: current.data }, protectedCheckoutHandoff: row.handoff,
+      meteredCheckoutPreview: row.checkout, meteredVisitClock: row.clock,
+    },
+    checkout: { bookingId: booked.id, checkoutRevision: handoff.data.checkoutRevision, agreement, meter, checkout: row.checkout },
   });
-  return summary ? { outcome: summary.totalCents === 0 ? 'nothing_due' : 'not_collected',
-    travelCents: summary.travelCents, workCents: summary.workCents, totalCents: summary.totalCents } as const : null;
+  if (settlement.outcome === 'nothing_due') return { outcome: 'nothing_due' } as const;
+  if (settlement.outcome !== 'setup_unverified') return null;
+  const { travelCents, workCents, totalCents } = settlement.summary;
+  return { outcome: 'not_collected', travelCents, workCents, totalCents } as const;
 }
 
 /** This is a schedule-day rehearsal summary, never an accounting report. No

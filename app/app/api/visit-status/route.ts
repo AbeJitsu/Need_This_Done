@@ -6,6 +6,10 @@ import { trackingInputSchema, verifiedVisitTrackingScope } from '@/lib/visit-tra
 import { matchingTestMeteredConsent, readTestMeteredOffer, readTestVisitCustomerMeter } from '@/lib/visit-billing-consent';
 import { visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
+import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
+import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
+import { readSmallVisitJson } from '@/lib/read-small-visit-json';
+import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -13,16 +17,20 @@ const response = (body: object, status: number) => NextResponse.json(body, { sta
 const unavailable = () => response({ error: 'This tracking link is unavailable.' }, 404);
 
 export async function POST(request: NextRequest) {
-  if (!visitRequestTestEnabled()) return unavailable();
+  const local = visitRequestTestEnabled();
+  const operational = local ? null : operationalVisitAccessSettings();
+  if (!local && !operational) return unavailable();
+  if (operational && !matchesVisitRequestPilotOrigin(request, operational.origin)) return unavailable();
   try {
-    const limit = await checkRateLimit('local-visit-status-test', RATE_LIMITS.API_GENERAL, 'local visit status');
+    const limit = await checkRateLimit(operational ? 'operational-visit-status' : 'local-visit-status-test', RATE_LIMITS.API_GENERAL, 'visit status');
     if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
     if (!request.headers.get('content-type')?.startsWith('application/json')) return unavailable();
-    const raw = await request.text();
-    if (raw.length > 1024) return unavailable();
-    const input = trackingInputSchema.safeParse(JSON.parse(raw));
+    const input = trackingInputSchema.safeParse(await readSmallVisitJson(request));
     if (!input.success) return unavailable();
-    const row = await getSupabaseAdmin().from('projects').select('intake_context,user_id,visit_scheduled_start,visit_scheduled_end').eq('id', input.data.reference).eq('service', 'visit-request').maybeSingle();
+    const query = getSupabaseAdmin().from('projects').select('intake_context,user_id,visit_scheduled_start,visit_scheduled_end')
+      .eq('id', input.data.reference).eq('service', 'visit-request');
+    if (operational) query.eq('intake_context->>requestMode', operationalVisitMode);
+    const row = await withTimeout(Promise.resolve(query.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read visit status');
     if (row.error || !row.data || row.data.intake_context?.kind !== 'visit_request') return unavailable();
     const context = row.data.intake_context;
     const workflow = workflowSchema.safeParse(context.workflow);
@@ -30,6 +38,10 @@ export async function POST(request: NextRequest) {
     const now = Date.now();
     const scope = verifiedVisitTrackingScope({ tracking: context.tracking, arrivalTracking: context.arrivalTracking }, input.data.token, now);
     if (!scope) return unavailable();
+    // Ordinary guest status is limited to the saved workflow state. Do not
+    // use the local timer or treat an arrival link as a status invitation.
+    if (operational) return scope === 'status' && context.requestMode === operationalVisitMode
+      ? response({ status: workflow.data.state, testMode: false }, 200) : unavailable();
     const timerLink = scope === 'arrival';
     if (isMeteredVisitRecord(context)) {
       const offer = visitMeteredConsentTestEnabled() && workflow.data.state === 'accepted'
