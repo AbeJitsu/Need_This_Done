@@ -4,7 +4,7 @@ import { isVisitClaimPath } from '@/lib/visit-link';
 import MeteredVisitEstimate from "@/components/public/MeteredVisitEstimate";
 import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
 import { useEffect, useRef, useState } from "react";
-import { CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, LEGACY_CALMER_RATE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
+import { CALMER_BOOKING_COMING_SOON, CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, LEGACY_CALMER_RATE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
 const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_RATES.includedMinutes), date: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
 type Draft = typeof initial;
@@ -62,7 +62,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
 
   return (
     <div className="calmer-request-panel">
-      <p className="calmer-preview-notice">{testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>Booking is not open yet.</strong> Try this quote-request preview using fictional information only. Nothing is sent, saved or charged.</>}</p>
+      <p className="calmer-preview-notice">{testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>{CALMER_BOOKING_COMING_SOON}</strong> In the meantime, try the estimate. Nothing is sent, saved or charged.</>}</p>
       <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label="Preview visit request">
         <fieldset disabled={busy || receipt !== null}>
           <legend>1. What would you like to accomplish?</legend>
@@ -106,7 +106,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false }: { 
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>4. Example contact details</legend>
-          <p>Appointment updates are planned by email. Use fictional contact details for this preview. Do not enter passwords, payment information or sensitive personal information.</p>
+          <p>Use sample contact details for this estimate. Please don’t enter personal or payment information.</p>
           <div className="calmer-choice-grid">
             <div><label htmlFor="quote-name">Name</label><input id="quote-name" required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} placeholder="Example Customer" /></div>
             <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder={testSubmissionEnabled ? "example@example.invalid" : "example@example.com"} /></div>

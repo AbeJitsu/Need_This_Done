@@ -29,6 +29,7 @@ export const CALMER_CHECK_VISIT = { href: "/visit", label: "Check your visit" } 
 export const CALMER_STATUS_HELP = { href: "/visit", label: "Visit status help" } as const;
 export const CALMER_OWNER_ACCESS = { href: "/login?next=/admin/operations", label: "Owner sign-in" } as const;
 export const CALMER_REQUEST_MESSAGE = "A request is not a confirmed appointment.";
+export const CALMER_BOOKING_COMING_SOON = "Booking opens soon.";
 export const CALMER_PREVIEW_MESSAGE = "This preview doesn’t send requests or take payments.";
 export const CALMER_EXTRA_TIME_MESSAGE = "We can keep going only if we both agree and the schedule allows.";
 export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
