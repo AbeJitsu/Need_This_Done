@@ -3,6 +3,10 @@ import type { VisitEmailKind } from '@/lib/visit-email-content';
 import type { visitMeterActions } from '@/lib/visit-meter';
 
 const templates = {
+  quote_ready: 'customer_quote_ready',
+  replacement_offered: 'customer_replacement_ready',
+  canceled: 'customer_canceled',
+  declined: 'customer_declined',
   booked: 'customer_confirmed',
   rescheduled: 'customer_rescheduled',
   depart: 'customer_on_the_way',
@@ -12,10 +16,10 @@ const templates = {
 } as const satisfies Record<string, VisitEmailKind>;
 
 type NoticeEvent = keyof typeof templates;
-type VisitAction = 'booked' | 'rescheduled' | typeof visitMeterActions[number];
+type VisitAction = NoticeEvent | typeof visitMeterActions[number];
 const notice = z.object({
   revision: z.number().int().positive(),
-  event: z.enum(['booked', 'rescheduled', 'depart', 'arrive', 'checkout', 'no_answer']),
+  event: z.enum(['booked', 'rescheduled', 'depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'replacement_offered', 'canceled', 'declined']),
   template: z.string(),
   delivery: z.literal('disabled'),
 }).strict();
