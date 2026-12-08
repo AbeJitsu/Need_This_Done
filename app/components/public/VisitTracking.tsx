@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { visitCustomerMeterLabels } from '@/lib/visit-meter';
+import { visitReferenceAndToken } from '@/lib/visit-link';
 
 const labels: Record<string, string> = {
   ...visitCustomerMeterLabels,
@@ -22,6 +23,7 @@ export default function VisitTracking() {
   const [elapsedMinutes, setElapsedMinutes] = useState<number | null>(null);
   const [checking, setChecking] = useState(true);
   const [hasLink, setHasLink] = useState(false);
+  const [linkUnavailable, setLinkUnavailable] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const capability = useRef<string | null>(null);
 
@@ -33,6 +35,7 @@ export default function VisitTracking() {
       if (!fragment) return;
       capability.current = fragment;
       setElapsedMinutes(null);
+      setLinkUnavailable(false);
       setChecking(true);
       setRefresh(previous => previous + 1);
     }
@@ -47,19 +50,22 @@ export default function VisitTracking() {
     // through Strict Mode's effect replay; a reload requires reopening the link.
     const fragment = window.location.hash.slice(1);
     if (fragment || capability.current === null) capability.current = fragment;
-    const [reference, token] = capability.current.split('.');
+    const match = visitReferenceAndToken.exec(capability.current);
     if (fragment) {
       // Strip the capability without asking Next's patched history method
       // to navigate/remount this screen and discard its in-memory token.
       History.prototype.replaceState.call(window.history, window.history.state, '', window.location.pathname);
     }
-    if (!reference || !token) {
+    if (!match) {
       setHasLink(false);
       setElapsedMinutes(null);
-      setMessage('Open the private link from your email to check your appointment status.');
+      setLinkUnavailable(Boolean(capability.current));
+      setMessage(capability.current ? 'This tracking link is unavailable.'
+        : 'Open the private link from your email to check your appointment status.');
       setChecking(false);
       return;
     }
+    const [, reference, token] = match;
     setHasLink(true);
     async function check() {
       try {
@@ -73,13 +79,17 @@ export default function VisitTracking() {
         const body = await result.json();
         if (controller.signal.aborted) return;
         if (result.ok && typeof body.status === 'string' && Object.prototype.hasOwnProperty.call(labels, body.status)) {
+          setLinkUnavailable(false);
           setMessage(labels[body.status]);
           const minutes = Number.isInteger(body.elapsedMinutes) && body.elapsedMinutes >= 0 ? body.elapsedMinutes : null;
           setElapsedMinutes(minutes);
           if (['in_progress', 'on_my_way', 'arrived', 'with_customer', 'paused'].includes(body.status) && minutes !== null) timer = setTimeout(() => { void check(); }, 30_000);
         } else {
           setElapsedMinutes(null);
-          setMessage('This tracking link is unavailable.');
+          const unavailable = result.status === 404;
+          setLinkUnavailable(unavailable);
+          if (unavailable) setHasLink(false);
+          setMessage(unavailable ? 'This tracking link is unavailable.' : 'Status could not be checked. Try again.');
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -118,7 +128,8 @@ export default function VisitTracking() {
           Check status again
         </button>
       )}
-      <p>Sign in to see appointment details associated with your verified account.</p>
+      <p>{linkUnavailable ? 'If you already linked this test visit, sign in to My Appointments to get a new status link.'
+        : 'Sign in to see appointment details associated with your verified account.'}</p>
       <Link href="/login?next=/my-visits" className="pf-button pf-button--green">Sign in to see details</Link>
     </section>
   );
