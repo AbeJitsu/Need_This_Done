@@ -2,16 +2,25 @@
 
 import { useState } from 'react';
 import { z } from 'zod';
+import { protectedVisitNoticeSummaries } from '@/lib/protected-visit-notice-intents';
+
+type NoticeSummary = NonNullable<z.infer<typeof protectedVisitNoticeSummaries>>;
+const noticeLabels: Record<NoticeSummary[number]['event'], string> = {
+  received: 'Request received', quote_ready: 'Quote ready', replacement_offered: 'New time offered',
+  canceled: 'Canceled', declined: 'Declined', booked: 'Booked', rescheduled: 'Rescheduled',
+  depart: 'On my way', arrive: 'Arrived', checkout: 'Visit completed', no_answer: 'No answer',
+};
 
 const notification = z.object({
   subject: z.string(), body: z.string(), note: z.string().nullable(), layout: z.string().max(60_000).nullable(),
   action: z.object({ label: z.string(), path: z.enum(['/my-visits', '/visit']) }).strict().nullable(),
 }).strict();
-const payload = z.object({ preview: notification.nullable(), revision: z.number().int().nonnegative(), noticeCount: z.number().int().nonnegative().nullable(), testMode: z.literal(true) }).strict();
+const payload = z.object({ preview: notification.nullable(), revision: z.number().int().nonnegative(), noticeCount: z.number().int().nonnegative().nullable(), noticeEvents: protectedVisitNoticeSummaries, testMode: z.literal(true) }).strict();
 
 export default function ProtectedVisitNotificationPreview({ revision }: { revision: number }) {
   const [result, setResult] = useState<z.infer<typeof notification> | null>();
-  const [noticeCount, setNoticeCount] = useState<number | null>();
+  const [noticeEvents, setNoticeEvents] = useState<NoticeSummary | null>();
+  const noticeCount = noticeEvents?.length ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -20,7 +29,7 @@ export default function ProtectedVisitNotificationPreview({ revision }: { revisi
     setBusy(true);
     setError('');
     setResult(undefined);
-    setNoticeCount(undefined);
+    setNoticeEvents(undefined);
     try {
       const response = await fetch('/api/visit-requests/existing-rehearsal/notification-preview', { cache: 'no-store' });
       const parsed = response.ok && payload.safeParse(await response.json());
@@ -30,7 +39,7 @@ export default function ProtectedVisitNotificationPreview({ revision }: { revisi
         return;
       }
       setResult(parsed.data.preview);
-      setNoticeCount(parsed.data.noticeCount);
+      setNoticeEvents(parsed.data.noticeEvents);
     } catch {
       setError('Could not load a verified notification preview.');
     } finally {
@@ -43,8 +52,14 @@ export default function ProtectedVisitNotificationPreview({ revision }: { revisi
       {busy ? 'Loading email preview…' : 'Preview customer email (no send)'}
     </button>
     {error && <p role="alert">{error}</p>}
-    {noticeCount !== undefined && <p>{noticeCount === null ? 'Could not verify saved email events.'
+    {noticeEvents !== undefined && <p>{noticeCount === null ? 'Could not verify saved email events.'
       : `${noticeCount} saved test email ${noticeCount === 1 ? 'event' : 'events'}.`} Sending is off.</p>}
+    {noticeEvents && noticeEvents.length > 0 && <details>
+      <summary>See saved email events</summary>
+      <ol className="list-decimal pl-6">
+        {noticeEvents.map(({ revision, event }) => <li key={revision}>{noticeLabels[event]} · Not sent</li>)}
+      </ol>
+    </details>}
     {result === null && <p role="status">There’s no customer email for this saved step.</p>}
     {result && <div className="calmer-request-panel">
       <h2 className="break-words">{result.subject}</h2>

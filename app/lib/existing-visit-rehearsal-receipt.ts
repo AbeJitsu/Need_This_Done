@@ -9,7 +9,7 @@ import {
 import { readExistingVisitRehearsalReceipt } from '@/lib/existing-visit-rehearsal-read.mjs';
 import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
 import { projectProtectedVisitHistory } from '@/lib/protected-visit-history';
-import { protectedVisitNoticeRevisions } from '@/lib/protected-visit-notice-intents';
+import { summarizeProtectedVisitNotices } from '@/lib/protected-visit-notice-intents';
 import { projectExistingRehearsalMeter } from '@/lib/existing-visit-rehearsal-meter-read';
 import { projectRehearsalTerms } from '@/lib/visit-billing-consent';
 import { readPendingRehearsalQuote, readRehearsalQuoteDecision } from '@/lib/visit-time-suggestion';
@@ -17,8 +17,8 @@ import { readPendingRehearsalQuote, readRehearsalQuoteDecision } from '@/lib/vis
 export function readProtectedVisitReceipt(request: Request, source: { verifiedOwnerId: string } | { authenticate: typeof verifyAuth }) {
   const includeNotices = 'verifiedOwnerId' in source;
   return readExistingVisitRehearsalReceipt(process.env, request, {
-    projectNoticeCount: includeNotices ? (row) => row.noticeIntents === null || row.noticeIntents === undefined ? 0
-      : protectedVisitNoticeRevisions({ workflow: { revision: row.revision }, protectedNoticeIntents: row.noticeIntents })?.length ?? null : undefined,
+    projectNoticeEvents: includeNotices ? (row) => row.noticeIntents === null || row.noticeIntents === undefined ? []
+      : summarizeProtectedVisitNotices({ workflow: { revision: row.revision }, protectedNoticeIntents: row.noticeIntents }) : undefined,
     projectMeter: (row, owner) => projectExistingRehearsalMeter(row, Date.now(), owner),
     projectTerms: projectRehearsalTerms,
     projectHistory: (row, verifiedMeter) => projectProtectedVisitHistory(row.workflowEvents, verifiedMeter ? row.clock : null, Date.now()),

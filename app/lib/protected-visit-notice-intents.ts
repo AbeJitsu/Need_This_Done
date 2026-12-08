@@ -18,13 +18,14 @@ export const protectedVisitNoticeTemplates = {
 
 type NoticeEvent = keyof typeof protectedVisitNoticeTemplates;
 type VisitAction = NoticeEvent | typeof visitMeterActions[number];
-const notice = z.object({
-  revision: z.number().int().nonnegative(),
-  event: z.enum(['booked', 'rescheduled', 'depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'replacement_offered', 'canceled', 'declined', 'received']),
+const event = z.enum(['booked', 'rescheduled', 'depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'replacement_offered', 'canceled', 'declined', 'received']);
+const noticeSummary = z.object({ revision: z.number().int().nonnegative(), event }).strict();
+const notice = noticeSummary.extend({
   template: z.string(),
   delivery: z.literal('disabled'),
 }).strict().refine(entry => (entry.revision === 0) === (entry.event === 'received'));
 const maxIntents = 32;
+export const protectedVisitNoticeSummaries = z.array(noticeSummary).max(maxIntents).nullable();
 const intentContext = z.object({ protectedNoticeIntents: z.array(notice).max(maxIntents) });
 
 export function protectedVisitNoticeAtRevision(context: unknown, revision: number) {
@@ -38,7 +39,7 @@ export function protectedVisitNoticeAtRevision(context: unknown, revision: numbe
 
 // Read only the bounded set staged alongside revisions of this saved workflow.
 // Reject the whole replay if the snapshot contains a duplicate or future event.
-export function protectedVisitNoticeRevisions(context: unknown) {
+export function summarizeProtectedVisitNotices(context: unknown) {
   const snapshot = intentContext.extend({
     workflow: z.object({ revision: z.number().int().nonnegative() }),
   }).safeParse(context);
@@ -50,7 +51,11 @@ export function protectedVisitNoticeRevisions(context: unknown) {
       || protectedVisitNoticeTemplates[entry.event] !== entry.template) return null;
     seen.add(entry.revision);
   }
-  return [...seen].sort((a, b) => a - b);
+  return protectedNoticeIntents.map(({ revision, event }) => ({ revision, event })).sort((a, b) => a.revision - b.revision);
+}
+
+export function protectedVisitNoticeRevisions(context: unknown) {
+  return summarizeProtectedVisitNotices(context)?.map(entry => entry.revision) ?? null;
 }
 
 // Commit a provider-free notice alongside the same guarded visit revision.
