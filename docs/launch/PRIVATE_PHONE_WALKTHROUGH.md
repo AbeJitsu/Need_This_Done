@@ -26,7 +26,21 @@ For the 20-minute no-answer path, use the existing disposable evidence. Don't re
 
 ## Record the result
 
-Write down the exact commit, device/browser and last successful step. If something fails, record the step, role, expected result and what the screen actually showed. Keep private URLs, IDs, contact details and credentials out of shared evidence. Even if every step passes, keep public booking, real payments and email off until separately approved.
+Record one result using the template below. Do not describe an approved setup, a disposable run, or a partial run as a hosted pass. Keep private URLs, booking IDs, contact details and credentials out of shared evidence.
+
+```text
+Protected walkthrough: NOT RUN / STOPPED / PASSED
+Exact feature commit:
+Date/time, device and browser:
+Preflight: recoverable backup verified; reviewed migrations approved and verified; public intake, payments and email off.
+Last step passed (number + expected result observed):
+First step blocked (number + customer/owner + expected vs observed), or none:
+Reload proof: request, approved time and final rating/tip choice persisted (yes / no / not reached).
+Privacy proof: unrelated session saw no private visit (yes / no / not reached).
+No-charge/no-send result: no live payments or customer emails; public booking still off.
+```
+
+Only mark **PASSED** when all six steps, reload checks, privacy checks, and disabled-provider checks pass. If blocked, report the first failure and keep the same fictional fixture for review. A pass does not enable real payments, email or public booking.
 
 Optional operator check after the core run: **Preview customer email (no send)** reads the current saved step and shows the matching template. Open **See email layout** to inspect the actual React Email design; its button is inactive. Its link goes to My Appointments on the protected preview and works only in the approved fictional customer session. It does not issue a guest link, send email, or prove delivery. The alternate post-booking reschedule path is covered by [disposable branch checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47808777880): a proposed replacement shows **A new time is available for your visit** without releasing the original slot. After acceptance it shows **Your visit time changed**. Do not restart the completed hosted visit to exercise this alternate path. No-answer visits show no rating or tip prompt.
 
