@@ -2,7 +2,7 @@ import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
-import { trackingInputSchema, validTracking } from '@/lib/visit-tracking';
+import { trackingInputSchema, verifiedVisitTrackingScope } from '@/lib/visit-tracking';
 import { matchingTestMeteredConsent, readTestMeteredOffer, readTestVisitCustomerMeter } from '@/lib/visit-billing-consent';
 import { visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
@@ -28,8 +28,9 @@ export async function POST(request: NextRequest) {
     const workflow = workflowSchema.safeParse(context.workflow);
     if (!workflow.success) return unavailable();
     const now = Date.now();
-    const timerLink = validTracking(row.data.intake_context.arrivalTracking, input.data.token, now);
-    if (!timerLink && !validTracking(row.data.intake_context.tracking, input.data.token, now)) return unavailable();
+    const scope = verifiedVisitTrackingScope({ tracking: context.tracking, arrivalTracking: context.arrivalTracking }, input.data.token, now);
+    if (!scope) return unavailable();
+    const timerLink = scope === 'arrival';
     if (isMeteredVisitRecord(context)) {
       const offer = visitMeteredConsentTestEnabled() && workflow.data.state === 'accepted'
         ? readTestMeteredOffer(context, row.data.visit_scheduled_start, row.data.visit_scheduled_end) : null;
