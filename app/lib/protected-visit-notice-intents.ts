@@ -36,6 +36,23 @@ export function protectedVisitNoticeAtRevision(context: unknown, revision: numbe
   return protectedVisitNoticeTemplates[saved.event] === saved.template ? { ...saved, template: protectedVisitNoticeTemplates[saved.event] } : null;
 }
 
+// Read only the bounded set staged alongside revisions of this saved workflow.
+// Reject the whole replay if the snapshot contains a duplicate or future event.
+export function protectedVisitNoticeRevisions(context: unknown) {
+  const snapshot = intentContext.extend({
+    workflow: z.object({ revision: z.number().int().nonnegative() }),
+  }).safeParse(context);
+  if (!snapshot.success) return null;
+  const { protectedNoticeIntents, workflow } = snapshot.data;
+  const seen = new Set<number>();
+  for (const entry of protectedNoticeIntents) {
+    if (!Number.isSafeInteger(entry.revision) || entry.revision > workflow.revision || seen.has(entry.revision)
+      || protectedVisitNoticeTemplates[entry.event] !== entry.template) return null;
+    seen.add(entry.revision);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
 // Commit a provider-free notice alongside the same guarded visit revision.
 // This is not a delivery queue: no destination, content or access token is saved.
 export function protectedVisitNoticePatch(context: unknown, event: VisitAction, revision: number) {
