@@ -20,7 +20,7 @@ const privacyPreview: PrivacyPageContent = {
   },
   lastUpdated: 'December 3, 2026',
   quickSummary: {
-    title: 'Use fictional details',
+    title: 'Try an estimate without sharing personal information',
     items: [
       'The booking preview does not submit your appointment details.',
       'It does not send appointment emails or collect payment details.',
@@ -30,7 +30,7 @@ const privacyPreview: PrivacyPageContent = {
   sections: [
     {
       title: 'What this preview covers',
-      content: 'You can explore services and try a sample quote. The booking preview does not submit your appointment details, create an appointment, send an email or collect card details. Use fictional information even if a field looks like a real request.',
+      content: 'You can explore services and try a sample quote. The booking preview does not submit your appointment details, create an appointment, send an email or collect card details. Please leave out personal and payment information.',
     },
     {
       title: 'What a live request would ask for',

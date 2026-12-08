@@ -30,7 +30,7 @@ const termsPreview: TermsPageContent = {
   sections: [
     {
       title: 'Using the preview',
-      content: 'Use fictional details to try the appointment estimate. The booking preview does not submit a request, reserve time or collect payment details. These are not the final terms for live bookings.',
+      content: 'Booking opens soon. You can try the appointment estimate now. The booking preview does not submit a request, reserve time or collect payment details. These are not the final terms for live bookings.',
     },
     {
       title: 'Requesting a visit',

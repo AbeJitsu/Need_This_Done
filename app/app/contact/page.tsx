@@ -1,6 +1,6 @@
 import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
-import { CALMER_BRAND, CALMER_HELP_ACTION, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
+import { CALMER_BOOKING_COMING_SOON, CALMER_BRAND, CALMER_HELP_ACTION, CALMER_STATUS_HELP, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
 
 const title = CALMER_HELP_ACTION.label;
 const description = "Find the right next step: plan a visit, find an answer, or learn how visit tracking will work.";
@@ -14,14 +14,14 @@ export default function ContactPage() {
         <p className="pf-eyebrow">Start here / {CALMER_BRAND.area}</p>
         <h1>Find the right<br /><em>next step.</em></h1>
         <p className="pf-lead">Get an estimate, see what kind of help fits, or find out how to check a visit.</p>
-        <p>Messaging is not open in this preview. This page doesn’t send a message.</p>
+        <p>{CALMER_BOOKING_COMING_SOON} This page doesn’t send a message.</p>
       </section>
       <section className="pf-feature-section pf-wrap" aria-labelledby="contact-options">
         <h2 id="contact-options">Choose your next step</h2>
         <div className="pf-example-cards">
           <article className="pf-example-card"><div className="pf-card-copy">
             <h3>Get an estimate</h3>
-            <p>Try describing what you need and see the labor estimate before committing to anything. Please use fictional details.</p>
+            <p>See what a visit could cost before booking opens.</p>
             <Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Try the quote preview</Link>
           </div></article>
           <article className="pf-example-card"><div className="pf-card-copy">

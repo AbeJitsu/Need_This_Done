@@ -22,7 +22,8 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(home).toContain('Make everyday life easier.');
     expect(home).toContain('CALMER_OUTCOMES');
     expect(home).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
-    expect(source('components/public/CalmerQuoteRequest.tsx')).toContain('Online booking isn’t open yet.');
+    expect(source('lib/calmer-public.ts')).toContain('Booking opens soon.');
+    expect(source('components/public/CalmerQuoteRequest.tsx')).toContain('CALMER_BOOKING_COMING_SOON');
     expect(home).toContain('href="/philosophy"');
     expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('Websites'))).toBe(true);
     expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('hardware'))).toBe(true);
@@ -74,7 +75,7 @@ describe('CALMER preview and retained legacy contracts', () => {
   it('keeps appointment and contact previews separate from legacy submissions', () => {
     const contact = source('app/contact/page.tsx');
     const quote = source('components/public/CalmerQuoteRequest.tsx');
-    expect(contact).toContain('Messaging is not open in this preview.');
+    expect(contact).toContain('CALMER_BOOKING_COMING_SOON');
     expect(contact).toContain('This page doesn’t send a message.');
     expect(contact).not.toContain('/api/projects');
     expect(quote).toContain('Nothing is sent, saved or charged.');
