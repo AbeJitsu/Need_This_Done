@@ -511,6 +511,9 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
         ...settlement, checkout: { ...settlement.checkout, checkoutRevision: 15 },
       })).toEqual({ outcome: 'unverified' });
       expect(await readVisitV2SimulatedReceipt(settlement)).toEqual({ outcome: 'unverified' });
+      expect(await recordVisitV2SimulatedReceipt({
+        ...settlement, setup: { ...settlement.setup, context: { ...context, meteredCheckoutPreview: undefined } },
+      })).toEqual({ outcome: 'unverified' });
       const simulated = await recordVisitV2SimulatedReceipt(settlement);
       expect(simulated).toMatchObject({ outcome: 'simulated', receipt: {
         kind: 'simulated_visit_v2_receipt', testMode: true, currency: 'usd',
