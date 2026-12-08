@@ -174,6 +174,37 @@ export async function prepareSavedRequestEmail(input: {
   };
 }
 
+// Rehearse the exact new request operation keys through the existing durable
+// ledger. Never accept a hosted origin, real recipient or live provider.
+// Owner and customer attempts are independent; only the customer needs a
+// token that matches the saved status digest. A lost token is not regenerated.
+export async function replaySavedRequestNotice(input: {
+  reference: string; savedContext: unknown; audience: 'customer' | 'owner';
+  customerEmail: string; token?: string;
+}): Promise<'simulated' | 'disabled' | 'needs_review'> {
+  if (!visitTestCanSimulateEmail(input.customerEmail)) return 'disabled';
+  const saved = readStagedRequestNotice(input.savedContext);
+  if (!saved) return 'needs_review';
+  const path = input.audience === 'customer' && input.token
+    ? verifiedVisitTrackingPath({ reference: input.reference, tracking: saved.tracking, arrivalTracking: saved.arrivalTracking }, input.token, 'status')
+    : null;
+  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, path ?? undefined, undefined, input.reference);
+  if (!links.review) return 'disabled';
+  if (input.audience === 'customer' && !links.tracking) return 'needs_review';
+  const key = 'visit-v2:' + input.reference + ':request_received:' + input.audience;
+  try {
+    const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');
+    const content = await renderVisitEmail(input.audience === 'customer' ? 'customer_received' : 'owner_request', links, true);
+    const accepted = await sendDurableTransactionalEmail({
+      ...content, to: input.audience === 'owner' ? 'owner@example.invalid' : input.customerEmail,
+      projectId: input.reference, operationKey: key, domainReference: key,
+    });
+    return accepted ? 'simulated' : 'needs_review';
+  } catch {
+    return 'needs_review';
+  }
+}
+
 // Reuse the durable transactional ledger. These calls cannot send live email.
 export async function sendVisitTestNotifications(input: {
   reference: string;
