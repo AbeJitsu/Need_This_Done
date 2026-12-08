@@ -4,6 +4,8 @@
 
 ## Latest release and private branch evidence
 
+- [48146789916](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48146789916): code and disposable walkthrough passed after the earlier suggested-time reply timeout in [48140613720](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48140613720). No root cause established; if it recurs, capture the response and saved state before changing the assertion. Saved-request notice rendering and committed digest handoff are tested; neither hosted issuance nor provider delivery is proved.
+
 - [48089573572](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48089573572): the normal test checkout offers an optional next visit after feedback, including when no tip is saved. The shortcut targets the date/time section of the existing request form. It is not shown on a no-answer checkout and does not create a booking. The same run passed the disposable payment lookup checks.
 
 - [48063324107](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48063324107): preparing a saved notice writes no delivery operation; simulated replay uses the existing deduplicating ledger. [48068820836](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48068820836): private Operations lists saved notice events and nothing is sent; the customer receipt excludes the list. This does not prove dispatch or live inbox delivery.
