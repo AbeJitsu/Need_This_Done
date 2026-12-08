@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -167,6 +167,28 @@ describe('atomic customer status handoff', () => {
     expect(await commitPreparedRequestStatus(input, site, async () => null)).toBeNull();
     expect(await commitPreparedRequestStatus(input, site, async () => { throw new Error('lost response'); })).toBeNull();
     expect(await commitPreparedRequestStatus(input, site, async () => ({ reference, savedContext }))).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('rendered operational request email handoff', () => {
+  it('requires the intended recipient and saved token, with separate owner content', async () => {
+    send.mockClear();
+    const site = 'https://needthisdone.com';
+    const fixture = issueTestTracking();
+    const savedContext = { kind: 'visit_request', requestMode: 'request_only_pilot',
+      workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-08T12:00:00Z', actor: 'intake' }] },
+      operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] },
+      tracking: fixture.record };
+    const input = { reference, savedContext, customerEmail: email, ownerEmail: 'owner@example.invalid', token: fixture.token };
+    const owner = await prepareSavedRequestEmail({ ...input, audience: 'owner' }, site);
+    const customer = await prepareSavedRequestEmail({ ...input, audience: 'customer' }, site);
+    expect(owner).toMatchObject({ to: 'owner@example.invalid', operationKey: 'visit-v2:' + reference + ':request_received:owner' });
+    expect(owner?.html).not.toContain(fixture.token);
+    expect(customer).toMatchObject({ to: email, operationKey: 'visit-v2:' + reference + ':request_received:customer' });
+    expect(customer?.html).toContain(fixture.token);
+    expect(await prepareSavedRequestEmail({ ...input, audience: 'customer', token: undefined }, site)).toBeNull();
+    expect(await prepareSavedRequestEmail({ ...input, audience: 'owner', ownerEmail: undefined }, site)).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
 });
