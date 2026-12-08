@@ -7,6 +7,7 @@ import {
 } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
 import { buildVisitRequestContext, requestOnlyVisitRequestSchema } from '@/lib/visit-request';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { savePinnedRehearsalVisit } from '@/lib/visit-request-persistence';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,8 @@ export async function POST(request: Request) {
       name: 'Fictional rehearsal customer', email: existingVisitRehearsalEmail,
     });
     const saved = await savePinnedRehearsalVisit(value,
-      { ...buildVisitRequestContext(value, true), requestMode: existingVisitRehearsalMode }, auth.user.id);
+      { ...buildVisitRequestContext(value, true), requestMode: existingVisitRehearsalMode,
+        ...protectedVisitNoticePatch(undefined, 'received', 0) }, auth.user.id);
     if ('error' in saved) return saved.status === 409 ? privateResponse({ error: 'This test request could not be verified.' }, 409) : failed();
     return privateResponse({ reference: saved.id, testMode: true }, saved.status);
   } catch {
