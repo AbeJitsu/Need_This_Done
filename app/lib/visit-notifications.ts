@@ -150,6 +150,30 @@ export function prepareSavedRequestOwnerNotice(input: {
   };
 }
 
+// Render the existing saved-request notices for the durable email boundary.
+// Recipient addresses come only from a trusted row or server configuration.
+// Nothing is queued or sent here, and a missing recipient fails closed.
+export async function prepareSavedRequestEmail(input: {
+  reference: string; savedContext: unknown; audience: 'customer' | 'owner';
+  customerEmail?: string; ownerEmail?: string; token?: string;
+}, siteUrl: string | undefined) {
+  const recipient = z.string().trim().email().safeParse(
+    input.audience === 'owner' ? input.ownerEmail : input.customerEmail,
+  );
+  if (!recipient.success) return null;
+  const plan = input.audience === 'owner'
+    ? prepareSavedRequestOwnerNotice(input, siteUrl)
+    : input.token ? prepareSavedRequestCustomerNotice({ ...input, token: input.token }, siteUrl) : null;
+  if (!plan) return null;
+  return {
+    ...await renderVisitEmail(plan.template, plan.links, false),
+    to: recipient.data,
+    projectId: input.reference,
+    operationKey: plan.operationKey,
+    domainReference: plan.operationKey,
+  };
+}
+
 // Reuse the durable transactional ledger. These calls cannot send live email.
 export async function sendVisitTestNotifications(input: {
   reference: string;
