@@ -35,9 +35,12 @@ export default async function MyVisitsPage() {
     && existingVisitRehearsalConfigIssues(process.env).length === 0) {
     const rehearsalAuth = await verifyAuth();
     if (rehearsalAuth.error) redirect('/login?next=/my-visits');
-    if (rehearsalAuth.user.id === process.env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID) {
+    const rehearsalReference = process.env.CALMER_EXISTING_REHEARSAL_VISIT_ID;
+    if (rehearsalReference && rehearsalAuth.user.id === process.env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID) {
       return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1>
-        <ProtectedVisitQuote decisionsEnabled={process.env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED === 'true'} />
+        <div id={visitPanelId(rehearsalReference)} className="scroll-mt-28">
+          <ProtectedVisitQuote decisionsEnabled={process.env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED === 'true'} />
+        </div>
       </main>;
     }
   }
