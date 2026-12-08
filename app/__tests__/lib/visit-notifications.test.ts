@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { replaySavedRequestNotice, prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -190,5 +190,37 @@ describe('rendered operational request email handoff', () => {
     expect(await prepareSavedRequestEmail({ ...input, audience: 'customer', token: undefined }, site)).toBeNull();
     expect(await prepareSavedRequestEmail({ ...input, audience: 'owner', ownerEmail: undefined }, site)).toBeNull();
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('new request durable replay', () => {
+  it('uses distinct audience keys and fails closed on missing capability or live configuration', async () => {
+    send.mockReset().mockResolvedValue('fake-acceptance');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'http://localhost:3100');
+    try {
+      const cap = issueTestTracking();
+      const savedContext = { kind: 'visit_request', requestMode: 'request_only_pilot',
+        workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-08T12:00:00Z', actor: 'intake' }] },
+        operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] },
+        tracking: cap.record };
+      const input = { reference, savedContext, customerEmail: email };
+      expect(await replaySavedRequestNotice({ ...input, audience: 'customer' })).toBe('needs_review');
+      expect(await replaySavedRequestNotice({ ...input, audience: 'owner' })).toBe('simulated');
+      expect(await replaySavedRequestNotice({ ...input, audience: 'customer', token: cap.token })).toBe('simulated');
+      expect(send.mock.calls.map(([payload]) => payload.operationKey)).toEqual([
+        'visit-v2:' + reference + ':request_received:owner', 'visit-v2:' + reference + ':request_received:customer',
+      ]);
+      expect(send.mock.calls[0][0].html).not.toContain(cap.token);
+      expect(send.mock.calls[1][0].html).toContain(cap.token);
+      send.mockRejectedValueOnce(new Error('acceptance uncertain'));
+      expect(await replaySavedRequestNotice({ ...input, audience: 'customer', token: cap.token })).toBe('needs_review');
+      vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://needthisdone.com');
+      expect(await replaySavedRequestNotice({ ...input, audience: 'owner' })).toBe('disabled');
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
+      expect(await replaySavedRequestNotice({ ...input, audience: 'owner' })).toBe('disabled');
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally { vi.unstubAllEnvs(); }
   });
 });
