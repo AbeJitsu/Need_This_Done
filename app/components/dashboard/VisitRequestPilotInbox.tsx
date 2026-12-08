@@ -19,6 +19,7 @@ export default function VisitRequestPilotInbox() {
   const [filter, setFilter] = useState<'all' | 'needs-reply' | 'replied'>('all');
   const [marking, setMarking] = useState<string>();
   const [noteMessage, setNoteMessage] = useState<{ text: string; error: boolean }>();
+  const awaitingReply = result?.filter(visit => !visit.manualFollowUpAt).length;
   const visible = result?.filter(visit => filter === 'all' || Boolean(visit.manualFollowUpAt) === (filter === 'replied'));
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -72,6 +73,9 @@ export default function VisitRequestPilotInbox() {
     {busy && <p role="status">Loading requests…</p>}
     {failed && <p role="alert">Could not load requests. Refresh to try again.</p>}
     {noteMessage && <p role={noteMessage.error ? 'alert' : 'status'}>{noteMessage.text}</p>}
+    {result && result.length > 0 && <p aria-live="polite">
+      {awaitingReply === 0 ? 'No replies needed' : `${awaitingReply} ${awaitingReply === 1 ? 'request needs' : 'requests need'} a reply`} among the {result.length} most recent {result.length === 1 ? 'request' : 'requests'} shown.
+    </p>}
     {result && result.length > 0 && <label className="my-4 block">Show requests
       <select className="block min-h-11 w-full max-w-xs rounded border p-2" value={filter} onChange={event => {
         const next = event.target.value;
@@ -87,7 +91,10 @@ export default function VisitRequestPilotInbox() {
       <h2>{visit.name}</h2>
       <p className="whitespace-pre-wrap break-words">{visit.goals}</p>
       <p className="break-words">Reply email: {visit.replyEmail}</p>
-      <p>Requested: {visit.preferredDate || 'Flexible date'} · {visit.preferredBlock} · ZIP {visit.serviceZip}</p>
+      <p>Requested: {visit.preferredDate || 'Flexible date'} · {visit.preferredBlock} · ZIP {visit.serviceZip}
+        {typeof visit.estimatedMinutes === 'number' && Number.isInteger(visit.estimatedMinutes) && visit.estimatedMinutes > 0
+          && <> · {visit.estimatedMinutes} min of work</>}
+      </p>
       <p>Reference: {visit.reference}</p>
       <ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
       {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
