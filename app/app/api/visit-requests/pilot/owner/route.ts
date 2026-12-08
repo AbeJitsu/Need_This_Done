@@ -5,7 +5,7 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { readManualVisitFollowUp, requestOnlyPilotMode } from '@/lib/visit-request';
-import { matchesVisitRequestPilotOrigin, visitRequestPilotSettings } from '@/lib/visit-request-pilot';
+import { matchesVisitRequestPilotOrigin, pilotServiceAreaDecision, visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 
 export const dynamic = 'force-dynamic';
 const respond = (body: object, status = 200) => NextResponse.json(body, { status, headers: {
@@ -39,6 +39,7 @@ export async function GET(request: Request) {
     return respond({ visits: (rows.data ?? []).map(row => ({
       reference: row.id, name: row.name, replyEmail: row.email, goals: row.message, estimatedMinutes: row.estimated_minutes,
       preferredDate: row.preferred_date, preferredBlock: row.preferred_block, serviceZip: row.service_zip,
+      serviceArea: pilotServiceAreaDecision(row.service_zip ?? ''),
       manualFollowUpAt: readManualVisitFollowUp(row.manual_follow_up_at),
     })) });
   } catch {

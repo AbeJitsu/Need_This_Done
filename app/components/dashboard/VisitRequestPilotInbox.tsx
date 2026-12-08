@@ -8,6 +8,7 @@ type PilotRequest = {
   reference: string; name: string; replyEmail: string; goals: string;
   estimatedMinutes?: number; preferredDate: string | null; preferredBlock: string; serviceZip: string;
   manualFollowUpAt: string | null;
+  serviceArea?: 'eligible' | 'outside' | 'manual_review' | 'unavailable';
 };
 
 const ownerInbox = '/api/visit-requests/pilot/owner';
@@ -95,6 +96,10 @@ export default function VisitRequestPilotInbox() {
         {typeof visit.estimatedMinutes === 'number' && Number.isInteger(visit.estimatedMinutes) && visit.estimatedMinutes > 0
           && <> · {visit.estimatedMinutes} min of work</>}
       </p>
+      <p>Service area: {visit.serviceArea === 'eligible' ? 'ZIP is in configured coverage'
+        : visit.serviceArea === 'outside' ? 'Outside current coverage; review before replying'
+        : visit.serviceArea === 'unavailable' ? 'Coverage configuration needs attention'
+        : 'Verify coverage manually before quoting'}.</p>
       <p>Reference: {visit.reference}</p>
       <ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
       {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
