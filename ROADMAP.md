@@ -219,6 +219,8 @@ The older first-hour-on-arrival walkthrough remains **version 1 regression only*
 
 ### C2. Post-visit feedback and optional gratuity
 
+- [ ] Verify the optional next-visit action after a normal checkout, with or without a tip or rating. Open the preferred date and time fields on the existing request form. Do not reuse the closed visit, reserve a slot automatically, or bypass intake and availability gates.
+
 - [x] **Fictional feedback and tip preview.** Reuse the receipt email after completed checkout; one private link, no second email. In the verified customer’s portal, show 🙂 Happy, 😐 Meh, or 🙁 Unhappy as labeled buttons. Record one durable private rating and make it available to the owner; skip without consequences. Display a no-payment tip preview using the settled labor total. [All five checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47407564564); no tip was charged.
 - [ ] **Separate customer-confirmed tip payment.** Offer No tip (default), 5%, 10%, or 20%; show exact amounts in dollars, based on settled labor only. No tip is required to rate, and no rating is required to tip. Reuse the existing payment provider with a separate operation, explicit confirmation, duplicate protection, and a separate receipt; never add a gratuity to the authorized visit charges. Keep collection disabled until a separately approved no-live-money test passes and launch approval is recorded.
 

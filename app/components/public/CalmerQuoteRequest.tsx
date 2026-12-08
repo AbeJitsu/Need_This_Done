@@ -1,6 +1,6 @@
 "use client";
 
-import { isVisitClaimPath } from '@/lib/visit-link';
+import { isVisitClaimPath, visitRequestScheduleId } from '@/lib/visit-link';
 import MeteredVisitEstimate from "@/components/public/MeteredVisitEstimate";
 import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
 import { useEffect, useRef, useState } from "react";
@@ -112,7 +112,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         <fieldset disabled={busy || receipt !== null}>
           <legend>3. Preferred visit</legend>
           <div className="calmer-choice-grid">
-            <div><label htmlFor="quote-date">Preferred date (optional)</label><input id="quote-date" type="date" value={draft.date} onChange={event => change("date", event.target.value)} /></div>
+            <div><label htmlFor={visitRequestScheduleId}>Preferred date (optional)</label><input id={visitRequestScheduleId} className="scroll-mt-28" type="date" value={draft.date} onChange={event => change("date", event.target.value)} /></div>
             <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
             <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
           </div>

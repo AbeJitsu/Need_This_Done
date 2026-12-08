@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import ProtectedVisitQuote from '@/components/public/ProtectedVisitQuote';
+import CalmerQuoteRequest from '@/components/public/CalmerQuoteRequest';
 import { protectedVisitRefreshMs, protectedVisitWaitingRefreshMs } from '@/hooks/useProtectedVisitReceipt';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -87,6 +88,11 @@ it('shows itemized checkout to the customer without controls or a charge', async
   expect(await screen.findByRole('heading', { name: 'Test checkout summary' })).toBeDefined();
   expect(screen.getByText('25 min · $25.00')).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Check out' })).toBeNull();
+  const nextVisit = screen.getByRole('link', { name: 'Choose a date and time' });
+  expect(nextVisit.getAttribute('href')).toBe('/booking#quote-date');
+  render(<CalmerQuoteRequest />);
+  expect(screen.getByLabelText('Preferred date (optional)').id).toBe(new URL(nextVisit.getAttribute('href')!, 'http://localhost').hash.slice(1));
+  expect(screen.getByLabelText('Preferred time')).toBeDefined();
 });
 
 it('saves optional rating and labor-only test tip independently after completion', async () => {
@@ -107,6 +113,7 @@ it('saves optional rating and labor-only test tip independently after completion
   fireEvent.click(screen.getByRole('radio', { name: '20% ($5.00)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save test tip choice' }));
   expect(await screen.findByText('Test tip saved: $5.00. No payment was taken.')).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Choose a date and time' })).toBeDefined();
   expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/feedback', expect.objectContaining({
     body: JSON.stringify({ revision: 14, tipPercent: 20 }),
   }));
@@ -120,6 +127,7 @@ it('does not offer rating or tips for a no-answer checkout', async () => {
   render(<ProtectedVisitQuote decisionsEnabled />);
   expect(await screen.findByRole('heading', { name: 'No-answer summary (test)' })).toBeDefined();
   expect(screen.queryByText('Optional tip (test only)')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Choose a date and time' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Happy' })).toBeNull();
 });
 

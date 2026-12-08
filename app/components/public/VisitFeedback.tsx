@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { visitRequestSchedulePath } from '@/lib/visit-link';
 import {
   previewVisitTip, visitRatingLabels, visitRatings, visitTipChoice, visitTipRates, type VisitRating, type VisitTipChoice,
 } from '@/lib/visit-feedback';
@@ -84,5 +86,10 @@ export default function VisitFeedback({ reference, initialRating, initialTip, la
         {revision !== undefined && <button type="button" className="pf-button" onClick={() => { void saveTip(); }}>Save test tip choice</button>}
       </fieldset>}
     </details>
+    <div className="mt-4 space-y-2 border-t pt-4">
+      <p>Thanks for choosing CALMER. Want to plan your next visit?</p>
+      <Link href={visitRequestSchedulePath} className="pf-button pf-button--green">Choose a date and time</Link>
+      <p>Pick a preferred time. We’ll confirm it with you before it’s booked.</p>
+    </div>
   </div>;
 }
