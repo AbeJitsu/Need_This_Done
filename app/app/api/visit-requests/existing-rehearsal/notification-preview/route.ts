@@ -62,13 +62,14 @@ export async function GET(request: Request) {
     const kind = notificationFor(snapshot.data);
     if (!kind) return respond({ preview: null, revision: snapshot.data.revision, testMode: true });
     const link = new URL('/my-visits', request.url).href;
-    const template = describeVisitEmail(kind, { portal: link, suggestion: link }, true);
+    const help = new URL('/visit', request.url).href;
+    const template = describeVisitEmail(kind, { portal: link, suggestion: link, help }, true);
     // Only the separate text preview has a functioning authenticated link.
     // Use the same React Email layout, but give any button a local fragment.
-    const rendered = await renderVisitEmail(kind, { portal: '#', suggestion: '#' }, true);
+    const rendered = await renderVisitEmail(kind, { portal: '#', suggestion: '#', help: '#' }, true);
     const layout = /<head>/i.test(rendered.html) ? rendered.html.replace(/<head>/i, '$&' + sandboxPolicy) : null;
     return respond({ preview: { subject: rendered.subject, body: template.body, layout,
-      action: template.action ? { label: template.action.label, path: '/my-visits' } : null, note: template.note ?? null },
+      action: template.action ? { label: template.action.label, path: template.action.url === help ? '/visit' : '/my-visits' } : null, note: template.note ?? null },
       revision: snapshot.data.revision, testMode: true });
   } catch {
     return respond({ error: 'Could not verify the saved visit.' }, 503);
