@@ -28,3 +28,14 @@ export function matchesVisitRequestPilotOrigin(request: Request, origin: string,
   return request.method === method && url.origin === origin && !url.search
     && request.headers.get('origin') === origin && (source === null || source === 'same-origin');
 }
+
+// No geolocation or address lookup: the owner supplies an explicit list of
+// ZIP codes they serve. Blank configuration leaves manual review available,
+// while malformed configuration is never interpreted as an open service area.
+export function pilotServiceAreaDecision(zip: string, env = process.env): 'eligible' | 'outside' | 'manual_review' | 'unavailable' {
+  const configured = env.CALMER_SERVICE_ZIPS?.trim();
+  if (!configured) return 'manual_review';
+  const values = configured.split(',').map(value => value.trim());
+  if (values.some(value => !/^\d{5}$/.test(value))) return 'unavailable';
+  return values.includes(zip) ? 'eligible' : 'outside';
+}
