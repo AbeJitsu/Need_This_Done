@@ -6,6 +6,8 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { buildVisitRequestContext, requestOnlyPilotMode, type VisitRequest } from '@/lib/visit-request';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { commitPreparedRequestStatus } from '@/lib/visit-notifications';
 import type { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
 
 type SaveContext = ReturnType<typeof buildVisitRequestContext> & { requestMode?: string };
@@ -75,4 +77,42 @@ async function persistVisitRequest(
   }
   if (!saved.data?.id) return { error: 'Could not verify request. Retry the same draft.', status: 503 };
   return { id: saved.data.id, status: 201 };
+}
+
+// Server-only disposable adapter for the guarded issuance contract. There is
+// deliberately no public route or hosted enable flag. Only a fictional,
+// still-unclaimed pilot row can be changed; compare the full saved context
+// and row timestamp so concurrent changes cannot be overwritten.
+export async function saveDisposableRequestStatusNotice(reference: string, siteUrl: string | undefined) {
+  if (!visitRequestTestEnabled() || process.env.OFFLINE_ASSEMBLY_PROOF !== 'true'
+    || process.env.SKIP_EMAILS !== 'true' || process.env.TRANSACTIONAL_RESEND_PROVIDER !== 'disabled'
+    || process.env.STRIPE_INVOICE_PROVIDER !== 'disabled'
+    || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(reference)) return null;
+  try {
+    const db = getSupabaseAdmin();
+    const scoped = () => db.from('projects');
+    const row = await scoped().select('id,email,updated_at,intake_context')
+      .eq('id', reference).eq('service', 'visit-request').eq('status', 'submitted')
+      .is('user_id', null).eq('intake_context->>requestMode', requestOnlyPilotMode).maybeSingle();
+    if (row.error || !row.data || !row.data.email?.endsWith('.invalid')
+      || !row.data.updated_at || !row.data.intake_context) return null;
+    const saved = row.data;
+    return await commitPreparedRequestStatus({
+      reference, savedContext: saved.intake_context, rowVersion: saved.updated_at,
+    }, siteUrl, async change => {
+      const result = await scoped().update({
+        intake_context: { ...saved.intake_context, ...change.patch },
+        updated_at: new Date().toISOString(),
+      }).eq('id', change.reference).eq('service', 'visit-request').eq('status', 'submitted')
+        .is('user_id', null).eq('email', saved.email)
+        .eq('intake_context->>requestMode', requestOnlyPilotMode)
+        .eq('updated_at', change.expectedRowVersion)
+        .eq('intake_context', JSON.stringify(change.expectedContext))
+        .select('id,intake_context').maybeSingle();
+      if (result.error || !result.data) return null;
+      return { reference: result.data.id, savedContext: result.data.intake_context };
+    });
+  } catch {
+    return null;
+  }
 }
