@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requestOnlyPilotMode } from '@/lib/visit-request';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
-import { verifiedVisitTrackingPath } from '@/lib/visit-tracking';
+import { issueTestTracking, verifiedVisitTrackingPath } from '@/lib/visit-tracking';
 import { configuredVisitEmailLinks, renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
 
 const templates = {
@@ -68,18 +68,52 @@ const stagedRequestNotice = z.object({
   kind: z.literal('visit_request'),
   requestMode: z.literal(requestOnlyPilotMode),
   workflow: workflowSchema,
+  tracking: z.unknown().optional(),
+  arrivalTracking: z.unknown().optional(),
   operationalRequestNotice: z.object({
     version: z.literal(1), revision: z.literal(0), event: z.literal('request_received'),
     delivery: z.literal('disabled'), audiences: z.tuple([z.literal('customer'), z.literal('owner')]),
   }).strict(),
 });
 
+function readStagedRequestNotice(savedContext: unknown) {
+  const parsed = stagedRequestNotice.safeParse(savedContext);
+  return parsed.success && parsed.data.workflow.events[0]?.state === 'received'
+    && parsed.data.workflow.events[0]?.actor === 'intake' ? parsed.data : null;
+}
+
+// Prepare a first issuance for the later guarded persistence adapter. An
+// existing token record must go through explicit renewal instead. The record
+// contains only the digest and expiration; the raw token must stay ephemeral.
+export function prepareRequestStatusIssuance(input: {
+  reference: string; savedContext: unknown;
+}, siteUrl: string | undefined) {
+  const saved = readStagedRequestNotice(input.savedContext);
+  if (!saved || saved.workflow.revision !== 0 || saved.workflow.state !== 'received'
+    || saved.tracking !== undefined || saved.arrivalTracking !== undefined
+    || !configuredVisitEmailLinks(siteUrl, input.reference).review) return null;
+  const issued = issueTestTracking();
+  return { expectedRevision: 0, patch: { tracking: issued.record }, token: issued.token };
+}
+
+// This second step requires the saved digest, not merely a prepared issuance.
+// It cannot activate delivery or create an account claim.
+export function prepareSavedRequestCustomerNotice(input: {
+  reference: string; savedContext: unknown; token: string;
+}, siteUrl: string | undefined) {
+  const saved = readStagedRequestNotice(input.savedContext);
+  if (!saved) return null;
+  const plan = prepareConfiguredVisitNotice({
+    reference: input.reference, event: 'request_received',
+    trackingCapability: { token: input.token, tracking: saved.tracking, arrivalTracking: saved.arrivalTracking },
+  }, siteUrl);
+  return plan?.find(entry => entry.audience === 'customer') ?? null;
+}
+
 export function prepareSavedRequestOwnerNotice(input: {
   reference: string; savedContext: unknown;
 }, siteUrl: string | undefined) {
-  const parsed = stagedRequestNotice.safeParse(input.savedContext);
-  if (!parsed.success || parsed.data.workflow.events[0]?.state !== 'received'
-    || parsed.data.workflow.events[0]?.actor !== 'intake') return null;
+  if (!readStagedRequestNotice(input.savedContext)) return null;
   const links = configuredVisitEmailLinks(siteUrl, input.reference);
   if (!links.review) return null;
   return { audience: 'owner' as const, template: 'owner_request' as const,
