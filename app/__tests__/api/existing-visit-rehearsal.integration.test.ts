@@ -524,6 +524,13 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       expect(await recordVisitV2SimulatedReceipt({
         ...settlement, setup: { ...settlement.setup, context: { ...context, meteredCheckoutPreview: undefined } },
       })).toEqual({ outcome: 'unverified' });
+      expect(await recordVisitV2SimulatedReceipt({
+        ...settlement, setup: { ...settlement.setup, context: { ...context, meteredVisitClock: undefined } },
+      })).toEqual({ outcome: 'unverified' });
+      expect(await recordVisitV2SimulatedReceipt({
+        ...settlement, setup: { ...settlement.setup, context: { ...context,
+          meteredVisitClock: { ...savedClock, events: savedClock.events.slice(0, -1) } } },
+      })).toEqual({ outcome: 'unverified' });
       const simulated = await recordVisitV2SimulatedReceipt(settlement);
       expect(simulated).toMatchObject({ outcome: 'simulated', receipt: {
         kind: 'simulated_visit_v2_receipt', testMode: true, currency: 'usd',

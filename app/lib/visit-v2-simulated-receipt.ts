@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { readVisitV2CheckoutHandoff } from '@/lib/visit-v2-checkout-handoff';
 import { visitMeteredConsentTestEnabled } from '@/lib/visit-request-test-mode';
 import { prepareVisitV2CardSetup, verifyVisitV2CompletedCardSetup } from '@/lib/visit-v2-card-setup';
+import { savedTestVisitMeter } from '@/lib/visit-billing-consent';
+import { readVisitMeter } from '@/lib/visit-meter';
 
 const operationKey = (visitId: string, revision: number) => ['visit-v2-offline', visitId, 'checkout', revision].join(':');
 
@@ -58,6 +60,7 @@ const savedCheckoutContext = z.object({
   workflow: z.object({ revision: z.number().int().nonnegative() }),
   protectedCheckoutHandoff: z.unknown(),
   meteredCheckoutPreview: z.unknown(),
+  meteredVisitClock: savedTestVisitMeter,
 });
 
 /** Guarded disposable fixture. It cannot write or call Stripe. */
@@ -70,13 +73,17 @@ export function prepareVisitV2SimulatedSettlement(input: {
   const plan = prepareVisitV2CardSetup(input.setup);
   const summary = readVisitV2CheckoutHandoff(input.handoff, input.checkout);
   const saved = savedCheckoutContext.safeParse(input.setup.context);
-  // Independently read the checkout from the persisted visit snapshot. The
-  // caller's amount is not evidence; later feedback may advance the revision.
-  const savedSummary = saved.success && readVisitV2CheckoutHandoff(saved.data.protectedCheckoutHandoff, {
-    ...input.checkout, checkout: saved.data.meteredCheckoutPreview,
+  // Rebuild the closed timer from the saved events, not the caller's
+  // meter or amount. Later feedback may have advanced the visit revision.
+  const events = saved.success ? saved.data.meteredVisitClock.events : [];
+  const clock = summary && saved.success && saved.data.meteredVisitClock.agreementId === summary.agreementId
+    && readVisitMeter(events, events.at(-1)?.atMs ?? -1);
+  const savedSummary = saved.success && clock && readVisitV2CheckoutHandoff(saved.data.protectedCheckoutHandoff, {
+    ...input.checkout, meter: clock, checkout: saved.data.meteredCheckoutPreview,
   });
   if (!saved.success || !savedSummary || !summary || summary.checkoutRevision > saved.data.workflow.revision
-    || savedSummary.totalCents !== summary.totalCents
+    || savedSummary.endedAtMs !== summary.endedAtMs || savedSummary.travelCents !== summary.travelCents
+    || savedSummary.workCents !== summary.workCents || savedSummary.totalCents !== summary.totalCents
     || !plan || summary.totalCents <= 0 || plan.binding.agreementId !== summary.agreementId
     || plan.binding.bookingId !== summary.bookingId || plan.binding.approvalRevision !== summary.approvalRevision
     || plan.binding.rateVersion !== summary.rateVersion) return null;
