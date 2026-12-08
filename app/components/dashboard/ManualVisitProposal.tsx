@@ -20,7 +20,12 @@ export default function ManualVisitProposal({ customerName, requestedMinutes, re
     ? estimateMeteredVisit(visitMeteredRates, { travel: driveMinutes, work: workMinutes }) : null;
   const firstName = customerName.trim().split(/\s+/)[0];
   const draft = estimate && task.trim() && time.trim()
-    ? `Hi ${firstName || 'there'}, I can help with ${task.trim()}. Would ${time.trim()} work? I estimate ${driveMinutes} minutes of driving (${formatVisitPrice(estimate.travelCents)}) and ${workMinutes} minutes on site (${formatVisitPrice(estimate.workCents)}), for about ${formatVisitPrice(estimate.totalCents)}. My break between visits is not billed. Reply if that works for you, and I’ll confirm the visit. Thanks, Abe`
+    ? [
+      `Hi ${firstName || 'there'}, I can help with ${task.trim()}. Would ${time.trim()} work?`,
+      `Estimated: ${formatVisitPrice(estimate.totalCents)} for ${driveMinutes} min driving and ${workMinutes} min on site.`,
+      `Proposed travel cap: ${formatVisitPrice(estimate.travelCents)}. If the drive is shorter, you pay less for travel. My break isn’t billed.`,
+      'Reply if that works for you, and I’ll confirm the visit. Thanks, Abe',
+    ].join('\n\n')
     : '';
 
   const recipient = z.email().safeParse(replyEmail);
@@ -57,7 +62,7 @@ export default function ManualVisitProposal({ customerName, requestedMinutes, re
         </div>
         <div aria-live="polite">
           {gap !== null && <p>Leave {gap} minutes after the previous visit: {driveMinutes} minutes driving + a free {VISIT_BREAK_MINUTES}-minute break.</p>}
-          {estimate && <p>Estimated total: {formatVisitPrice(estimate.totalCents)} ({formatVisitPrice(estimate.travelCents)} travel + {formatVisitPrice(estimate.workCents)} work).</p>}
+          {estimate && <p>Estimated total: {formatVisitPrice(estimate.totalCents)} ({formatVisitPrice(estimate.travelCents)} travel + {formatVisitPrice(estimate.workCents)} work). Proposed travel cap: {formatVisitPrice(estimate.travelCents)}.</p>}
         </div>
         {draft && <div className="space-y-2">
           <label className="grid gap-1">Reply draft<textarea ref={draftBox} readOnly rows={6} value={draft} /></label>
