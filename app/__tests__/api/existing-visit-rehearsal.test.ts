@@ -127,6 +127,7 @@ it('saves the priced proposal without reserving the slot or making any payment c
   expect(await result.json()).toEqual({ state: 'under_review', revision: 2, proposed: true, testMode: true });
   expect(spies.update).toHaveBeenCalledExactlyOnceWith({ intake_context: {
     ...pending.intake_context, workflow: { state: 'under_review', revision: 2, events: [] },
+    protectedNoticeIntents: [{ revision: 2, event: 'quote_ready', template: 'customer_quote_ready', delivery: 'disabled' }],
     timeSuggestion: { id: expect.any(String), date, time: '10:00', start: expect.any(String), end: expect.any(String),
       driveMinutes: 25, priceEstimate: { rateVersion: 'visit-travel-work-v2', travelMinutes: 15, workMinutes: 30,
         travelCents: 1500, workCents: 3000 } },
