@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     TIMEOUT_LIMITS.DATABASE, 'Rotate test status link');
     if (updated.error) return response({ error: 'Could not renew the test status link.' }, 503);
     if (!updated.data) return response({ error: 'The visit changed. Refresh before retrying.' }, 409);
-    return response({ trackingPath }, 200);
+    return response({ trackingPath, expiresAt: issued.record.expiresAt }, 200);
   } catch {
     return response({ error: 'Could not renew the test status link.' }, 503);
   }

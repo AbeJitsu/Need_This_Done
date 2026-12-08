@@ -422,7 +422,9 @@ describe('disposable local visit request persistence', () => {
         expect(replacements.map(result => result.status).sort()).toEqual([200, 409]);
         const replacement = replacements.find(result => result.ok)!;
         expect(replacement.headers.get('Cache-Control')).toBe('private, no-store');
-        const newToken = (await replacement.json()).trackingPath.split('.')[1];
+        const renewed = await replacement.json();
+        expect(Date.parse(renewed.expiresAt)).toBeGreaterThan(Date.now());
+        const newToken = renewed.trackingPath.split('.')[1];
         const track = (token: string) => status(new NextRequest('http://localhost/api/visit-status', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference, token }),
         }));
@@ -430,6 +432,7 @@ describe('disposable local visit request persistence', () => {
         expect(await (await track(newToken)).json()).toEqual({ status: 'received', testMode: true });
         const afterRenewal = await db.from('projects').select('intake_context,visit_claim_digest').eq('id', reference).single();
         expect(afterRenewal.data?.visit_claim_digest).toBeNull();
+        expect(afterRenewal.data?.intake_context.tracking.expiresAt).toBe(renewed.expiresAt);
         expect(JSON.stringify(afterRenewal.data)).not.toContain(newToken);
       } finally { vi.stubEnv('SKIP_CACHE', previousCache); }
     } finally {

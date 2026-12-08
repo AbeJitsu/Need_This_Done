@@ -1,14 +1,16 @@
 'use client';
 
 import { useState } from 'react';
+import { matchesVisitStatusPath } from '@/lib/visit-link';
+import { formatVisitStart } from '@/lib/visit-scheduling';
 
 export default function RenewVisitStatusLink({ reference }: { reference: string }) {
   const [busy, setBusy] = useState(false);
-  const [path, setPath] = useState('');
+  const [link, setLink] = useState<{ path: string; expiresAt: string }>();
   const [error, setError] = useState('');
 
   async function renew() {
-    if (busy || path) return;
+    if (busy || link) return;
     setBusy(true);
     setError('');
     try {
@@ -21,19 +23,21 @@ export default function RenewVisitStatusLink({ reference }: { reference: string 
         return;
       }
       const body = await response.json();
-      const prefix = '/visit#' + reference + '.';
-      if (typeof body.trackingPath !== 'string' || !body.trackingPath.startsWith(prefix)
-        || !/^[A-Za-z0-9_-]{43}$/.test(body.trackingPath.slice(prefix.length))) {
+      if (!matchesVisitStatusPath(body?.trackingPath, reference)
+        || typeof body.expiresAt !== 'string' || !Number.isFinite(Date.parse(body.expiresAt))) {
         setError('Could not verify the new test status link.');
         return;
       }
-      setPath(body.trackingPath);
+      setLink({ path: body.trackingPath, expiresAt: body.expiresAt });
     } catch { setError('Could not create a test status link.'); }
     finally { setBusy(false); }
   }
 
   return <div className="my-4">
-    {path ? <a href={path} rel="noreferrer">Open new test status link</a>
+    {link ? <>
+      <a href={link.path} rel="noreferrer">Open new test status link</a>
+      <p>Expires {formatVisitStart(link.expiresAt)}.</p>
+    </>
       : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={() => { void renew(); }}>
         {busy ? 'Creating link…' : 'Get a new test status link'}
       </button>}
