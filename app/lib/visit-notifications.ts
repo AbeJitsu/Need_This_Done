@@ -1,4 +1,7 @@
 import 'server-only';
+import { z } from 'zod';
+import { requestOnlyPilotMode } from '@/lib/visit-request';
+import { workflowSchema } from '@/lib/visit-workflow';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { verifiedVisitTrackingPath } from '@/lib/visit-tracking';
 import { configuredVisitEmailLinks, renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
@@ -56,6 +59,33 @@ export function prepareConfiguredVisitNotice(input: {
     links: { review: links.review },
     operationKey: 'visit-v2:' + input.reference + ':' + input.event + ':owner',
   }] : [customer];
+}
+
+// A persisted pilot request is eligible for notice preparation, but never
+// for delivery. The caller must read the saved row through the owner boundary.
+// A customer notice deliberately waits for its separately issued status token.
+const stagedRequestNotice = z.object({
+  kind: z.literal('visit_request'),
+  requestMode: z.literal(requestOnlyPilotMode),
+  workflow: workflowSchema,
+  operationalRequestNotice: z.object({
+    version: z.literal(1), revision: z.literal(0), event: z.literal('request_received'),
+    delivery: z.literal('disabled'), audiences: z.tuple([z.literal('customer'), z.literal('owner')]),
+  }).strict(),
+});
+
+export function prepareSavedRequestOwnerNotice(input: {
+  reference: string; savedContext: unknown;
+}, siteUrl: string | undefined) {
+  const parsed = stagedRequestNotice.safeParse(input.savedContext);
+  if (!parsed.success || parsed.data.workflow.events[0]?.state !== 'received'
+    || parsed.data.workflow.events[0]?.actor !== 'intake') return null;
+  const links = configuredVisitEmailLinks(siteUrl, input.reference);
+  if (!links.review) return null;
+  return { audience: 'owner' as const, template: 'owner_request' as const,
+    links: { review: links.review },
+    operationKey: 'visit-v2:' + input.reference + ':request_received:owner',
+  };
 }
 
 // Reuse the durable transactional ledger. These calls cannot send live email.
