@@ -89,7 +89,7 @@ export default function VisitRequestPilotInbox() {
       <p className="break-words">Reply email: {visit.replyEmail}</p>
       <p>Requested: {visit.preferredDate || 'Flexible date'} · {visit.preferredBlock} · ZIP {visit.serviceZip}</p>
       <p>Reference: {visit.reference}</p>
-      <ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} />
+      <ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
       {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
         <p>After you reply yourself, mark it here.</p>
         <button type="button" className="pf-button" disabled={busy || Boolean(marking)}
