@@ -56,6 +56,12 @@ describe('visit delivery boundary', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it('does not prepare a fake notice linking to the hosted site', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://needthisdone.com');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingCapability })).toBe('disabled');
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('requires the test billing gate and links only to the private receipt', async () => {
     vi.stubEnv('VISIT_BILLING_CONSENT_TEST_MODE', 'false');
     expect(await sendVisitTestNotifications({ reference, email, event: 'receipt' })).toBe('disabled');
