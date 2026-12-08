@@ -4,6 +4,8 @@
 
 ## Latest release and private branch evidence
 
+- [48048479848](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48048479848): disposable renewal returns the expiration saved with the new status-only link. The original expired link still fails; the replacement reveals only request status. No email or hosted writes.
+
 - [48033266766](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48033266766): disposable mobile checks verified that fractional drive minutes do not produce a reply draft and a valid draft says nothing is booked or charged yet. This is not a hosted walkthrough or evidence of email delivery.
 
 - [47990995986](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47990995986): saved quote, booking, travel, arrival, and checkout notices replayed through fake delivery without duplicate records.
