@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { verifyAdmin } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -92,7 +93,8 @@ export async function POST(request: Request) {
       if (input.data.checkOnly) return checkedProposal(input.data.revision);
       // This write never changes the original reservation.
       const saved = await withTimeout(Promise.resolve(db.from('projects').update({
-        intake_context: { ...row.intake_context, workflow: plan.workflow, protectedReplacement: plan.replacement },
+        intake_context: { ...row.intake_context, workflow: plan.workflow, protectedReplacement: plan.replacement,
+          ...protectedVisitNoticePatch(row.intake_context, 'replacement_offered', plan.workflow.revision) },
       }).eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email)
         .eq('user_id', plan.match.userId).eq('intake_context->>requestMode', existingVisitRehearsalMode)
         .eq('intake_context->>kind', 'visit_request').eq('updated_at', row.updated_at)
@@ -111,7 +113,8 @@ export async function POST(request: Request) {
       const resolution = planExistingRehearsalChangeResolution(env, { ...base, ...input.data, now });
       if (!resolution.ok) return resolution.status === 404 ? unavailable() : conflict();
       const saved = await withTimeout(Promise.resolve(db.from('projects').update({
-        intake_context: { ...row.intake_context, workflow: resolution.workflow, protectedReplacement: null },
+        intake_context: { ...row.intake_context, workflow: resolution.workflow, protectedReplacement: null,
+          ...(resolution.cancel ? protectedVisitNoticePatch(row.intake_context, 'canceled', resolution.workflow.revision) : {}) },
         visit_change_request: null,
         ...(resolution.cancel ? { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null } : {}),
       }).eq('id', resolution.match.id).eq('service', resolution.match.service).eq('email', resolution.match.email)
@@ -156,7 +159,8 @@ export async function POST(request: Request) {
     // unrelated concurrent change to the fictional record's JSON.
     const write = db.from('projects')
       .update({ intake_context: { ...row.intake_context, workflow: plan.workflow,
-        ...(timeSuggestion ? { timeSuggestion } : {}),
+        ...(timeSuggestion ? { timeSuggestion, ...protectedVisitNoticePatch(row.intake_context, 'quote_ready', plan.workflow.revision) } : {}),
+        ...(plan.action === 'decline_request' ? protectedVisitNoticePatch(row.intake_context, 'declined', plan.workflow.revision) : {}),
         ...(terms ? { billingApprovalRevision: terms.offer.approvalRevision, meteredBillingOffer: terms.offer } : {}) } })
       .eq('id', plan.match.id).eq('service', plan.match.service).eq('email', plan.match.email)
       .eq('user_id', plan.match.userId).eq('intake_context->>requestMode', existingVisitRehearsalMode)
