@@ -121,6 +121,9 @@ export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'o
 export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, claimPath?: string, reference?: string): VisitEmailLinks {
   try {
     const url = new URL(siteUrl || 'http://localhost:3000');
+    // Test emails must never direct a customer to the hosted site.
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+      || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) return {};
     if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password) return {};
     const anchor = reference && visitReference.test(reference) ? '#' + visitPanelId(reference) : null;
     return {
