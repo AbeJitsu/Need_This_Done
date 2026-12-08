@@ -2,8 +2,10 @@
 
 **Last updated:** 2026-12-08 UTC
 
-## Current private branch evidence
+## Latest release and private branch evidence
 
+- [47969767386](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47969767386): the copy-only production release passed verification. “Booking opens soon” was confirmed on the live home, booking and contact pages; public intake and payments stayed off.
+- [47969761095](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47969761095): the feature branch retained the quote-preview heading and passed automatic checks, including the disposable database job. No hosted booking or provider check ran.
 - [47957275491](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47957275491): automatic branch checks passed with the disabled request acknowledgement and owner quote, replacement, cancellation, and decline notices. This did not exercise live email delivery.
 - [47943011001](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47943011001): the disposable visit wrote one fake settlement operation, produced the matching $40 simulated receipt, and rejected a stale checkout revision.
 - [47947883824](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47947883824): the updated local status-only link renewal passed automatic checks while remaining separate from the arrival timer link.
