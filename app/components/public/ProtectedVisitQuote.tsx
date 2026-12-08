@@ -52,7 +52,7 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
         <p role="status">Booked (test): {formatVisitStart(result.decision.start)}.</p>
         {result.meter && <ProtectedVisitMeter meter={result.meter}>
           {result.meter.status === 'visit_ended' && result.meter.checkout && decisionsEnabled
-            && <VisitFeedback reference={result.reference} initialRating={result.meter.rating ?? null} initialTip={result.meter.tip}
+            && <VisitFeedback key={result.revision} reference={result.reference} initialRating={result.meter.rating ?? null} initialTip={result.meter.tip}
               laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
         </ProtectedVisitMeter>}
         {result.requestChange && <RequestVisitChange reference={result.reference} scheduledStart={result.decision.start}
@@ -70,8 +70,9 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
       : result.quote ? <RespondToVisitTime key={result.quote.id} reference={result.reference}
         id={result.quote.id} start={result.quote.start} priceEstimate={result.quote} rehearsalRevision={result.revision} readOnly={!decisionsEnabled} />
       : <p role="status">{result.state === 'received' ? 'Test request received. Abe hasn’t proposed a time yet.' : 'Abe hasn’t proposed a time yet.'}</p>}
-    {result && result.state !== 'canceled' && result.state !== 'declined' && !result.meter?.checkout && <button type="button" className="pf-button" onClick={refresh}>
-      {result.decision?.status === 'booked' ? 'Refresh visit status' : 'Check for a reply'}
+    {result && result.state !== 'canceled' && result.state !== 'declined' && <button type="button" className="pf-button" onClick={refresh}>
+      {result.meter?.checkout ? 'Refresh saved test summary'
+        : result.decision?.status === 'booked' ? 'Refresh visit status' : 'Check for a reply'}
     </button>}
   </section>;
 }
