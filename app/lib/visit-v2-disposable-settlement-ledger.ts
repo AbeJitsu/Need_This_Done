@@ -14,10 +14,33 @@ async function readSettlement(db: ReturnType<typeof getSupabaseAdmin>, fixture: 
   return row.data;
 }
 
+type SettlementInput = Parameters<typeof prepareVisitV2SimulatedSettlement>[0];
+
+function receiptFromStoredOperation(input: SettlementInput, fixture: Fixture, stored: unknown) {
+  const receipt = projectVisitV2SimulatedReceipt({
+    visitId: input.setup.visitId, handoff: input.handoff, checkout: input.checkout,
+    expectedProviderReference: fixture.provider_reference, savedOperation: stored,
+  });
+  return receipt ? { outcome: 'simulated', receipt } as const : { outcome: 'unverified' } as const;
+}
+
+// Read-only handoff for revisiting a receipt after disposable checkout. Missing
+// evidence stays unverified; viewing a receipt never creates a ledger operation.
+export async function readVisitV2SimulatedReceipt(input: SettlementInput) {
+  const fixture = prepareVisitV2SimulatedSettlement(input);
+  if (!fixture) return { outcome: 'unverified' } as const;
+  try {
+    const stored = await readSettlement(getSupabaseAdmin(), fixture);
+    return receiptFromStoredOperation(input, fixture, stored);
+  } catch {
+    return { outcome: 'unverified' } as const;
+  }
+}
+
 // Only the loopback test gate in the fixture builder can reach this ledger.
 // Reuse the existing immutable operation key. An existing mismatched row is
 // never rewritten or accepted, and only read-back evidence can make a receipt.
-export async function recordVisitV2SimulatedReceipt(input: Parameters<typeof prepareVisitV2SimulatedSettlement>[0]) {
+export async function recordVisitV2SimulatedReceipt(input: SettlementInput) {
   const fixture = prepareVisitV2SimulatedSettlement(input);
   if (!fixture) return { outcome: 'unverified' } as const;
   try {
@@ -31,11 +54,7 @@ export async function recordVisitV2SimulatedReceipt(input: Parameters<typeof pre
       if (saved.error && saved.error.code !== '23505') return { outcome: 'unverified' } as const;
       stored = await readSettlement(db, fixture);
     }
-    const receipt = projectVisitV2SimulatedReceipt({
-      visitId: input.setup.visitId, handoff: input.handoff, checkout: input.checkout,
-      expectedProviderReference: fixture.provider_reference, savedOperation: stored,
-    });
-    return receipt ? { outcome: 'simulated', receipt } as const : { outcome: 'unverified' } as const;
+    return receiptFromStoredOperation(input, fixture, stored);
   } catch {
     return { outcome: 'unverified' } as const;
   }
