@@ -1,5 +1,6 @@
 import 'server-only';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { verifiedVisitTrackingPath } from '@/lib/visit-tracking';
 import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
 
 const templates = {
@@ -33,13 +34,20 @@ export async function sendVisitTestNotifications(input: {
   reference: string;
   email: string;
   event: VisitTestNotice;
-  trackingPath?: string;
+  trackingCapability?: { token: string; tracking?: unknown; arrivalTracking?: unknown };
   claimPath?: string;
   revision?: number;
   issuanceId?: string;
 }): Promise<'simulated' | 'disabled' | 'failed'> {
   if (!visitTestCanSimulateEmail(input.email)) return 'disabled';
-  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, input.trackingPath, input.claimPath, input.reference);
+  const trackingPurpose = input.event === 'request_received' ? 'status'
+    : input.event === 'arrived' || input.event === 'metered_arrived' ? 'arrival' : null;
+  const capability = input.trackingCapability;
+  const trackingPath = trackingPurpose && capability ? verifiedVisitTrackingPath({
+    reference: input.reference, tracking: capability.tracking, arrivalTracking: capability.arrivalTracking,
+  }, capability.token, trackingPurpose) : null;
+  if (trackingPurpose && !trackingPath) return 'failed';
+  const links = testVisitEmailLinks(process.env.NEXT_PUBLIC_SITE_URL, trackingPath ?? undefined, input.claimPath, input.reference);
   if (input.event.startsWith('metered_') && !visitMeteredConsentTestEnabled()) return 'disabled';
   if (input.event === 'metered_departed' && !links.portal) return 'failed';
   if (input.event === 'receipt') {

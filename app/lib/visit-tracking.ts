@@ -47,7 +47,12 @@ export function verifiedVisitTrackingScope(saved: { tracking: unknown; arrivalTr
 // The raw token is used to form the fragment; it is not returned separately.
 export function verifiedVisitStatusPath(saved: { reference: unknown; tracking: unknown; arrivalTracking?: unknown },
   token: unknown, now = Date.now()) {
+  return verifiedVisitTrackingPath(saved, token, 'status', now);
+}
+
+export function verifiedVisitTrackingPath(saved: { reference: unknown; tracking: unknown; arrivalTracking?: unknown },
+  token: unknown, purpose: 'status' | 'arrival', now = Date.now()) {
   const input = trackingInputSchema.safeParse({ reference: saved.reference, token });
-  if (!input.success || verifiedVisitTrackingScope(saved, input.data.token, now) !== 'status') return null;
+  if (!input.success || verifiedVisitTrackingScope(saved, input.data.token, now) !== purpose) return null;
   return '/visit#' + input.data.reference + '.' + input.data.token;
 }

@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
     const trackingPath = '/visit#' + saved.id + '.' + tracking.token;
     const claimPath = invite ? visitClaimPrefix + saved.id + '.' + invite.token : undefined;
     const [notificationTest, claimNotice] = await Promise.all([
-      sendVisitTestNotifications({ reference: saved.id, email: value.email, event: 'request_received', trackingPath }),
+      sendVisitTestNotifications({ reference: saved.id, email: value.email, event: 'request_received',
+        trackingCapability: { token: tracking.token, tracking: tracking.record } }),
       claimPath ? sendVisitTestNotifications({ reference: saved.id, email: value.email, event: 'account_invite', claimPath }) : null,
     ]);
     // The fake provider never stores message bodies. The fictional local preview

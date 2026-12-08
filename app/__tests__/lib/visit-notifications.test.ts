@@ -7,11 +7,14 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
   visitBillingConsentTestEnabled: () => process.env.VISIT_BILLING_CONSENT_TEST_MODE === 'true',
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
+import { issueTestTracking } from '@/lib/visit-tracking';
 import { sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
-const trackingPath = '/visit#' + reference + '.' + 'b'.repeat(43);
+const fixture = issueTestTracking();
+const trackingCapability = { token: fixture.token, arrivalTracking: fixture.record };
+const trackingPath = '/visit#' + reference + '.' + fixture.token;
 
 describe('visit delivery boundary', () => {
   beforeEach(() => {
@@ -23,7 +26,7 @@ describe('visit delivery boundary', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it('sends rendered HTML and plain text to the fake durable adapter', async () => {
-    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingPath })).toBe('simulated');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingCapability })).toBe('simulated');
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
       to: email, subject: '[Test] Your visit has started',
       operationKey: 'visit-test:' + reference + ':arrived:customer',
@@ -41,9 +44,15 @@ describe('visit delivery boundary', () => {
 
   it('does not attempt live sends, real recipients, or an arrival notice without its link', async () => {
     expect(await sendVisitTestNotifications({ reference, email, event: 'arrived' })).toBe('failed');
-    expect(await sendVisitTestNotifications({ reference, email: 'customer@example.com', event: 'arrived', trackingPath })).toBe('disabled');
+    expect(await sendVisitTestNotifications({ reference, email: 'customer@example.com', event: 'arrived', trackingCapability })).toBe('disabled');
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
-    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingPath })).toBe('disabled');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingCapability })).toBe('disabled');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('does not use a status-only capability for an arrival notice', async () => {
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived',
+      trackingCapability: { token: fixture.token, tracking: fixture.record } })).toBe('failed');
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -69,6 +78,6 @@ describe('visit delivery boundary', () => {
 
   it('returns a fake delivery failure to its caller', async () => {
     send.mockRejectedValueOnce(new Error('synthetic provider failure'));
-    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingPath })).toBe('failed');
+    expect(await sendVisitTestNotifications({ reference, email, event: 'arrived', trackingCapability })).toBe('failed');
   });
 });

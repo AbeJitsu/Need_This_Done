@@ -167,8 +167,8 @@ describe('disposable local visit request persistence', () => {
     expect(arrival.status).toBe(200);
     expect(await arrival.json()).toEqual({ state: 'in_progress', revision: 4, testMode: true, notificationTest: 'simulated' });
     const arrivalCall = vi.mocked(sendVisitTestNotifications).mock.calls.find(([notice]) => notice.event === 'arrived' && notice.reference === reference);
-    expect(arrivalCall?.[0].trackingPath).toMatch(/^\/visit#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
-    const timerToken = arrivalCall![0].trackingPath!.split('.')[1];
+    expect(arrivalCall?.[0].trackingCapability?.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const timerToken = arrivalCall![0].trackingCapability!.token;
     expect(timerToken).not.toBe(token);
     expect(await (await track(token)).json()).toEqual({ status: 'in_progress', testMode: true });
     const running = await getAdminClient().from('projects').select('intake_context').eq('id', id).single();
@@ -740,7 +740,7 @@ describe('disposable local visit request persistence', () => {
         expect((await step(6, 'arrive')).status).toBe(409);
         const notices = vi.mocked(sendVisitTestNotifications).mock.calls.filter(([notice]) => notice.reference === reference && notice.event === 'metered_arrived');
         expect(notices).toHaveLength(1);
-        const timerToken = notices[0][0].trackingPath!.split('.')[1];
+        const timerToken = notices[0][0].trackingCapability!.token;
         expect(timerToken).not.toBe(token);
         expect(await (await trackMeter(token)).json()).toEqual({ status: 'arrived', testMode: true });
         expect(await (await trackMeter(timerToken)).json()).toEqual({ status: 'arrived', testMode: true, elapsedMinutes: 5 });

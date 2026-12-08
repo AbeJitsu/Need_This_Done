@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
       if (!saved.data) return response({ error: 'The visit changed. Refresh before trying again.' }, 409);
       const notificationTest = arrival ? await sendVisitTestNotifications({
         reference, email: row.data.email, event: 'metered_arrived',
-        trackingPath: '/visit#' + reference + '.' + arrival.token,
+        trackingCapability: { token: arrival.token, tracking: context.tracking, arrivalTracking: arrival.record },
       }) : meterStep === 'depart' ? await sendVisitTestNotifications({
         reference, email: row.data.email, event: 'metered_departed',
       }) : 'disabled';
@@ -528,7 +528,7 @@ export async function POST(request: NextRequest) {
       : testReceipt ? 'receipt' : arrival ? 'arrived' : action === 'reschedule_test' ? 'rescheduled' : next.state !== workflow.data.state && notifyStates.includes(next.state as VisitTestNotice)
       ? next.state as VisitTestNotice : null;
     const notificationTest = !sandboxLane && notice && typeof row.data?.email === 'string'
-      ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, revision: next.revision, trackingPath: arrival ? '/visit#' + reference + '.' + arrival.token : undefined })
+      ? await sendVisitTestNotifications({ reference, email: row.data.email, event: notice, revision: next.revision, trackingCapability: arrival ? { token: arrival.token, tracking: nextContext.tracking, arrivalTracking: arrival.record } : undefined })
       : 'disabled';
     return response({ state: next.state, revision: next.revision, testMode: true, notificationTest });
   } catch { return response({ error: 'Invalid or unavailable test action.' }, 400); }
