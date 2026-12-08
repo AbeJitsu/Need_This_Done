@@ -117,7 +117,8 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
       await panel.getByLabel('Proposed day and time (Eastern)').fill('Tuesday at 10 a.m.');
       await panel.getByLabel('Estimated drive (minutes)').fill('15');
       await expect(panel.getByText('Leave 45 minutes after the previous visit', { exact: false })).toBeVisible();
-      await expect(panel.getByLabel('Reply draft')).toHaveValue(/for about \$45/);
+      await expect(panel.getByLabel('Reply draft')).toHaveValue(/Estimated total: \$45 \(\$15 for 15 min driving \+ \$30 for 30 min on site\)/);
+      await expect(panel.getByLabel('Reply draft')).toHaveValue(/Proposed travel cap: \$15\./);
       const followUp = owner.getByLabel('Follow-up status');
       await followUp.selectOption({ label: 'Needs a reply' });
       await expect(panel).toBeVisible();
