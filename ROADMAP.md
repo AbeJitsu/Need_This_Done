@@ -26,6 +26,13 @@ The protected walkthrough and manual request pilot are not the complete automate
 - [ ] **Setup and final proof:** after wiring, handle the existing hosted database and provider configuration with separate approvals. Run one controlled request-to-tip walkthrough, then separately prove the provider integrations before operating live.
 - **Not launch work:** SMS, live GPS/Maps, and AI task/booking automation.
 
+#### What is wired vs. what still has to be connected
+
+- **Public estimator:** [Mobile layout and quote checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47987361407) with the drive-time field below the work slider. This layout is on the feature branch, not the public copy-only release.
+- **Customer communications:** Saved request, quote, booking, change and visit events stage disabled notices. The private preview shares their templates. Disposable checkout has a deduplicated fake-delivery proof; the ordinary booking flow does not yet dispatch notices or issue customer links. Next: extend fake delivery to the earlier saved events, keep the links scoped, and leave hosted delivery off until separately authorized.
+- **Payments:** The [setup rejection checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47985568637). The disposable path requires matching completed test setup and intent before marking a card ready. The no-charge summary and fake settlement receipt are separate, and the latter can be read without creating another operation. There is no operational Stripe execution, paid receipt, or tip collection.
+- **Hosted proof:** The existing Supabase backup and migration review, one private iPhone walkthrough, Resend delivery proof, Stripe setup proof and no-answer consent decision are still separate gates. A green feature build does not close them.
+
 ### Protected walkthrough on the existing project
 
 - [ ] Verify the owner-only history shows recorded milestones without exposing actors, internal notes, or the history in the customer receipt.
