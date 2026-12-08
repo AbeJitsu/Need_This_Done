@@ -4,7 +4,7 @@ import { getAdminClient } from '@/__tests__/lib/db-security-helpers';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-import { simulateProtectedVisitNotice } from '@/lib/protected-visit-notice-delivery';
+import { simulateProtectedVisitNotice, simulateSavedProtectedVisitNotices } from '@/lib/protected-visit-notice-delivery';
 import { readVisitV2SimulatedReceipt, recordVisitV2SimulatedReceipt } from '@/lib/visit-v2-disposable-settlement-ledger';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
 import { readVisitMeter } from '@/lib/visit-meter';
@@ -474,14 +474,17 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
       vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'fake');
       vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
       expect(await simulateProtectedVisitNotice({ ...notice, revision: 15 })).toBe('failed');
-      expect(await simulateProtectedVisitNotice(notice)).toBe('simulated');
-      expect(await simulateProtectedVisitNotice(notice)).toBe('simulated');
+      const replay = await simulateSavedProtectedVisitNotices(notice);
+      expect(replay.outcome).toBe('simulated');
+      expect(await simulateSavedProtectedVisitNotices(notice)).toEqual(replay);
       const entry = await db.from('provider_operations').select('idempotency_key,status,provider_reference,request_metadata')
         .like('idempotency_key', 'visit-v2-offline:' + reference + ':%');
       expect(entry.error).toBeNull();
-      expect(entry.data).toHaveLength(1);
+      expect(entry.data).toHaveLength(replay.processed);
+      const keys = entry.data?.map(row => row.idempotency_key.split(':').pop());
+      expect(keys).toEqual(expect.arrayContaining(['quote_ready', 'booked', 'depart', 'arrive', 'checkout']));
       const key = 'visit-v2-offline:' + reference + ':14:checkout';
-      expect(entry.data?.[0]).toMatchObject({
+      expect(entry.data?.find(row => row.idempotency_key === key)).toMatchObject({
         idempotency_key: key, status: 'succeeded', provider_reference: 'fake-resend-' + key,
         request_metadata: { domain_reference: key },
       });
