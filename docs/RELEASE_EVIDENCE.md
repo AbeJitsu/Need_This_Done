@@ -4,6 +4,9 @@
 
 ## Current private branch evidence
 
+- [47943011001](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47943011001): the disposable visit wrote one fake settlement operation, produced the matching $40 simulated receipt, and rejected a stale checkout revision.
+- [47947883824](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47947883824): the updated local status-only link renewal passed automatic checks while remaining separate from the arrival timer link.
+
 - [47804159849](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47804159849): owner-only saved milestones and sandboxed no-send email layout passed the automatic branch workflow with disposable data.
 - [47808777880](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47808777880): the private preview distinguishes an offered replacement from a saved reschedule. No email was sent.
 
