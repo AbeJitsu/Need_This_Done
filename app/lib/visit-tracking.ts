@@ -29,13 +29,25 @@ export function verifiedVisitTrackingEmail(user: { email?: string; email_confirm
   const email = user.email?.toLowerCase();
   return email?.endsWith('.invalid') && user.email_confirmed_at && !user.is_anonymous ? email : null;
 }
+// A saved token must belong to exactly one purpose. If an inconsistent row
+// reuses a digest across purposes, deny both, even if one record expired.
+export function verifiedVisitTrackingScope(saved: { tracking: unknown; arrivalTracking?: unknown },
+  token: string, now = Date.now()): 'status' | 'arrival' | null {
+  if (!Number.isFinite(now)) return null;
+  const status = validTracking(saved.tracking, token, now);
+  const arrival = validTracking(saved.arrivalTracking, token, now);
+  if (!status && !arrival) return null;
+  const other = trackingRecordSchema.safeParse(status ? saved.arrivalTracking : saved.tracking);
+  if (other.success && timingSafeEqual(Buffer.from(other.data.digest, 'hex'), Buffer.from(hash(token), 'hex'))) return null;
+  return status ? 'status' : 'arrival';
+}
+
 // For a future notice, build a status-only URL only from an existing verified
 // capability on the same saved visit. Do not accept claim or arrival tokens.
 // The raw token is used to form the fragment; it is not returned separately.
 export function verifiedVisitStatusPath(saved: { reference: unknown; tracking: unknown; arrivalTracking?: unknown },
   token: unknown, now = Date.now()) {
   const input = trackingInputSchema.safeParse({ reference: saved.reference, token });
-  if (!input.success || !Number.isFinite(now) || !validTracking(saved.tracking, input.data.token, now)
-    || validTracking(saved.arrivalTracking, input.data.token, now)) return null;
+  if (!input.success || verifiedVisitTrackingScope(saved, input.data.token, now) !== 'status') return null;
   return '/visit#' + input.data.reference + '.' + input.data.token;
 }
