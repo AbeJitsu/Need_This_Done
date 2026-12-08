@@ -3,7 +3,7 @@ import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { requestOnlyVisitRequestSchema } from '@/lib/visit-request';
 import { savePilotVisitRequest } from '@/lib/visit-request-persistence';
-import { matchesVisitRequestPilotOrigin, visitRequestPilotOpen, visitRequestPilotSettings } from '@/lib/visit-request-pilot';
+import { matchesVisitRequestPilotOrigin, pilotServiceAreaDecision, visitRequestPilotOpen, visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 
 export const dynamic = 'force-dynamic';
 const respond = (body: object, status = 200) => NextResponse.json(body, { status, headers: {
@@ -27,6 +27,9 @@ export async function POST(request: Request) {
     if (!body.ok) return respond({ error: body.error }, body.status);
     const parsed = requestOnlyVisitRequestSchema.safeParse(body.data);
     if (!parsed.success) return respond({ error: 'Check your request details and try again.' }, 400);
+    const area = pilotServiceAreaDecision(parsed.data.zip);
+    if (area === 'unavailable') return respond({ error: 'Requests are temporarily unavailable. Retry the same draft shortly.' }, 503);
+    if (area === 'outside') return respond({ error: 'This ZIP code is outside our current service area.' }, 422);
     const saved = await savePilotVisitRequest(parsed.data);
     if ('error' in saved) return respond({ error: saved.error }, saved.status);
     return respond({ reference: saved.id, status: 'received', requestOnly: true }, saved.status);
