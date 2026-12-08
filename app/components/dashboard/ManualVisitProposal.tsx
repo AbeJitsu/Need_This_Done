@@ -22,7 +22,7 @@ export default function ManualVisitProposal({ customerName, requestedMinutes, re
   const draft = estimate && task.trim() && time.trim()
     ? [
       `Hi ${firstName || 'there'}, I can help with ${task.trim()}. Would ${time.trim()} work?`,
-      `Estimated: ${formatVisitPrice(estimate.totalCents)} for ${driveMinutes} min driving and ${workMinutes} min on site.`,
+      `Estimated total: ${formatVisitPrice(estimate.totalCents)} (${formatVisitPrice(estimate.travelCents)} for ${driveMinutes} min driving + ${formatVisitPrice(estimate.workCents)} for ${workMinutes} min on site).`,
       `Proposed travel cap: ${formatVisitPrice(estimate.travelCents)}. If the drive is shorter, you pay less for travel. My break isn’t billed.`,
       'Reply if that works for you, and I’ll confirm the visit. Thanks, Abe',
     ].join('\n\n')
