@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { VisitEmailKind } from '@/lib/visit-email-content';
 import type { visitMeterActions } from '@/lib/visit-meter';
 
-const templates = {
+export const protectedVisitNoticeTemplates = {
   received: 'customer_received_account',
   quote_ready: 'customer_quote_ready',
   replacement_offered: 'customer_replacement_ready',
@@ -16,7 +16,7 @@ const templates = {
   no_answer: 'customer_no_answer',
 } as const satisfies Record<string, VisitEmailKind>;
 
-type NoticeEvent = keyof typeof templates;
+type NoticeEvent = keyof typeof protectedVisitNoticeTemplates;
 type VisitAction = NoticeEvent | typeof visitMeterActions[number];
 const notice = z.object({
   revision: z.number().int().nonnegative(),
@@ -33,20 +33,20 @@ export function protectedVisitNoticeAtRevision(context: unknown, revision: numbe
   const matches = parsed.data.protectedNoticeIntents.filter(entry => entry.revision === revision);
   if (matches.length !== 1) return null;
   const saved = matches[0];
-  return templates[saved.event] === saved.template ? { ...saved, template: templates[saved.event] } : null;
+  return protectedVisitNoticeTemplates[saved.event] === saved.template ? { ...saved, template: protectedVisitNoticeTemplates[saved.event] } : null;
 }
 
 // Commit a provider-free notice alongside the same guarded visit revision.
 // This is not a delivery queue: no destination, content or access token is saved.
 export function protectedVisitNoticePatch(context: unknown, event: VisitAction, revision: number) {
-  if (!Object.prototype.hasOwnProperty.call(templates, event) || !Number.isSafeInteger(revision) || revision < 0 || (revision === 0) !== (event === 'received')) return {};
+  if (!Object.prototype.hasOwnProperty.call(protectedVisitNoticeTemplates, event) || !Number.isSafeInteger(revision) || revision < 0 || (revision === 0) !== (event === 'received')) return {};
   const key = event as NoticeEvent;
   const current = intentContext.safeParse(context);
-  const previous = current.success ? current.data.protectedNoticeIntents.filter(entry => templates[entry.event] === entry.template) : [];
+  const previous = current.success ? current.data.protectedNoticeIntents.filter(entry => protectedVisitNoticeTemplates[entry.event] === entry.template) : [];
   if (previous.some(entry => entry.revision === revision)) return {};
   return {
     protectedNoticeIntents: [...previous, {
-      revision, event: key, template: templates[key], delivery: 'disabled' as const,
+      revision, event: key, template: protectedVisitNoticeTemplates[key], delivery: 'disabled' as const,
     }].slice(-maxIntents),
   };
 }

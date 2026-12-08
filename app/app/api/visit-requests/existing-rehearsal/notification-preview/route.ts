@@ -4,6 +4,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { matchesExistingVisitRehearsalOrigin } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
 import { readProtectedVisitReceipt } from '@/lib/existing-visit-rehearsal-receipt';
+import { protectedVisitNoticeTemplates as templates } from '@/lib/protected-visit-notice-intents';
 import { protectedVisitHistory } from '@/lib/protected-visit-history';
 import { describeVisitEmail, renderVisitEmail, type VisitEmailKind } from '@/lib/visit-email-content';
 
@@ -26,20 +27,21 @@ const stateInput = z.object({
   }).optional(),
 });
 
+// Choose by current visit state; some revisions intentionally stage no notice.
 function notificationFor(snapshot: z.infer<typeof stateInput>): VisitEmailKind | null {
-  if (snapshot.state === 'declined') return 'customer_declined';
-  if (snapshot.state === 'canceled') return 'customer_canceled';
-  if (snapshot.state === 'received') return 'customer_received_account';
-  if (snapshot.state === 'under_review') return snapshot.quote ? 'customer_quote_ready' : null;
-  if (snapshot.replacementQuote) return 'customer_replacement_ready';
+  if (snapshot.state === 'declined') return templates.declined;
+  if (snapshot.state === 'canceled') return templates.canceled;
+  if (snapshot.state === 'received') return templates.received;
+  if (snapshot.state === 'under_review') return snapshot.quote ? templates.quote_ready : null;
+  if (snapshot.replacementQuote) return templates.replacement_offered;
   const status = snapshot.meter?.status;
-  if (status === 'no_answer' || snapshot.meter?.checkout?.outcome === 'no_answer') return 'customer_no_answer';
-  if (status === 'visit_ended') return snapshot.meter?.checkout ? 'customer_feedback_ready' : 'customer_completed';
-  if (status === 'arrived' || status === 'with_customer') return 'customer_arrival_account';
-  if (status === 'on_my_way') return 'customer_on_the_way';
+  if (status === 'no_answer' || snapshot.meter?.checkout?.outcome === 'no_answer') return templates.no_answer;
+  if (status === 'visit_ended') return snapshot.meter?.checkout ? templates.checkout : 'customer_completed';
+  if (status === 'arrived' || status === 'with_customer') return templates.arrive;
+  if (status === 'on_my_way') return templates.depart;
   if (status === 'paused') return null;
   const booking = snapshot.history?.slice().reverse().find(event => event.kind === 'reschedule_test' || event.kind === 'accept_test');
-  return booking?.kind === 'reschedule_test' ? 'customer_rescheduled' : 'customer_confirmed';
+  return booking?.kind === 'reschedule_test' ? templates.rescheduled : templates.booked;
 }
 
 // Reads the saved fictional state and shares only the matching template text.
