@@ -1,6 +1,6 @@
 # CALMER Home Services — Master Roadmap
 
-Updated: 2026-12-07 UTC
+Updated: 2026-12-08 UTC
 Working branch: `feature/calmer-home-services-2026-12-04`
 Status: **Informational site is live; hosted intake and paid bookings remain off.** The dated branch passed the [fictional request-to-feedback walkthrough and all required checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667). This is disposable evidence, not a hosted or paid launch.
 
@@ -29,7 +29,7 @@ The protected walkthrough and manual request pilot are not the complete automate
 #### What is wired vs. what still has to be connected
 
 - **Public estimator:** [Mobile layout and quote checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47987361407) with the drive-time field below the work slider. This layout is on the feature branch, not the public copy-only release.
-- **Customer communications:** Saved request, quote, booking, change and visit events stage disabled notices. The private preview shares their templates. Disposable checkout has a deduplicated fake-delivery proof; the ordinary booking flow does not yet dispatch notices or issue customer links. Next: extend fake delivery to the earlier saved events, keep the links scoped, and leave hosted delivery off until separately authorized.
+- **Customer communications:** Saved request, quote, booking, change and visit events stage disabled notices. The private preview shares their templates. [Disposable delivery replay includes earlier saved events without duplicates](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47990995986). The ordinary booking flow does not yet dispatch notices or issue customer links. Leave hosted delivery off until separately authorized.
 - **Payments:** The [setup rejection checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47985568637). The disposable path requires matching completed test setup and intent before marking a card ready. The no-charge summary and fake settlement receipt are separate, and the latter can be read without creating another operation. There is no operational Stripe execution, paid receipt, or tip collection.
 - **Hosted proof:** The existing Supabase backup and migration review, one private iPhone walkthrough, Resend delivery proof, Stripe setup proof and no-answer consent decision are still separate gates. A green feature build does not close them.
 

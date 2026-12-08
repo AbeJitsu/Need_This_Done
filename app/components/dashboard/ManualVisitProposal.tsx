@@ -16,7 +16,10 @@ export default function ManualVisitProposal({ customerName, requestedMinutes, re
   const driveMinutes = drive === '' ? NaN : Number(drive);
   const workMinutes = work === '' ? NaN : Number(work);
   const gap = minutesBetweenVisits(driveMinutes);
-  const estimate = gap !== null && workMinutes >= 1 && workMinutes <= visitEstimateSettings.maxWorkMinutes
+  const validWork = Number.isInteger(workMinutes) && workMinutes >= 1 && workMinutes <= visitEstimateSettings.maxWorkMinutes;
+  const driveError = drive !== '' && gap === null;
+  const workError = work !== '' && !validWork;
+  const estimate = gap !== null && validWork
     ? estimateMeteredVisit(visitMeteredRates, { travel: driveMinutes, work: workMinutes }) : null;
   const firstName = customerName.trim().split(/\s+/)[0];
   const draft = estimate && task.trim() && time.trim()
@@ -24,7 +27,7 @@ export default function ManualVisitProposal({ customerName, requestedMinutes, re
       `Hi ${firstName || 'there'}, I can help with ${task.trim()}. Would ${time.trim()} work?`,
       `Estimated total: ${formatVisitPrice(estimate.totalCents)} (${formatVisitPrice(estimate.travelCents)} for ${driveMinutes} min driving + ${formatVisitPrice(estimate.workCents)} for ${workMinutes} min on site).`,
       `Proposed travel cap: ${formatVisitPrice(estimate.travelCents)}. If the drive is shorter, you pay less for travel. My break isn’t billed.`,
-      'Reply if that works for you, and I’ll confirm the visit. Thanks, Abe',
+      'Nothing is booked or charged yet. If this works for you, reply and I’ll confirm the visit. Thanks, Abe',
     ].join('\n\n')
     : '';
 
@@ -57,8 +60,16 @@ export default function ManualVisitProposal({ customerName, requestedMinutes, re
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1">Work to propose<input type="text" maxLength={180} value={task} onChange={e => setTask(e.target.value)} placeholder="Organizing a closet" /></label>
           <label className="grid gap-1">Proposed day and time (Eastern)<input type="text" maxLength={100} value={time} onChange={e => setTime(e.target.value)} placeholder="Tuesday at 10 a.m." /></label>
-          <label className="grid gap-1">Estimated drive (minutes)<input type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} value={drive} onChange={e => setDrive(e.target.value)} /></label>
-          <label className="grid gap-1">Estimated work (minutes)<input type="number" min={1} max={visitEstimateSettings.maxWorkMinutes} step={1} value={work} onChange={e => setWork(e.target.value)} /></label>
+          <div className="grid gap-1">
+            <label htmlFor={heading + '-drive'}>Estimated drive (minutes)</label>
+            <input id={heading + '-drive'} type="number" min={0} max={MAX_DRIVE_MINUTES} step={1} value={drive} onChange={e => setDrive(e.target.value)} aria-invalid={driveError} aria-describedby={driveError ? heading + '-drive-error' : undefined} />
+            {driveError && <span id={heading + '-drive-error'}>Enter a whole number from 0 to {MAX_DRIVE_MINUTES}.</span>}
+          </div>
+          <div className="grid gap-1">
+            <label htmlFor={heading + '-work'}>Estimated work (minutes)</label>
+            <input id={heading + '-work'} type="number" min={1} max={visitEstimateSettings.maxWorkMinutes} step={1} value={work} onChange={e => setWork(e.target.value)} aria-invalid={workError} aria-describedby={workError ? heading + '-work-error' : undefined} />
+            {workError && <span id={heading + '-work-error'}>Enter a whole number from 1 to {visitEstimateSettings.maxWorkMinutes}.</span>}
+          </div>
         </div>
         <div aria-live="polite">
           {gap !== null && <p>Leave {gap} minutes after the previous visit: {driveMinutes} minutes driving + a free {VISIT_BREAK_MINUTES}-minute break.</p>}

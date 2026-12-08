@@ -1,9 +1,11 @@
 # NeedThisDone — Project Status
 
 **Branch:** `feature/calmer-home-services-2026-12-04` (informational production baseline `a17d6fd`; includes the approved production branding).
-**Last updated:** 2026-12-07 UTC
+**Last updated:** 2026-12-08 UTC
 
 ## Latest change
+
+- 2026-12-08 UTC: [Automatic checks passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48028072817) for the itemized manual reply estimate with an explicit travel cap. The protected rehearsal saves staged notifications and no-charge checkout; hosted delivery, payment and the one existing-project walkthrough are not proved.
 
 - 2026-12-07 UTC: Added the actual React Email layout to the owner’s no-send preview. Buttons inside the layout do not navigate to the appointment, and the preview cannot load external assets. The separate linked appointment stays behind sign-in.
 

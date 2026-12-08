@@ -115,10 +115,16 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
       await panel.getByText('Draft a manual reply', { exact: true }).click();
       await panel.getByLabel('Work to propose').fill('organizing a shelf');
       await panel.getByLabel('Proposed day and time (Eastern)').fill('Tuesday at 10 a.m.');
-      await panel.getByLabel('Estimated drive (minutes)').fill('15');
+      const drive = panel.getByLabel('Estimated drive (minutes)');
+      await drive.fill('15.5');
+      await expect(drive).toHaveAttribute('aria-invalid', 'true');
+      await expect(panel.getByLabel('Reply draft')).toHaveCount(0);
+      await drive.fill('15');
+      await expect(drive).toHaveAttribute('aria-invalid', 'false');
       await expect(panel.getByText('Leave 45 minutes after the previous visit', { exact: false })).toBeVisible();
       await expect(panel.getByLabel('Reply draft')).toHaveValue(/Estimated total: \$45 \(\$15 for 15 min driving \+ \$30 for 30 min on site\)/);
       await expect(panel.getByLabel('Reply draft')).toHaveValue(/Proposed travel cap: \$15\./);
+      await expect(panel.getByLabel('Reply draft')).toHaveValue(/Nothing is booked or charged yet\./);
       const followUp = owner.getByLabel('Follow-up status');
       await followUp.selectOption({ label: 'Needs a reply' });
       await expect(panel).toBeVisible();
