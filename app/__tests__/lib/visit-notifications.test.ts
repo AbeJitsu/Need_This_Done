@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -148,5 +148,25 @@ describe('initial operational customer status handoff', () => {
     });
     expect(prepareRequestStatusIssuance({ reference, savedContext: committed }, site)).toBeNull();
     expect(prepareSavedRequestCustomerNotice({ reference, savedContext: committed, token: 'a'.repeat(43) }, site)).toBeNull();
+  });
+});
+
+describe('atomic customer status handoff', () => {
+  const savedContext = { kind: 'visit_request', requestMode: 'request_only_pilot',
+    workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-08T12:00:00Z', actor: 'intake' }] },
+    operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] } };
+  const input = { reference, savedContext, rowVersion: '2026-12-08T12:00:00Z' };
+  const site = 'https://needthisdone.com';
+  it('returns a notice only after matching committed readback', async () => {
+    const save = vi.fn(async (change: { patch: object }) => ({ reference, savedContext: { ...savedContext, ...change.patch } }));
+    expect(await commitPreparedRequestStatus(input, site, save)).toMatchObject({ audience: 'customer', template: 'customer_received' });
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ reference, expectedContext: savedContext, expectedRowVersion: input.rowVersion }));
+  });
+  it('does not dispatch or expose a link on conflict, lost response or stale readback', async () => {
+    send.mockClear();
+    expect(await commitPreparedRequestStatus(input, site, async () => null)).toBeNull();
+    expect(await commitPreparedRequestStatus(input, site, async () => { throw new Error('lost response'); })).toBeNull();
+    expect(await commitPreparedRequestStatus(input, site, async () => ({ reference, savedContext }))).toBeNull();
+    expect(send).not.toHaveBeenCalled();
   });
 });
