@@ -1,4 +1,5 @@
 import 'server-only';
+import { z } from 'zod';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { prepareVisitV2SimulatedSettlement, projectVisitV2SimulatedReceipt } from '@/lib/visit-v2-simulated-receipt';
@@ -17,7 +18,20 @@ async function readSettlement(db: ReturnType<typeof getSupabaseAdmin>, fixture: 
 
 type SettlementInput = Parameters<typeof prepareVisitV2SimulatedSettlement>[0];
 
+const outstandingOperation = z.object({
+  provider: z.literal('stripe'), operation_type: z.literal('visit_v2_checkout_simulation'),
+  idempotency_key: z.string(), status: z.enum(['pending', 'failed_retryable', 'failed_permanent', 'unknown']),
+  request_metadata: z.record(z.string(), z.unknown()),
+});
+
 function receiptFromStoredOperation(input: SettlementInput, fixture: Fixture, stored: unknown) {
+  const outstanding = outstandingOperation.safeParse(stored);
+  if (outstanding.success && outstanding.data.idempotency_key === fixture.idempotency_key
+    && Object.entries(fixture.request_metadata).every(([key, value]) => outstanding.data.request_metadata[key] === value)) {
+    // An unfinished or failed attempt is not proof of either money movement
+    // or permission to retry. Do not expose provider details or a payment action.
+    return { outcome: 'needs_review', testMode: true } as const;
+  }
   const receipt = projectVisitV2SimulatedReceipt({
     visitId: input.setup.visitId, handoff: input.handoff, checkout: input.checkout,
     expectedProviderReference: fixture.provider_reference, savedOperation: stored,
