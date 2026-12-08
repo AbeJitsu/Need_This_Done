@@ -96,6 +96,34 @@ export function prepareRequestStatusIssuance(input: {
   return { expectedRevision: 0, patch: { tracking: issued.record }, token: issued.token };
 }
 
+// The adapter must atomically compare the entire saved context and row version,
+// then return the committed row. It is intentionally not connected to pilot
+// intake or a live database; disposable callers may exercise this contract.
+export async function commitPreparedRequestStatus(input: {
+  reference: string; savedContext: unknown; rowVersion: string;
+}, siteUrl: string | undefined, compareAndSave: (change: {
+  reference: string; expectedContext: unknown; expectedRowVersion: string;
+  patch: NonNullable<ReturnType<typeof prepareRequestStatusIssuance>>['patch'];
+}) => Promise<{ reference: string; savedContext: unknown } | null>) {
+  if (!input.rowVersion) return null;
+  const prepared = prepareRequestStatusIssuance(input, siteUrl);
+  if (!prepared) return null;
+  try {
+    const committed = await compareAndSave({
+      reference: input.reference, expectedContext: input.savedContext,
+      expectedRowVersion: input.rowVersion, patch: prepared.patch,
+    });
+    if (!committed || committed.reference !== input.reference) return null;
+    return prepareSavedRequestCustomerNotice({
+      reference: committed.reference, savedContext: committed.savedContext, token: prepared.token,
+    }, siteUrl);
+  } catch {
+    // A lost response could mean the digest was saved; never send or silently
+    // replace it. Explicit renewal is required to recover an unknown token.
+    return null;
+  }
+}
+
 // This second step requires the saved digest, not merely a prepared issuance.
 // It cannot activate delivery or create an account claim.
 export function prepareSavedRequestCustomerNotice(input: {
