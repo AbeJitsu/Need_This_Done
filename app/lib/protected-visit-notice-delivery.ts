@@ -8,30 +8,39 @@ import { sendDurableTransactionalEmail } from '@/lib/transactional-email-service
 
 const fakeInbox = 'protected-visit@example.invalid';
 
-// Internal rehearsal handoff; not a route or a guest link issuer. The caller
-// must pass the already-saved context, never an uncommitted transition.
-export async function simulateProtectedVisitNotice(input: {
-  reference: string;
-  revision: number;
-  savedContext: unknown;
-}): Promise<'simulated' | 'disabled' | 'failed'> {
+type SavedNoticeInput = { reference: string; revision: number; savedContext: unknown };
+
+// Prepare only a validated, already-saved event. This does not read a
+// recipient, mint a link, create a ledger operation, or call a provider.
+export function prepareProtectedVisitNotice(input: SavedNoticeInput, siteUrl: string | undefined) {
+  if (!visitReference.test(input.reference)) return { outcome: 'failed' } as const;
+  const revisions = protectedVisitNoticeRevisions(input.savedContext);
+  if (!revisions?.includes(input.revision)) return { outcome: 'failed' } as const;
+  const notice = protectedVisitNoticeAtRevision(input.savedContext, input.revision);
+  if (!notice) return { outcome: 'failed' } as const;
+  if (!siteUrl) return { outcome: 'disabled' } as const;
+  const links = testVisitEmailLinks(siteUrl, undefined, undefined, input.reference);
+  if (!links.portal) return { outcome: 'disabled' } as const;
+  if (!links.suggestion) return { outcome: 'failed' } as const;
+  return {
+    outcome: 'prepared',
+    template: notice.template,
+    links: { portal: links.suggestion, suggestion: links.suggestion, help: links.help },
+    operationKey: 'visit-v2-offline:' + input.reference + ':' + notice.revision + ':' + notice.event,
+  } as const;
+}
+
+// Internal rehearsal delivery only. Use a fake inbox and the existing
+// ledger; the sign-in-scoped appointment anchor is not a guest token.
+export async function simulateProtectedVisitNotice(input: SavedNoticeInput): Promise<'simulated' | 'disabled' | 'failed'> {
   const to = fakeInbox;
   if (!visitTestCanSimulateEmail(to)) return 'disabled';
-  if (!visitReference.test(input.reference)) return 'failed';
-  const notice = protectedVisitNoticeAtRevision(input.savedContext, input.revision);
-  if (!notice) return 'failed';
-
   try {
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-    if (!siteUrl) return 'disabled';
-    const links = testVisitEmailLinks(siteUrl, undefined, undefined, input.reference);
-    if (!links.portal) return 'disabled';
-    if (!links.suggestion) return 'failed';
-    // Reuse the sign-in-scoped appointment anchor, not a guest access token.
-    const body = await renderVisitEmail(notice.template, { portal: links.suggestion, suggestion: links.suggestion, help: links.help }, true);
-    const key = 'visit-v2-offline:' + input.reference + ':' + notice.revision + ':' + notice.event;
+    const prepared = prepareProtectedVisitNotice(input, process.env.NEXT_PUBLIC_SITE_URL);
+    if (prepared.outcome !== 'prepared') return prepared.outcome;
+    const body = await renderVisitEmail(prepared.template, prepared.links, true);
     return await sendDurableTransactionalEmail({
-      ...body, to, projectId: input.reference, operationKey: key, domainReference: key,
+      ...body, to, projectId: input.reference, operationKey: prepared.operationKey, domainReference: prepared.operationKey,
     }) ? 'simulated' : 'failed';
   } catch {
     return 'failed';
