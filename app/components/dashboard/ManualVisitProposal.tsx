@@ -1,10 +1,11 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import { z } from 'zod';
 import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings, visitMeteredRates } from '@/lib/visit-pricing';
 import { minutesBetweenVisits, MAX_DRIVE_MINUTES, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 
-export default function ManualVisitProposal({ customerName, requestedMinutes }: { customerName: string; requestedMinutes?: number }) {
+export default function ManualVisitProposal({ customerName, requestedMinutes, replyEmail }: { customerName: string; requestedMinutes?: number; replyEmail?: string }) {
   const heading = useId();
   const draftBox = useRef<HTMLTextAreaElement>(null);
   const [copyResult, setCopyResult] = useState<{ draft: string; status: 'copied' | 'select' }>();
@@ -21,6 +22,14 @@ export default function ManualVisitProposal({ customerName, requestedMinutes }: 
   const draft = estimate && task.trim() && time.trim()
     ? `Hi ${firstName || 'there'}, I can help with ${task.trim()}. Would ${time.trim()} work? I estimate ${driveMinutes} minutes of driving (${formatVisitPrice(estimate.travelCents)}) and ${workMinutes} minutes on site (${formatVisitPrice(estimate.workCents)}), for about ${formatVisitPrice(estimate.totalCents)}. My break between visits is not billed. Reply if that works for you, and I’ll confirm the visit. Thanks, Abe`
     : '';
+
+  const recipient = z.email().safeParse(replyEmail);
+  const [localPart, domain] = recipient.success ? recipient.data.split('@') : [];
+  // Open a prefilled draft only on the owner's click. Never send from the app.
+  const emailDraft = draft && localPart && domain
+    ? 'mailto:' + encodeURIComponent(localPart) + '@' + domain
+      + '?subject=' + encodeURIComponent('Proposed CALMER visit') + '&body=' + encodeURIComponent(draft)
+    : null;
 
   async function copyDraft() {
     if (!draft) return;
@@ -52,7 +61,10 @@ export default function ManualVisitProposal({ customerName, requestedMinutes }: 
         </div>
         {draft && <div className="space-y-2">
           <label className="grid gap-1">Reply draft<textarea ref={draftBox} readOnly rows={6} value={draft} /></label>
-          <button type="button" className="pf-button" onClick={() => { void copyDraft(); }}>Copy reply draft</button>
+          <div className="flex flex-wrap gap-2">
+            {emailDraft && <a className="pf-button" href={emailDraft}>Open email draft</a>}
+            <button type="button" className="pf-button" onClick={() => { void copyDraft(); }}>Copy reply draft</button>
+          </div>
           <p role="status">{copyResult?.draft === draft && (copyResult.status === 'copied'
             ? 'Copied. Review it in your email app before sending.'
             : 'Copy isn’t available in this browser. Select and copy the draft manually.')}</p>
