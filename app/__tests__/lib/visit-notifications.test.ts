@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { prepareConfiguredVisitNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { prepareConfiguredVisitNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -113,5 +113,20 @@ describe('configured appointment notice preparation', () => {
       trackingCapability: { token: saved.token, arrivalTracking: saved.record } }, 'https://needthisdone.com');
     expect(plan).toHaveLength(1);
     expect(plan?.[0]).toMatchObject({ audience: 'customer', template: 'customer_metered_arrived' });
+  });
+});
+
+describe('saved operational request notice', () => {
+  it('prepares only an owner sign-in link when the request intent is saved', () => {
+    const savedContext = { kind: 'visit_request', requestMode: 'request_only_pilot',
+      workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-08T12:00:00Z', actor: 'intake' }] },
+      operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] } };
+    expect(prepareSavedRequestOwnerNotice({ reference, savedContext }, 'https://needthisdone.com')).toEqual({
+      audience: 'owner', template: 'owner_request',
+      links: { review: 'https://needthisdone.com/admin/operations#visit-' + reference },
+      operationKey: 'visit-v2:' + reference + ':request_received:owner',
+    });
+    expect(prepareSavedRequestOwnerNotice({ reference, savedContext: { ...savedContext, operationalRequestNotice: undefined } }, 'https://needthisdone.com')).toBeNull();
+    expect(prepareSavedRequestOwnerNotice({ reference, savedContext: { ...savedContext, requestMode: 'request_only_rehearsal' } }, 'https://needthisdone.com')).toBeNull();
   });
 });
