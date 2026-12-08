@@ -4,6 +4,10 @@
 
 ## Latest release and private branch evidence
 
+- [47990995986](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47990995986): saved quote, booking, travel, arrival, and checkout notices replayed through fake delivery without duplicate records.
+- [48001543847](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48001543847): fake request and arrival notices required different verified link purposes. [48005327861](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48005327861) then verified rejection of hosted-site links in simulated messages.
+- [48009374515](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48009374515): a simulated settlement required the stored checkout snapshot and did not collect a payment.
+- [48013852680](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48013852680): the manual pilot's prefilled email draft passed branch verification. [48023033797](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48023033797) passed the code job but the mobile pilot still expected the old quote sentence; that assertion now checks the separate travel and work amounts plus the proposed travel cap.
 - [47969767386](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47969767386): the copy-only production release passed verification. “Booking opens soon” was confirmed on the live home, booking and contact pages; public intake and payments stayed off.
 - [47969761095](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47969761095): the feature branch retained the quote-preview heading and passed automatic checks, including the disposable database job. No hosted booking or provider check ran.
 - [47957275491](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47957275491): automatic branch checks passed with the disabled request acknowledgement and owner quote, replacement, cancellation, and decline notices. This did not exercise live email delivery.
