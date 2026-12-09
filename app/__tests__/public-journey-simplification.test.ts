@@ -19,7 +19,7 @@ const source = (path: string) => readFileSync(resolve(appRoot, path), 'utf8').re
 describe('CALMER preview and retained legacy contracts', () => {
   it('introduces home and digital services without claiming live bookings', () => {
     const home = source('components/home/HomePageClient.tsx');
-    expect(home).toContain('Make everyday life easier.');
+    expect(home).toContain('CALMER_BRAND.tagline');
     expect(home).toContain('CALMER_OUTCOMES');
     expect(home).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
     expect(source('lib/calmer-public.ts')).toContain('Booking opens soon.');
@@ -158,7 +158,10 @@ describe('CALMER preview and retained legacy contracts', () => {
   });
 
   it('uses CALMER metadata and blocks preview indexing', () => {
-    expect(PUBLIC_BRAND_TITLE).toContain('CALMER Home Services');
+    expect(CALMER_BRAND.tagline).toBe('A little help. A calmer life.');
+    expect(PUBLIC_BRAND_TITLE).toContain(CALMER_BRAND.tagline);
+    expect(source('components/public/PublicHeader.tsx')).toContain('CALMER_BRAND.tagline');
+    expect(source('components/public/PublicFooter.tsx')).toContain('CALMER_BRAND.tagline');
     expect(CALMER_BRAND.name).toBe('NeedThisDone.com');
     expect(source('app/layout.tsx')).toContain('PUBLIC_BRAND_TITLE');
     expect(seoConfig.description).toContain('Citrus County');

@@ -2,6 +2,7 @@
 import { visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
 import { completedVisitMinutes } from "@/lib/visit-pricing";
 import { VISIT_BREAK_MINUTES } from "@/lib/visit-scheduling";
+import { PUBLIC_TAGLINE } from "@/lib/public-copy";
 
 // Keep the visible mark and tab icon on the same source, and refresh old tab caches.
 export const CALMER_ICON_REVISION = 'calmer-house-1';
@@ -9,7 +10,7 @@ export const CALMER_MARK_URL = '/favicon.svg?v=' + CALMER_ICON_REVISION;
 export const CALMER_BRAND = {
   name: "NeedThisDone.com",
   serviceName: "CALMER Home Services",
-  tagline: "Your priorities. Our time. A better everyday life.",
+  tagline: PUBLIC_TAGLINE,
   area: "Citrus County, Florida",
   invitation: "Need something done that isn't listed? Just ask.",
 } as const;

@@ -47,7 +47,7 @@ export default function PublicHeader() {
           <Image src={CALMER_MARK_URL} width={38} height={38} alt="" aria-hidden="true"
             className="pf-wordmark-mark" unoptimized />
           <span>
-            <strong>{CALMER_BRAND.name}</strong><small>{CALMER_BRAND.serviceName}</small>
+            <strong>{CALMER_BRAND.name}</strong><small>{CALMER_BRAND.tagline}</small>
           </span>
         </Link>
         <nav
