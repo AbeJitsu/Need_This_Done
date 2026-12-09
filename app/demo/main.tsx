@@ -18,6 +18,7 @@ function Walkthrough() {
   const [view,setView] = useState<'customer'|'owner'>('customer');
   const [request,setRequest] = useState<DemoRequest>();
   const [quote,setQuote] = useState<DemoQuote>();
+  const [preferredTime,setPreferredTime] = useState<string>();
   const [reply,setReply] = useState<DemoReply>();
   const [snapshot,setSnapshot] = useState<DemoVisitSnapshot>();
   const [cancelled,setCancelled] = useState(false);
@@ -36,12 +37,12 @@ function Walkthrough() {
         {phases.map((label, i) => <span key={label} aria-current={phase === i ? 'step' : undefined}>{i + 1}. {label}</span>)}
       </nav>
       {phase === 0 && <>
-        <div hidden={view !== 'customer'}><DemoBooking quote={quote} onRequest={value => {setRequest(value);setQuote(undefined);setReply(undefined);setView('owner');}} onReply={value => {setReply(value); if(value !== 'accepted') setQuote(undefined);setView('owner');}} onNext={() => setPhase(1)} /></div>
+        <div hidden={view !== 'customer'}><DemoBooking quote={quote} onRequest={value => {setRequest(value);setQuote(undefined);setReply(undefined);setView('owner');}} onReply={(value, time) => {setPreferredTime(time);setReply(value); if(value !== 'accepted') setQuote(undefined);setView('owner');}} onNext={() => setPhase(1)} /></div>
         
         {reply === 'accepted' && <button type="button" className="pf-button" onClick={() => {setView('owner');setPhase(1);}}>Continue to shared visit</button>}
-        {reply === 'declined' && <button type="button" className="pf-button" onClick={() => {setRequest(undefined);setQuote(undefined);setReply(undefined);setView('customer');}}>Return to customer request</button>}
+        {reply === 'declined' && <button type="button" className="pf-button" onClick={() => {setRequest(undefined);setQuote(undefined);setReply(undefined);setPreferredTime(undefined);setView('customer');}}>Return to customer request</button>}
         </>}
-      {request && phase < 2 && !cancelled && <div hidden={view !== 'owner'}><DemoOwner request={request} onQuote={value => {setQuote(value);setReply(undefined);setView('customer');}} customerReply={reply} onSnapshot={setSnapshot} /></div>}
+      {request && phase < 2 && !cancelled && <div hidden={view !== 'owner'}><DemoOwner request={request} onQuote={value => {setQuote(value);setReply(undefined);setPreferredTime(undefined);setView('customer');}} customerReply={reply} preferredTime={preferredTime} onSnapshot={setSnapshot} /></div>}
       {phase === 1 && !cancelled && <><div className="pf-actions"><button type="button" className="pf-button" onClick={() => setView('owner')}>Owner view</button><button type="button" className="pf-button" onClick={() => setView('customer')}>Customer status</button></div>{view === 'customer' && <DemoMeter shared snapshot={snapshot} onCancel={() => setCancelled(true)} onNext={() => setPhase(2)} />}</>}
       {cancelled && <section className="calmer-request-panel space-y-3" aria-labelledby="cancelled-title">
         <p className="pf-eyebrow">Customer and owner · Sample data only</p>

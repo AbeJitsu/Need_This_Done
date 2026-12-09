@@ -14,7 +14,7 @@ const green = 'pf-button pf-button--green';
 const sampleAppointment = 'Tuesday at 10:30 a.m. Eastern';
 
 import type { DemoRequest, DemoQuote, DemoReply, DemoVisitSnapshot } from './demoJourney';
-export default function DemoOwner({request, onQuote, customerReply, onSnapshot}: {request?: DemoRequest; onQuote?: (quote: DemoQuote) => void; customerReply?: DemoReply; onSnapshot?: (snapshot: DemoVisitSnapshot) => void} = {}) {
+export default function DemoOwner({request, onQuote, customerReply, preferredTime, onSnapshot}: {request?: DemoRequest; onQuote?: (quote: DemoQuote) => void; customerReply?: DemoReply; preferredTime?: string; onSnapshot?: (snapshot: DemoVisitSnapshot) => void} = {}) {
   const customer = request?.name ?? 'Jamie Morgan';
   const [screen, setScreen] = useState<Screen>('email');
   const [appointment, setAppointment] = useState(sampleAppointment);
@@ -102,7 +102,7 @@ export default function DemoOwner({request, onQuote, customerReply, onSnapshot}:
     </>}
     {screen === 'reply' && <>
       <p><strong>CALMER Home Services</strong><br />To: Abe (sample inbox)</p>
-      {reply === 'accepted' ? <><p>{customer} accepted the sample proposal.</p><button type="button" className={green} onClick={() => setScreen('schedule')}>Open visit schedule</button></> : reply === 'change' ? <><p>{customer} requested another time. No appointment is reserved.</p><button type="button" className={green} onClick={() => setScreen('proposal')}>Revise sample proposal</button></> : <><p>{customer} declined. No appointment is booked. They are welcome to request another visit.</p><button type="button" className="pf-button" onClick={() => setScreen('queue')}>Return to sample requests</button></>}
+      {reply === 'accepted' ? <><p>{customer} accepted the sample proposal.</p><button type="button" className={green} onClick={() => setScreen('schedule')}>Open visit schedule</button></> : reply === 'change' ? <><p>{customer} requested another time. No appointment is reserved.</p>{preferredTime && <p><strong>Customer preference:</strong> {preferredTime}</p>}<button type="button" className={green} onClick={() => setScreen('proposal')}>Revise sample proposal</button></> : <><p>{customer} declined. No appointment is booked. They are welcome to request another visit.</p><button type="button" className="pf-button" onClick={() => setScreen('queue')}>Return to sample requests</button></>}
     </>}
     {screen === 'schedule' && <>
       <article className="rounded-xl border p-4 space-y-2">

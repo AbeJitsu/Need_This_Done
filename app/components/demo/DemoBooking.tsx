@@ -20,22 +20,24 @@ const defaultEstimate = estimateMeteredVisit(visitMeteredRates, { travel: exampl
 const defaultLimit = estimateMeteredVisit(visitMeteredRates, { travel: example.travelCap, work: example.workCap });
 const button = 'pf-button pf-button--green w-full';
 
-type Stage = 'request' | 'review' | 'received' | 'quote' | 'card' | 'confirmed';
+type Stage = 'request' | 'review' | 'received' | 'quote' | 'change' | 'card' | 'confirmed';
 
 const titles: Record<Stage, string> = {
   request: 'Request a visit',
   review: 'Review your request',
   received: 'Request received',
   quote: 'Your proposed visit',
+  change: 'Suggest another time',
   card: 'Payment method preview',
   confirmed: 'Your visit is confirmed',
 };
 
 import type { DemoRequest, DemoQuote, DemoReply } from './demoJourney';
-export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onNext: () => void; onRequest?: (request: DemoRequest) => void; quote?: DemoQuote; onReply?: (reply: DemoReply) => void }) {
+export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onNext: () => void; onRequest?: (request: DemoRequest) => void; quote?: DemoQuote; onReply?: (reply: DemoReply, preferredTime?: string) => void }) {
   const estimate = quote?.estimate ?? defaultEstimate;
   const limit = quote?.limit ?? defaultLimit;
   const [stage, setStage] = useState<Stage>('request');
+  const [preferredTime, setPreferredTime] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [provider, setProvider] = useState('No preference');
   const [name, setName] = useState<string>(example.name);
@@ -109,8 +111,16 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
             <span>I agree to this time and the travel and work limits.</span>
           </label>
           <button type="button" className={button} disabled={!agreed} onClick={() => setStage('card')}>Accept sample quote</button>
-          {onReply && <div className="pf-actions"><button type="button" className="pf-button" onClick={() => {setStage('received'); onReply('change');}}>Request another time</button><button type="button" className="pf-button" onClick={() => {setStage('request'); onReply('declined');}}>Decline quote</button></div>}
+          {onReply && <div className="pf-actions"><button type="button" className="pf-button" onClick={() => {setPreferredTime(''); setStage('change');}}>Request another time</button><button type="button" className="pf-button" onClick={() => {setStage('request'); onReply('declined');}}>Decline quote</button></div>}
         </>}
+      </>}
+      {stage === 'change' && <>
+        <p>No appointment is reserved. Tell Abe when you'd prefer to meet.</p>
+        <form className="grid gap-3" onSubmit={event => {event.preventDefault(); if (!preferredTime.trim()) return; setStage('received'); onReply?.('change', preferredTime.trim());}}>
+          <label className="grid gap-1">Preferred day and time<input className="min-h-11 rounded border p-2" required maxLength={120} value={preferredTime} onChange={event => setPreferredTime(event.target.value)} placeholder="Wednesday after 2 p.m." /></label>
+          <button type="submit" className={button} disabled={!preferredTime.trim()}>Send preferred time</button>
+          <button type="button" className="pf-button" onClick={() => setStage('quote')}>Back to quote</button>
+        </form>
       </>}
       {stage === 'received' && <>
         <p className="mb-4">Abe will review your request and suggest a time. You’re not booked or charged. Your quote appears here after the owner prepares it.</p>
@@ -122,7 +132,7 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
         <button type="button" className={button} onClick={() => {setStage('confirmed'); onReply?.('accepted');}}>Use sample card</button>
       </>}
       {stage === 'confirmed' && <>
-        <p className="mb-4"><strong>{example.proposal}</strong><br />This appointment exists only in the walkthrough. No payment was taken.</p>
+        <p className="mb-4"><strong>{quote?.appointment ?? example.proposal}</strong><br />This appointment exists only in the walkthrough. No payment was taken.</p>
         <button type="button" className={button} onClick={onNext}>View visit status</button>
       </>}
     </section>

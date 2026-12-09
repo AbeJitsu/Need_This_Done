@@ -1,5 +1,8 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Customer counterproposal
+The connected fictional customer can enter a preferred day/time instead of accepting a quote. The owner reply view shows the requested time, and a revised quote returns to the customer for explicit acceptance. Confirmation displays the actual accepted sample time. Vite build passed; rendered browser walkthrough and backend/database delivery still pending. No booking, payment, message or hosted write.
+
 
 ### 2026-12-09 · Walkthrough spacing and readability
 Scoped the customer and owner demo layout to a consistent responsive panel, larger type and controls, tighter heading and action spacing, and wrapping form values. Fixed the demo meter JSX parse error. Vite customer build and git diff check passed; browser-rendered geometry remains unverified because Chromium was unavailable and the browser could not reach the local server. No operational UI, database or provider changes.
@@ -72,7 +75,7 @@ Status: **Informational site is live; hosted intake and paid bookings remain off
 
 ## Build checklist
 
-**Next coding task:** Finish operational notification dispatch/renewal and versioned payment handoffs, then continue remaining launch implementation in parallel independent lanes. Local issuance and recovery are coded, not operational delivery. Account configuration and hosted proof are separate.
+**Next coding task:** Complete and review the connected fictional frontend walkthrough, including responsive spacing and alternate paths. Operational notification delivery, payment handoffs and hosted database integration remain separate until walkthrough review.
 
 **Next after code complete:** Use the existing Supabase project for one private fictional walkthrough. Abe deferred a second project. The public request route stays closed. The [read-only hosted preflight](scripts/calmer-hosted-visit-readiness.sql) found that the base request field exists, but the visit schedule and customer-claim fields do not. Review the exact visit migrations and a recoverable backup before any separate hosted change approval. Then run one protected request-to-tip rehearsal with payments and messages disabled, stopping at the first failure. This does not open the [request-only pilot](docs/launch/LAUNCH_CHECKLIST.md#request-only-pilot-first-launch).
 
