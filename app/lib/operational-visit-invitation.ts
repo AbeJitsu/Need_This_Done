@@ -89,19 +89,21 @@ export async function issueOperationalVisitInvitation(input: {
 
 // Offline claim-only rehearsal. Preserve any status link that was already
 // sent to the disposable inbox, and never replace a recorded claim.
-export async function prepareSimulatedOperationalClaim(input: {
+async function prepareOperationalClaim(input: {
   reference: string;
   siteUrl: string;
   saved: unknown;
-}, compareAndSave: (patch: Pick<InvitationWrite, 'visit_claim_digest' | 'visit_claim_expires_at'>) => Promise<unknown>) {
+}, mode: 'configured' | 'disposable', compareAndSave: (patch: Pick<InvitationWrite, 'visit_claim_digest' | 'visit_claim_expires_at'>) => Promise<unknown>) {
   const parsed = rowSchema.safeParse(input.saved);
   if (!parsed.success || parsed.data.id !== input.reference) return null;
   const row = parsed.data;
   const { workflow } = row.intake_context;
-  if (!row.email.endsWith('.invalid') || row.email !== row.email.toLowerCase()
+  if (row.email.endsWith('.invalid') !== (mode === 'disposable') || row.email !== row.email.toLowerCase()
     || workflow.state !== 'received' || workflow.revision !== 0 || workflow.events[0]?.actor !== 'intake'
     || row.visit_claim_digest !== null || row.visit_claim_expires_at !== null) return null;
-  if (!testVisitEmailLinks(input.siteUrl, undefined, undefined, row.id).portal) return null;
+  const base = mode === 'disposable' ? testVisitEmailLinks(input.siteUrl, undefined, undefined, row.id)
+    : configuredVisitEmailLinks(input.siteUrl, row.id);
+  if (!base.portal) return null;
   const claim = issueTestVisitClaim();
   const commit = await compareAndSave({ visit_claim_digest: claim.digest, visit_claim_expires_at: claim.expiresAt });
   const saved = rowSchema.safeParse(commit);
@@ -109,9 +111,19 @@ export async function prepareSimulatedOperationalClaim(input: {
     || saved.data.visit_claim_digest !== claim.digest
     || Date.parse(saved.data.visit_claim_expires_at ?? '') !== Date.parse(claim.expiresAt)
     || !isDeepStrictEqual(saved.data.intake_context, row.intake_context)) return null;
-  const links = testVisitEmailLinks(input.siteUrl, undefined, visitClaimPrefix + row.id + '.' + claim.token, row.id);
-  if (!links.claim) return null;
-  const url = new URL(links.claim);
-  url.searchParams.set(operationalClaimRehearsalQuery, operationalClaimRehearsalValue);
+  const claimPath = visitClaimPrefix + row.id + '.' + claim.token;
+  if (!isVisitClaimPath(claimPath) || Date.parse(claim.expiresAt) <= Date.now()) return null;
+  const url = new URL(claimPath, base.portal);
+  if (mode === 'disposable') url.searchParams.set(operationalClaimRehearsalQuery, operationalClaimRehearsalValue);
   return { to: row.email, links: { claim: url.href } };
+}
+
+export function prepareSimulatedOperationalClaim(input: Parameters<typeof prepareOperationalClaim>[0],
+  compareAndSave: Parameters<typeof prepareOperationalClaim>[2]) {
+  return prepareOperationalClaim(input, 'disposable', compareAndSave);
+}
+
+export function prepareConfiguredOperationalClaim(input: Parameters<typeof prepareOperationalClaim>[0],
+  compareAndSave: Parameters<typeof prepareOperationalClaim>[2]) {
+  return prepareOperationalClaim(input, 'configured', compareAndSave);
 }

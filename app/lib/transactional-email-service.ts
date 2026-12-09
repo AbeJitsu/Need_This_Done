@@ -20,6 +20,7 @@ export type DurableTransactionalEmail = {
   projectId?: string | null;
   operationKey: string;
   domainReference: string;
+  redactProviderFailure?: boolean;
 };
 
 export type DurableGithubHandoffEmail = Omit<DurableTransactionalEmail, 'domainReference'> & {
@@ -143,7 +144,7 @@ export async function sendDurableTransactionalEmail(
     const result = await adapter.send(providerInput(input, operationKey));
     providerMessageId = result.providerMessageId;
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Transactional Resend operation failed.';
+    const message = !input.redactProviderFailure && error instanceof Error ? error.message : 'Transactional Resend operation failed.';
     await recordFailure('send_email', operationKey, requestMetadata, message);
     throw error;
   }

@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { verifyAdmin, db, settings } = vi.hoisted(() => ({
-  verifyAdmin: vi.fn(), db: vi.fn(), settings: vi.fn(),
+const { verifyAdmin, db, settings, send } = vi.hoisted(() => ({
+  verifyAdmin: vi.fn(), db: vi.fn(), settings: vi.fn(), send: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
+vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: db }));
 vi.mock('@/lib/operational-visit-access', () => ({
   operationalVisitAccessSettings: settings, operationalVisitMode: 'operational_visit_v1',
@@ -59,6 +61,42 @@ describe('operational visit invitation', () => {
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await res.json()).toEqual({ invitation: 'not_started', delivery: 'disabled' });
     expect(db).not.toHaveBeenCalled();
+  });
+
+  it('keeps provider access gated and returns only durable acceptance after a committed digest', async () => {
+    for (const [key, value] of Object.entries({
+      SKIP_EMAILS: 'false', TRANSACTIONAL_RESEND_PROVIDER: 'live', OFFLINE_ASSEMBLY_PROOF: 'false',
+      RESEND_API_KEY: 'not-a-real-key', RESEND_FROM_EMAIL: 'notices@example.org',
+      CALMER_OPERATIONAL_VISIT_INVITATION_DELIVERY_ENABLED: 'false',
+    })) vi.stubEnv(key, value);
+    expect((await POST(req(), route)).status).toBe(404);
+    expect(db).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_INVITATION_DELIVERY_ENABLED', 'true');
+    const providerId = '00000000-0000-4000-8000-000000000099';
+    let row = { ...saved };
+    const projects = { select: vi.fn().mockReturnThis(), match: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn(async () => ({ data: row })),
+      update: vi.fn((patch: Partial<typeof saved>) => { row = { ...row, ...patch }; return projects; }) };
+    const ledger = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      limit: vi.fn(async () => {
+        const message = send.mock.lastCall?.[0];
+        return { data: message ? [{ status: 'succeeded', provider_reference: providerId,
+          request_metadata: { domain_reference: message.operationKey, subject: message.subject,
+            recipient_hash: createHash('sha256').update(row.email).digest('hex') } }] : [] };
+      }) };
+    db.mockReturnValue({ from: (table: string) => table === 'projects' ? projects : ledger });
+    send.mockImplementation(async message => {
+      expect(row.visit_claim_digest).toMatch(/^[a-f0-9]{64}$/);
+      expect(message.to).toBe(saved.email);
+      expect(message.text).toContain(origin + '/visit/claim#');
+      expect(message.redactProviderFailure).toBe(true);
+      return providerId;
+    });
+    expect(await (await POST(req(), route)).json()).toEqual({ invitation: 'accepted', delivery: 'provider_accepted' });
+    expect(await (await POST(req(), route)).json()).toEqual({ invitation: 'already_accepted', delivery: 'provider_accepted' });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(projects.update).toHaveBeenCalledTimes(1);
+    expect(row.intake_context).toEqual(saved.intake_context);
   });
 
   it('prepares two distinct customer capabilities only after exact committed readback', async () => {
