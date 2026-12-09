@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates } from '@/lib/visit-pricing';
+import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimateSettings } from '@/lib/visit-pricing';
+
+import { CALMER_OUTCOMES } from '@/lib/calmer-public';
 
 const example = {
   name: 'Jamie Morgan',
@@ -36,6 +38,13 @@ import type { DemoRequest, DemoQuote, DemoReply } from './demoJourney';
 export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onNext: () => void; onRequest?: (request: DemoRequest) => void; quote?: DemoQuote; onReply?: (reply: DemoReply, preferredTime?: string) => void }) {
   const estimate = quote?.estimate ?? defaultEstimate;
   const limit = quote?.limit ?? defaultLimit;
+  const [category, setCategory] = useState('home');
+  const [task, setTask] = useState<string>(example.task);
+  const [preference, setPreference] = useState<string>(example.preference);
+  const [zip, setZip] = useState<string>(example.zip);
+  const [workMinutes, setWorkMinutes] = useState<number>(example.work);
+  const categoryName = CALMER_OUTCOMES.find(item => item.id === category)?.name ?? '';
+  const validRequest = !!task.trim() && !!preference.trim() && /^\d{5}$/.test(zip) && Number.isSafeInteger(workMinutes) && workMinutes > 0 && workMinutes <= visitEstimateSettings.maxWorkMinutes;
   const [stage, setStage] = useState<Stage>('request');
   const [preferredTime, setPreferredTime] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -58,15 +67,12 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
       <h2 id="demo-booking-heading" ref={heading} tabIndex={-1}>{titles[stage]}</h2>
       {stage === 'request' && <>
         <p>Start with what you need and when you’re free. These sample details stay in this demo.</p>
-        <dl className="my-4 grid grid-cols-2 gap-2 text-sm">
-          <dt>Service</dt><dd>Home &amp; Organization</dd>
-          <dt>What you need</dt><dd>{example.task}</dd>
-          <dt>Preferred time</dt><dd>{example.preference}</dd>
-          <dt>Service ZIP</dt><dd>{example.zip}</dd>
-          <dt>Contact</dt><dd className="break-words">Enter sample details below</dd>
-          <dt>Work estimate</dt><dd>{example.work} minutes</dd>
-        </dl>
-        <form className="grid gap-3" onSubmit={event => { event.preventDefault(); setStage('review'); }}>
+        <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (validRequest) setStage('review'); }}>
+          <label className="grid gap-1">Service<select className="min-h-11 rounded border p-2" value={category} onChange={event => setCategory(event.target.value)}>{CALMER_OUTCOMES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label className="grid gap-1">What you need<textarea className="min-h-11 rounded border p-2" required maxLength={500} value={task} onChange={event => setTask(event.target.value)} /></label>
+          <label className="grid gap-1">Preferred day and time<input className="min-h-11 rounded border p-2" required maxLength={120} value={preference} onChange={event => setPreference(event.target.value)} /></label>
+          <label className="grid gap-1">Service ZIP<input className="min-h-11 rounded border p-2" inputMode="numeric" pattern="[0-9]{5}" required value={zip} onChange={event => setZip(event.target.value)} /></label>
+          <label className="grid gap-1">Estimated work minutes<input className="min-h-11 rounded border p-2" type="number" required min={1} max={visitEstimateSettings.maxWorkMinutes} value={workMinutes || ''} onChange={event => setWorkMinutes(Number(event.target.value))} /></label>
           <label className="grid gap-1">Name<input className="min-h-11 rounded border p-2" required value={name} onChange={event => setName(event.target.value)} /></label>
           <label className="grid gap-1">Service address<input className="min-h-11 rounded border p-2" required value={address} onChange={event => setAddress(event.target.value)} /></label>
           <label className="grid gap-1">Phone number<input className="min-h-11 rounded border p-2" type="tel" required value={phone} onChange={event => setPhone(event.target.value)} /></label>
@@ -84,14 +90,15 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
             <p className="text-sm">Request both for tasks where two helpers would be useful.</p>
           </div>
           <p className="text-sm">Preferences are not guaranteed. Your quote will confirm who is available and what it costs. Use sample contact details only.</p>
-          <button type="submit" className={button}>Review request</button>
+          <button type="submit" className={button} disabled={!validRequest}>Review request</button>
         </form>
       </>}
       {(stage === 'review' || stage === 'quote') && estimate && limit && <>
         {stage === 'review'
-          ? <p>{example.task} You asked for {example.preference.toLowerCase()}. Your appointment isn’t booked yet.</p>
-          : <p><strong>{quote?.appointment ?? example.proposal}</strong><br />{example.task}<br />Proposed helper: {quote?.helper ?? 'Abe (one-helper sample)'}</p>}
+          ? <p>{categoryName}: {task} You asked for {preference}. Your appointment isn’t booked yet.</p>
+          : <p><strong>{quote?.appointment ?? example.proposal}</strong><br />{task}<br />Proposed helper: {quote?.helper ?? 'Abe (one-helper sample)'}</p>}
         <dl className="my-4 grid grid-cols-2 gap-2 text-sm">
+          {stage === 'review' ? <><dt>Estimated travel</dt><dd>To be determined by owner</dd><dt>Estimated work</dt><dd>{workMinutes} minutes</dd></> : <>
           <dt>Estimated travel</dt><dd>{quote?.travel ?? example.travel} min · {formatVisitPrice(estimate.travelCents)}</dd>
           <dt>Estimated work</dt><dd>{quote?.work ?? example.work} min · {formatVisitPrice(estimate.workCents)}</dd>
           <dt><strong>Estimated total</strong></dt><dd><strong>{formatVisitPrice(estimate.totalCents)}</strong></dd>
@@ -99,11 +106,12 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
             <dt>Agreed time limits</dt><dd>{quote?.travelCap ?? example.travelCap} min travel, {quote?.workCap ?? example.workCap} min on site</dd>
             <dt>Quote limit</dt><dd>{formatVisitPrice(limit.totalCents)}</dd>
           </>}
+          </>}
         </dl>
         {stage === 'review' ? <>
           <dl className="grid grid-cols-2 gap-2 text-sm"><dt>Contact</dt><dd>{name}<br />{email}<br />{phone}</dd><dt>Address</dt><dd>{address}</dd><dt>Helper preference</dt><dd>{provider}</dd><dt>Text permission</dt><dd>{textOkay ? 'Yes' : 'No'}</dd><dt>News permission</dt><dd>{marketingOkay ? 'Yes' : 'No'}</dd></dl>
-          <p className="mb-4">This is a one-helper example, not a final estimate for your preference. This is an estimate. Abe reviews your request before you agree to a time or price.</p>
-          <button type="button" className={button} onClick={() => { setStage('received'); onRequest?.({name,email,address,phone,provider,textOkay,marketingOkay}); }}>Send sample request</button>
+          <p className="mb-4">Abe reviews your request and sends a travel estimate and proposed price before you agree.</p>
+          <button type="button" className={button} onClick={() => { setStage('received'); onRequest?.({category:categoryName,task:task.trim(),preference:preference.trim(),workMinutes,zip,name,email,address,phone,provider,textOkay,marketingOkay}); }}>Send sample request</button>
           <button type="button" className="pf-text-link mt-3" onClick={() => setStage('request')}>Back to request</button>
         </> : <>
           <label className="my-4 flex min-h-11 items-start gap-3">

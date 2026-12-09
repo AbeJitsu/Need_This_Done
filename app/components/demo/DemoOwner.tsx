@@ -4,25 +4,27 @@ import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimat
 
 type Screen = 'email' | 'queue' | 'request' | 'proposal' | 'waiting' | 'reply' | 'schedule' | 'timer';
 const title: Record<Screen, string> = {
-  email: 'New visit request', queue: 'Visit requests', request: 'Pantry organization',
+  email: 'New visit request', queue: 'Visit requests', request: 'Visit request',
   proposal: 'Propose a time', waiting: 'Waiting for customer', reply: 'Customer replied to your quote',
   schedule: 'Visit schedule', timer: 'Visit timer',
 };
 
-const details = 'Help me organize my pantry.';
+const sampleDetails = 'Help me organize my pantry.';
 const green = 'pf-button pf-button--green';
 const sampleAppointment = 'Tuesday at 10:30 a.m. Eastern';
 
 import type { DemoRequest, DemoQuote, DemoReply, DemoVisitSnapshot } from './demoJourney';
 export default function DemoOwner({request, onQuote, customerReply, preferredTime, onSnapshot}: {request?: DemoRequest; onQuote?: (quote: DemoQuote) => void; customerReply?: DemoReply; preferredTime?: string; onSnapshot?: (snapshot: DemoVisitSnapshot) => void} = {}) {
+  const details = request?.task ?? sampleDetails;
+  const category = request?.category ?? 'Home & Organization';
   const customer = request?.name ?? 'Jamie Morgan';
   const [screen, setScreen] = useState<Screen>('email');
   const [appointment, setAppointment] = useState(sampleAppointment);
   const [helper, setHelper] = useState('Abe');
   const [travel, setTravel] = useState('15');
-  const [work, setWork] = useState('30');
+  const [work, setWork] = useState(String(request?.workMinutes ?? 30));
   const [travelCap, setTravelCap] = useState('15');
-  const [workCap, setWorkCap] = useState('60');
+  const [workCap, setWorkCap] = useState(String(Math.max(60, request?.workMinutes ?? 30)));
   const [travelRate, setTravelRate] = useState('1');
   const [agreedHelpers, setAgreedHelpers] = useState(false);
   const [reply, setReply] = useState<'accepted' | 'change' | 'declined'>('accepted');
@@ -52,7 +54,7 @@ export default function DemoOwner({request, onQuote, customerReply, preferredTim
       <article className="rounded-xl border p-4 space-y-2">
         <p className="font-semibold">Needs your reply · 1 new request</p>
         <p><strong>{customer}</strong><br />{details}</p>
-        <p>{'ZIP 34442 · Tuesday morning preferred'}</p>
+        <p>ZIP {request?.zip ?? '34442'} · {request?.preference ?? 'Tuesday morning'} preferred</p>
         <button type="button" className={green} onClick={() => setScreen('request')}>Review request</button>
       </article>
     </>}
@@ -60,10 +62,10 @@ export default function DemoOwner({request, onQuote, customerReply, preferredTim
       <p><strong>{customer}</strong><br />{request?.email ?? 'jamie@example.invalid'}</p>
       <p>{details}</p>
       <dl className="grid grid-cols-2 gap-2">
-        <dt>Preferred time</dt><dd>Tuesday morning</dd>
-        <dt>Service ZIP</dt><dd>34442</dd>
+        <dt>Preferred time</dt><dd>{request?.preference ?? 'Tuesday morning'}</dd>
+        <dt>Service ZIP</dt><dd>{request?.zip ?? '34442'}</dd>
         <dt>Preferred helper</dt><dd>{request?.provider ?? 'Both'} (not guaranteed)</dd>
-        <dt>Estimated work</dt><dd>30 minutes</dd>
+        <dt>Service</dt><dd>{category}</dd><dt>Estimated work</dt><dd>{request?.workMinutes ?? 30} minutes</dd>
         <dt>Status</dt><dd>Not booked</dd>
       </dl>
       <button type="button" className={green} onClick={() => setScreen('proposal')}>Prepare sample quote</button>
@@ -79,7 +81,7 @@ export default function DemoOwner({request, onQuote, customerReply, preferredTim
         <label className="grid gap-1">Travel limit (minutes)<input className="min-h-11 rounded border p-2" type="number" min="0" required value={travelCap} onChange={event => setTravelCap(event.target.value)} /></label>
         <label className="grid gap-1">Work limit (minutes)<input className="min-h-11 rounded border p-2" type="number" min="1" required value={workCap} onChange={event => setWorkCap(event.target.value)} /></label>
         {estimated && cap ? <>
-      <p><strong>{appointment}</strong><br />{customer} · Pantry organization</p>
+      <p><strong>{appointment}</strong><br />{customer} · {details}</p>
       <dl className="grid grid-cols-2 gap-2">
         <dt>Estimated drive</dt><dd>{travel} min · {formatVisitPrice(estimated.travelCents)}</dd>
         <dt>Estimated work</dt><dd>{work} min · {formatVisitPrice(estimated.workCents)}</dd>
@@ -107,7 +109,7 @@ export default function DemoOwner({request, onQuote, customerReply, preferredTim
     {screen === 'schedule' && <>
       <article className="rounded-xl border p-4 space-y-2">
         <p className="font-semibold">Confirmed · {appointment}</p>
-        <p>{customer}<br />Pantry organization</p>
+        <p>{customer}<br />{details}</p>
         <p>Helper(s): {helper}. Drive estimate: {travel} min. Keep a separate 30-minute break after the visit.</p>
         <button type="button" className={green} onClick={() => setScreen('timer')}>Open owner timer</button>
       </article>
