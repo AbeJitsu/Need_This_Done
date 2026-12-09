@@ -1,6 +1,10 @@
 # NeedThisDone — Release Evidence
 
 
+### 2026-12-09 · Walkthrough spacing and readability
+Scoped the customer and owner demo layout to a consistent responsive panel, larger type and controls, tighter heading and action spacing, and wrapping form values. Fixed the demo meter JSX parse error. Vite customer build and git diff check passed; browser-rendered geometry remains unverified because Chromium was unavailable and the browser could not reach the local server. No operational UI, database or provider changes.
+
+
 ### 2026-12-09 · Fictional cancellation branch
 The connected front-end walkthrough includes cancellation before departure or during travel, with an explicit completed travel amount at the agreed sample rate and cap before confirmation. Confirmation freezes the preview and ends the visit with a welcoming rebooking or not-now choice. No payment or external notification; runtime and production rules still need proof and approval. Rollback by reviewed forward revert.
 

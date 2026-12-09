@@ -66,7 +66,7 @@ export default function DemoMeter({ onNext, snapshot, shared, onCancel }: { onNe
       {(!shared || meter?.stage === 'checked_out' || meter?.stage === 'no_answer') && <button type="button" className="pf-button pf-button--green" onClick={() => {
         if (shared || step === frames.length - 1) onNext();
         else setStep(step + 1);
-      }>{shared ? 'Review sample checkout' : frame.next}</button>}
+      }}>{shared ? 'Review sample checkout' : frame.next}</button>}
     </div>
   </section>;
 }
