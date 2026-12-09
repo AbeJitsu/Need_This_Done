@@ -22,10 +22,11 @@ const defaultEstimate = estimateMeteredVisit(visitMeteredRates, { travel: exampl
 const defaultLimit = estimateMeteredVisit(visitMeteredRates, { travel: example.travelCap, work: example.workCap });
 const button = 'pf-button pf-button--green w-full';
 
-type Stage = 'request' | 'review' | 'received' | 'quote' | 'change' | 'card' | 'confirmed';
+type Stage = 'request' | 'contact' | 'review' | 'received' | 'quote' | 'change' | 'card' | 'confirmed';
 
 const titles: Record<Stage, string> = {
   request: 'Request a visit',
+  contact: 'How can we reach you?',
   review: 'Review your request',
   received: 'Request received',
   quote: 'Your proposed visit',
@@ -67,12 +68,18 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
       <h2 id="demo-booking-heading" ref={heading} tabIndex={-1}>{titles[stage]}</h2>
       {stage === 'request' && <>
         <p>Start with what you need and when you’re free. These sample details stay in this demo.</p>
-        <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (validRequest) setStage('review'); }}>
+        <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (validRequest) setStage('contact'); }}>
           <label className="grid gap-1">Service<select className="min-h-11 rounded border p-2" value={category} onChange={event => setCategory(event.target.value)}>{CALMER_OUTCOMES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="grid gap-1">What you need<textarea className="min-h-11 rounded border p-2" required maxLength={500} value={task} onChange={event => setTask(event.target.value)} /></label>
           <label className="grid gap-1">Preferred day and time<input className="min-h-11 rounded border p-2" required maxLength={120} value={preference} onChange={event => setPreference(event.target.value)} /></label>
           <label className="grid gap-1">Service ZIP<input className="min-h-11 rounded border p-2" inputMode="numeric" pattern="[0-9]{5}" required value={zip} onChange={event => setZip(event.target.value)} /></label>
           <label className="grid gap-1">Estimated work minutes<input className="min-h-11 rounded border p-2" type="number" required min={1} max={visitEstimateSettings.maxWorkMinutes} value={workMinutes || ''} onChange={event => setWorkMinutes(Number(event.target.value))} /></label>
+          <button type="submit" className={button} disabled={!validRequest}>Continue</button>
+        </form>
+      </>}
+      {stage === 'contact' && <>
+        <p>Enter sample contact information and choose a helper, if you have a preference.</p>
+        <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (validRequest) setStage('review'); }}>
           <label className="grid gap-1">Name<input className="min-h-11 rounded border p-2" required value={name} onChange={event => setName(event.target.value)} /></label>
           <label className="grid gap-1">Service address<input className="min-h-11 rounded border p-2" required value={address} onChange={event => setAddress(event.target.value)} /></label>
           <label className="grid gap-1">Phone number<input className="min-h-11 rounded border p-2" type="tel" required value={phone} onChange={event => setPhone(event.target.value)} /></label>
@@ -84,13 +91,14 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
               <option>No preference</option><option>Abe</option><option>Andrea</option><option>Both</option>
             </select>
           </label>
-          <div className="grid gap-2" aria-label="Sample helper profiles">
+          <details className="demo-helper-profiles"><summary>Meet the helpers</summary><div className="grid gap-2" aria-label="Sample helper profiles">
             <article className="rounded border p-3"><strong>Abe</strong><p>Everyday help, home organization and technology. We’ll agree on the task together.</p></article>
             <article className="rounded border p-3"><strong>Andrea</strong><p>Organization and practical home support, subject to availability and agreement.</p></article>
             <p className="text-sm">Request both for tasks where two helpers would be useful.</p>
-          </div>
+          </div></details>
           <p className="text-sm">Preferences are not guaranteed. Your quote will confirm who is available and what it costs. Use sample contact details only.</p>
           <button type="submit" className={button} disabled={!validRequest}>Review request</button>
+          <button type="button" className="pf-text-link" onClick={() => setStage('request')}>Back to visit details</button>
         </form>
       </>}
       {(stage === 'review' || stage === 'quote') && estimate && limit && <>
@@ -112,7 +120,7 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
           <dl className="grid grid-cols-2 gap-2 text-sm"><dt>Contact</dt><dd>{name}<br />{email}<br />{phone}</dd><dt>Address</dt><dd>{address}</dd><dt>Helper preference</dt><dd>{provider}</dd><dt>Text permission</dt><dd>{textOkay ? 'Yes' : 'No'}</dd><dt>News permission</dt><dd>{marketingOkay ? 'Yes' : 'No'}</dd></dl>
           <p className="mb-4">Abe reviews your request and sends a travel estimate and proposed price before you agree.</p>
           <button type="button" className={button} onClick={() => { setStage('received'); onRequest?.({category:categoryName,task:task.trim(),preference:preference.trim(),workMinutes,zip,name,email,address,phone,provider,textOkay,marketingOkay}); }}>Send sample request</button>
-          <button type="button" className="pf-text-link mt-3" onClick={() => setStage('request')}>Back to request</button>
+          <button type="button" className="pf-text-link mt-3" onClick={() => setStage('contact')}>Back to contact details</button>
         </> : <>
           <label className="my-4 flex min-h-11 items-start gap-3">
             <input className="mt-1" type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} />

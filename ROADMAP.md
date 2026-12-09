@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Walkthrough spacing
+
+UI built: split the lengthy request into task and contact steps; profile information is expandable and rating/tip options use a compact three-column layout. Browser rendering still needs proof; no API or database changes.
+
 ### 2026-12-09 · Editable fictional request
 
 UI built: category from shared public categories, task, preferred time, ZIP and work estimate now carry into owner request and proposal. Travel is to be determined before quote; no provider or database writes. Live API/database wiring and rendered walkthrough proof remain pending.

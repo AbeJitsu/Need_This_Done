@@ -53,3 +53,12 @@ body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background:
   .demo-shell .demo-main .calmer-request-panel { padding: 14px; }
   .demo-shell .demo-main .demo-progress { font-size: 12px; gap: 4px; }
 }
+
+/* Smaller, focused form steps and compact selectable options on phones. */
+.demo-shell .demo-main .demo-helper-profiles { border: 1px solid #bdcfc4; border-radius: 12px; padding: 12px; }
+.demo-shell .demo-main .demo-helper-profiles summary { cursor: pointer; min-height: 32px; font-weight: 600; }
+.demo-shell .demo-main .demo-helper-profiles[open] summary { margin-bottom: 12px; }
+.demo-shell .demo-main [role="group"].flex { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.demo-shell .demo-main [role="group"] > .pf-button { padding-inline: 6px; font-size: 14px; min-width: 0; }
+.demo-shell .demo-main .pf-text-link { min-height: 44px; display: inline-flex; align-items: center; }
+.demo-shell .demo-main textarea { min-height: 88px; resize: vertical; }
