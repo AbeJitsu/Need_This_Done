@@ -2,24 +2,26 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { visitReferenceAndToken } from '@/lib/visit-link';
+import { operationalClaimRehearsalQuery, operationalClaimRehearsalValue, visitReferenceAndToken } from '@/lib/visit-link';
 
 type State = 'missing' | 'ready' | 'working' | 'sign-in' | 'unavailable' | 'retry' | 'linked';
 
 export default function VisitClaim({ testMode = true }: { testMode?: boolean }) {
   const [state, setState] = useState<State>('missing');
-  const capability = useRef<{ reference: string; token: string } | null>(null);
+  const capability = useRef<{ reference: string; token: string; rehearsal?: typeof operationalClaimRehearsalValue } | null>(null);
   const pending = useRef<AbortController | null>(null);
 
   useEffect(() => {
     function readInvitation() {
       const fragment = window.location.hash.slice(1);
       if (!fragment) return;
+      const operational = testMode && new URLSearchParams(window.location.search)
+        .get(operationalClaimRehearsalQuery) === operationalClaimRehearsalValue;
       History.prototype.replaceState.call(window.history, window.history.state, '', window.location.pathname);
       pending.current?.abort();
       pending.current = null;
       const match = visitReferenceAndToken.exec(fragment);
-      capability.current = match ? { reference: match[1], token: match[2] } : null;
+      capability.current = match ? { reference: match[1], token: match[2], ...(operational ? { rehearsal: operationalClaimRehearsalValue } : {}) } : null;
       setState(match ? 'ready' : 'missing');
     }
     // Keep the capability in memory only. Opening another email link in this
@@ -30,7 +32,7 @@ export default function VisitClaim({ testMode = true }: { testMode?: boolean }) 
       window.removeEventListener('hashchange', readInvitation);
       pending.current?.abort();
     };
-  }, []);
+  }, [testMode]);
 
   async function linkVisit() {
     if (pending.current || !capability.current) return;

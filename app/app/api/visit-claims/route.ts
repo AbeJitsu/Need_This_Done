@@ -1,8 +1,11 @@
+import { z } from 'zod';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { isSameLocalVisitOrigin, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { trackingInputSchema, visitClaimDigest } from '@/lib/visit-tracking';
+import { operationalClaimRehearsalValue } from '@/lib/visit-link';
+import { visitTestCanSimulateEmail } from '@/lib/visit-notifications';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { operationalVisitAccessSettings, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
@@ -34,9 +37,15 @@ export async function POST(request: NextRequest) {
     const limit = await checkRateLimit(scope + '-visit-claim:' + auth.user.id, RATE_LIMITS.API_GENERAL, 'visit claim', { denyWhenUnavailable: Boolean(operational) });
     if (limit.unavailable) return unavailable();
     if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
-    const input = trackingInputSchema.safeParse(await readSmallVisitJson(request));
+    const body = await readSmallVisitJson(request);
+    const sample = local && process.env.CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED === 'true'
+      && process.env.SKIP_EMAILS === 'true' && process.env.STRIPE_INVOICE_PROVIDER === 'disabled'
+      && visitTestCanSimulateEmail(email) && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(request.url).hostname)
+      && matchesVisitRequestPilotOrigin(request, new URL(request.url).origin)
+      ? trackingInputSchema.extend({ rehearsal: z.literal(operationalClaimRehearsalValue) }).safeParse(body) : null;
+    const input = sample?.success ? sample : trackingInputSchema.safeParse(body);
     if (!input.success) return unavailable();
-    const procedure = operational ? 'claim_operational_visit_request' : 'claim_visit_request';
+    const procedure = operational || sample?.success ? 'claim_operational_visit_request' : 'claim_visit_request';
     const result = await withTimeout(Promise.resolve(getSupabaseAdmin().rpc(procedure, {
       p_reference: input.data.reference,
       p_user: auth.user.id,

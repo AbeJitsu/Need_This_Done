@@ -6,6 +6,8 @@ export const visitRequestSchedulePath = '/booking#' + visitRequestScheduleId;
 export const repeatVisitQueryKey = 'next-visit';
 export const repeatVisitRequestPath = '/booking?' + repeatVisitQueryKey + '=1#' + visitRequestScheduleId;
 export const visitPanelId = (reference: string) => 'visit-' + reference;
+export const operationalClaimRehearsalQuery = 'rehearsal';
+export const operationalClaimRehearsalValue = 'operational';
 export const visitClaimPrefix = '/visit/claim#';
 export const visitStatusPrefix = '/visit#';
 

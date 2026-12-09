@@ -106,5 +106,13 @@ it('only shows local status simulation to the pinned owner and verifies the resu
     '/api/visit-requests/owner/request-status/' + reference + '/simulate',
     expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
   );
+  fetchSpy.mockResolvedValueOnce(Response.json({ outcome: 'simulated', delivery: 'simulated_only' }));
+  fireEvent.change(screen.getByLabelText('Email to rehearse'), { target: { value: 'invitation' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Simulate invitation email' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Sample invitation recorded.');
+  expect(fetchSpy).toHaveBeenLastCalledWith(
+    '/api/visit-requests/owner/access-invitation/' + reference + '/simulate',
+    expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
+  );
   expect(await axe(shown.container)).toHaveNoViolations();
 });

@@ -71,6 +71,31 @@ describe('ordinary visit access is separate from request-only and disposable lan
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the ordinary claim command for marked fictional links only in the local rehearsal', async () => {
+    const body = { reference: id, token: issueTestVisitClaim().token, rehearsal: 'operational' };
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED', 'true');
+    expect((await claim(request('/api/visit-claims', body))).status).toBe(404);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    const site = 'http://127.0.0.1:3000';
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'local', VISIT_REQUEST_TEST_MODE: 'true', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      NEXT_PUBLIC_SITE_URL: site, CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true',
+      OFFLINE_ASSEMBLY_PROOF: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'fake',
+      STRIPE_INVOICE_PROVIDER: 'disabled', SKIP_EMAILS: 'true',
+    })) vi.stubEnv(key, value);
+    const open = (value: object) => claim(new Request(site + '/api/visit-claims', {
+      method: 'POST', headers: { origin: site, 'content-type': 'application/json' }, body: JSON.stringify(value),
+    }));
+    expect((await open(body)).status).toBe(404);
+    mocks.verifyAuth.mockResolvedValue({ user: { ...user, email: 'customer@example.invalid' } });
+    expect((await open(body)).status).toBe(200);
+    expect(mocks.rpc).toHaveBeenLastCalledWith('claim_operational_visit_request',
+      expect.objectContaining({ p_verified_email: 'customer@example.invalid' }));
+    const { rehearsal: _unused, ...legacy } = body;
+    expect((await open(legacy)).status).toBe(200);
+    expect(mocks.rpc).toHaveBeenLastCalledWith('claim_visit_request', expect.any(Object));
+  });
+
   it('reads only the saved status and rejects wrong capability scope and non-operational records', async () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED', 'true');
     const main = issueTestTracking();

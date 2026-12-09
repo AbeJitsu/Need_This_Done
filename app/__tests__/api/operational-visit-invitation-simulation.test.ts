@@ -58,7 +58,7 @@ describe('local owner invitation rehearsal', () => {
     expect(rows.update.mock.lastCall?.[0]).toMatchObject({ visit_claim_digest: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(rows.update.mock.lastCall?.[0]).not.toHaveProperty('intake_context');
     expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ to: email, operationKey: key }));
-    expect(mocks.send.mock.lastCall?.[0].text).toContain(origin + '/visit/claim#');
+    expect(mocks.send.mock.lastCall?.[0].text).toContain(origin + '/visit/claim?rehearsal=operational#');
     expect((await hit()).status).toBe(409);
     expect(mocks.send).toHaveBeenCalledTimes(1);
   });

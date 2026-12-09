@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { configuredVisitEmailLinks, describeVisitEmail, testVisitEmailLinks } from '@/lib/visit-email-content';
-import { isVisitClaimPath, visitClaimPrefix } from '@/lib/visit-link';
+import { isVisitClaimPath, operationalClaimRehearsalQuery, operationalClaimRehearsalValue, visitClaimPrefix } from '@/lib/visit-link';
 import { issueTestTracking, issueTestVisitClaim, verifiedVisitStatusPath, visitClaimDigest } from '@/lib/visit-tracking';
 import { workflowSchema } from '@/lib/visit-workflow';
 
@@ -111,5 +111,7 @@ export async function prepareSimulatedOperationalClaim(input: {
     || !isDeepStrictEqual(saved.data.intake_context, row.intake_context)) return null;
   const links = testVisitEmailLinks(input.siteUrl, undefined, visitClaimPrefix + row.id + '.' + claim.token, row.id);
   if (!links.claim) return null;
-  return { to: row.email, links };
+  const url = new URL(links.claim);
+  url.searchParams.set(operationalClaimRehearsalQuery, operationalClaimRehearsalValue);
+  return { to: row.email, links: { claim: url.href } };
 }
