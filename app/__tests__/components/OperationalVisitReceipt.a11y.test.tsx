@@ -25,7 +25,7 @@ describe('Customer visit summary', () => {
     expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
       body: JSON.stringify({ action: 'tip', percent: 10, revision: 5 }),
     }));
-    expect(screen.getByRole('link', { name: 'Choose a date and time' }).getAttribute('href')).toContain('/booking');
+    expect(screen.getByRole('link', { name: 'Choose a date and time' }).getAttribute('href')).toBe('/booking?next-visit=1#quote-date');
     fireEvent.click(screen.getByRole('button', { name: 'Not for now' }));
     expect(screen.getByText('No new visit was requested.')).toBeTruthy();
   });

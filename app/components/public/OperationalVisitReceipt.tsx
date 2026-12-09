@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { visitRequestSchedulePath } from '@/lib/visit-link';
+import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
@@ -155,7 +155,7 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
       {receipt.outcome === 'completed' && !dismissed && <div className="space-y-2 border-t pt-4">
         <p>Want to plan another visit?</p>
         <div className="pf-actions">
-          <Link className="pf-button pf-button--green" href={visitRequestSchedulePath}>Choose a date and time</Link>
+          <Link className="pf-button pf-button--green" href={repeatVisitRequestPath}>Choose a date and time</Link>
           <button type="button" className="pf-button" onClick={() => setDismissed(true)}>Not for now</button>
         </div>
       </div>}

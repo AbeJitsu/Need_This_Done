@@ -79,6 +79,18 @@ describe('CALMER inquiry and quote preview', () => {
     });
     expect(await axe(view.container)).toHaveNoViolations();
   });
+  it('starts a blank repeat request without an automatic submission', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const view = render(<CalmerQuoteRequest operationalIntakeOpen repeatVisit />);
+    expect(view.getByText('Plan another visit.')).toBeVisible();
+    const preferredDate = view.getByLabelText('Preferred date (optional)');
+    expect(preferredDate).toHaveAccessibleDescription(/fresh request, not a confirmed booking/);
+    expect(preferredDate).toHaveValue('');
+    expect(view.getByLabelText('Name')).toHaveValue('');
+    expect(view.getByLabelText('Email')).toHaveValue('');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('submits the minimal ordinary request to its own lane and waits for an unconfirmed receipt', async () => {
     const reference = '12345678-1234-1234-1234-123456789123';
     const fetchSpy = vi.spyOn(globalThis, 'fetch')

@@ -10,7 +10,7 @@ const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
-export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false, operationalIntakeOpen = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean; operationalIntakeOpen?: boolean }) {
+export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false, operationalIntakeOpen = false, repeatVisit = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean; operationalIntakeOpen?: boolean; repeatVisit?: boolean }) {
   const realIntakeOpen = operationalIntakeOpen || requestPilotOpen;
   const legacyTest = !realIntakeOpen && testSubmissionEnabled && !meteredTestSubmission;
   const previewDraft = { ...initial, minutes: legacyTest ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
@@ -116,8 +116,9 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>3. Preferred visit</legend>
+          {repeatVisit && <p id="repeat-visit-note"><strong>Plan another visit.</strong> Pick a preferred date and time, then tell us what you need. This is a fresh request, not a confirmed booking.</p>}
           <div className="calmer-choice-grid">
-            <div><label htmlFor={visitRequestScheduleId}>Preferred date (optional)</label><input id={visitRequestScheduleId} className="scroll-mt-28" type="date" value={draft.date} onChange={event => change("date", event.target.value)} /></div>
+            <div><label htmlFor={visitRequestScheduleId}>Preferred date (optional)</label><input id={visitRequestScheduleId} aria-describedby={repeatVisit ? "repeat-visit-note" : undefined} className="scroll-mt-28" type="date" value={draft.date} onChange={event => change("date", event.target.value)} /></div>
             <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
             <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
           </div>
