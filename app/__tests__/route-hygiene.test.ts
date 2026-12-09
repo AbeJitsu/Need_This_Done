@@ -14,7 +14,7 @@ const repositoryRoot = resolve(appRoot, '..');
 describe('public route hygiene', () => {
   it('keeps the public navigation on the intended page progression', () => {
     expect(CALMER_NAVIGATION.map(link => link.href)).toEqual(['/services', '/pricing', '/how-it-works', '/about', '/faq']);
-    expect(CALMER_VISIT_ACTION).toEqual({ href: '/#request-visit', label: 'Request a Visit' });
+    expect(CALMER_VISIT_ACTION).toEqual({ href: '/#request-visit', label: 'Plan a visit' });
     expect(CALMER_HELP_ACTION).toEqual({ href: '/contact', label: 'Find help' });
     const header = readFileSync(resolve(appRoot, 'components/public/PublicHeader.tsx'), 'utf8');
     expect(header).toContain('const links = CALMER_NAVIGATION;');
