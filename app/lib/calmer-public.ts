@@ -1,6 +1,8 @@
 /** Public presentation data for the CALMER feature branch. No intake or provider actions. */
 import { visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
 import { completedVisitMinutes } from "@/lib/visit-pricing";
+import { VISIT_BREAK_MINUTES } from "@/lib/visit-scheduling";
+import { PUBLIC_TAGLINE } from "@/lib/public-copy";
 
 // Keep the visible mark and tab icon on the same source, and refresh old tab caches.
 export const CALMER_ICON_REVISION = 'calmer-house-1';
@@ -8,7 +10,7 @@ export const CALMER_MARK_URL = '/favicon.svg?v=' + CALMER_ICON_REVISION;
 export const CALMER_BRAND = {
   name: "NeedThisDone.com",
   serviceName: "CALMER Home Services",
-  tagline: "Your priorities. Our time. A better everyday life.",
+  tagline: PUBLIC_TAGLINE,
   area: "Citrus County, Florida",
   invitation: "Need something done that isn't listed? Just ask.",
 } as const;
@@ -21,15 +23,16 @@ export const CALMER_NAVIGATION = [
   { href: "/faq", label: "FAQ" },
 ] as const;
 
-// Until secure intake is implemented, these lead to local-only preview interfaces.
-export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Request a Visit" } as const;
+// Public planning links use neutral copy whether request intake is open or still in preview.
+export const CALMER_VISIT_ACTION = { href: "/#request-visit", label: "Plan a visit" } as const;
 export const CALMER_HELP_ACTION = { href: "/contact", label: "Find help" } as const;
 export const CALMER_VISIT_IDEAS = { href: "/work", label: "Visit Ideas" } as const;
 export const CALMER_CHECK_VISIT = { href: "/visit", label: "Check your visit" } as const;
 export const CALMER_STATUS_HELP = { href: "/visit", label: "Visit status help" } as const;
 export const CALMER_OWNER_ACCESS = { href: "/login?next=/admin/operations", label: "Owner sign-in" } as const;
 export const CALMER_REQUEST_MESSAGE = "A request is not a confirmed appointment.";
-export const CALMER_BOOKING_COMING_SOON = "Booking opens soon.";
+export const CALMER_VISIT_SPACING_MESSAGE = `After each appointment, we set aside time to drive plus a separate ${VISIT_BREAK_MINUTES}-minute break before the next visit. You never pay for the break.`;
+export const CALMER_BOOKING_COMING_SOON = "Bookings are not open yet. Opening soon.";
 export const CALMER_PREVIEW_MESSAGE = "This preview doesn’t send requests or take payments.";
 export const CALMER_EXTRA_TIME_MESSAGE = "We can keep going only if we both agree and the schedule allows.";
 export const CALMER_SCOPE_MESSAGE = "We only accept work that is safe, within our abilities and does not require specialized licensing, permits or provider registration.";
@@ -42,8 +45,8 @@ export const CALMER_OUTCOMES = [
 
 export const CALMER_STEPS = [
   { title: "Tell us what you need", detail: "Use your own words. Pick how much time you’d like to start with. A rough estimate is fine." },
-  { title: "Agree on a time", detail: "Agree with us on the work, time and cost before you have an appointment." },
-  { title: "Follow your visit", detail: "Check your status from a private email link. At arrival, a separate email link shows elapsed work time. No sign-in needed for either." },
+  { title: "Agree on a time", detail: `Agree with us on the work, time and cost before you have an appointment. ${CALMER_VISIT_SPACING_MESSAGE}` },
+  { title: "Follow your visit", detail: "Check your status from a private email link. At arrival, a separate email link lets you follow the visit timer. No sign-in needed for either." },
   { title: "Review and pay", detail: "See travel and work separately. The plan is one itemized payment at checkout, not a charge when we arrive." },
 ] as const;
 
@@ -54,6 +57,7 @@ export const CALMER_RATE_MESSAGE = visitTravelRateLabel + " and " + visitWorkRat
 export const CALMER_FAQ = [
   { question: "Can I combine different tasks?", answer: "Yes. Bring a list of eligible tasks and we will agree on priorities and what fits the visit." },
   { question: "What does a visit cost?", answer: `${CALMER_RATE_MESSAGE} Agreed expenses are separate.`, link: { href: "/pricing", label: "See the labor estimate" } },
+  { question: "What if I need to cancel?", answer: `Plans change, and that’s okay. Before Abe starts driving, there is no travel charge. Once Abe is on the way, ${visitTravelRateLabel.toLowerCase()} applies to completed travel minutes, even if you cancel. You’ll see the accrued amount before confirming cancellation, and you’re always welcome to book again.` },
   { question: "What if I want more time during the visit?", answer: CALMER_EXTRA_TIME_MESSAGE, link: { href: "/pricing", label: "See how extra time is priced" } },
   { question: "Can I request a full day?", answer: `You can estimate up to ${CALMER_RATES.maxHours} hours. Your work and travel estimates are separate. We still need to agree on the tasks and confirm availability.` },
   { question: "Can we work together?", answer: "Yes. We can discuss working alongside you or completing an agreed task independently." },

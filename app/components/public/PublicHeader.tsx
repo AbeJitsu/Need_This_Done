@@ -47,7 +47,7 @@ export default function PublicHeader() {
           <Image src={CALMER_MARK_URL} width={38} height={38} alt="" aria-hidden="true"
             className="pf-wordmark-mark" unoptimized />
           <span>
-            <strong>{CALMER_BRAND.name}</strong><small>{CALMER_BRAND.serviceName}</small>
+            <strong>{CALMER_BRAND.name}</strong><small>{CALMER_BRAND.tagline}</small>
           </span>
         </Link>
         <nav
@@ -92,7 +92,7 @@ export default function PublicHeader() {
         <nav
           id="public-mobile-navigation"
           aria-label="Mobile navigation"
-          className="border-t border-[var(--public-ink)]/10 bg-[var(--public-cream)] px-5 py-3 lg:hidden"
+          className="max-h-[calc(100dvh_-_72px)] overflow-y-auto overscroll-contain border-t border-[var(--public-ink)]/10 bg-[var(--public-cream)] px-5 py-3 lg:hidden"
         >
           {links.map((link) => (
             <Link
