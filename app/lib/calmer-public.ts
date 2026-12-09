@@ -57,6 +57,7 @@ export const CALMER_RATE_MESSAGE = visitTravelRateLabel + " and " + visitWorkRat
 export const CALMER_FAQ = [
   { question: "Can I combine different tasks?", answer: "Yes. Bring a list of eligible tasks and we will agree on priorities and what fits the visit." },
   { question: "What does a visit cost?", answer: `${CALMER_RATE_MESSAGE} Agreed expenses are separate.`, link: { href: "/pricing", label: "See the labor estimate" } },
+  { question: "What if I need to cancel?", answer: `Plans change, and that’s okay. Before Abe starts driving, there is no travel charge. Once Abe is on the way, ${visitTravelRateLabel.toLowerCase()} applies to completed travel minutes, even if you cancel. You’ll see the accrued amount before confirming cancellation, and you’re always welcome to book again.` },
   { question: "What if I want more time during the visit?", answer: CALMER_EXTRA_TIME_MESSAGE, link: { href: "/pricing", label: "See how extra time is priced" } },
   { question: "Can I request a full day?", answer: `You can estimate up to ${CALMER_RATES.maxHours} hours. Your work and travel estimates are separate. We still need to agree on the tasks and confirm availability.` },
   { question: "Can we work together?", answer: "Yes. We can discuss working alongside you or completing an agreed task independently." },
