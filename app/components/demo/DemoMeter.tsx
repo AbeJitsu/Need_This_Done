@@ -25,8 +25,9 @@ const frames = [
   { through: 6, now: 50 * minute, note: 'The timer stopped at checkout. You can review the breakdown next.', next: 'Review sample checkout' },
 ] as const;
 
-export default function DemoMeter({ onNext, snapshot, shared }: { onNext: () => void; snapshot?: DemoVisitSnapshot; shared?: boolean }) {
+export default function DemoMeter({ onNext, snapshot, shared, onCancel }: { onNext: () => void; snapshot?: DemoVisitSnapshot; shared?: boolean; onCancel?: () => void }) {
   const [step, setStep] = useState(0);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const frame = frames[step];
   const meter = readVisitMeter(shared ? (snapshot?.events ?? []) : events.slice(0, frame.through), shared ? (snapshot?.now ?? 0) : frame.now);
   const status = visitCustomerMeterStatus(meter);
@@ -53,6 +54,14 @@ export default function DemoMeter({ onNext, snapshot, shared }: { onNext: () => 
       </div>}
     </div>
     <div className="space-y-2">
+      {shared && onCancel && (!meter || meter.stage === 'ready' || meter.stage === 'travel') && <div className="space-y-2">
+        {!confirmCancel ? <button type="button" className="pf-button" onClick={() => setConfirmCancel(true)}>Cancel visit</button> : <>
+          <h3>Cancel this sample visit?</h3>
+          <p>{price?.minutes.travel ?? 0} completed travel minutes so far. The sample travel amount at your agreed rate and limit is {formatVisitPrice(price?.travelCents ?? 0)}. No real charge will be made.</p>
+          <button type="button" className="pf-button pf-button--green" onClick={onCancel}>Confirm cancellation</button>
+          <button type="button" className="pf-button" onClick={() => setConfirmCancel(false)}>Keep my visit</button>
+        </>}
+      </div>}
       <p className="text-sm">Walkthrough controls only. No notice sent and no payment taken.</p>
       {(!shared || meter?.stage === 'checked_out' || meter?.stage === 'no_answer') && <button type="button" className="pf-button pf-button--green" onClick={() => {
         if (shared || step === frames.length - 1) onNext();

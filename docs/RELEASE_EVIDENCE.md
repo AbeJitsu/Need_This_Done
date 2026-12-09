@@ -1,6 +1,10 @@
 # NeedThisDone — Release Evidence
 
 
+### 2026-12-09 · Fictional cancellation branch
+The connected front-end walkthrough includes cancellation before departure or during travel, with an explicit completed travel amount at the agreed sample rate and cap before confirmation. Confirmation freezes the preview and ends the visit with a welcoming rebooking or not-now choice. No payment or external notification; runtime and production rules still need proof and approval. Rollback by reviewed forward revert.
+
+
 ### 2026-12-09 · Shared fictional visit meter
 Owner sample timer events now feed the customer status and final checkout breakdown through the existing meter and pricing functions. Both views use the same quote limits and sample rates, including pause and no-answer termination. UI only; browser proof and hosted wiring remain pending. No real charge, email, or database action. Rollback by reviewed forward revert.
 
