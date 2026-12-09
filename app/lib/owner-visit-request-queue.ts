@@ -16,6 +16,13 @@ const cursorInput = z.object({
   id: z.uuid(),
 }).strict();
 
+const queueRows = z.array(z.object({
+  id: z.uuid(), created_at: z.string().optional(), name: z.string().nullish(), email: z.string().nullish(),
+  message: z.string().nullish(), estimated_minutes: z.number().nullish(), preferred_date: z.string().nullish(),
+  preferred_block: z.string().nullish(), service_zip: z.string().nullish(), manual_follow_up_at: z.string().nullish(),
+  user_id: z.string().nullish(), visit_claim_expires_at: z.string().nullish(), workflow_state: z.string().nullish(),
+}));
+
 export async function readOwnerVisitRequestQueue(
   request: Request, mode: typeof operationalVisitMode | typeof requestOnlyPilotMode,
   respond: (body: object, status?: number) => Response,
@@ -23,8 +30,10 @@ export async function readOwnerVisitRequestQueue(
   const params = new URL(request.url).searchParams;
   const cursor = params.size ? cursorInput.safeParse(Object.fromEntries(params)) : null;
   if (cursor && (!cursor.success || params.size !== 2)) return respond({ error: 'Invalid request page.' }, 400);
+  const operational = mode === operationalVisitMode;
+  const fields = 'id,created_at,name,email,message,estimated_minutes:intake_context->estimatedMinutes,preferred_date:intake_context->>preferredDate,preferred_block:intake_context->>preferredBlock,service_zip:intake_context->>serviceZip,manual_follow_up_at:intake_context->>manualFollowUpAt';
   let query = getSupabaseAdmin().from('projects')
-    .select('id,created_at,name,email,message,estimated_minutes:intake_context->estimatedMinutes,preferred_date:intake_context->>preferredDate,preferred_block:intake_context->>preferredBlock,service_zip:intake_context->>serviceZip,manual_follow_up_at:intake_context->>manualFollowUpAt')
+    .select(operational ? `${fields},user_id,visit_claim_expires_at,workflow_state:intake_context->workflow->>state` as const : fields)
     .eq('service', 'visit-request').eq('intake_context->>requestMode', mode).eq('status', 'submitted');
   if (mode === requestOnlyPilotMode) query = query.is('user_id', null);
   else query = query.in('intake_context->workflow->>state', ['received', 'under_review']);
@@ -35,17 +44,21 @@ export async function readOwnerVisitRequestQueue(
   const rows = await withTimeout(Promise.resolve(query.order('created_at', { ascending: false })
     .order('id', { ascending: false }).limit(pageSize + 1)),
   TIMEOUT_LIMITS.DATABASE, 'Read the private visit request queue');
-  if (rows.error) return respond({ error: 'Could not load requests.' }, 503);
-  const page = (rows.data ?? []).slice(0, pageSize);
+  const parsed = queueRows.safeParse(rows.data);
+  if (rows.error || !parsed.success) return respond({ error: 'Could not load requests.' }, 503);
+  const page = parsed.data.slice(0, pageSize);
   const last = page.at(-1);
-  const nextCursor = (rows.data?.length ?? 0) > pageSize && last
+  const nextCursor = parsed.data.length > pageSize && last?.created_at
     ? { before: last.created_at, id: last.id } : null;
   return respond({ nextCursor, visits: page.map(row => {
     const area = pilotServiceAreaDecision(row.service_zip ?? '');
+    const accountLink = row.user_id ? 'linked' : row.visit_claim_expires_at ? 'review'
+      : row.user_id === null && row.visit_claim_expires_at === null && row.workflow_state === 'received' ? 'ready' : 'unavailable';
     return {
       reference: row.id, name: row.name, replyEmail: row.email, goals: row.message, estimatedMinutes: row.estimated_minutes,
       preferredDate: row.preferred_date, preferredBlock: row.preferred_block, serviceZip: row.service_zip,
       serviceArea: mode === operationalVisitMode && area === 'outside' ? 'manual_review' : area,
+      ...(operational ? { accountLink } : {}),
       manualFollowUpAt: mode === requestOnlyPilotMode ? readManualVisitFollowUp(row.manual_follow_up_at) : null,
     };
   }) });

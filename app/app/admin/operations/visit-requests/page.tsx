@@ -1,3 +1,4 @@
+import { operationalInvitationDeliverySettings } from '@/lib/operational-invitation-settings';
 import { operationalVisitReviewSettings } from '@/lib/operational-visit-reviews';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
 import Link from 'next/link';
@@ -32,6 +33,7 @@ export default async function VisitRequestsPage({ searchParams }: {
         <Link className="pf-text-link" href="/admin/operations/visit-requests?queue=operational" aria-current={lane === 'operational' ? 'page' : undefined}>Online requests</Link>
       </div>}
     </nav>
-    <VisitRequestPilotInbox key={lane} lane={lane} proposalsEnabled={lane === 'operational' && Boolean(operationalVisitBookingSettings())} />
+    <VisitRequestPilotInbox key={lane} lane={lane} proposalsEnabled={lane === 'operational' && Boolean(operationalVisitBookingSettings())}
+      invitationsEnabled={lane === 'operational' && operationalInvitationDeliverySettings()?.ownerId === operator.id} />
   </>;
 }

@@ -23,6 +23,7 @@ const row = {
   id, created_at: '2026-12-08T19:00:00.123456+00:00', name: 'Sample', email: 'customer@example.invalid',
   message: 'Organize a bookshelf', estimated_minutes: 45, preferred_date: null, preferred_block: 'Flexible',
   service_zip: '34442', manual_follow_up_at: '2026-12-08T20:00:00Z', visit_claim_digest: 'never-returned',
+  user_id: null, visit_claim_expires_at: null, workflow_state: 'received',
 };
 
 beforeEach(() => {
@@ -76,8 +77,18 @@ describe('private ordinary visit request inbox', () => {
     expect(body.nextCursor).toEqual({ before: row.created_at, id });
     expect(body.visits[0]).toEqual({
       reference: id, name: row.name, replyEmail: row.email, goals: row.message, estimatedMinutes: 45,
-      preferredDate: null, preferredBlock: 'Flexible', serviceZip: '34442', serviceArea: 'eligible', manualFollowUpAt: null,
+      preferredDate: null, preferredBlock: 'Flexible', serviceZip: '34442', serviceArea: 'eligible', manualFollowUpAt: null, accountLink: 'ready',
     });
+  });
+
+  it('projects only an account-link status, not account IDs or invitation metadata', async () => {
+    mocks.limit.mockResolvedValueOnce({ data: [
+      { ...row, user_id: 'linked-owner-id-not-exposed' },
+      { ...row, visit_claim_expires_at: '2026-12-08T20:15:00Z' },
+    ] });
+    const result = await (await send()).json();
+    expect(result.visits.map((visit: { accountLink: string }) => visit.accountLink)).toEqual(['linked', 'review']);
+    expect(JSON.stringify(result)).not.toMatch(/visit_claim|user_id|never-returned|linked-owner-id-not-exposed|20:15:00/);
   });
 
   it('validates cursor before querying and keeps pilot reads isolated', async () => {

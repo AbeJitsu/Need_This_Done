@@ -1,3 +1,4 @@
+import { operationalInvitationDeliverySettings } from '@/lib/operational-invitation-settings';
 import { deliverOperationalAccountInvitation } from '@/lib/operational-invitation-delivery';
 import { operationalInvitationFields } from '@/lib/operational-visit-invitation';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -20,9 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
   if (process.env.CALMER_OPERATIONAL_VISIT_INVITATION_ENABLED !== 'true') return unavailable();
   const env = process.env;
   const disabled = env.SKIP_EMAILS === 'true' && env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled';
-  const enabled = env.CALMER_OPERATIONAL_VISIT_INVITATION_DELIVERY_ENABLED === 'true'
-    && env.SKIP_EMAILS === 'false' && env.TRANSACTIONAL_RESEND_PROVIDER === 'live' && env.OFFLINE_ASSEMBLY_PROOF !== 'true'
-    && Boolean(env.RESEND_API_KEY?.trim()) && z.email().safeParse(env.RESEND_FROM_EMAIL).success;
+  const enabled = operationalInvitationDeliverySettings(env);
   if (!disabled && !enabled) return unavailable();
   const settings = operationalVisitAccessSettings();
   if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin) || request.body !== null) return unavailable();

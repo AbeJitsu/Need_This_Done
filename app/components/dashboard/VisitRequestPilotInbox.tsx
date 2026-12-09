@@ -3,23 +3,26 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { formatVisitStart } from '@/lib/visit-scheduling';
+import OperationalInvitationControl from '@/components/dashboard/OperationalInvitationControl';
 import ManualVisitProposal from '@/components/dashboard/ManualVisitProposal';
 
 type PilotRequest = {
   reference: string; name: string; replyEmail: string; goals: string;
   estimatedMinutes?: number; preferredDate: string | null; preferredBlock: string; serviceZip: string;
   manualFollowUpAt: string | null;
+  accountLink?: 'linked' | 'review' | 'ready' | 'unavailable';
   serviceArea?: 'eligible' | 'outside' | 'manual_review' | 'unavailable';
 };
 
 type QueueCursor = { before: string; id: string };
 
-export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnabled = false }: { lane?: 'pilot' | 'operational'; proposalsEnabled?: boolean }) {
+export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnabled = false, invitationsEnabled = false }: { lane?: 'pilot' | 'operational'; proposalsEnabled?: boolean; invitationsEnabled?: boolean }) {
   const readOnly = lane === 'operational';
   const ownerInbox = readOnly ? '/api/visit-requests/operational/owner' : '/api/visit-requests/pilot/owner';
   const [result, setResult] = useState<PilotRequest[]>();
   const [nextCursor, setNextCursor] = useState<QueueCursor | null>(null);
   const [busy, setBusy] = useState(true);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<'all' | 'needs-reply' | 'replied'>('all');
   const [marking, setMarking] = useState<string>();
@@ -51,6 +54,7 @@ export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnable
         setResult(items => cursor
           ? [...(items ?? []), ...body.visits.filter((visit: PilotRequest) => !items?.some(item => item.reference === visit.reference))]
           : body.visits);
+        if (!cursor) setRefreshVersion(value => value + 1);
       }
     } catch {
       if (!signal?.aborted) {
@@ -92,7 +96,7 @@ export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnable
 
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>{readOnly ? 'Online visit requests' : 'Visit requests'}</h1>
-    <p>{readOnly ? 'These are open online requests, not bookings. Viewing the queue changes nothing.' : 'These are requests, not appointments. Review and reply personally.'} Nothing on this screen sends a message or collects a payment.</p>
+    <p>{readOnly ? 'These are open online requests, not bookings. Viewing the queue changes nothing.' : 'These are requests, not appointments. Review and reply personally.'} {invitationsEnabled ? 'An invitation only sends after you confirm. No payment is collected.' : 'Nothing on this screen sends a message or collects a payment.'}</p>
     <button type="button" className="pf-button" disabled={busy || Boolean(marking)} onClick={() => { setBusy(true); setFailed(false); setNoteMessage(undefined); void load(); }}>Refresh requests</button>
     {busy && <p role="status">Loading requests…</p>}
     {failed && <p role="alert">Could not load requests. Refresh to try again.</p>}
@@ -126,6 +130,8 @@ export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnable
         : visit.serviceArea === 'unavailable' ? 'Coverage configuration needs attention'
         : 'Verify coverage manually before quoting'}.</p>
       <p>Reference: {visit.reference}</p>
+      {readOnly && invitationsEnabled && <OperationalInvitationControl key={refreshVersion} reference={visit.reference}
+        replyEmail={visit.replyEmail} accountLink={visit.accountLink} />}
       {readOnly && proposalsEnabled && <Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(visit.reference)}`}>Review and propose a time</Link>}
       {!readOnly && <><ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
       {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
