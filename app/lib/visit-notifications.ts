@@ -107,8 +107,8 @@ export function savedRequestNoticeRecovery(input: {
   reference: string;
   savedContext: unknown;
   operations: readonly { idempotency_key: string; status: string; provider_reference: string | null }[];
-}): Record<RequestNoticeAudience, RequestNoticeRecovery> | null {
-  const saved = readStagedRequestNotice(input.savedContext);
+}, recordMode: RequestNoticeRecordMode = requestOnlyPilotMode): Record<RequestNoticeAudience, RequestNoticeRecovery> | null {
+  const saved = readStagedRequestNotice(input.savedContext, recordMode);
   if (!saved) return null;
   const classify = (audience: RequestNoticeAudience): RequestNoticeRecovery => {
     const key = savedRequestNoticeKey(input.reference, audience);

@@ -2,7 +2,7 @@
 
 ### 2026-12-09 · Simulated customer status handoff
 
-The ordinary request record now reuses the first-issuance contract for fictional local delivery. The simulation verifies a saved status-link digest before handing the link to the fake email transport. Failed or uncertain persistence does not send, and retry does not replace a saved capability. Existing pilot callers retain their separate record scope. Local contract checks passed; owner-triggered route and ledger readback still need integration. No hosted changes or real emails.
+The ordinary request record now reuses the first-issuance contract for fictional local delivery. The simulation verifies a saved status-link digest before handing the link to the fake email transport. Failed or uncertain persistence does not send, and retry does not replace a saved capability. Existing pilot callers retain their separate record scope. Local contract checks passed. The owner-only, loopback route now connects the compare-and-save adapter and fake-delivery ledger readback. It returns an outcome only and does not resend uncertain results. Next: surface the simulation outcome in the private rehearsal and continue downstream visit handoffs. No hosted changes or real emails.
 
 ### 2026-12-09 · Private intake and owner handoff
 
