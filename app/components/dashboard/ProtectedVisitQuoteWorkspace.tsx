@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 import ProtectedVisitNotificationPreview from '@/components/dashboard/ProtectedVisitNotificationPreview';
+import ProtectedVisitWorkExtension from '@/components/public/ProtectedVisitWorkExtension';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import { protectedVisitHistoryLabels } from '@/lib/protected-visit-history';
 import { visitRatingLabels } from '@/lib/visit-feedback';
@@ -13,8 +14,8 @@ import QuotedTravelMinutesField from '@/components/dashboard/QuotedTravelMinutes
 import { formatVisitStart, VISIT_BREAK_MINUTES } from '@/lib/visit-scheduling';
 import { formatVisitPrice, visitEstimateSettings } from '@/lib/visit-pricing';
 
-export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { decisionsEnabled: boolean }) {
-  const { result, notFound, delayed, refresh } = useProtectedVisitReceipt(true);
+export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled, workExtensionEnabled = false }: { decisionsEnabled: boolean; workExtensionEnabled?: boolean }) {
+  const { result, notFound, delayed, reloadSaved, refresh } = useProtectedVisitReceipt(true);
   const [busy, setBusy] = useState(false);
   const [confirmDecline, setConfirmDecline] = useState(false);
   const [travelDraft, setTravelDraft] = useState('');
@@ -161,6 +162,11 @@ export default function ProtectedVisitQuoteWorkspace({ decisionsEnabled }: { dec
           {result.meter.rating && <p>Private customer rating: {visitRatingLabels[result.meter.rating]}.</p>}
           {result.meter.tip && <p>Test tip: {formatVisitPrice(result.meter.tip.cents)}. No payment was taken.</p>}
         </ProtectedVisitMeter>}
+        {workExtensionEnabled && decisionsEnabled && result.decision?.status === 'booked'
+          && result.meter?.operator?.stage === 'with_customer' && !result.meter.operator.paused
+          && !result.meter.runningEstimate?.onSiteAtLimit && result.terms?.recorded && !result.requestChange?.pending
+          && <ProtectedVisitWorkExtension role="owner" revision={result.revision} capMinutes={result.terms.capMinutes.work}
+            disabled={disabled} onSaved={reloadSaved} />}
         {result.requestChange?.pending && <>
           <p role="status">{result.requestChange.pending === 'cancel' ? 'Cancellation' : 'Reschedule'} requested (test). The original time is still booked.</p>
           {decisionsEnabled && <div className="pf-actions">

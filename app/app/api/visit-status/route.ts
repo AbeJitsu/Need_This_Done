@@ -7,6 +7,7 @@ import { matchingTestMeteredConsent, readTestMeteredOffer, readTestVisitCustomer
 import { visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
+import { projectOperationalVisitArrival } from '@/lib/operational-visit-arrival';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
 import { readSmallVisitJson } from '@/lib/read-small-visit-json';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
@@ -38,10 +39,14 @@ export async function POST(request: NextRequest) {
     const now = Date.now();
     const scope = verifiedVisitTrackingScope({ tracking: context.tracking, arrivalTracking: context.arrivalTracking }, input.data.token, now);
     if (!scope) return unavailable();
-    // Ordinary guest status is limited to the saved workflow state. Do not
-    // use the local timer or treat an arrival link as a status invitation.
-    if (operational) return scope === 'status' && context.requestMode === operationalVisitMode
-      ? response({ status: workflow.data.state, testMode: false }, 200) : unavailable();
+    if (operational) {
+      if (context.requestMode !== operationalVisitMode) return unavailable();
+      // A general status invitation never gains timer access.
+      if (scope === 'status') return response({ status: workflow.data.state, testMode: false }, 200);
+      if (process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED !== 'true') return unavailable();
+      const arrival = projectOperationalVisitArrival(context, row.data, workflow.data.state, now);
+      return arrival ? response(arrival, 200) : unavailable();
+    }
     const timerLink = scope === 'arrival';
     if (isMeteredVisitRecord(context)) {
       const offer = visitMeteredConsentTestEnabled() && workflow.data.state === 'accepted'

@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  quota: vi.fn(), from: vi.fn(), insert: vi.fn(), select: vi.fn(), eq: vi.fn(),
+  single: vi.fn(), maybeSingle: vi.fn(),
+}));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
+vi.mock('@/lib/visit-notifications', () => ({}));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: mocks.quota, RATE_LIMITS: { API_GENERAL: {} } }));
+
+import { POST } from '@/app/api/visit-requests/operational/route';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+
+const origin = 'https://example.invalid';
+const reference = '8448665b-6227-4643-8d67-355bfd7a4e9a';
+const fixture = { requestId: reference, categories: ['home'], goals: 'Organize a shelf',
+  minutes: 25, date: '', block: 'Flexible', participation: 'Flexible', zip: '34442',
+  name: 'Example Customer', email: 'CUSTOMER@example.invalid' };
+const send = (body: object = fixture, options?: { site?: string; contentType?: string }) => POST(new Request(
+  origin + '/api/visit-requests/operational', {
+    method: 'POST', headers: { origin: options?.site ?? origin, 'content-type': options?.contentType ?? 'application/json' },
+    body: JSON.stringify(body),
+  },
+));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  for (const [key, value] of Object.entries({
+    CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED: 'true', CALMER_REQUEST_PILOT_ENABLED: 'false',
+    CALMER_REQUEST_PILOT_OWNER_ID: '25453805-e449-48fe-abbc-8704b47b2348',
+    ENV_TARGET: 'cloud', VERCEL_ENV: 'production', NEXT_PUBLIC_SITE_URL: origin,
+    NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL, SKIP_CACHE: 'false',
+    REDIS_URL: 'redis://example.invalid', CALMER_SERVICE_ZIPS: '34442',
+  })) vi.stubEnv(key, value);
+  mocks.quota.mockResolvedValue({ allowed: true });
+  mocks.from.mockReturnValue({ insert: mocks.insert, select: mocks.select });
+  mocks.insert.mockReturnValue({ select: mocks.select });
+  mocks.select.mockReturnValue({ single: mocks.single, eq: mocks.eq });
+  mocks.eq.mockReturnValue({ eq: mocks.eq, maybeSingle: mocks.maybeSingle });
+  mocks.single.mockResolvedValue({ data: { id: reference } });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe('ordinary visit intake', () => {
+  it.each([
+    ['CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED', ''], ['SKIP_CACHE', 'true'],
+    ['REDIS_URL', ''], ['VERCEL_ENV', 'preview'], ['CALMER_REQUEST_PILOT_OWNER_ID', 'wrong'],
+  ])('fails closed before persistence or quota with mismatched %s', async (key, value) => {
+    vi.stubEnv(key, value);
+    vi.stubEnv('CALMER_REQUEST_PILOT_ENABLED', 'true');
+    expect((await send()).status).toBe(503);
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.quota).not.toHaveBeenCalled();
+  });
+
+  it('blocks cross-origin, malformed, oversized, out-of-area and over-quota requests before persistence', async () => {
+    expect((await send(fixture, { site: 'https://other.invalid' })).status).toBe(403);
+    expect((await send(fixture, { contentType: 'text/plain' })).status).toBe(415);
+    expect((await send({ ...fixture, phone: '' })).status).toBe(400);
+    expect((await send({ ...fixture, requestMode: 'request_only_pilot' })).status).toBe(400);
+    expect((await send({ ...fixture, goals: 'x'.repeat(9000) })).status).toBe(413);
+    expect((await send({ ...fixture, zip: '99999' })).status).toBe(422);
+    vi.stubEnv('CALMER_SERVICE_ZIPS', 'bad-list');
+    expect((await send()).status).toBe(503);
+    mocks.quota.mockResolvedValueOnce({ allowed: true, unavailable: true });
+    expect((await send()).status).toBe(503);
+    mocks.quota.mockResolvedValueOnce({ allowed: false });
+    expect((await send()).status).toBe(429);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('writes only intake and disabled notice intent, with a minimal unconfirmed receipt', async () => {
+    const response = await send();
+    expect(response.status).toBe(201);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ reference, status: 'received', appointmentConfirmed: false });
+    expect(mocks.from.mock.calls).toEqual([['projects']]);
+    const row = mocks.insert.mock.calls[0][0];
+    expect(row).toMatchObject({
+      id: reference, email: 'customer@example.invalid', service: 'visit-request',
+      status: 'submitted', user_id: null, customer_id: null,
+      intake_context: {
+        requestMode: 'operational_visit_v1', workflow: { state: 'received', revision: 0 },
+        operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] },
+      },
+    });
+    expect(row).not.toHaveProperty('visit_claim_digest');
+    expect(row).not.toHaveProperty('visit_scheduled_start');
+    expect(row.intake_context).not.toHaveProperty('tracking');
+    expect(row.intake_context).not.toHaveProperty('arrivalTracking');
+  });
+
+  it('reconciles an identical scoped retry and rejects a conflicting request key', async () => {
+    mocks.single.mockResolvedValue({ error: { code: '23505' } });
+    mocks.maybeSingle.mockImplementationOnce(async () => ({
+      data: { id: reference, fingerprint: mocks.insert.mock.calls[0][0].intake_context.submissionFingerprint },
+    })).mockResolvedValueOnce({ data: { id: reference, fingerprint: 'other' } });
+    expect((await send()).status).toBe(200);
+    expect(mocks.eq).toHaveBeenCalledWith('intake_context->>requestMode', 'operational_visit_v1');
+    expect((await send({ ...fixture, goals: 'Different request' })).status).toBe(409);
+  });
+});

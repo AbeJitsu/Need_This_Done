@@ -4,6 +4,7 @@ import { useState } from 'react';
 import RequestVisitChange from '@/components/public/RequestVisitChange';
 import VisitFeedback from '@/components/public/VisitFeedback';
 import ProtectedVisitPayment from '@/components/public/ProtectedVisitPayment';
+import ProtectedVisitWorkExtension from '@/components/public/ProtectedVisitWorkExtension';
 import ProtectedVisitMeter from '@/components/public/ProtectedVisitMeter';
 import VisitBillingConsent from '@/components/public/VisitBillingConsent';
 import { visitMeteredRates } from '@/lib/visit-pricing';
@@ -12,7 +13,7 @@ import { protectedVisitHistoryLabels } from '@/lib/protected-visit-history';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { useProtectedVisitReceipt } from '@/hooks/useProtectedVisitReceipt';
 
-export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEnabled: boolean }) {
+export default function ProtectedVisitQuote({ decisionsEnabled, workExtensionEnabled = false }: { decisionsEnabled: boolean; workExtensionEnabled?: boolean }) {
   const { result, notFound, delayed, reloadSaved, refresh } = useProtectedVisitReceipt(true);
   const [pending, setPending] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -57,6 +58,9 @@ export default function ProtectedVisitQuote({ decisionsEnabled }: { decisionsEna
             && <VisitFeedback key={result.revision} reference={result.reference} initialRating={result.meter.rating ?? null} initialTip={result.meter.tip}
               laborCents={result.meter.checkout.onSiteCents} rehearsalRevision={result.revision} />}
         </ProtectedVisitMeter>}
+        {workExtensionEnabled && result.meter?.status === 'with_customer' && !result.requestChange?.pending
+          && <ProtectedVisitWorkExtension role="customer" revision={result.revision}
+            disabled={!decisionsEnabled} onSaved={reloadSaved} />}
         {result.customerPayment && <ProtectedVisitPayment status={result.customerPayment} />}
         {!!result.customerHistory?.length && <details className="my-4">
           <summary>Saved appointment history (test)</summary>

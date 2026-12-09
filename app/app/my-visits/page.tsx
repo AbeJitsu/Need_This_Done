@@ -42,7 +42,8 @@ export default async function MyVisitsPage() {
     if (rehearsalReference && rehearsalAuth.user.id === process.env.CALMER_EXISTING_REHEARSAL_CUSTOMER_ID) {
       return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1>
         <div id={visitPanelId(rehearsalReference)} className="scroll-mt-28">
-          <ProtectedVisitQuote decisionsEnabled={process.env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED === 'true'} />
+          <ProtectedVisitQuote decisionsEnabled={process.env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED === 'true'}
+            workExtensionEnabled={process.env.CALMER_EXISTING_REHEARSAL_WORK_EXTENSION_ENABLED === 'true'} />
         </div>
       </main>;
     }

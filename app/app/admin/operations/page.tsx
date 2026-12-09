@@ -23,7 +23,8 @@ export default async function OperationsPage() {
     && existingVisitRehearsalConfigIssues(process.env).length === 0) {
     const operator = await requireOperator();
     if (operator.id !== process.env.CALMER_EXISTING_REHEARSAL_OWNER_ID) notFound();
-    return <ProtectedVisitQuoteWorkspace decisionsEnabled={process.env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED === 'true'} />;
+    return <ProtectedVisitQuoteWorkspace decisionsEnabled={process.env.CALMER_EXISTING_REHEARSAL_WRITE_ENABLED === 'true'}
+            workExtensionEnabled={process.env.CALMER_EXISTING_REHEARSAL_WORK_EXTENSION_ENABLED === 'true'} />;
   }
   if (process.env.ENV_TARGET === 'staging') {
     const fixture = requestOnlyStagingFixture(process.env);

@@ -70,6 +70,20 @@ describe('HTTP capability manifest', () => {
         expect(source).toContain('if (!local && !operational) return unavailable()');
         expect(source).toContain('matchesVisitRequestPilotOrigin');
       }
+      if (entry.route === '/api/visit-requests/operational') {
+        expect(entry.exposure).toBe('public');
+        expect(source).toContain('CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED');
+        expect(source).toContain('denyWhenUnavailable: true');
+        expect(source).toContain('matchesVisitRequestPilotOrigin');
+      }
+      if (entry.route === '/api/visit-requests/owner/access-invitation/[reference]') {
+        expect(entry.exposure).toBe('operator');
+        expect(source).toContain('CALMER_OPERATIONAL_VISIT_INVITATION_ENABLED');
+        expect(source).toContain('operationalVisitAccessSettings');
+      }
+      if (entry.route === '/api/visit-status') {
+        expect(source).toContain('CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED');
+      }
       if (entry.route === '/api/visit-requests/pilot') {
         expect(entry.exposure).toBe('public');
         expect(source).toContain('!visitRequestPilotOpen()');

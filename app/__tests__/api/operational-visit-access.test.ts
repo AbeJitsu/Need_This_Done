@@ -11,6 +11,7 @@ import { POST as status } from '@/app/api/visit-status/route';
 import { POST as renew } from '@/app/api/visit-status/renew/route';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
+import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 
 const origin = 'https://service.example';
@@ -27,7 +28,7 @@ describe('ordinary visit access is separate from request-only and disposable lan
     for (const [key, value] of Object.entries({
       ENV_TARGET: 'cloud', VERCEL_ENV: 'production', NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
       NEXT_PUBLIC_SITE_URL: origin, CALMER_REQUEST_PILOT_OWNER_ID: userId, CALMER_REQUEST_PILOT_ENABLED: 'true',
-      CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'false', REDIS_URL: 'redis://example.org', SKIP_CACHE: 'false',
+      CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'false', CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED: 'false', REDIS_URL: 'redis://example.org', SKIP_CACHE: 'false',
     })) vi.stubEnv(key, value);
     mocks.verifyAuth.mockResolvedValue({ user });
     mocks.limit.mockResolvedValue({ allowed: true });
@@ -71,6 +72,62 @@ describe('ordinary visit access is separate from request-only and disposable lan
     expect((await status(request('/api/visit-status', { reference: id, token: arrival.token }))).status).toBe(404);
     query.maybeSingle.mockResolvedValue({ data: { intake_context: { ...visit, requestMode: 'request_only_pilot' } } });
     expect((await status(request('/api/visit-status', { reference: id, token: main.token }))).status).toBe(404);
+  });
+
+  it('returns only saved arrival milestone and elapsed whole minutes with both gates and arrival scope', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED', 'true');
+    const now = Date.now();
+    const main = issueTestTracking();
+    const arrival = issueTestTracking();
+    const start = new Date(now - 10 * 60_000).toISOString();
+    const end = new Date(now + 60 * 60_000).toISOString();
+    const billingApprovalRevision = 2;
+    const agreementId = '00000000-0000-4000-8000-000000000003';
+    const bookingId = '00000000-0000-4000-8000-000000000004';
+    const scope = 'Private customer request';
+    const offer = prepareTestMeteredOffer(
+      { estimateMinutes: { travel: 1, work: 30 }, capMinutes: { travel: 1, work: 30 } },
+      { revision: billingApprovalRevision, scope, start, end },
+    );
+    const agreement = snapshotTestMeteredConsent(offer, { agreementId, userId, consentedAt: start });
+    const clock = { version: 1, bookingId, approvalRevision: billingApprovalRevision, agreementId, events: [
+      { action: 'depart', atMs: now - 130_000, actorId: 'private-owner-id' },
+      { action: 'arrive', atMs: now - 65_000, actorId: 'private-owner-id' },
+    ] };
+    const context = {
+      kind: 'visit_request', requestMode: 'operational_visit_v1',
+      tracking: main.record, arrivalTracking: arrival.record, goals: scope,
+      workflow: { ...initialVisitWorkflow(start), state: 'accepted' },
+      billingApprovalRevision, meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
+      timeSuggestion: { id: bookingId, start, end, date: '2026-01-01', time: '10:00', reply: 'works' },
+      customerBookedSuggestionId: bookingId, operationalVisitClock: clock, address: 'private address',
+    };
+    const q = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+    mocks.from.mockReturnValue(q);
+    const setRow = (intake_context: unknown) => q.maybeSingle.mockResolvedValue({ data: {
+      user_id: userId, visit_scheduled_start: start, visit_scheduled_end: end, intake_context,
+    } });
+    setRow(context);
+    const read = (token: string) => status(request('/api/visit-status', { reference: id, token }));
+    expect((await read(arrival.token)).status).toBe(404);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED', 'true');
+    const response = await read(arrival.token);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ status: 'arrived', elapsedMinutes: 2, testMode: false });
+    expect(await (await read(main.token)).json()).toEqual({ status: 'accepted', testMode: false });
+
+    for (const modified of [
+      { ...context, arrivalTracking: main.record },
+      { ...context, operationalVisitClock: undefined, meteredVisitClock: clock },
+      { ...context, operationalVisitClock: { ...clock, agreementId: id } },
+      { ...context, operationalVisitClock: { ...clock, approvalRevision: 1 } },
+      { ...context, operationalVisitClock: { ...clock, events: clock.events.slice(0, 1) } },
+      { ...context, operationalVisitClock: { ...clock, events: [...clock.events].reverse() } },
+      { ...context, workflow: { ...context.workflow, state: 'canceled' } },
+    ]) {
+      setRow(modified);
+      expect((await read(modified.arrivalTracking === main.record ? main.token : arrival.token)).status).toBe(404);
+    }
   });
 
   it('returns a renewed status link only after scoped ownership and digest readback', async () => {

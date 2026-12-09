@@ -5,6 +5,7 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { buildVisitRequestContext, requestOnlyPilotMode, type VisitRequest } from '@/lib/visit-request';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { commitPreparedRequestStatus } from '@/lib/visit-notifications';
@@ -40,6 +41,14 @@ export async function savePilotVisitRequest(value: VisitRequest): Promise<SaveRe
     undefined, undefined, null);
 }
 
+// A normal intake remains only a request until later owner and customer
+// actions. No account, invite, reservation or provider operation is created.
+export async function saveOperationalVisitRequest(value: VisitRequest): Promise<SaveResult> {
+  if (value.phone || value.serviceAddress || value.smsConsent) return { error: 'Contact details are not supported.', status: 409 };
+  return persistVisitRequest(value, { ...buildVisitRequestContext(value, true), requestMode: operationalVisitMode },
+    undefined, undefined, null);
+}
+
 async function persistVisitRequest(
   value: VisitRequest, context: SaveContext,
   tracking: ReturnType<typeof issueTestTracking>['record'] | undefined,
@@ -52,7 +61,7 @@ async function persistVisitRequest(
   // The normal request-only lane stages delivery intent in the same insert as
   // the request. Keep the fingerprint unchanged so pre-existing requests can
   // still be safely retried. No token, email destination or delivery is created.
-  const noticeIntent = context.requestMode === requestOnlyPilotMode ? {
+  const noticeIntent = context.requestMode === requestOnlyPilotMode || context.requestMode === operationalVisitMode ? {
     operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] },
   } : {};
   const saved = await withTimeout(Promise.resolve(db.from('projects').insert({
@@ -67,7 +76,8 @@ async function persistVisitRequest(
       .eq('id', value.requestId).eq('service', 'visit-request');
     const scoped = customerId ? prior.eq('user_id', customerId).eq('email', existingVisitRehearsalEmail)
       .eq('intake_context->>requestMode', existingVisitRehearsalMode)
-      : context.requestMode === requestOnlyPilotMode ? prior.eq('intake_context->>requestMode', requestOnlyPilotMode).is('user_id', null) : prior;
+      : context.requestMode === requestOnlyPilotMode ? prior.eq('intake_context->>requestMode', requestOnlyPilotMode).is('user_id', null)
+        : context.requestMode === operationalVisitMode ? prior.eq('intake_context->>requestMode', operationalVisitMode) : prior;
     const previous = await withTimeout(Promise.resolve(scoped.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Reconcile visit request retry');
     if (previous.error) return { error: 'Could not verify request. Retry the same draft.', status: 503 };
     if (!previous.data || previous.data.fingerprint !== fingerprint) {
