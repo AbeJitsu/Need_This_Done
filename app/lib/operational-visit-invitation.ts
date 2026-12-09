@@ -2,7 +2,7 @@ import 'server-only';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
-import { configuredVisitEmailLinks, describeVisitEmail } from '@/lib/visit-email-content';
+import { configuredVisitEmailLinks, describeVisitEmail, testVisitEmailLinks } from '@/lib/visit-email-content';
 import { isVisitClaimPath, visitClaimPrefix } from '@/lib/visit-link';
 import { issueTestTracking, issueTestVisitClaim, verifiedVisitStatusPath, visitClaimDigest } from '@/lib/visit-tracking';
 import { workflowSchema } from '@/lib/visit-workflow';
@@ -85,4 +85,31 @@ export async function issueOperationalVisitInvitation(input: {
     // A lost response could have recorded the digests. Never auto-reissue.
     return { state: 'uncertain' } as const;
   }
+}
+
+// Offline claim-only rehearsal. Preserve any status link that was already
+// sent to the disposable inbox, and never replace a recorded claim.
+export async function prepareSimulatedOperationalClaim(input: {
+  reference: string;
+  siteUrl: string;
+  saved: unknown;
+}, compareAndSave: (patch: Pick<InvitationWrite, 'visit_claim_digest' | 'visit_claim_expires_at'>) => Promise<unknown>) {
+  const parsed = rowSchema.safeParse(input.saved);
+  if (!parsed.success || parsed.data.id !== input.reference) return null;
+  const row = parsed.data;
+  const { workflow } = row.intake_context;
+  if (!row.email.endsWith('.invalid') || row.email !== row.email.toLowerCase()
+    || workflow.state !== 'received' || workflow.revision !== 0 || workflow.events[0]?.actor !== 'intake'
+    || row.visit_claim_digest !== null || row.visit_claim_expires_at !== null) return null;
+  if (!testVisitEmailLinks(input.siteUrl, undefined, undefined, row.id).portal) return null;
+  const claim = issueTestVisitClaim();
+  const commit = await compareAndSave({ visit_claim_digest: claim.digest, visit_claim_expires_at: claim.expiresAt });
+  const saved = rowSchema.safeParse(commit);
+  if (!saved.success || saved.data.id !== row.id || saved.data.email !== row.email
+    || saved.data.visit_claim_digest !== claim.digest
+    || Date.parse(saved.data.visit_claim_expires_at ?? '') !== Date.parse(claim.expiresAt)
+    || !isDeepStrictEqual(saved.data.intake_context, row.intake_context)) return null;
+  const links = testVisitEmailLinks(input.siteUrl, undefined, visitClaimPrefix + row.id + '.' + claim.token, row.id);
+  if (!links.claim) return null;
+  return { to: row.email, links };
 }
