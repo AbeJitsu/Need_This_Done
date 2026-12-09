@@ -1,3 +1,4 @@
+import DemoOwnerVisit from './DemoOwnerVisit';
 import { useEffect, useRef, useState } from 'react';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimateSettings } from '@/lib/visit-pricing';
 
@@ -14,7 +15,6 @@ const sampleAppointment = 'Tuesday at 10:30 a.m. Eastern';
 
 export default function DemoOwner() {
   const [screen, setScreen] = useState<Screen>('email');
-  const [departed, setDeparted] = useState(false);
   const [appointment, setAppointment] = useState(sampleAppointment);
   const [helper, setHelper] = useState('Abe');
   const [travel, setTravel] = useState('15');
@@ -109,11 +109,8 @@ export default function DemoOwner() {
       </article>
     </>}
     {screen === 'timer' && <>
-      <p>{customer} · {appointment}</p>
-      <p role="status">{departed ? 'On the way · Sample meter running' : 'Confirmed · Not started'}</p>
-      {!departed && <button type="button" className={green} onClick={() => setDeparted(true)}>Show departure</button>}
-      <p className="text-sm">The real dashboard also has arrival, pause, resume and checkout controls. Nothing is charged in this demo.</p>
-      <button type="button" className="pf-button" onClick={() => { setDeparted(false); setScreen('email'); }}>Restart walkthrough</button>
+      <p>{customer} · {appointment} · {helper}</p>
+      <DemoOwnerVisit rates={rates} limits={{ travel: Number(travelCap), work: Number(workCap) }} onRestart={() => setScreen('email')} />
     </>}
   </section>;
 }
