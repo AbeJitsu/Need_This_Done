@@ -43,6 +43,7 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
       : visits.length === 0 ? <p>No visits have been linked to this account.</p>
       : visits.map(visit => <article key={visit.id} id={visitPanelId(visit.id)} className="calmer-request-panel">
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
+        {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
         {visit.arrival && <p>Status: {visitCustomerMeterLabels[visit.arrival.status]}. Recorded time: {visit.arrival.elapsedMinutes} {visit.arrival.elapsedMinutes === 1 ? 'minute' : 'minutes'}. Refresh for updates.</p>}
         {!visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')

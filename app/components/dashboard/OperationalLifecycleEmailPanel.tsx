@@ -3,8 +3,9 @@ import 'server-only';
 import { z } from 'zod';
 import OperationalVisitEmailControl from '@/components/dashboard/OperationalVisitEmailControl';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
+import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
-import { arrivalLifecyclePortalEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
@@ -14,7 +15,7 @@ import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
 const snapshot = z.object({ workflow: z.object({ revision: z.number().int().positive() }) });
 
 export default async function OperationalLifecycleEmailPanel({ reference, owner, section }: {
-  reference: string; owner: string; section: 'quote' | 'clock';
+  reference: string; owner: string; section: 'booking' | 'clock';
 }) {
   const settings = operationalLifecycleDeliverySettings();
   if (!settings || settings.ownerId !== owner || !z.uuid().safeParse(reference).success) return null;
@@ -30,10 +31,12 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     const parsed = snapshot.safeParse(saved.intake_context);
     if (!parsed.success) return null;
     const { revision } = parsed.data.workflow;
-    const event = protectedVisitNoticeAtRevision(saved.intake_context, revision)?.event;
-    if (section === 'quote' ? event !== 'quote_ready' : event !== 'arrive' && event !== 'checkout') return null;
-    if (event !== 'quote_ready' && event !== 'arrive' && event !== 'checkout') return null;
-    if (event === 'arrive' && !arrivalLifecyclePortalEnabled()) return null;
+    const supported = z.enum(operationalLifecycleNoticeKinds).safeParse(
+      protectedVisitNoticeAtRevision(saved.intake_context, revision)?.event);
+    if (!supported.success) return null;
+    const event = supported.data;
+    if ((section === 'clock') !== (event === 'arrive' || event === 'checkout')
+      || !operationalLifecycleDestinationEnabled(event)) return null;
     if (event === 'quote_ready') {
       const booking = readOperationalBookingContext(saved.intake_context);
       if (!booking || !readOperationalProposal(booking, Date.now())) return null;

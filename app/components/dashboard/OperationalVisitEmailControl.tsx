@@ -3,11 +3,17 @@
 import { useRef, useState } from 'react';
 import { visitReference } from '@/lib/visit-link';
 
-type MailKind = { type: 'invitation' } | { type: 'quote_ready' | 'arrive' | 'checkout'; revision: number };
+import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle-notice-kind';
+
+type MailKind = { type: 'invitation' } | { type: OperationalLifecycleNoticeKind; revision: number };
 export type VisitEmailState = 'ready' | 'review' | 'accepted' | 'linked' | 'unavailable';
 const labels = {
   invitation: { noun: 'the account-link invitation', title: 'Send account invitation' },
   quote_ready: { noun: 'the visit quote', title: 'Send quote email' },
+  booked: { noun: 'the booking confirmation', title: 'Send booking confirmation' },
+  replacement_offered: { noun: 'the alternate time proposal', title: 'Send alternate time email' },
+  rescheduled: { noun: 'the reschedule confirmation', title: 'Send reschedule confirmation' },
+  canceled: { noun: 'the cancellation confirmation', title: 'Send cancellation confirmation' },
   arrive: { noun: 'the arrival update', title: 'Send arrival email' },
   checkout: { noun: 'the post-visit summary', title: 'Send visit summary email' },
 };

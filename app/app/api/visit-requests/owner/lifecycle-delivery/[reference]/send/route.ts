@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
-import { arrivalLifecyclePortalEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
+import { operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -24,11 +25,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
   if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin) || request.body !== null) return unavailable();
   // An explicit operator confirmation is tied to one event and revision, not
   // "send whatever the newest notice is". Other events keep their own gates.
-  const confirmation = /^"(quote_ready|arrive|checkout):(0|[1-9][0-9]{0,15})"$/.exec(request.headers.get('if-match') ?? '');
-  if (!confirmation || !Number.isSafeInteger(Number(confirmation[2]))) return respond({ outcome: 'confirmation_required' }, 428);
-  const [, event, rawRevision] = confirmation;
-  const revision = Number(rawRevision);
-  if (event === 'arrive' && !arrivalLifecyclePortalEnabled()) return unavailable();
+  const confirmation = /^"([a-z_]+):(0|[1-9][0-9]{0,15})"$/.exec(request.headers.get('if-match') ?? '');
+  const event = z.enum(operationalLifecycleNoticeKinds).safeParse(confirmation?.[1]);
+  const revision = Number(confirmation?.[2]);
+  if (!event.success || !Number.isSafeInteger(revision) || revision < 1) return respond({ outcome: 'confirmation_required' }, 428);
+  if (!operationalLifecycleDestinationEnabled(event.data)) return unavailable();
   try {
     const reference = z.uuid().safeParse((await params).reference);
     if (!reference.success) return unavailable();
@@ -42,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (read.error) return review();
     const row = read.data;
     if (!row?.user_id || !row.email || !row.updated_at) return unavailable();
-    if (protectedVisitNoticeAtRevision(row.intake_context, revision)?.event !== event) return review();
+    if (protectedVisitNoticeAtRevision(row.intake_context, revision)?.event !== event.data) return review();
 
     const accountEmail = async () => {
       const linked = await withTimeout(db.auth.admin.getUserById(row.user_id!),

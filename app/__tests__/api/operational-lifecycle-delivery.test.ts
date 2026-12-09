@@ -8,6 +8,7 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: db }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 
 import { POST } from '@/app/api/visit-requests/owner/lifecycle-delivery/[reference]/send/route';
+import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle-notice-kind';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 
@@ -22,7 +23,7 @@ const input = (confirmation = '"quote_ready:3"', requestOrigin = origin) => new 
   origin + '/api/visit-requests/owner/lifecycle-delivery/' + reference + '/send',
   { method: 'POST', headers: { origin: requestOrigin, 'if-match': confirmation, 'sec-fetch-site': 'same-origin' } },
 );
-function saved(event: 'quote_ready' | 'arrive' | 'checkout' = 'quote_ready', currentRevision = 3) {
+function saved(event: OperationalLifecycleNoticeKind = 'quote_ready', currentRevision = 3) {
   return { user_id: customer, email, updated_at: '2026-12-09T18:00:00Z', intake_context: {
     workflow: { revision: currentRevision }, ...protectedVisitNoticePatch({}, event, 3),
   } };
@@ -41,7 +42,8 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     vi.clearAllMocks();
     for (const [key, value] of Object.entries({
       CALMER_OPERATIONAL_VISIT_LIFECYCLE_DELIVERY_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true',
-      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', STRIPE_INVOICE_PROVIDER: 'disabled',
+      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true',  STRIPE_INVOICE_PROVIDER: 'disabled',
       CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED: 'true', CALMER_REQUEST_PILOT_OWNER_ID: owner, NEXT_PUBLIC_SITE_URL: origin, SKIP_EMAILS: 'false',
       TRANSACTIONAL_RESEND_PROVIDER: 'live', OFFLINE_ASSEMBLY_PROOF: 'false', RESEND_API_KEY: 'mock-only',
       RESEND_FROM_EMAIL: 'owner@example.com', SKIP_CACHE: 'false', REDIS_URL: 'mock-only',
@@ -60,6 +62,10 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     ['quote_ready', 'Your visit quote is ready'],
     ['checkout', 'How did the visit go?'],
     ['arrive', 'We’ve arrived'],
+    ['booked', 'Your visit is confirmed'],
+    ['replacement_offered', 'A new time is available for your visit'],
+    ['rescheduled', 'Your visit time changed'],
+    ['canceled', 'Your visit was canceled'],
   ] as const)('hands %s to the mocked adapter and confirms exact ledger evidence', async (event, subject) => {
     project.maybeSingle.mockResolvedValue({ data: saved(event) });
     operations.limit.mockResolvedValueOnce({ data: [] }).mockResolvedValue({ data: [entry(event, subject)] });
@@ -83,6 +89,10 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     expect((await POST(input('"depart:3"'), context)).status).toBe(428);
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED', 'false');
     expect((await POST(input('"arrive:3"'), context)).status).toBe(404);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED', 'false');
+    expect((await POST(input('"replacement_offered:3"'), context)).status).toBe(404);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'false');
+    expect((await POST(input('"checkout:3"'), context)).status).toBe(404);
     expect(verifyAdmin).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });

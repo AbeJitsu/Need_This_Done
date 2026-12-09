@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Booking change emails
+
+On the private visit management page, the owner can confirm a saved booking, alternate time, accepted reschedule, or pre-visit cancellation email. The latest saved visit revision is required; links open the linked customer’s signed-in page. The original time remains reserved until a replacement is accepted or cancellation confirmed. A canceled appointment displays a friendly invitation to return, with no payment collected by the change route. Email sending remains off; no production changes or provider requests. A durable inbox entry for canceled visits after leaving the detail page remains pending.
+
 ### 2026-12-09 · Protected quote and checkout emails
 
 The default-off operator endpoint can prepare a **current** saved quote or checkout notice only after the pinned owner confirms its exact revision. It checks the linked recipient, rechecks the saved visit before sending, and uses the existing durable email adapter. Matching provider acceptance is not proof of inbox delivery. Mocked route checks cover repeat requests, changed quotes and incomplete receipts. No hosted settings, migrations, real email, public booking or payment changes. The private proposal and timer pages now share a confirmation control that displays the verified recipient and binds the send to the saved revision. Previously accepted and uncertain sends show status without a resend button. Arrival and checkout notice intents are now staged with the saved owner clock events. The owner can confirm a current arrival email only when its signed-in destination is available. The linked customer page shows the verified visit status and recorded minutes without a tracking token, live location or payment. Hosted delivery and the full hosted journey remain unproven.

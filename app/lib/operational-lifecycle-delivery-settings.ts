@@ -1,6 +1,8 @@
 import 'server-only';
 import { z } from 'zod';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
+import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
+import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle-notice-kind';
 import { operationalVisitAccessSettings } from '@/lib/operational-visit-access';
 
 export function operationalLifecycleDeliverySettings(env = process.env) {
@@ -11,6 +13,10 @@ export function operationalLifecycleDeliverySettings(env = process.env) {
   return operationalVisitAccessSettings(env);
 }
 
-export function arrivalLifecyclePortalEnabled(env = process.env) {
-  return env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true' && Boolean(operationalVisitBookingSettings(env));
+export function operationalLifecycleDestinationEnabled(event: OperationalLifecycleNoticeKind, env = process.env) {
+  if (!operationalVisitBookingSettings(env)) return false;
+  if (event === 'arrive') return env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true';
+  if (event === 'replacement_offered') return Boolean(operationalVisitChangeSettings(env));
+  if (event === 'checkout') return env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
+  return true;
 }
