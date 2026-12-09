@@ -1,12 +1,17 @@
+import { NextRequest } from 'next/server';
 import { afterEach, expect, it, vi } from 'vitest';
 
-const fakes = vi.hoisted(() => ({ from: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
+const fakes = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: fakes.from }) }));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: fakes.from, rpc: fakes.rpc }) }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: fakes.admin, verifyAuth: fakes.auth }));
 vi.mock('@/lib/rate-limit', () => ({ RATE_LIMITS: { API_GENERAL: {} }, checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: async () => ({ ok: true, routeCheck: null }) }));
 
+import { POST as claim } from '@/app/api/visit-claims/route';
+import { issueOperationalVisitInvitation } from '@/lib/operational-visit-invitation';
+import { renderVisitEmail } from '@/lib/visit-email-content';
+import { visitClaimDigest } from '@/lib/visit-tracking';
 import { POST as create } from '@/app/api/visit-requests/operational/route';
 import { GET as inbox } from '@/app/api/visit-requests/operational/owner/route';
 import { POST as invite } from '@/app/api/visit-requests/owner/access-invitation/[reference]/route';
@@ -34,7 +39,7 @@ async function expectStatus(response: Response, status: number) {
 }
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); vi.resetAllMocks(); });
 
-it('follows one fictional record through handoffs and marks the disabled invitation step', async () => {
+it('follows one fictional record through handoffs including a simulated account invitation and claim', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-09T13:00:00Z'));
   for (const [key, value] of Object.entries({
@@ -59,7 +64,8 @@ it('follows one fictional record through handoffs and marks the disabled invitat
       select: (fields: string) => { projection = fields; return q; },
       eq: () => q, is: () => q, in: () => q, order: () => q,
       insert: (value: Record<string, unknown>) => {
-        row = { updated_at: new Date().toISOString(), visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null, ...structuredClone(value) };
+        row = { updated_at: new Date().toISOString(), visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null,
+          visit_claim_digest: null, visit_claim_expires_at: null, ...structuredClone(value) };
         return q;
       },
       limit: async () => ({ data: [{ id: row.id, email: row.email, service_zip: '34442' }] }),
@@ -71,6 +77,15 @@ it('follows one fictional record through handoffs and marks the disabled invitat
       },
     };
     return q;
+  });
+  fakes.rpc.mockImplementation(async (procedure, args) => {
+    expect(procedure).toBe('claim_operational_visit_request');
+    expect(args).not.toHaveProperty('token');
+    const match = row.id === args.p_reference && args.p_user === customer && row.user_id === null
+      && row.email === args.p_verified_email && row.visit_claim_digest === args.p_digest
+      && Date.parse(String(row.visit_claim_expires_at)) > Date.now();
+    if (match) row = { ...row, user_id: args.p_user, visit_claim_digest: null, visit_claim_expires_at: null };
+    return { data: match };
   });
   expect(await expectStatus(await create(post('operational', {
     requestId: reference, categories: ['home'], goals: 'Organize a shelf.', minutes: 30,
@@ -84,8 +99,35 @@ it('follows one fictional record through handoffs and marks the disabled invitat
     quotedTravelMinutes: 8, caps: { travel: 10, work: 45 } };
   await expectStatus(await book(post(bookingPath, proposal), params), 404);
 
-  // Explicit fixture handoff: this does not prove an invitation or claim works.
-  row!.user_id = customer;
+  // Only this process plays the role of a mailbox and the SQL transport.
+  // The real issuance helper and claim HTTP handler still run.
+  const prepared = await issueOperationalVisitInvitation({ reference, siteUrl: origin, saved: row! }, async patch => {
+    row = { ...row, ...structuredClone(patch) };
+    return row;
+  });
+  if (prepared.state !== 'prepared') throw new Error('Could not prepare mock invitation: ' + prepared.state);
+  expect(prepared.privateNotices.recipient).toBe(email);
+  const claimUrl = prepared.privateNotices.claim.action?.url;
+  if (!claimUrl) throw new Error('Simulated invitation has no claim link');
+  const mailbox = await renderVisitEmail('customer_account_invite', { claim: claimUrl }, true);
+  expect(mailbox.subject).toMatch(/^\[Test\]/);
+  const link = new URL(claimUrl);
+  expect(link.pathname).toBe('/visit/claim');
+  const [, token] = link.hash.slice(1).split('.');
+  expect(mailbox.text.includes(token)).toBe(true);
+  expect(row!.visit_claim_digest).toBe(visitClaimDigest(token));
+  expect(JSON.stringify(row!).includes(token)).toBe(false);
+  const redeem = () => claim(new NextRequest(origin + '/api/visit-claims', {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ reference, token }),
+  }));
+  fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, email: 'different@example.org' } });
+  // Wrong account does not consume the invitation.
+  expect((await redeem()).status).toBe(404);
+  expect(await expectStatus(await redeem(), 200)).toEqual({ linked: true });
+  expect((await redeem()).status).toBe(404);
+  expect(row!.user_id).toBe(customer);
+  expect(row!.visit_claim_digest).toBeNull();
   const proposed = await expectStatus(await book(post(bookingPath, proposal), params), 200);
   expect(await expectStatus(await quote(get(bookingPath), params), 200)).toMatchObject({ revision: 1 });
   expect(await expectStatus(await book(post(bookingPath, {
