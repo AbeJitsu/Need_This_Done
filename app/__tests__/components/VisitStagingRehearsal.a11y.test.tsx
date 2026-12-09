@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ operator: vi.fn(), fixture: vi.fn(), local: vi
 vi.mock('@/lib/visit-request-pilot', () => ({ visitRequestPilotSettings: () => null }));
 vi.mock('@/lib/operator-access', () => ({ requireOperator: mocks.operator }));
 vi.mock('@/lib/request-only-staging-profile.mjs', () => ({ requestOnlyStagingFixture: mocks.fixture }));
-vi.mock('@/lib/visit-request-test-mode', () => ({ visitRequestTestEnabled: mocks.local }));
+vi.mock('@/lib/visit-request-test-mode', () => ({ visitRequestTestEnabled: mocks.local, visitRequestOnlyRehearsalEnabled: () => false }));
 vi.mock('@/components/dashboard/DashboardWorkspace', () => ({ default: () => <p>Standard dashboard</p> }));
 vi.mock('@/components/dashboard/VisitTestWorkspace', () => ({ default: () => <p>Local test dashboard</p> }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not found'); } }));
@@ -78,4 +78,33 @@ it('does not claim a receipt after a failed or malformed check', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Check saved request' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The rehearsal could not be verified.');
   expect(screen.queryByText('Reference: ' + reference)).toBeNull();
+});
+
+it('only shows local status simulation to the pinned owner and verifies the result', async () => {
+  for (const [key, value] of Object.entries({
+    ENV_TARGET: 'local', CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true',
+    CALMER_REQUEST_PILOT_OWNER_ID: fixture.ownerId, SKIP_EMAILS: 'true',
+    STRIPE_INVOICE_PROVIDER: 'disabled', TRANSACTIONAL_RESEND_PROVIDER: 'fake', OFFLINE_ASSEMBLY_PROOF: 'true',
+  })) vi.stubEnv(key, value);
+  mocks.local.mockReturnValue(true);
+  mocks.operator.mockResolvedValueOnce({ id: 'other-admin' });
+  const other = render(await OperationsPage());
+  expect(screen.queryByRole('button', { name: 'Simulate status email' })).toBeNull();
+  other.unmount();
+  mocks.operator.mockResolvedValueOnce({ id: fixture.ownerId });
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    outcome: 'already_simulated', delivery: 'simulated_only',
+  }));
+  const shown = render(await OperationsPage());
+  const button = screen.getByRole('button', { name: 'Simulate status email' });
+  expect(button).toBeDisabled();
+  expect(fetchSpy).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Sample request reference'), { target: { value: reference } });
+  fireEvent.click(button);
+  expect(await screen.findByRole('status')).toHaveTextContent('Nothing was resent');
+  expect(fetchSpy).toHaveBeenCalledWith(
+    '/api/visit-requests/owner/request-status/' + reference + '/simulate',
+    expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
+  );
+  expect(await axe(shown.container)).toHaveNoViolations();
 });

@@ -6,6 +6,7 @@ import DashboardWorkspace from '@/components/dashboard/DashboardWorkspace';
 import VisitTestWorkspace from '@/components/dashboard/VisitTestWorkspace';
 import { visitRequestOnlyRehearsalEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { requireOperator } from '@/lib/operator-access';
+import OperationalRequestStatusRehearsal from '@/components/dashboard/OperationalRequestStatusRehearsal';
 import VisitStagingRehearsal from '@/components/dashboard/VisitStagingRehearsal';
 import { requestOnlyStagingFixture } from '@/lib/request-only-staging-profile.mjs';
 import { notFound } from 'next/navigation';
@@ -41,5 +42,13 @@ export default async function OperationsPage() {
     </nav>
     <DashboardWorkspace />
   </>;
-  return visitRequestTestEnabled() ? <VisitTestWorkspace requestOnlyQueue={visitRequestOnlyRehearsalEnabled()} /> : <DashboardWorkspace />;
+  if (!visitRequestTestEnabled()) return <DashboardWorkspace />;
+  const showStatusSimulation = process.env.CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED === 'true'
+    && process.env.CALMER_REQUEST_PILOT_OWNER_ID === operator.id
+    && process.env.SKIP_EMAILS === 'true' && process.env.STRIPE_INVOICE_PROVIDER === 'disabled'
+    && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake' && process.env.OFFLINE_ASSEMBLY_PROOF === 'true';
+  return <>
+    <VisitTestWorkspace requestOnlyQueue={visitRequestOnlyRehearsalEnabled()} />
+    {showStatusSimulation && <div className="pf-wrap"><OperationalRequestStatusRehearsal /></div>}
+  </>;
 }
