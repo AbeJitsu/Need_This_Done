@@ -13,6 +13,10 @@ type Screen = 'checkout' | 'rating' | 'tip' | 'thanks' | 'another' | 'requested'
 export default function DemoReceipt({ onRestart }: { onRestart: () => void }) {
   const [screen, setScreen] = useState<Screen>('checkout');
   const [rating, setRating] = useState<VisitRating | null>(null);
+  const [comment, setComment] = useState('');
+  const [shareReview, setShareReview] = useState(false);
+  const [named, setNamed] = useState(false);
+  const [displayName, setDisplayName] = useState('');
   const [tip, setTip] = useState<Tip | null>(null);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('Flexible');
@@ -49,11 +53,24 @@ export default function DemoReceipt({ onRestart }: { onRestart: () => void }) {
       <p>One tap is enough. You can also skip this.</p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Visit rating">
         {visitRatings.map(value => <button key={value} type="button" className="pf-button"
-          onClick={() => { setRating(value); setScreen('tip'); }}>
+          aria-pressed={rating === value} onClick={() => setRating(value)}>
           <span aria-hidden="true">{faces[value]} </span>{visitRatingLabels[value]}
         </button>)}
       </div>
-      <button type="button" className="pf-text-link" onClick={() => setScreen('tip')}>Skip rating</button>
+      <label className="grid gap-1">Anything you’d like us to know? (Optional)
+        <textarea className="rounded border p-2" rows={3} maxLength={500} value={comment} onChange={event => { setComment(event.target.value); if (!event.target.value.trim()) { setShareReview(false); setNamed(false); setDisplayName(''); } }} />
+      </label>
+      {comment.trim() && <>
+        <label className="flex items-start gap-2"><input type="checkbox" checked={shareReview} onChange={event => { setShareReview(event.target.checked); if (!event.target.checked) { setNamed(false); setDisplayName(''); } }} />You may share my comment on your website or social media. (Optional)</label>
+        {shareReview && <>
+          <label className="flex items-center gap-2"><input type="radio" name="demo-review-name" checked={!named} onChange={() => setNamed(false)} />Keep me anonymous</label>
+          <label className="flex items-center gap-2"><input type="radio" name="demo-review-name" checked={named} onChange={() => setNamed(true)} />Use a public display name</label>
+          {named && <label className="grid gap-1">Public display name<input className="min-h-11 rounded border p-2" maxLength={60} value={displayName} onChange={event => setDisplayName(event.target.value)} /></label>}
+        </>}
+      </>}
+      <button type="button" className="pf-button pf-button--green" disabled={shareReview && named && !displayName.trim()} onClick={() => setScreen('tip')}>Continue to optional tip</button>
+      <button type="button" className="pf-text-link" onClick={() => { setRating(null); setComment(''); setShareReview(false); setNamed(false); setDisplayName(''); setScreen('tip'); }}>Skip feedback</button>
+      <p className="text-sm">This preview saves nothing and publishes nothing.</p>
     </>}
     {screen === 'tip' && <>
       <p>Tips are never required and are always appreciated. These choices are based on the {formatVisitPrice(estimate.workCents)} on-site work, not travel.</p>

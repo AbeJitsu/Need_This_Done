@@ -34,6 +34,13 @@ const titles: Record<Stage, string> = {
 export default function DemoBooking({ onNext }: { onNext: () => void }) {
   const [stage, setStage] = useState<Stage>('request');
   const [agreed, setAgreed] = useState(false);
+  const [provider, setProvider] = useState('No preference');
+  const [name, setName] = useState<string>(example.name);
+  const [email, setEmail] = useState<string>(example.email);
+  const [address, setAddress] = useState('Sample service address');
+  const [phone, setPhone] = useState('555-0100');
+  const [textOkay, setTextOkay] = useState(false);
+  const [marketingOkay, setMarketingOkay] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (stage !== 'request') heading.current?.focus();
@@ -50,15 +57,29 @@ export default function DemoBooking({ onNext }: { onNext: () => void }) {
           <dt>What you need</dt><dd>{example.task}</dd>
           <dt>Preferred time</dt><dd>{example.preference}</dd>
           <dt>Service ZIP</dt><dd>{example.zip}</dd>
-          <dt>Contact</dt><dd className="break-words">{example.name}<br />{example.email}</dd>
+          <dt>Contact</dt><dd className="break-words">Enter sample details below</dd>
           <dt>Work estimate</dt><dd>{example.work} minutes</dd>
         </dl>
-        <button type="button" className={button} onClick={() => setStage('review')}>Review request</button>
+        <form className="grid gap-3" onSubmit={event => { event.preventDefault(); setStage('review'); }}>
+          <label className="grid gap-1">Name<input className="min-h-11 rounded border p-2" required value={name} onChange={event => setName(event.target.value)} /></label>
+          <label className="grid gap-1">Service address<input className="min-h-11 rounded border p-2" required value={address} onChange={event => setAddress(event.target.value)} /></label>
+          <label className="grid gap-1">Phone number<input className="min-h-11 rounded border p-2" type="tel" required value={phone} onChange={event => setPhone(event.target.value)} /></label>
+          <label className="grid gap-1">Email<input className="min-h-11 rounded border p-2" type="email" required value={email} onChange={event => setEmail(event.target.value)} /><small>Use an email you check regularly so we can keep you updated.</small></label>
+          <label className="flex items-start gap-2"><input type="checkbox" checked={textOkay} onChange={event => setTextOkay(event.target.checked)} />It’s okay to text this number about my appointment (optional).</label>
+          <label className="flex items-start gap-2"><input type="checkbox" checked={marketingOkay} onChange={event => setMarketingOkay(event.target.checked)} />Send me occasional business news and updates (optional).</label>
+          <label className="grid gap-1">Preferred helper (optional)
+            <select className="min-h-11 rounded border p-2" value={provider} onChange={event => setProvider(event.target.value)}>
+              <option>No preference</option><option>Abe</option><option>Andrea</option><option>Both</option>
+            </select>
+          </label>
+          <p className="text-sm">Preferences are not guaranteed. Your quote will confirm who is available and what it costs. Use sample contact details only.</p>
+          <button type="submit" className={button}>Review request</button>
+        </form>
       </>}
       {(stage === 'review' || stage === 'quote') && estimate && limit && <>
         {stage === 'review'
           ? <p>{example.task} You asked for {example.preference.toLowerCase()}. Your appointment isn’t booked yet.</p>
-          : <p><strong>{example.proposal}</strong><br />{example.task}</p>}
+          : <p><strong>{example.proposal}</strong><br />{example.task}<br />Proposed helper: Abe (one-helper sample)</p>}
         <dl className="my-4 grid grid-cols-2 gap-2 text-sm">
           <dt>Estimated travel</dt><dd>{example.travel} min · {formatVisitPrice(estimate.travelCents)}</dd>
           <dt>Estimated work</dt><dd>{example.work} min · {formatVisitPrice(estimate.workCents)}</dd>
@@ -69,7 +90,8 @@ export default function DemoBooking({ onNext }: { onNext: () => void }) {
           </>}
         </dl>
         {stage === 'review' ? <>
-          <p className="mb-4">This is an estimate. Abe reviews your request before you agree to a time or price.</p>
+          <dl className="grid grid-cols-2 gap-2 text-sm"><dt>Contact</dt><dd>{name}<br />{email}<br />{phone}</dd><dt>Address</dt><dd>{address}</dd><dt>Helper preference</dt><dd>{provider}</dd><dt>Text permission</dt><dd>{textOkay ? 'Yes' : 'No'}</dd><dt>News permission</dt><dd>{marketingOkay ? 'Yes' : 'No'}</dd></dl>
+          <p className="mb-4">This is a one-helper example, not a final estimate for your preference. This is an estimate. Abe reviews your request before you agree to a time or price.</p>
           <button type="button" className={button} onClick={() => setStage('received')}>Send sample request</button>
           <button type="button" className="pf-text-link mt-3" onClick={() => setStage('request')}>Back to request</button>
         </> : <>
