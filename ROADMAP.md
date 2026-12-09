@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Quote and checkout notice verification
+
+The ordinary local notification flow now checks the saved fake-delivery record before declaring a quote or checkout message delivered. An absent or mismatched readback reports needs review, not success. The checkout fixture confirms the message leads to the signed-in visit summary and optional feedback. Hosted or real provider delivery stays off. Next: connect the remaining receipt and repeat-visit handoffs in the provider-free lane.
+
 ### 2026-12-09 · Simulated customer status handoff
 
 The ordinary request record now reuses the first-issuance contract for fictional local delivery. The simulation verifies a saved status-link digest before handing the link to the fake email transport. Failed or uncertain persistence does not send, and retry does not replace a saved capability. Existing pilot callers retain their separate record scope. Local contract checks passed. The owner-only, loopback route now connects the compare-and-save adapter and fake-delivery ledger readback. It returns an outcome only and does not resend uncertain results. The private local owner workspace now exposes a fictional-reference control and reports confirmed, previously recorded or uncertain outcomes without revealing links. Next: continue downstream visit handoffs and run the consolidated local rehearsal. No hosted changes or real emails.

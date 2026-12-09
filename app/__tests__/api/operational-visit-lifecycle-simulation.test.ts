@@ -55,12 +55,38 @@ describe('ordinary lifecycle simulation', () => {
     expect(send).not.toHaveBeenCalled();
   });
   it('renders and dispatches a saved ordinary notice to a verified fake inbox under a separate ledger key', async () => {
+    q.limit.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [ledger] });
     const response = await POST(req(), params);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ outcome: 'simulated', delivery: 'simulated_only' });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ subject, to, operationKey: key, domainReference: key, projectId: reference,
       text: expect.stringContaining(origin + '/my-visits#') }));
     expect(send.mock.calls[0][0].html).not.toContain('/visit#');
+  });
+  it('checks the saved checkout event against the matching fake delivery record', async () => {
+    const checkoutKey = 'visit-v2-ordinary-offline:' + reference + ':5:checkout:customer';
+    const checkoutSubject = '[Test] How did the visit go?';
+    const checkoutProviderRef = 'fake-resend-' + checkoutKey;
+    const checkoutContext = { ...context, workflow: { revision: 5 }, protectedNoticeIntents: [
+      ...context.protectedNoticeIntents,
+      { revision: 5, event: 'checkout', template: 'customer_feedback_ready', delivery: 'disabled' },
+    ] };
+    const checkoutLedger = { ...ledger, idempotency_key: checkoutKey, provider_reference: checkoutProviderRef,
+      request_metadata: { ...ledger.request_metadata, domain_reference: checkoutKey, subject: checkoutSubject } };
+    q.maybeSingle.mockResolvedValue({ data: { ...row, intake_context: checkoutContext } });
+    q.limit.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [checkoutLedger] });
+    send.mockResolvedValueOnce(checkoutProviderRef);
+    expect((await POST(req(), params)).status).toBe(200);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      subject: checkoutSubject, operationKey: checkoutKey, text: expect.stringContaining('optional rating or tip'),
+    }));
+  });
+  it('does not report a new simulated delivery if the ledger readback is missing', async () => {
+    const response = await POST(req(), params);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ outcome: 'needs_review', delivery: 'simulated_only' });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(q.limit).toHaveBeenCalledTimes(2);
   });
   it('recognizes only a matching accepted fake ledger entry and does not auto retry ambiguous results', async () => {
     q.limit.mockResolvedValueOnce({ data: [ledger] });

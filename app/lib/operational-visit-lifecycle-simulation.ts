@@ -44,21 +44,24 @@ export async function simulateOperationalVisitLifecycleNotice(input: {
   const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help };
   const key = 'visit-v2-ordinary-offline:' + input.reference + ':' + revision + ':' + notice.event + ':customer';
   const providerRef = 'fake-resend-' + key;
+  const expectedSubject = '[Test] ' + describeVisitEmail(notice.template, destinations, true).title;
+  const recipientHash = createHash('sha256').update(to).digest('hex');
+  const verifiedDelivery = (rows: readonly unknown[]) => {
+    if (rows.length !== 1) return false;
+    const entry = ledgerSchema.safeParse(rows[0]);
+    return entry.success && entry.data.idempotency_key === key
+      && entry.data.provider_reference === providerRef && entry.data.request_metadata.domain_reference === key
+      && entry.data.request_metadata.subject === expectedSubject
+      && entry.data.request_metadata.recipient_hash === recipientHash;
+  };
   try {
     const rows = await ports.readLedger(key);
-    if (rows.length > 0) {
-      const entry = ledgerSchema.safeParse(rows[0]);
-      const expectedSubject = '[Test] ' + describeVisitEmail(notice.template, destinations, true).title;
-      return rows.length === 1 && entry.success && entry.data.idempotency_key === key
-        && entry.data.provider_reference === providerRef && entry.data.request_metadata.domain_reference === key
-        && entry.data.request_metadata.subject === expectedSubject
-        && entry.data.request_metadata.recipient_hash === createHash('sha256').update(to).digest('hex')
-        ? 'already_simulated' : 'needs_review';
-    }
+    if (rows.length > 0) return verifiedDelivery(rows) ? 'already_simulated' : 'needs_review';
     const body = await renderVisitEmail(notice.template, destinations, true);
     if (!visitTestCanSimulateEmail(to)) return 'disabled';
-    return await ports.sendFake({ ...body, to, projectId: input.reference, operationKey: key, domainReference: key }) === providerRef
-      ? 'simulated' : 'needs_review';
+    const accepted = await ports.sendFake({ ...body, to, projectId: input.reference, operationKey: key, domainReference: key });
+    if (accepted !== providerRef) return 'needs_review';
+    return verifiedDelivery(await ports.readLedger(key)) ? 'simulated' : 'needs_review';
   } catch {
     return 'needs_review';
   }
