@@ -5,15 +5,17 @@ import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimat
 type Screen = 'email' | 'queue' | 'request' | 'proposal' | 'waiting' | 'reply' | 'schedule' | 'timer';
 const title: Record<Screen, string> = {
   email: 'New visit request', queue: 'Visit requests', request: 'Pantry organization',
-  proposal: 'Propose a time', waiting: 'Waiting for Jamie', reply: 'Jamie replied to your quote',
+  proposal: 'Propose a time', waiting: 'Waiting for customer', reply: 'Customer replied to your quote',
   schedule: 'Visit schedule', timer: 'Visit timer',
 };
-const customer = 'Jamie Morgan';
+
 const details = 'Help me organize my pantry.';
 const green = 'pf-button pf-button--green';
 const sampleAppointment = 'Tuesday at 10:30 a.m. Eastern';
 
-export default function DemoOwner() {
+import type { DemoRequest, DemoQuote, DemoReply } from './demoJourney';
+export default function DemoOwner({request, onQuote, customerReply}: {request?: DemoRequest; onQuote?: (quote: DemoQuote) => void; customerReply?: DemoReply} = {}) {
+  const customer = request?.name ?? 'Jamie Morgan';
   const [screen, setScreen] = useState<Screen>('email');
   const [appointment, setAppointment] = useState(sampleAppointment);
   const [helper, setHelper] = useState('Abe');
@@ -31,6 +33,7 @@ export default function DemoOwner() {
     && travelRate.trim() !== '' && Number.isFinite(Number(travelRate)) && Number(travelRate) >= 0;
   const estimated = valid ? estimateMeteredVisit(rates, { travel: Number(travel), work: Number(work) }) : null;
   const cap = valid ? estimateMeteredVisit(rates, { travel: Number(travelCap), work: Number(workCap) }) : null;
+  useEffect(() => { if (customerReply) { setReply(customerReply); setScreen('reply'); } }, [customerReply]);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [screen]);
 
@@ -49,23 +52,23 @@ export default function DemoOwner() {
         <p className="font-semibold">Needs your reply · 1 new request</p>
         <p><strong>{customer}</strong><br />{details}</p>
         <p>{'ZIP 34442 · Tuesday morning preferred'}</p>
-        <button type="button" className={green} onClick={() => setScreen('request')}>Review Jamie’s request</button>
+        <button type="button" className={green} onClick={() => setScreen('request')}>Review request</button>
       </article>
     </>}
     {screen === 'request' && <>
-      <p><strong>{customer}</strong><br />jamie@example.invalid</p>
+      <p><strong>{customer}</strong><br />{request?.email ?? 'jamie@example.invalid'}</p>
       <p>{details}</p>
       <dl className="grid grid-cols-2 gap-2">
         <dt>Preferred time</dt><dd>Tuesday morning</dd>
         <dt>Service ZIP</dt><dd>34442</dd>
-        <dt>Preferred helper</dt><dd>Both (not guaranteed)</dd>
+        <dt>Preferred helper</dt><dd>{request?.provider ?? 'Both'} (not guaranteed)</dd>
         <dt>Estimated work</dt><dd>30 minutes</dd>
         <dt>Status</dt><dd>Not booked</dd>
       </dl>
       <button type="button" className={green} onClick={() => setScreen('proposal')}>Prepare sample quote</button>
     </>}
     {screen === 'proposal' && <>
-      <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (estimated && cap && agreedHelpers && appointment.trim()) setScreen('waiting'); }}>
+      <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (estimated && cap && agreedHelpers && appointment.trim()) { setScreen('waiting'); onQuote?.({appointment,helper,travel:Number(travel),work:Number(work),travelCap:Number(travelCap),workCap:Number(workCap),estimate:estimated,limit:cap}); } }}>
         <label className="grid gap-1">Proposed visit time<input className="min-h-11 rounded border p-2" required value={appointment} onChange={event => setAppointment(event.target.value)} /></label>
         <label className="grid gap-1">Available helper(s)<select className="min-h-11 rounded border p-2" value={helper} onChange={event => { setHelper(event.target.value); setAgreedHelpers(false); }}><option>Abe</option><option>Andrea</option><option>Both</option></select></label>
         <label className="flex items-start gap-2"><input type="checkbox" checked={agreedHelpers} onChange={event => setAgreedHelpers(event.target.checked)} />Selected helper(s) agreed to the task and time.</label>
@@ -90,7 +93,7 @@ export default function DemoOwner() {
     {screen === 'waiting' && <>
       <p>The sample quote is ready for {customer}. Nothing is booked or emailed by this preview.</p>
       <p>Proposed: {appointment} · {helper}. No real messages are sent.</p>
-      <div className="pf-actions">
+      <div className="pf-actions" hidden={!!onQuote}>
         <button type="button" className={green} onClick={() => { setReply('accepted'); setScreen('reply'); }}>Preview acceptance</button>
         <button type="button" className="pf-button" onClick={() => { setReply('change'); setScreen('reply'); }}>Preview request for another time</button>
         <button type="button" className="pf-button" onClick={() => { setReply('declined'); setScreen('reply'); }}>Preview decline</button>

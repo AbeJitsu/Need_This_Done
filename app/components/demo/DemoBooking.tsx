@@ -16,8 +16,8 @@ const example = {
   workCap: 60,
 } as const;
 
-const estimate = estimateMeteredVisit(visitMeteredRates, { travel: example.travel, work: example.work });
-const limit = estimateMeteredVisit(visitMeteredRates, { travel: example.travelCap, work: example.workCap });
+const defaultEstimate = estimateMeteredVisit(visitMeteredRates, { travel: example.travel, work: example.work });
+const defaultLimit = estimateMeteredVisit(visitMeteredRates, { travel: example.travelCap, work: example.workCap });
 const button = 'pf-button pf-button--green w-full';
 
 type Stage = 'request' | 'review' | 'received' | 'quote' | 'card' | 'confirmed';
@@ -31,7 +31,10 @@ const titles: Record<Stage, string> = {
   confirmed: 'Your visit is confirmed',
 };
 
-export default function DemoBooking({ onNext }: { onNext: () => void }) {
+import type { DemoRequest, DemoQuote, DemoReply } from './demoJourney';
+export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onNext: () => void; onRequest?: (request: DemoRequest) => void; quote?: DemoQuote; onReply?: (reply: DemoReply) => void }) {
+  const estimate = quote?.estimate ?? defaultEstimate;
+  const limit = quote?.limit ?? defaultLimit;
   const [stage, setStage] = useState<Stage>('request');
   const [agreed, setAgreed] = useState(false);
   const [provider, setProvider] = useState('No preference');
@@ -41,6 +44,7 @@ export default function DemoBooking({ onNext }: { onNext: () => void }) {
   const [phone, setPhone] = useState('555-0100');
   const [textOkay, setTextOkay] = useState(false);
   const [marketingOkay, setMarketingOkay] = useState(false);
+  useEffect(() => { if (quote) { setAgreed(false); setStage('quote'); } }, [quote]);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (stage !== 'request') heading.current?.focus();
@@ -84,20 +88,20 @@ export default function DemoBooking({ onNext }: { onNext: () => void }) {
       {(stage === 'review' || stage === 'quote') && estimate && limit && <>
         {stage === 'review'
           ? <p>{example.task} You asked for {example.preference.toLowerCase()}. Your appointment isn’t booked yet.</p>
-          : <p><strong>{example.proposal}</strong><br />{example.task}<br />Proposed helper: Abe (one-helper sample)</p>}
+          : <p><strong>{quote?.appointment ?? example.proposal}</strong><br />{example.task}<br />Proposed helper: {quote?.helper ?? 'Abe (one-helper sample)'}</p>}
         <dl className="my-4 grid grid-cols-2 gap-2 text-sm">
-          <dt>Estimated travel</dt><dd>{example.travel} min · {formatVisitPrice(estimate.travelCents)}</dd>
-          <dt>Estimated work</dt><dd>{example.work} min · {formatVisitPrice(estimate.workCents)}</dd>
+          <dt>Estimated travel</dt><dd>{quote?.travel ?? example.travel} min · {formatVisitPrice(estimate.travelCents)}</dd>
+          <dt>Estimated work</dt><dd>{quote?.work ?? example.work} min · {formatVisitPrice(estimate.workCents)}</dd>
           <dt><strong>Estimated total</strong></dt><dd><strong>{formatVisitPrice(estimate.totalCents)}</strong></dd>
           {stage === 'quote' && <>
-            <dt>Agreed time limits</dt><dd>{example.travelCap} min travel, {example.workCap} min on site</dd>
+            <dt>Agreed time limits</dt><dd>{quote?.travelCap ?? example.travelCap} min travel, {quote?.workCap ?? example.workCap} min on site</dd>
             <dt>Quote limit</dt><dd>{formatVisitPrice(limit.totalCents)}</dd>
           </>}
         </dl>
         {stage === 'review' ? <>
           <dl className="grid grid-cols-2 gap-2 text-sm"><dt>Contact</dt><dd>{name}<br />{email}<br />{phone}</dd><dt>Address</dt><dd>{address}</dd><dt>Helper preference</dt><dd>{provider}</dd><dt>Text permission</dt><dd>{textOkay ? 'Yes' : 'No'}</dd><dt>News permission</dt><dd>{marketingOkay ? 'Yes' : 'No'}</dd></dl>
           <p className="mb-4">This is a one-helper example, not a final estimate for your preference. This is an estimate. Abe reviews your request before you agree to a time or price.</p>
-          <button type="button" className={button} onClick={() => setStage('received')}>Send sample request</button>
+          <button type="button" className={button} onClick={() => { setStage('received'); onRequest?.({name,email,address,phone,provider,textOkay,marketingOkay}); }}>Send sample request</button>
           <button type="button" className="pf-text-link mt-3" onClick={() => setStage('request')}>Back to request</button>
         </> : <>
           <label className="my-4 flex min-h-11 items-start gap-3">
@@ -105,16 +109,17 @@ export default function DemoBooking({ onNext }: { onNext: () => void }) {
             <span>I agree to this time and the travel and work limits.</span>
           </label>
           <button type="button" className={button} disabled={!agreed} onClick={() => setStage('card')}>Accept sample quote</button>
+          {onReply && <div className="pf-actions"><button type="button" className="pf-button" onClick={() => {setStage('received'); onReply('change');}}>Request another time</button><button type="button" className="pf-button" onClick={() => {setStage('request'); onReply('declined');}}>Decline quote</button></div>}
         </>}
       </>}
       {stage === 'received' && <>
-        <p className="mb-4">Abe will review your request and suggest a time. You’re not booked or charged. In this walkthrough, a sample quote is ready to open.</p>
-        <button type="button" className={button} onClick={() => setStage('quote')}>Open sample quote</button>
+        <p className="mb-4">Abe will review your request and suggest a time. You’re not booked or charged. Your quote appears here after the owner prepares it.</p>
+        {!onRequest && <button type="button" className={button} onClick={() => setStage('quote')}>Open sample quote</button>}
       </>}
       {stage === 'card' && <>
         <p>In the real booking, a secure payment provider will collect a card before the visit. No card information is needed here.</p>
         <div className="rounded-xl border p-4 my-4"><strong>Sample card ···· 4242</strong><p>Fictional only. No authorization or payment.</p></div>
-        <button type="button" className={button} onClick={() => setStage('confirmed')}>Use sample card</button>
+        <button type="button" className={button} onClick={() => {setStage('confirmed'); onReply?.('accepted');}}>Use sample card</button>
       </>}
       {stage === 'confirmed' && <>
         <p className="mb-4"><strong>{example.proposal}</strong><br />This appointment exists only in the walkthrough. No payment was taken.</p>

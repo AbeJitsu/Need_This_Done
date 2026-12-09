@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+
+### 2026-12-09 · Connected fictional request and quote
+The customer request now passes sample contact and helper preference to the owner preview. The owner's edited quote is returned to the customer; accept (after sample card), request another time, and decline return a response to the owner. UI only, no API/database/provider wiring. The separate visit meter and final receipt still need to share the same session and amounts. Browser runtime proof pending; rollback by reviewed forward revert on the feature branch.
+
 **Dec 9 owner visit and expense prototype:** Added shared-meter owner controls for departure, arrival, contact, pause/resume, checkout and the 20-minute no-answer branch. The fictional clock advances explicitly; it displays separate accrued travel/work and caps. After the visit, an owner-only sample expense form can select a photo, amount, description and job reference or general overhead, and filter the local list. Nothing uploads or persists. Real storage, authorization, receipt search/export and accounting integration remain separate; runtime verification pending.
 
 **Dec 9 sample owner quote:** The fictional dashboard now supports editable proposed time, helper assignment with explicit agreement, manual travel and work estimates/limits, adjustable illustrative travel rate and shared per-helper work calculation. It shows acceptance, change request and respectful decline branches. Customer demo has draft first-name helper profiles. This is not published or connected to scheduling, payment or consent storage; review profile wording and joint travel policy before integration. Runtime checks pending.

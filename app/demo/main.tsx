@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import DemoBooking from '@/components/demo/DemoBooking';
+import DemoOwner from '@/components/demo/DemoOwner';
+import type {DemoRequest,DemoQuote,DemoReply} from '@/components/demo/demoJourney';
 import DemoMeter from '@/components/demo/DemoMeter';
 import DemoReceipt from '@/components/demo/DemoReceipt';
 import '../app/globals.css';
@@ -11,6 +13,10 @@ import './walkthrough.css';
 const phases = ['Booking', 'Visit status', 'Checkout'];
 function Walkthrough() {
   const [phase, setPhase] = useState(0);
+  const [view,setView] = useState<'customer'|'owner'>('customer');
+  const [request,setRequest] = useState<DemoRequest>();
+  const [quote,setQuote] = useState<DemoQuote>();
+  const [reply,setReply] = useState<DemoReply>();
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [phase]);
   return <div className="public-shell demo-shell">
     <header className="demo-header">
@@ -23,9 +29,14 @@ function Walkthrough() {
       <nav aria-label="Walkthrough progress" className="demo-progress">
         {phases.map((label, i) => <span key={label} aria-current={phase === i ? 'step' : undefined}>{i + 1}. {label}</span>)}
       </nav>
-      {phase === 0 && <DemoBooking onNext={() => setPhase(1)} />}
+      {phase === 0 && <>
+        <div hidden={view !== 'customer'}><DemoBooking quote={quote} onRequest={value => {setRequest(value);setQuote(undefined);setReply(undefined);setView('owner');}} onReply={value => {setReply(value); if(value !== 'accepted') setQuote(undefined);setView('owner');}} onNext={() => setPhase(1)} /></div>
+        {request && <div hidden={view !== 'owner'}><DemoOwner request={request} onQuote={value => {setQuote(value);setReply(undefined);setView('customer');}} customerReply={reply} /></div>}
+        {reply === 'accepted' && <button type="button" className="pf-button" onClick={() => {setView('customer');setPhase(1);}}>Continue customer walkthrough</button>}
+        {reply === 'declined' && <button type="button" className="pf-button" onClick={() => {setRequest(undefined);setQuote(undefined);setReply(undefined);setView('customer');}}>Return to customer request</button>}
+        </>}
       {phase === 1 && <DemoMeter onNext={() => setPhase(2)} />}
-      {phase === 2 && <DemoReceipt onRestart={() => setPhase(0)} />}
+      {phase === 2 && <DemoReceipt onRestart={() => {setRequest(undefined);setQuote(undefined);setReply(undefined);setView('customer');setPhase(0);}} />}
       <footer className="demo-footer">No database, email, payment or real booking is connected.</footer>
     </main>
   </div>;
