@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
@@ -54,19 +55,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     const input = { reference: reference.data, revision, savedContext: row.intake_context,
       savedCustomerEmail: row.email, verifiedLinkedEmail };
     let expectedReceipt: string | undefined;
-    const options = { siteUrl: settings.origin, readOperations: async (operationKey: string) => {
-      const ledger = await withTimeout(Promise.resolve(db.from('provider_operations')
-        .select('idempotency_key,status,provider_reference,request_metadata')
-        .eq('provider', 'resend_transactional').eq('operation_type', 'send_email')
-        .eq('idempotency_key', operationKey).limit(2)), TIMEOUT_LIMITS.DATABASE, 'Read saved notice delivery outcome');
-      if (ledger.error || !ledger.data || (expectedReceipt !== undefined && ledger.data.length !== 1)
-        || ledger.data.some(entry =>
-        !z.uuid().safeParse(entry.provider_reference).success
-        || (expectedReceipt !== undefined && expectedReceipt !== entry.provider_reference))) {
-        throw new Error('Notice delivery outcome needs review.');
-      }
-      return ledger.data;
-    } };
+    const options = { siteUrl: settings.origin,
+      readOperations: (key: string) => readOperationalLifecycleLedger(db, key, expectedReceipt) };
     const prepared = await prepareVisitLifecycleDelivery(input, options);
     if (prepared.outcome === 'already_accepted') return respond({ outcome: 'already_accepted', delivery: 'provider_accepted' }, 200);
     if (prepared.outcome !== 'prepared') return review();

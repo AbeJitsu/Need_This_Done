@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import OperationalLifecycleEmailPanel from '@/components/dashboard/OperationalLifecycleEmailPanel';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { z } from 'zod';
@@ -53,5 +54,6 @@ export default async function OperationalVisitProposalPage({ params }: { params:
       estimatedWork={change.context.estimatedMinutes}
       pending={change.pending ? { id: change.pending.id, kind: change.pending.kind } : null}
       replacementStartsAt={replacement?.suggestion.start} />}
+    <OperationalLifecycleEmailPanel reference={ref.data} owner={owner.id} event="quote_ready" />
   </main>;
 }

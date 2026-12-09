@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import OperationalLifecycleEmailPanel from '@/components/dashboard/OperationalLifecycleEmailPanel';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import OperationalOwnerVisitClock from '@/components/dashboard/OperationalOwnerVisitClock';
@@ -37,5 +38,6 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
     <p>These controls record time only. They don’t charge a card or send a message.</p>
     {clock ? <OperationalOwnerVisitClock key={clock.revision} reference={reference.data} sample={clock} />
       : <p role="status">No timer actions are available. The visit may be closed or its saved agreement is not ready.</p>}
+    <OperationalLifecycleEmailPanel reference={reference.data} owner={operator.id} event="checkout" />
   </main>;
 }

@@ -1,0 +1,57 @@
+import 'server-only';
+
+import { z } from 'zod';
+import OperationalVisitEmailControl from '@/components/dashboard/OperationalVisitEmailControl';
+import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
+import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
+import { operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
+import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
+import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
+
+const snapshot = z.object({ workflow: z.object({ revision: z.number().int().positive() }) });
+
+export default async function OperationalLifecycleEmailPanel({ reference, owner, event }: {
+  reference: string; owner: string; event: 'quote_ready' | 'checkout';
+}) {
+  const settings = operationalLifecycleDeliverySettings();
+  if (!settings || settings.ownerId !== owner || !z.uuid().safeParse(reference).success) return null;
+  const review = <p role="status">Could not verify the visit email status. Refresh the visit to review it.</p>;
+  try {
+    const db = getSupabaseAdmin();
+    const row = await withTimeout(Promise.resolve(db.from('projects').select('user_id,email,intake_context')
+      .eq('id', reference).eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode)
+      .maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read owner visit email status');
+    if (row.error) return review;
+    const saved = row.data;
+    if (!saved?.user_id || saved.user_id === owner || !saved.email) return null;
+    const parsed = snapshot.safeParse(saved.intake_context);
+    if (!parsed.success) return null;
+    const { revision } = parsed.data.workflow;
+    if (protectedVisitNoticeAtRevision(saved.intake_context, revision)?.event !== event) return null;
+    if (event === 'quote_ready') {
+      const booking = readOperationalBookingContext(saved.intake_context);
+      if (!booking || !readOperationalProposal(booking, Date.now())) return null;
+    }
+    const linked = await withTimeout(db.auth.admin.getUserById(saved.user_id),
+      TIMEOUT_LIMITS.DATABASE, 'Verify linked visit email account');
+    if (linked.error) return review;
+    const user = linked.data.user;
+    const verifiedLinkedEmail = user?.id === saved.user_id ? verifiedOperationalVisitEmail(user) : null;
+    if (!verifiedLinkedEmail) return null;
+    const readiness = await prepareVisitLifecycleDelivery({
+      reference, revision, savedContext: saved.intake_context, savedCustomerEmail: saved.email, verifiedLinkedEmail,
+    }, { siteUrl: settings.origin, readOperations: key => readOperationalLifecycleLedger(db, key) });
+    if (readiness.outcome === 'disabled') return null;
+    return <section aria-label="Customer email" className="space-y-2">
+      <h2>Customer email</h2>
+      <OperationalVisitEmailControl key={reference + ':' + event + ':' + revision} reference={reference}
+        recipient={verifiedLinkedEmail} kind={{ type: event, revision }}
+        readiness={readiness.outcome === 'prepared' ? 'ready' : readiness.outcome === 'already_accepted' ? 'accepted' : 'review'} />
+    </section>;
+  } catch {
+    return review;
+  }
+}

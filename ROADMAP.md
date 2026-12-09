@@ -2,7 +2,7 @@
 
 ### 2026-12-09 · Protected quote and checkout emails
 
-The default-off operator endpoint can prepare a **current** saved quote or checkout notice only after the pinned owner confirms its exact revision. It checks the linked recipient, rechecks the saved visit before sending, and uses the existing durable email adapter. Matching provider acceptance is not proof of inbox delivery. Mocked route checks cover repeat requests, changed quotes and incomplete receipts. No hosted settings, migrations, real email, public booking or payment changes. Next: put the confirmation and review states in the owner dashboard, then handle arrival separately.
+The default-off operator endpoint can prepare a **current** saved quote or checkout notice only after the pinned owner confirms its exact revision. It checks the linked recipient, rechecks the saved visit before sending, and uses the existing durable email adapter. Matching provider acceptance is not proof of inbox delivery. Mocked route checks cover repeat requests, changed quotes and incomplete receipts. No hosted settings, migrations, real email, public booking or payment changes. The private proposal and timer pages now share a confirmation control that displays the verified recipient and binds the send to the saved revision. Previously accepted and uncertain sends show status without a resend button. Next: handle arrival separately, then verify hosted delivery after setup.
 
 ### 2026-12-09 · Quote and checkout notice verification
 
