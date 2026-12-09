@@ -3,7 +3,7 @@ import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { requestOnlyVisitRequestSchema } from '@/lib/visit-request';
 import { saveOperationalVisitRequest } from '@/lib/visit-request-persistence';
-import { matchesVisitRequestPilotOrigin, pilotServiceAreaDecision, visitRequestPilotSettings } from '@/lib/visit-request-pilot';
+import { matchesVisitRequestPilotOrigin, pilotServiceAreaDecision, operationalVisitIntakeSettings } from '@/lib/visit-request-pilot';
 
 export const dynamic = 'force-dynamic';
 const respond = (body: object, status = 200) => NextResponse.json(body, { status, headers: {
@@ -11,9 +11,8 @@ const respond = (body: object, status = 200) => NextResponse.json(body, { status
 } });
 
 export async function POST(request: Request) {
-  const settings = visitRequestPilotSettings();
-  if (!settings || process.env.CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED !== 'true'
-    || process.env.SKIP_CACHE === 'true' || !process.env.REDIS_URL) return respond({ error: 'Online requests are not open yet.' }, 503);
+  const settings = operationalVisitIntakeSettings();
+  if (!settings) return respond({ error: 'Online requests are not open yet.' }, 503);
   if (!matchesVisitRequestPilotOrigin(request, settings.origin)) return respond({ error: 'Invalid request origin.' }, 403);
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
     return respond({ error: 'Invalid request format.' }, 415);

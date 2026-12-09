@@ -1,0 +1,65 @@
+import 'server-only';
+
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { protectedVisitNoticeAtRevision, summarizeProtectedVisitNotices } from '@/lib/protected-visit-notice-intents';
+import { describeVisitEmail, renderVisitEmail, testVisitEmailLinks } from '@/lib/visit-email-content';
+import { visitTestCanSimulateEmail } from '@/lib/visit-notifications';
+import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
+
+const inputSchema = z.object({
+  kind: z.literal('visit_request'),
+  requestMode: z.literal(operationalVisitMode),
+  workflow: z.object({ revision: z.number().int().nonnegative() }),
+});
+const emailSchema = z.email();
+const ledgerSchema = z.object({
+  idempotency_key: z.string(),
+  status: z.enum(['succeeded', 'reconciled']),
+  provider_reference: z.string(),
+  request_metadata: z.object({ domain_reference: z.string(), recipient_hash: z.string(), subject: z.string() }),
+});
+
+export async function simulateOperationalVisitLifecycleNotice(input: {
+  reference: string;
+  context: unknown;
+  savedEmail: string;
+  accountEmail: string;
+  siteUrl: string | undefined;
+}, ports: {
+  readLedger: (key: string) => Promise<readonly unknown[]>;
+  sendFake: (email: DurableTransactionalEmail) => Promise<string | null>;
+}): Promise<'simulated' | 'already_simulated' | 'disabled' | 'needs_review'> {
+  const to = input.savedEmail.trim().toLowerCase();
+  if (!visitTestCanSimulateEmail(to)) return 'disabled';
+  if (!emailSchema.safeParse(to).success || to !== input.accountEmail.trim().toLowerCase()) return 'needs_review';
+  const snapshot = inputSchema.safeParse(input.context);
+  const revisions = summarizeProtectedVisitNotices(input.context);
+  const revision = snapshot.success ? snapshot.data.workflow.revision : -1;
+  const notice = revisions?.at(-1)?.revision === revision ? protectedVisitNoticeAtRevision(input.context, revision) : null;
+  if (!notice) return 'needs_review';
+  const links = testVisitEmailLinks(input.siteUrl, undefined, undefined, input.reference);
+  if (!links.suggestion || !links.help) return 'disabled';
+  const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help };
+  const key = 'visit-v2-ordinary-offline:' + input.reference + ':' + revision + ':' + notice.event + ':customer';
+  const providerRef = 'fake-resend-' + key;
+  try {
+    const rows = await ports.readLedger(key);
+    if (rows.length > 0) {
+      const entry = ledgerSchema.safeParse(rows[0]);
+      const expectedSubject = '[Test] ' + describeVisitEmail(notice.template, destinations, true).title;
+      return rows.length === 1 && entry.success && entry.data.idempotency_key === key
+        && entry.data.provider_reference === providerRef && entry.data.request_metadata.domain_reference === key
+        && entry.data.request_metadata.subject === expectedSubject
+        && entry.data.request_metadata.recipient_hash === createHash('sha256').update(to).digest('hex')
+        ? 'already_simulated' : 'needs_review';
+    }
+    const body = await renderVisitEmail(notice.template, destinations, true);
+    if (!visitTestCanSimulateEmail(to)) return 'disabled';
+    return await ports.sendFake({ ...body, to, projectId: input.reference, operationKey: key, domainReference: key }) === providerRef
+      ? 'simulated' : 'needs_review';
+  } catch {
+    return 'needs_review';
+  }
+}

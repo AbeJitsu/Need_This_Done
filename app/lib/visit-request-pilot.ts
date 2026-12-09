@@ -22,6 +22,11 @@ export function visitRequestPilotOpen(env = process.env) {
     && Boolean(visitRequestPilotSettings(env));
 }
 
+export function operationalVisitIntakeSettings(env = process.env) {
+  if (env.CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED !== 'true' || env.SKIP_CACHE === 'true' || !env.REDIS_URL) return null;
+  return visitRequestPilotSettings(env);
+}
+
 export function matchesVisitRequestPilotOrigin(request: Request, origin: string, method: 'POST' | 'PATCH' = 'POST') {
   const url = new URL(request.url);
   const source = request.headers.get('sec-fetch-site');

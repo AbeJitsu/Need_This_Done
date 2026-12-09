@@ -13,9 +13,9 @@ type PilotRequest = {
 
 type QueueCursor = { before: string; id: string };
 
-const ownerInbox = '/api/visit-requests/pilot/owner';
-
-export default function VisitRequestPilotInbox() {
+export default function VisitRequestPilotInbox({ lane = 'pilot' }: { lane?: 'pilot' | 'operational' }) {
+  const readOnly = lane === 'operational';
+  const ownerInbox = readOnly ? '/api/visit-requests/operational/owner' : '/api/visit-requests/pilot/owner';
   const [result, setResult] = useState<PilotRequest[]>();
   const [nextCursor, setNextCursor] = useState<QueueCursor | null>(null);
   const [busy, setBusy] = useState(true);
@@ -59,7 +59,7 @@ export default function VisitRequestPilotInbox() {
     } finally {
       if (!signal?.aborted) setBusy(false);
     }
-  }, []);
+  }, [ownerInbox]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,7 +68,7 @@ export default function VisitRequestPilotInbox() {
   }, [load]);
 
   async function markReplied(reference: string) {
-    if (marking || busy) return;
+    if (readOnly || marking || busy) return;
     setMarking(reference);
     setNoteMessage(undefined);
     try {
@@ -90,18 +90,18 @@ export default function VisitRequestPilotInbox() {
   }
 
   return <main id="main-content" className="pf-wrap pf-feature-section">
-    <h1>Visit requests</h1>
-    <p>These are requests, not appointments. Review and reply personally. Nothing on this screen sends a message or collects a payment.</p>
+    <h1>{readOnly ? 'Online visit requests' : 'Visit requests'}</h1>
+    <p>{readOnly ? 'These are newly received online requests, not bookings. This queue is read-only.' : 'These are requests, not appointments. Review and reply personally.'} Nothing on this screen sends a message or collects a payment.</p>
     <button type="button" className="pf-button" disabled={busy || Boolean(marking)} onClick={() => { setBusy(true); setFailed(false); setNoteMessage(undefined); void load(); }}>Refresh requests</button>
     {busy && <p role="status">Loading requests…</p>}
     {failed && <p role="alert">Could not load requests. Refresh to try again.</p>}
     {noteMessage && <p role={noteMessage.error ? 'alert' : 'status'}>{noteMessage.text}</p>}
-    {result && result.length > 0 && <p aria-live="polite">
+    {!readOnly && result && result.length > 0 && <p aria-live="polite">
       {awaitingReply === 0 ? 'No replies needed' : `${awaitingReply} ${awaitingReply === 1 ? 'request needs' : 'requests need'} a reply`} among the {result.length} {result.length === 1 ? 'request' : 'requests'} loaded.
     </p>}
-    {nextCursor && <p role="status">Older requests may also need a reply.</p>}
-    {result && result.length > 0 && <p>Unanswered requests appear first, with the earliest requested dates at the top. Flexible dates follow.</p>}
-    {result && result.length > 0 && <label className="my-4 block">Show requests
+    {nextCursor && <p role="status">{readOnly ? "More requests are available." : "Older requests may also need a reply."}</p>}
+    {result && result.length > 0 && <p>{readOnly ? "Requests with the earliest requested dates appear first. Flexible dates follow." : "Unanswered requests appear first, with the earliest requested dates at the top. Flexible dates follow."}</p>}
+    {!readOnly && result && result.length > 0 && <label className="my-4 block">Show requests
       <select className="block min-h-11 w-full max-w-xs rounded border p-2" value={filter} onChange={event => {
         const next = event.target.value;
         if (next === 'all' || next === 'needs-reply' || next === 'replied') setFilter(next);
@@ -125,12 +125,12 @@ export default function VisitRequestPilotInbox() {
         : visit.serviceArea === 'unavailable' ? 'Coverage configuration needs attention'
         : 'Verify coverage manually before quoting'}.</p>
       <p>Reference: {visit.reference}</p>
-      <ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
+      {!readOnly && <><ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
       {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
         <p>After you reply yourself, mark it here.</p>
         <button type="button" className="pf-button" disabled={busy || Boolean(marking)}
           onClick={() => { void markReplied(visit.reference); }}>{marking === visit.reference ? 'Marking…' : 'Mark as replied'}</button>
-      </>}
+      </>}</>}
     </article>)}
     {nextCursor && <button type="button" className="pf-button" disabled={busy || Boolean(marking)}
       onClick={() => { setBusy(true); setFailed(false); void load(undefined, nextCursor); }}>Load older requests</button>}

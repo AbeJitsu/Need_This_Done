@@ -30,12 +30,6 @@ const saved = {
   },
 };
 const req = (source = origin) => new Request(origin + path, { method: 'POST', headers: { origin: source } });
-const q = {
-  select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
-  update: vi.fn().mockReturnThis(), maybeSingle: vi.fn(),
-};
-const commit = () => q.maybeSingle.mockImplementationOnce(async () => ({ data: { ...saved, ...q.update.mock.calls[0][0] } }));
-
 describe('operational visit invitation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -44,8 +38,6 @@ describe('operational visit invitation', () => {
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
     settings.mockReturnValue({ origin, ownerId: owner });
     verifyAdmin.mockResolvedValue({ user: { id: owner } });
-    db.mockReturnValue({ from: () => q });
-    q.maybeSingle.mockReset().mockResolvedValueOnce({ data: saved });
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -61,22 +53,12 @@ describe('operational visit invitation', () => {
     expect(db).not.toHaveBeenCalled();
   });
 
-  it('atomically compares the anonymous row and returns no customer secrets', async () => {
-    commit();
+  it('does not read, mint or consume a link when no transport takes custody', async () => {
     const res = await POST(req(), route);
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(503);
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
-    expect(await res.json()).toEqual({ invitation: 'recorded', delivery: 'disabled' });
-    const write = q.update.mock.calls[0][0];
-    expect(write).toMatchObject({
-      visit_claim_digest: expect.stringMatching(/^[a-f0-9]{64}$/),
-      intake_context: { ...saved.intake_context, tracking: { digest: expect.stringMatching(/^[a-f0-9]{64}$/) } },
-    });
-    expect(JSON.stringify(write)).not.toContain('token');
-    expect(q.eq).toHaveBeenCalledWith('intake_context', JSON.stringify(saved.intake_context));
-    expect(q.eq).toHaveBeenCalledWith('updated_at', at);
-    expect(q.is).toHaveBeenCalledWith('visit_claim_digest', null);
-    expect(q.is).toHaveBeenCalledWith('visit_claim_expires_at', null);
+    expect(await res.json()).toEqual({ invitation: 'not_started', delivery: 'disabled' });
+    expect(db).not.toHaveBeenCalled();
   });
 
   it('prepares two distinct customer capabilities only after exact committed readback', async () => {
@@ -113,11 +95,10 @@ describe('operational visit invitation', () => {
   });
 
   it('distinguishes conflict from uncertain response without an automatic retry', async () => {
-    q.maybeSingle.mockResolvedValueOnce({ data: null });
-    expect((await POST(req(), route)).status).toBe(409);
-    q.maybeSingle.mockResolvedValueOnce({ data: saved }).mockRejectedValueOnce(new Error('response lost'));
-    expect((await POST(req(), route)).status).toBe(503);
-    expect(q.update).toHaveBeenCalledTimes(2);
+    const save = vi.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('response lost'));
+    expect(await issueOperationalVisitInvitation({ reference, siteUrl: origin, saved }, save)).toEqual({ state: 'conflict' });
+    expect(await issueOperationalVisitInvitation({ reference, siteUrl: origin, saved }, save)).toEqual({ state: 'uncertain' });
+    expect(save).toHaveBeenCalledTimes(2);
   });
 });
 

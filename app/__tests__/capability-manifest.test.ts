@@ -72,7 +72,8 @@ describe('HTTP capability manifest', () => {
       }
       if (entry.route === '/api/visit-requests/operational') {
         expect(entry.exposure).toBe('public');
-        expect(source).toContain('CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED');
+        expect(source).toContain('operationalVisitIntakeSettings()');
+        expect(readFileSync(resolve(appRoot, 'lib/visit-request-pilot.ts'), 'utf8')).toContain('CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED');
         expect(source).toContain('denyWhenUnavailable: true');
         expect(source).toContain('matchesVisitRequestPilotOrigin');
       }
@@ -133,6 +134,11 @@ describe('HTTP capability manifest', () => {
           expect(source).toContain("input.data.action === 'propose' ? 'owner' : 'customer'");
           expect(source).toContain('CALMER_EXISTING_REHEARSAL_OWNER_ID');
           expect(source).toContain('CALMER_EXISTING_REHEARSAL_CUSTOMER_ID');
+        } else if (entry.route === '/api/visit-requests/operational/booking/[reference]') {
+          expect(source).toContain("input.action === 'propose'");
+          expect(source).toContain('const auth = isOwner ? await verifyAdmin() : await verifyAuth()');
+          expect(source).toContain('verifiedOperationalVisitEmail');
+          expect(source).toContain('CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED');
         } else expect(source).not.toMatch(/verifyAdmin(?:Auth)?\s*\(/);
       }
       if (entry.exposure === 'mcp_client') {

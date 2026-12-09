@@ -23,7 +23,8 @@ export async function POST(request: NextRequest) {
   if (!local && !operational) return unavailable();
   if (operational && !matchesVisitRequestPilotOrigin(request, operational.origin)) return unavailable();
   try {
-    const limit = await checkRateLimit(operational ? 'operational-visit-status' : 'local-visit-status-test', RATE_LIMITS.API_GENERAL, 'visit status');
+    const limit = await checkRateLimit(operational ? 'operational-visit-status' : 'local-visit-status-test', RATE_LIMITS.API_GENERAL, 'visit status', { denyWhenUnavailable: Boolean(operational) });
+    if (limit.unavailable) return unavailable();
     if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
     if (!request.headers.get('content-type')?.startsWith('application/json')) return unavailable();
     const input = trackingInputSchema.safeParse(await readSmallVisitJson(request));

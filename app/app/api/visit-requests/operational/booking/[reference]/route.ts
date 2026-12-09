@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
+import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { operationalBookingAgreement, operationalBookingInput, planOperationalProposal, readOperationalBookingContext,
+  readOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
+import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
+import { checkVisitReservation } from '@/lib/visit-reservation-check';
+
+export const dynamic = 'force-dynamic';
+const respond = (body: object, status = 200) => NextResponse.json(body, { status, headers: {
+  'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
+} });
+const unavailable = () => respond({ error: 'Visit booking unavailable.' }, 404);
+const conflict = () => respond({ error: 'This visit or its availability changed. Refresh before continuing.' }, 409);
+const failed = () => respond({ error: 'Could not verify visit booking.' }, 503);
+type Params = { params: Promise<{ reference: string }> };
+
+function bookingSettings() {
+  return process.env.CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED === 'true'
+    && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    ? operationalVisitAccessSettings() : null;
+}
+
+async function readScopedBooking(reference: string, customerId?: string) {
+  const db = getSupabaseAdmin();
+  const query = db.from('projects')
+    .select('id,email,user_id,updated_at,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request')
+    .eq('id', reference).eq('service', 'visit-request').eq('status', 'submitted')
+    .eq('intake_context->>requestMode', operationalVisitMode);
+  if (customerId) query.eq('user_id', customerId);
+  const { data: row, error } = await withTimeout(Promise.resolve(query.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read operational booking');
+  if (error) throw new Error('Operational booking read failed');
+  if (row?.id !== reference || (customerId && row.user_id !== customerId) || !row.user_id || !z.uuid().safeParse(row.user_id).success || !row.email
+    || !row.updated_at || !Number.isFinite(Date.parse(row.updated_at))) return null;
+  const context = readOperationalBookingContext(row.intake_context);
+  if (!context || row.visit_scheduled_start !== null || row.visit_scheduled_end !== null || row.visit_change_request !== null) return null;
+  return { db, row, context };
+}
+
+export async function GET(request: Request, { params }: Params) {
+  const settings = bookingSettings();
+  if (!settings) return unavailable();
+  try {
+    const url = new URL(request.url);
+    if (url.origin !== settings.origin || url.search || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))) return unavailable();
+    const reference = z.uuid().safeParse((await params).reference);
+    if (!reference.success) return unavailable();
+    const auth = await verifyAuth();
+    if (auth.error || auth.user.id === settings.ownerId) return unavailable();
+    const email = verifiedOperationalVisitEmail(auth.user);
+    if (!email) return unavailable();
+    const saved = await readScopedBooking(reference.data, auth.user.id);
+    if (!saved || email !== saved.row.email) return unavailable();
+    const proposal = readOperationalProposal(saved.context, Date.now());
+    if (!proposal) return unavailable();
+    const { offer, suggestion } = proposal;
+    return respond({ suggestionId: suggestion.id, revision: offer.approvalRevision, start: offer.startsAt, end: offer.endsAt,
+      estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes, rates: offer.rates, scope: offer.scope, charge: 'disabled' });
+  } catch { return failed(); }
+}
+
+export async function POST(request: Request, { params }: Params) {
+  const settings = bookingSettings();
+  if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin)) return unavailable();
+  if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond({ error: 'JSON is required.' }, 415);
+  try {
+    const reference = z.uuid().safeParse((await params).reference);
+    if (!reference.success) return unavailable();
+    const json = await readBoundedVisitJson(request, 1024);
+    if (!json.ok) return respond({ error: json.error }, json.status);
+    const parsed = operationalBookingInput.safeParse(json.data);
+    if (!parsed.success) return respond({ error: 'Invalid booking action.' }, 400);
+    const input = parsed.data;
+    const isOwner = input.action === 'propose';
+    const auth = isOwner ? await verifyAdmin() : await verifyAuth();
+    if (auth.error || (isOwner ? auth.user.id !== settings.ownerId : auth.user.id === settings.ownerId)) return unavailable();
+    const customerEmail = isOwner ? null : verifiedOperationalVisitEmail(auth.user);
+    if (!isOwner && !customerEmail) return unavailable();
+    const saved = await readScopedBooking(reference.data, isOwner ? undefined : auth.user.id);
+    if (!saved || (!isOwner && customerEmail !== saved.row.email) || saved.row.user_id === settings.ownerId) return unavailable();
+    const { db, row, context } = saved;
+    if (context.workflow.revision !== input.revision) return conflict();
+    const now = Date.now();
+    let patch: Record<string, unknown>;
+    let result: Record<string, unknown>;
+    if (input.action === 'propose') {
+      const proposal = planOperationalProposal(context, input, randomUUID(), auth.user.id, now);
+      if (!proposal) return respond({ error: 'Choose a valid time and minutes within the quote limits.' }, 400);
+      const { suggestion, offer, workflow } = proposal;
+      const check = await withTimeout(checkVisitReservation(db, { reference: reference.data,
+        date: suggestion.date, window: suggestion, now, driveMinutes: suggestion.driveMinutes, suggesting: true }),
+      TIMEOUT_LIMITS.DATABASE, 'Check operational proposal slot');
+      if (!check.ok) return check.status === 503 ? failed() : conflict();
+      patch = { intake_context: { ...context, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
+        offer, routeCheck: check.routeCheck }, ...protectedVisitNoticePatch(context, 'quote_ready', workflow.revision) } };
+      result = { proposed: true, revision: workflow.revision, suggestionId: suggestion.id };
+    } else {
+      const proposal = readOperationalProposal(context, now);
+      if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
+      const { suggestion, offer } = proposal;
+      const workflow = { ...context.workflow, revision: input.revision + 1 };
+      if (input.action === 'accept') {
+        const check = await withTimeout(checkVisitReservation(db, { reference: reference.data,
+          date: suggestion.date, window: suggestion, now, driveMinutes: suggestion.driveMinutes }),
+        TIMEOUT_LIMITS.DATABASE, 'Recheck operational booking slot');
+        if (!check.ok) return check.status === 503 ? failed() : conflict();
+        if (!sameOperationalBookingRoute(proposal.routeCheck, check.routeCheck)) return conflict();
+        const agreement = operationalBookingAgreement(offer, randomUUID(), auth.user.id, now);
+        if (!agreement) return failed();
+        workflow.state = 'accepted';
+        workflow.events = [...workflow.events, { state: 'accepted', at: new Date(now).toISOString(), actor: auth.user.id }];
+        patch = { intake_context: { ...context, workflow, timeSuggestion: { ...suggestion, reply: 'works' },
+          operationalBookingOffer: null, customerBookedSuggestionId: suggestion.id, billingApprovalRevision: offer.approvalRevision,
+          meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
+          operationalBookingPaymentMode: 'no_charge', ...protectedVisitNoticePatch(context, 'booked', workflow.revision) },
+        visit_scheduled_start: suggestion.start, visit_scheduled_end: suggestion.end, visit_route_check: check.routeCheck };
+      } else {
+        patch = { intake_context: { ...context, workflow, timeSuggestion: { ...suggestion, reply: 'different' }, operationalBookingOffer: null } };
+      }
+      result = { booked: input.action === 'accept', revision: workflow.revision };
+    }
+    const written = await withTimeout(Promise.resolve(db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', reference.data).eq('service', 'visit-request').eq('status', 'submitted').eq('user_id', row.user_id)
+      .eq('email', row.email).eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
+      .eq('intake_context->>requestMode', operationalVisitMode)
+      .is('visit_scheduled_start', null).is('visit_scheduled_end', null).is('visit_change_request', null)
+      .select('id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save operational booking');
+    if (written.error?.code === '23P01' || (written.error?.code === 'P0001' && [
+      'visit_daily_capacity_exceeded', 'visit_route_check_stale', 'visit_travel_gap_too_short',
+    ].includes(written.error.message))) return conflict();
+    if (written.error) return failed();
+    return written.data?.id === reference.data ? respond({ ...result, charge: 'disabled' }) : conflict();
+  } catch { return failed(); }
+}

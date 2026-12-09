@@ -79,4 +79,34 @@ describe('CALMER inquiry and quote preview', () => {
     });
     expect(await axe(view.container)).toHaveNoViolations();
   });
+  it('submits the minimal ordinary request to its own lane and waits for an unconfirmed receipt', async () => {
+    const reference = '12345678-1234-1234-1234-123456789123';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'received', requestOnly: true, reference }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'received', appointmentConfirmed: false, reference }), { status: 201 }));
+    const view = render(<CalmerQuoteRequest operationalIntakeOpen requestPilotOpen testSubmissionEnabled />);
+    const form = view.getByRole('form', { name: 'Request a visit' });
+    fillFictionalDraft(form, '45 min work');
+    fireEvent.submit(form);
+    const submit = view.getByRole('button', { name: 'Send visit request' });
+    fireEvent.click(submit);
+    expect(await view.findByRole('alert')).toHaveTextContent('Could not verify receipt');
+    fireEvent.click(submit);
+    expect(await view.findByText('Request received. You’re not booked yet.')).toBeVisible();
+    expect(view.getByText('Nothing was booked or charged. Keep this reference for your records.')).toBeVisible();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const calls = fetchSpy.mock.calls.map(([url, init]) => {
+      expect(url).toBe('/api/visit-requests/operational');
+      expect(init?.method).toBe('POST');
+      return JSON.parse(String(init?.body));
+    });
+    expect(calls[0]).toEqual(calls[1]);
+    expect(calls[0]).toEqual({
+      requestId: expect.any(String), categories: [], goals: 'Organize a fictional shelf.',
+      minutes: 45, date: '', block: 'Flexible', participation: 'Flexible', zip: '34442',
+      name: 'Fictional Customer', email: 'fictional@example.invalid',
+    });
+    expect(await axe(view.container)).toHaveNoViolations();
+  });
+
 });

@@ -31,7 +31,8 @@ export async function POST(request: NextRequest) {
       : !auth.user.is_anonymous && auth.user.email_confirmed_at && localEmail?.endsWith('.invalid') ? localEmail : null;
     if (!email) return unavailable();
     const scope = operational ? 'operational' : 'local';
-    const limit = await checkRateLimit(scope + '-visit-claim:' + auth.user.id, RATE_LIMITS.API_GENERAL, 'visit claim');
+    const limit = await checkRateLimit(scope + '-visit-claim:' + auth.user.id, RATE_LIMITS.API_GENERAL, 'visit claim', { denyWhenUnavailable: Boolean(operational) });
+    if (limit.unavailable) return unavailable();
     if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
     const input = trackingInputSchema.safeParse(await readSmallVisitJson(request));
     if (!input.success) return unavailable();

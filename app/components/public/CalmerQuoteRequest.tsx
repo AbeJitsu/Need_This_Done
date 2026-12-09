@@ -10,8 +10,9 @@ const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
-export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean }) {
-  const legacyTest = !requestPilotOpen && testSubmissionEnabled && !meteredTestSubmission;
+export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false, operationalIntakeOpen = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean; operationalIntakeOpen?: boolean }) {
+  const realIntakeOpen = operationalIntakeOpen || requestPilotOpen;
+  const legacyTest = !realIntakeOpen && testSubmissionEnabled && !meteredTestSubmission;
   const previewDraft = { ...initial, minutes: legacyTest ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
   const [draft, setDraft] = useState<Draft>(previewDraft);
   const [travel, setTravel] = useState<number>(visitEstimateSettings.defaultTravelMinutes);
@@ -41,23 +42,27 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
   }
 
   async function submitRequest() {
-    if ((!testSubmissionEnabled && !requestPilotOpen) || !review || submitting.current || receipt) return;
+    if ((!testSubmissionEnabled && !realIntakeOpen) || !review || submitting.current || receipt) return;
     submitting.current = true;
     setBusy(true);
     setError("");
     try {
       requestKey.current ??= crypto.randomUUID();
       const { categories, goals, minutes, date, block, participation, zip, name, email } = draft;
-      const payload = requestOnlyRehearsal || requestPilotOpen
+      const payload = requestOnlyRehearsal || realIntakeOpen
         ? { requestId: requestKey.current, categories, goals, minutes, date, block, participation, zip, name, email }
         : { ...draft, requestId: requestKey.current };
-      const result = await fetch(requestPilotOpen ? '/api/visit-requests/pilot' : '/api/visit-requests', {
+      const endpoint = operationalIntakeOpen ? '/api/visit-requests/operational'
+        : requestPilotOpen ? '/api/visit-requests/pilot' : '/api/visit-requests';
+      const result = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       const body = await result.json();
-      if (requestPilotOpen) {
-        if (!result.ok || body?.requestOnly !== true || body.status !== 'received' || typeof body.reference !== 'string') {
+      if (realIntakeOpen) {
+        const validReceipt = operationalIntakeOpen ? body?.appointmentConfirmed === false : body?.requestOnly === true;
+        if (!result.ok || !validReceipt || body?.status !== 'received' || typeof body.reference !== 'string'
+          || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body.reference)) {
           setError(typeof body?.error === 'string' ? body.error : 'Could not verify receipt. Retry the same draft.');
           return;
         }
@@ -76,9 +81,9 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
 
   return (
     <div className="calmer-request-panel">
-      <p className="calmer-preview-notice">{requestPilotOpen ? <><strong>Request a visit.</strong> Abe will reply by email to confirm the details. No appointment or payment is created here.</>
+      <p className="calmer-preview-notice">{realIntakeOpen ? <><strong>Request a visit.</strong> {operationalIntakeOpen ? "Abe reviews requests before booking." : "Abe will reply by email to confirm the details."} No appointment or payment is created here.</>
         : testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>Explore your price.</strong> {CALMER_BOOKING_COMING_SOON} In the meantime, try the estimate. Nothing is sent, saved or charged.</>}</p>
-      <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label={requestPilotOpen ? "Request a visit" : "Preview visit request"}>
+      <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label={realIntakeOpen ? "Request a visit" : "Preview visit request"}>
         <fieldset disabled={busy || receipt !== null}>
           <legend>1. What would you like to accomplish?</legend>
           <p>Choose any categories, or leave them unselected. If there’s a deadline or a task you want done first, tell us below.</p>
@@ -116,16 +121,16 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
             <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
             <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
           </div>
-          {testSubmissionEnabled && !requestOnlyRehearsal && !requestPilotOpen && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
+          {testSubmissionEnabled && !requestOnlyRehearsal && !realIntakeOpen && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
           <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
-          <legend>4. {requestPilotOpen ? "Contact details" : "Example contact details"}</legend>
-          <p>{requestPilotOpen ? "Enter the email where Abe should reply. Don’t include a street address, phone number, or payment details."
+          <legend>4. {realIntakeOpen ? "Contact details" : "Example contact details"}</legend>
+          <p>{realIntakeOpen ? "Enter the email where Abe should reply. Don’t include a street address, phone number, or payment details."
             : requestOnlyRehearsal ? "A name, email and ZIP are enough to ask about a visit. Use fictional details here. Don’t include your street address or phone number." : "Use sample contact details for this estimate. Please don’t enter personal or payment information."}</p>
           <div className="calmer-choice-grid">
             <div><label htmlFor="quote-name">Name</label><input id="quote-name" required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} placeholder="Example Customer" /></div>
-            <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder={testSubmissionEnabled ? "example@example.invalid" : "example@example.com"} /></div>
+            <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder={testSubmissionEnabled && !realIntakeOpen ? "example@example.invalid" : "example@example.com"} /></div>
           </div>
         </fieldset>
         <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
@@ -140,14 +145,14 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           {metered ? <>
             <dt>Example travel</dt><dd>{travel} min · {money(metered.travelCents)}</dd>
             <dt>Estimated work</dt><dd>{draft.minutes} min · {money(metered.workCents)}</dd>
-            <dt>{meteredTestSubmission || requestPilotOpen ? "Example total" : "Estimated total"}</dt><dd>{money(metered.totalCents)}</dd>
+            <dt>{meteredTestSubmission || realIntakeOpen ? "Example total" : "Estimated total"}</dt><dd>{money(metered.totalCents)}</dd>
           </> : <><dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd></>}
           <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
-          <dt>{requestPilotOpen ? "Contact" : "Example contact"}</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
+          <dt>{realIntakeOpen ? "Contact" : "Example contact"}</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
         </dl>
-        {requestPilotOpen ? <>
+        {realIntakeOpen ? <>
           {receipt ? <div role="status"><strong>Request received. You’re not booked yet.</strong>
-            <p>Abe will follow up by email. No payment was taken.</p><p>Reference: {receipt.reference}</p>
+            <p>{operationalIntakeOpen ? "Nothing was booked or charged. Keep this reference for your records." : "Abe will follow up by email. No payment was taken."}</p><p>Reference: {receipt.reference}</p>
           </div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitRequest}>
             {busy ? "Sending…" : "Send visit request"}
           </button>}

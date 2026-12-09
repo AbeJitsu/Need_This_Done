@@ -30,7 +30,8 @@ export async function POST(request: Request) {
     const user = auth.user;
     const email = operational ? verifiedOperationalVisitEmail(user) : verifiedVisitTrackingEmail(user);
     if (!email) return unavailable();
-    const limit = await checkRateLimit((operational ? 'operational' : 'local') + '-visit-status-renewal:' + user.id, { maxAttempts: 6, windowSeconds: 60 }, 'status renewal');
+    const limit = await checkRateLimit((operational ? 'operational' : 'local') + '-visit-status-renewal:' + user.id, { maxAttempts: 6, windowSeconds: 60 }, 'status renewal', { denyWhenUnavailable: Boolean(operational) });
+    if (limit.unavailable) return unavailable();
     if (!limit.allowed) return response({ error: 'Try again shortly.' }, 429);
     const input = inputSchema.safeParse(await readSmallVisitJson(request));
     if (!input.success) return response({ error: 'Invalid request.' }, 400);

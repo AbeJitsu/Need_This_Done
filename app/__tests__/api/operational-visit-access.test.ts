@@ -46,6 +46,17 @@ describe('ordinary visit access is separate from request-only and disposable lan
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
+  it('closes ordinary link access if the shared quota is unavailable', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED', 'true');
+    mocks.limit.mockResolvedValue({ allowed: false, unavailable: true });
+    const invite = issueTestVisitClaim();
+    const tracking = issueTestTracking();
+    expect((await claim(request('/api/visit-claims', { reference: id, token: invite.token }))).status).toBe(404);
+    expect((await status(request('/api/visit-status', { reference: id, token: tracking.token }))).status).toBe(404);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
   it('uses the scoped consume-once command, with account-derived email and digest only', async () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED', 'true');
     const invitation = issueTestVisitClaim();

@@ -1,0 +1,83 @@
+import 'server-only';
+import { z } from 'zod';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { prepareTestMeteredOffer, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
+import { visitMeteredRates } from '@/lib/visit-pricing';
+import { bookingTimeIssue, buildVisitWindow, MAX_DRIVE_MINUTES, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
+import { buildVisitTimeSuggestion, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { workflowSchema } from '@/lib/visit-workflow';
+
+const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
+export const operationalBookingInput = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('propose'), revision, date: z.string().length(10),
+    time: z.string().length(5), quotedTravelMinutes: proposedTravelMinutes,
+    driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(),
+    caps: testMeteredQuoteMinutes.shape.capMinutes }).strict(),
+  z.object({ action: z.literal('accept'), revision, suggestionId: z.uuid(),
+    termsVersion: z.literal(visitMeteredRates.version), acceptNoChargeTerms: z.literal(true) }).strict(),
+  z.object({ action: z.literal('decline'), revision, suggestionId: z.uuid() }).strict(),
+]);
+
+const savedRoute = z.object({ neighborId: z.uuid(), start: z.iso.datetime({ offset: true }),
+  end: z.iso.datetime({ offset: true }), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES) }).strict().nullable();
+
+export function readOperationalBookingContext(context: unknown) {
+  const parsed = z.object({ kind: z.literal('visit_request'), requestMode: z.literal(operationalVisitMode),
+    workflow: workflowSchema, goals: z.string().min(3).max(1000), estimatedMinutes: z.number().int().positive(),
+    customerBookedSuggestionId: z.undefined().optional(), meteredBillingOffer: z.undefined().optional(),
+    meteredBillingConsentHistory: z.undefined().optional(), billingApprovalRevision: z.undefined().optional(),
+    operationalVisitClock: z.undefined().optional() }).passthrough().safeParse(context);
+  if (!parsed.success || !revision.safeParse(parsed.data.workflow.revision).success
+    || !['received', 'under_review'].includes(parsed.data.workflow.state)
+    || parsed.data.workflow.startedAt || parsed.data.workflow.endedAt
+    || parsed.data.workflow.simulatedArrivalCents !== undefined || parsed.data.workflow.simulatedFinalCents !== undefined) return null;
+  return parsed.data;
+}
+
+type BookingContext = NonNullable<ReturnType<typeof readOperationalBookingContext>>;
+type ProposalInput = Extract<z.infer<typeof operationalBookingInput>, { action: 'propose' }>;
+
+export function planOperationalProposal(context: BookingContext, input: ProposalInput, id: string, ownerId: string, now: number) {
+  if (context.workflow.revision !== input.revision) return null;
+  // Reserve the whole proposed work cap, not just the estimate.
+  const window = buildVisitWindow(input.date, input.time, Math.max(MIN_VISIT_RESERVATION_MINUTES, input.caps.work), now);
+  if (!window || bookingTimeIssue(input.date, window, now)) return null;
+  const estimateMinutes = { travel: input.quotedTravelMinutes, work: context.estimatedMinutes };
+  const suggestion = buildVisitTimeSuggestion({ id, date: input.date, time: input.time, ...window,
+    ...(input.driveMinutes === undefined ? {} : { driveMinutes: input.driveMinutes }) }, estimateMinutes);
+  const offer = prepareTestMeteredOffer({ estimateMinutes, capMinutes: input.caps },
+    { revision: input.revision + 1, scope: context.goals, ...window });
+  if (!suggestion || !offer) return null;
+  const state = 'under_review' as const;
+  const workflow = { ...context.workflow, state, revision: input.revision + 1,
+    events: [...context.workflow.events, { state, at: new Date(now).toISOString(), actor: ownerId }] };
+  return { suggestion, offer, workflow };
+}
+
+export function readOperationalProposal(context: BookingContext, now: number) {
+  const suggestion = readTimeSuggestion(context.timeSuggestion);
+  const draft = z.object({ offer: z.unknown(), routeCheck: savedRoute }).strict().safeParse(context.operationalBookingOffer);
+  if (!draft.success || context.workflow.state !== 'under_review' || !suggestion?.priceEstimate || suggestion.reply
+    || suggestion.priceEstimate.workMinutes !== context.estimatedMinutes) return null;
+  const offer = readTestMeteredOffer({ kind: context.kind, goals: context.goals,
+    billingApprovalRevision: context.workflow.revision, meteredBillingOffer: draft.data.offer }, suggestion.start, suggestion.end);
+  if (!offer) return null;
+  const window = buildVisitWindow(suggestion.date, suggestion.time, Math.max(MIN_VISIT_RESERVATION_MINUTES, offer.capMinutes.work), now);
+  if (!window || suggestion.start !== window.start || suggestion.end !== window.end
+    || bookingTimeIssue(suggestion.date, window, now) || offer.estimateMinutes.work !== context.estimatedMinutes
+    || suggestion.priceEstimate.rateVersion !== offer.rates.version
+    || suggestion.priceEstimate.travelMinutes !== offer.estimateMinutes.travel
+    || suggestion.priceEstimate.travelCents !== offer.estimateMinutes.travel * offer.rates.travelRateCentsPerMinute
+    || suggestion.priceEstimate.workCents !== offer.estimateMinutes.work * offer.rates.workRateCentsPerMinute) return null;
+  return { suggestion, offer, routeCheck: draft.data.routeCheck };
+}
+
+export function sameOperationalBookingRoute(saved: z.infer<typeof savedRoute>, current: z.infer<typeof savedRoute>) {
+  if (!saved || !current) return saved === current;
+  return saved.neighborId === current.neighborId && saved.driveMinutes === current.driveMinutes
+    && Date.parse(saved.start) === Date.parse(current.start) && Date.parse(saved.end) === Date.parse(current.end);
+}
+
+export function operationalBookingAgreement(offer: NonNullable<ReturnType<typeof prepareTestMeteredOffer>>, id: string, customerId: string, now: number) {
+  return snapshotTestMeteredConsent(offer, { agreementId: id, userId: customerId, consentedAt: new Date(now).toISOString() });
+}
