@@ -1,0 +1,128 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/api-auth', () => ({ verifyAuth: mocks.auth }));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }) }));
+
+import { GET, POST } from '@/app/api/visit-requests/operational/receipt/[reference]/route';
+import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
+import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
+import { initialVisitWorkflow } from '@/lib/visit-workflow';
+
+const origin = 'https://service.example';
+const uuid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
+const id = uuid(1), userId = uuid(2), ownerId = uuid(3), bookingId = uuid(4), agreementId = uuid(5);
+const email = 'customer@example.org';
+const base = Date.parse('2026-12-09T15:00:00Z');
+const stamp = (minutes: number) => new Date(base + minutes * 60_000).toISOString();
+const params = { params: Promise.resolve({ reference: id }) };
+const url = origin + '/api/visit-requests/operational/receipt/' + id;
+
+function fixture(noAnswer = false): ReceiptRow {
+  const match = { start: stamp(-10), end: stamp(60), scope: 'Visit', revision: 2 };
+  const offer = prepareTestMeteredOffer({
+    estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: 40 },
+  }, match);
+  const agreement = snapshotTestMeteredConsent(offer, { agreementId, userId, consentedAt: match.start });
+  const row: ReceiptRow = {
+    id, user_id: userId, email, updated_at: stamp(31), visit_scheduled_start: match.start, visit_scheduled_end: match.end,
+    visit_change_request: null, intake_context: {
+      kind: 'visit_request', requestMode: 'operational_visit_v1', operationalBookingPaymentMode: 'no_charge',
+      goals: match.scope, workflow: { ...initialVisitWorkflow(match.start), state: 'accepted', revision: 3 },
+      timeSuggestion: { id: bookingId, start: match.start, end: match.end, date: '2026-12-09', time: '09:50', reply: 'works' },
+      customerBookedSuggestionId: bookingId, billingApprovalRevision: 2,
+      meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
+    },
+  };
+  const steps = noAnswer ? (['depart', 'arrive', 'no_answer'] as const) : (['depart', 'arrive', 'with_customer', 'checkout'] as const);
+  steps.forEach((step, i) => {
+    const next = planOperationalVisitClock(row, { step, revision: 3 + i, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
+      ownerId, base + [0, 8, noAnswer ? 28 : 9, 20][i] * 60_000);
+    if (!next) throw new Error('Invalid clock fixture: ' + step);
+    row.intake_context = next.next;
+  });
+  return row;
+}
+
+function mockDb(row: ReceiptRow, conflict = false) {
+  const read = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn(async () => ({ data: row })) };
+  const write = { eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+  const update = vi.fn((patch: Partial<ReceiptRow>) => {
+    if (!conflict) row = { ...row, ...patch };
+    write.maybeSingle.mockResolvedValueOnce({ data: conflict ? null : row });
+    return write;
+  });
+  mocks.from.mockReturnValue({ ...read, update });
+  return { update, write, read };
+}
+const get = () => GET(new Request(url), params);
+const post = (body: object, source = origin) => POST(new Request(url, {
+  method: 'POST', headers: { origin: source, 'content-type': 'application/json' }, body: JSON.stringify(body),
+}), params);
+
+describe('ordinary no-charge visit receipt', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(base + 32 * 60_000);
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'cloud', VERCEL_ENV: 'production', NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+      NEXT_PUBLIC_SITE_URL: origin, CALMER_REQUEST_PILOT_OWNER_ID: ownerId, REDIS_URL: 'redis://example.org',
+      CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true', SKIP_CACHE: 'false',
+    })) vi.stubEnv(key, value);
+    mocks.auth.mockResolvedValue({ user: { id: userId, email, email_confirmed_at: stamp(-10) } });
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+  it('rejects default-off, cross-origin or unverified requests before a data read', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'false');
+    expect((await get()).status).toBe(404);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
+    expect((await post({ action: 'tip', revision: 7, percent: 5 }, 'https://other.example')).status).toBe(404);
+    mocks.auth.mockResolvedValue({ user: { id: userId, email } });
+    expect((await get()).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('reuses the saved meter and no-charge agreement without exposing IDs or asserting payment', async () => {
+    const db = mockDb(fixture());
+    const response = await get();
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ revision: 7, outcome: 'completed', travelMinutes: 8, onSiteMinutes: 12,
+      travelCents: 800, onSiteCents: 1200, totalCents: 2000, payment: 'not_collected', rating: null, tip: null, tipAllowed: true });
+    expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
+    expect(db.read.eq).toHaveBeenCalledWith('email', email);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('saves rating and a work-only tip selection separately; never takes an amount from the browser', async () => {
+    const db = mockDb(fixture());
+    expect((await post({ action: 'rating', revision: 7, rating: 'okay' })).status).toBe(201);
+    expect((await post({ action: 'tip', revision: 7, percent: 20 })).status).toBe(409);
+    expect((await post({ action: 'tip', revision: 8, percent: 20, cents: 1 })).status).toBe(400);
+    const tip = await post({ action: 'tip', revision: 8, percent: 20 });
+    expect(tip.status).toBe(201);
+    expect(await tip.json()).toMatchObject({ revision: 9, rating: 'okay', tip: { percent: 20, cents: 240 }, payment: 'not_collected' });
+    expect((await post({ action: 'tip', revision: 9, percent: 20 })).status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(2);
+    expect(db.write.eq).toHaveBeenCalledWith('updated_at', stamp(31));
+    expect(db.write.eq).toHaveBeenCalledWith('intake_context', expect.any(String));
+  });
+
+  it('excludes no-answer tips and cannot put an unverified clock or concurrent update on a receipt', async () => {
+    const missed = mockDb(fixture(true));
+    expect(await (await get()).json()).toMatchObject({ outcome: 'no_answer', tipAllowed: false, payment: 'not_collected' });
+    expect((await post({ action: 'tip', revision: 6, percent: 20 })).status).toBe(409);
+    expect(missed.update).not.toHaveBeenCalled();
+    const invalid = fixture();
+    invalid.intake_context.operationalBookingPaymentMode = 'live';
+    mockDb(invalid);
+    expect((await get()).status).toBe(404);
+    mockDb(fixture(), true);
+    expect((await post({ action: 'rating', revision: 7, rating: 'happy' })).status).toBe(409);
+  });
+});

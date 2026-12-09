@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  verifyAdmin: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), is: vi.fn(),
+  verifyAdmin: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(), is: vi.fn(), in: vi.fn(),
   or: vi.fn(), order: vi.fn(), limit: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
@@ -33,7 +33,7 @@ beforeEach(() => {
     NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL, CALMER_SERVICE_ZIPS: '34442',
   })) vi.stubEnv(key, value);
   mocks.verifyAdmin.mockResolvedValue({ user: { id: ownerId } });
-  for (const name of ['from', 'select', 'eq', 'is', 'or', 'order'] as const) mocks[name].mockReturnValue(mocks);
+  for (const name of ['from', 'select', 'eq', 'is', 'in', 'or', 'order'] as const) mocks[name].mockReturnValue(mocks);
   mocks.limit.mockResolvedValue({ data: [row] });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -60,15 +60,16 @@ describe('private ordinary visit request inbox', () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it('reads only a bounded ordinary received queue even when intake is closed, projecting no claim or tracking metadata', async () => {
+  it('reads only a bounded ordinary open request queue even when intake is closed, projecting no claim or tracking metadata', async () => {
     mocks.limit.mockResolvedValueOnce({ data: Array.from({ length: 101 }, () => row) });
     const response = await send();
     expect(response.status).toBe(200);
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(mocks.eq.mock.calls).toEqual([
       ['service', 'visit-request'], ['intake_context->>requestMode', 'operational_visit_v1'],
-      ['status', 'submitted'], ['intake_context->workflow->>state', 'received'],
+      ['status', 'submitted'],
     ]);
+    expect(mocks.in).toHaveBeenCalledWith('intake_context->workflow->>state', ['received', 'under_review']);
     expect(mocks.limit).toHaveBeenCalledWith(101);
     const body = await response.json();
     expect(body.visits).toHaveLength(100);

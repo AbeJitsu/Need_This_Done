@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
-import { operationalClockFields, operationalClockInput, operationalClockRow, planOperationalVisitClock } from '@/lib/operational-visit-clock';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalClockFields, operationalClockInput, operationalClockRow, operationalOwnerClockSettings, planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
@@ -18,11 +18,8 @@ const conflict = () => reply({ error: 'The visit changed or that timer action is
 const uncertain = () => reply({ error: 'Could not verify the timer update. Refresh before trying again.' }, 503);
 
 export async function POST(request: Request, { params }: { params: Promise<{ reference: string }> }) {
-  const settings = operationalVisitAccessSettings();
-  if (!settings || process.env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED !== 'true'
-    || process.env.SKIP_EMAILS !== 'true' || process.env.TRANSACTIONAL_RESEND_PROVIDER !== 'disabled'
-    || process.env.STRIPE_INVOICE_PROVIDER !== 'disabled'
-    || !matchesVisitRequestPilotOrigin(request, settings.origin)) return unavailable();
+  const settings = operationalOwnerClockSettings();
+  if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin)) return unavailable();
   try {
     const reference = z.uuid().safeParse((await params).reference);
     if (!reference.success) return unavailable();

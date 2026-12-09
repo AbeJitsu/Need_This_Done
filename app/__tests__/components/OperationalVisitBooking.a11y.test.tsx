@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import OperationalVisitBooking from '@/components/public/OperationalVisitBooking';
+import OperationalVisitProposal from '@/components/dashboard/OperationalVisitProposal';
+import { visitMeteredRates } from '@/lib/visit-pricing';
+
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+const reference = '00000000-0000-4000-8000-000000000001';
+const suggestionId = '00000000-0000-4000-8000-000000000002';
+const quote = { suggestionId, revision: 2, start: '2026-12-10T15:00:00Z', end: '2026-12-10T16:00:00Z',
+  estimateMinutes: { work: 30, travel: 10 }, capMinutes: { work: 60, travel: 20 }, rates: visitMeteredRates,
+  scope: 'Organize kitchen cupboards', charge: 'disabled' };
+const json = (payload: unknown, status = 200) => Response.json(payload, { status });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); refresh.mockClear(); });
+
+describe('ordinary no-charge booking controls', () => {
+  it('requires explicit agreement and sends only the shown decision revision', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json(quote)).mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    const button = await screen.findByRole('button', { name: 'Reserve this time' });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/estimated total \$40\./i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(button);
+    expect(await screen.findByText('Visit reserved. No payment was taken.')).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+      action: 'accept', revision: 2, suggestionId, termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true,
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('does not claim success when a stale decline is rejected and removes the old controls', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json(quote)).mockResolvedValueOnce(json({}, 409));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline this time' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify your choice');
+    expect(screen.queryByRole('button', { name: 'Reserve this time' })).not.toBeInTheDocument();
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ action: 'decline', revision: 2, suggestionId });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('renders no decision if the API does not certify no-charge', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...quote, charge: 'enabled' })));
+    render(<OperationalVisitBooking reference={reference} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the visit proposal');
+    expect(screen.queryByRole('button', { name: 'Reserve this time' })).not.toBeInTheDocument();
+  });
+
+  it('uses configured numeric constraints and posts a bounded proposal without collecting payment', async () => {
+    const fetcher = vi.fn().mockResolvedValue(json({ proposed: true, revision: 2, suggestionId, charge: 'disabled' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitProposal reference={reference} revision={1} estimatedWork={30} preferredDate="2026-12-10" />);
+    fireEvent.change(screen.getByLabelText('Start time (Eastern)'), { target: { value: '10:00' } });
+    fireEvent.change(screen.getByLabelText('Estimated travel minutes'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Travel cap in minutes'), { target: { value: '20' } });
+    const button = screen.getByRole('button', { name: 'Save proposal' });
+    fireEvent.submit(button.closest('form')!);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+      action: 'propose', revision: 1, date: '2026-12-10', time: '10:00', quotedTravelMinutes: 12, caps: { travel: 20, work: 30 },
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('No booking, charge or email yet.');
+  });
+});

@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { visitMeteredRates } from '@/lib/visit-pricing';
+import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { operationalBookingAgreement, planOperationalProposal, readOperationalBookingContext } from '@/lib/operational-visit-booking';
+
+const mocks = vi.hoisted(() => ({ verifyAdmin: vi.fn(), verifyAuth: vi.fn(), from: vi.fn(), check: vi.fn(), write: vi.fn(), cas: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.verifyAdmin, verifyAuth: mocks.verifyAuth }));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
+vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: mocks.check }));
+vi.mock('@/lib/operational-visit-access', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/operational-visit-access')>(),
+  operationalVisitAccessSettings: () => ({ ownerId: owner, origin }),
+}));
+
+import { GET, POST } from '@/app/api/visit-requests/operational/change/[reference]/route';
+
+const owner = '10000000-0000-4000-8000-000000000001';
+const customer = '10000000-0000-4000-8000-000000000002';
+const reference = '10000000-0000-4000-8000-000000000003';
+const original = '10000000-0000-4000-8000-000000000004';
+const agreementId = '10000000-0000-4000-8000-000000000005';
+const origin = 'https://needthisdone.com';
+const url = `${origin}/api/visit-requests/operational/change/${reference}`;
+const email = 'customer@example.com';
+const now = '2026-01-01T00:00:00.000Z';
+const params = { params: Promise.resolve({ reference }) };
+const post = (body: object, requestOrigin = origin) => POST(new Request(url, { method: 'POST',
+  headers: { origin: requestOrigin, 'content-type': 'application/json' }, body: JSON.stringify(body) }), params);
+const get = () => GET(new Request(url), params);
+const proposalInput = { action: 'propose' as const, revision: 0, date: '2026-01-08', time: '12:30',
+  quotedTravelMinutes: 15, caps: { travel: 20, work: 75 } };
+const base = { kind: 'visit_request', requestMode: 'operational_visit_v1', goals: 'Tidy the kitchen.',
+  estimatedMinutes: 50, workflow: initialVisitWorkflow(now) };
+
+function fixture() {
+  const offer = planOperationalProposal(readOperationalBookingContext(base)!, proposalInput, original, owner, Date.parse(now))!;
+  return { id: reference, user_id: customer, email, updated_at: now,
+    visit_scheduled_start: offer.suggestion.start, visit_scheduled_end: offer.suggestion.end,
+    visit_change_request: null as unknown, intake_context: { ...base,
+      workflow: { ...offer.workflow, state: 'accepted' as const, revision: 2 },
+      timeSuggestion: { ...offer.suggestion, reply: 'works' }, customerBookedSuggestionId: original,
+      billingApprovalRevision: offer.offer.approvalRevision, meteredBillingOffer: offer.offer,
+      meteredBillingConsentHistory: [operationalBookingAgreement(offer.offer, agreementId, customer, Date.parse(now))],
+      operationalBookingPaymentMode: 'no_charge', unrelated: { preserve: true },
+    } };
+}
+
+let row: ReturnType<typeof fixture>;
+let conflict = false;
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(now));
+  for (const [key, value] of Object.entries({ CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED: 'true', SKIP_EMAILS: 'true',
+    TRANSACTIONAL_RESEND_PROVIDER: 'disabled', STRIPE_INVOICE_PROVIDER: 'disabled' })) vi.stubEnv(key, value);
+  row = fixture();
+  conflict = false;
+  mocks.verifyAdmin.mockResolvedValue({ user: { id: owner } });
+  mocks.verifyAuth.mockResolvedValue({ user: { id: customer, email, email_confirmed_at: now } });
+  mocks.check.mockResolvedValue({ ok: true, routeCheck: null });
+  mocks.from.mockImplementation(() => {
+    let patch: Partial<typeof row> | undefined;
+    const query = { select: () => query, eq: (key: string, value: unknown) => { if (patch) mocks.cas(key, value); return query; },
+      gt: () => query, is: () => query, update: (value: Partial<typeof row>) => { patch = value; mocks.write(value); return query; },
+      maybeSingle: async () => {
+        if (patch && conflict) return { data: null };
+        if (patch) row = { ...row, ...patch };
+        return { data: row };
+      } };
+    return query;
+  });
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+const requestChange = (kind: string) => post({ action: 'request', revision: 2, kind });
+const suggest = (changeId: string) => post({ ...proposalInput, action: 'suggest', revision: 3, date: '2026-01-09', changeId });
+const replace = (changeId: string, suggestionId: string) => post({ action: 'replace', revision: 4, changeId,
+  suggestionId, termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true });
+const pending = () => row.visit_change_request as { id: string };
+
+describe('ordinary appointment changes', () => {
+  it('is dark, requires exact origin and will not write for an unverified account', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED', '');
+    expect((await requestChange('cancel')).status).toBe(404);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED', 'true');
+    expect((await post({ action: 'request', kind: 'cancel', revision: 2 }, 'https://elsewhere.example')).status).toBe(404);
+    expect(mocks.verifyAuth).not.toHaveBeenCalled();
+    mocks.verifyAuth.mockResolvedValue({ user: { id: customer, email } });
+    expect((await requestChange('cancel')).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('only releases the original on explicit matched customer consent to the replacement', async () => {
+    const start = row.visit_scheduled_start;
+    expect((await requestChange('reschedule')).status).toBe(200);
+    const { id } = pending();
+    expect((await suggest(id)).status).toBe(200);
+    expect(row.visit_scheduled_start).toBe(start);
+    expect(mocks.write.mock.calls[1][0]).not.toHaveProperty('visit_scheduled_start');
+    const snapshot = await (await get()).json();
+    expect(snapshot).toMatchObject({ startsAt: start, revision: 4, pending: { id }, charge: 'disabled' });
+    expect(snapshot).not.toHaveProperty('email');
+    expect((await replace(id, original)).status).toBe(409);
+    expect((await replace(id, snapshot.replacement.id)).status).toBe(200);
+    expect(row.visit_scheduled_start).toBe(snapshot.replacement.startsAt);
+    expect(row.visit_change_request).toBeNull();
+    expect(row.intake_context).toMatchObject({ customerBookedSuggestionId: snapshot.replacement.id,
+      workflow: { state: 'accepted', revision: 5 }, operationalBookingPaymentMode: 'no_charge', unrelated: { preserve: true },
+      protectedNoticeIntents: [{ event: 'replacement_offered', delivery: 'disabled' }, { event: 'rescheduled', delivery: 'disabled' }] });
+    expect(row.intake_context.meteredBillingConsentHistory).toHaveLength(2);
+    expect(mocks.cas).toHaveBeenCalledWith('visit_scheduled_start', start);
+  });
+
+  it('requires the pinned owner and exact pending request to release a canceled reservation', async () => {
+    const start = row.visit_scheduled_start;
+    expect((await requestChange('cancel')).status).toBe(200);
+    const { id } = pending();
+    expect(row.visit_scheduled_start).toBe(start);
+    const cancel = () => post({ action: 'cancel', changeId: id, revision: 3 });
+    mocks.verifyAdmin.mockResolvedValue({ user: { id: customer } });
+    expect((await cancel()).status).toBe(404);
+    mocks.verifyAdmin.mockResolvedValue({ user: { id: owner } });
+    expect((await cancel()).status).toBe(200);
+    expect(row.visit_scheduled_start).toBeNull();
+    expect(row.visit_scheduled_end).toBeNull();
+    expect(row.visit_change_request).toBeNull();
+    expect(row.intake_context.workflow.state).toBe('canceled');
+  });
+
+  it('preserves the original on a stale neighbor or lost compare-and-swap', async () => {
+    const start = row.visit_scheduled_start;
+    await requestChange('reschedule');
+    const { id } = pending();
+    await suggest(id);
+    const { replacement } = await (await get()).json();
+    mocks.check.mockResolvedValueOnce({ ok: true, routeCheck: { neighborId: owner, start, end: row.visit_scheduled_end, driveMinutes: 15 } });
+    expect((await replace(id, replacement.id)).status).toBe(409);
+    conflict = true;
+    expect((await replace(id, replacement.id)).status).toBe(409);
+    expect(row.visit_scheduled_start).toBe(start);
+    expect(pending().id).toBe(id);
+  });
+});

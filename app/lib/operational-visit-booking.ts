@@ -1,11 +1,17 @@
 import 'server-only';
 import { z } from 'zod';
-import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
 import { prepareTestMeteredOffer, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { bookingTimeIssue, buildVisitWindow, MAX_DRIVE_MINUTES, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
 import { buildVisitTimeSuggestion, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
+
+export function operationalVisitBookingSettings(env = process.env) {
+  return env.CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED === 'true'
+    && env.SKIP_EMAILS === 'true' && env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    ? operationalVisitAccessSettings(env) : null;
+}
 
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
 export const operationalBookingInput = z.discriminatedUnion('action', [

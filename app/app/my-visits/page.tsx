@@ -1,3 +1,5 @@
+import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
+import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
 import TestMeteredSummary from '@/components/public/TestMeteredSummary';
 import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import type { Metadata } from 'next';
@@ -48,6 +50,8 @@ export default async function MyVisitsPage() {
       </main>;
     }
   }
+  const operational = operationalVisitBookingSettings();
+  if (operational) return <OperationalCustomerVisits ownerId={operational.ownerId} />;
   if (!visitRequestTestEnabled()) return <main id="main-content" className="pf-wrap pf-feature-section"><h1>My appointments</h1><p>Customer appointments are not open yet.</p></main>;
   const auth = await verifyAuth();
   if (auth.error) redirect('/login?next=/my-visits');

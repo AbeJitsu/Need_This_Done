@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import ManualVisitProposal from '@/components/dashboard/ManualVisitProposal';
@@ -13,7 +14,7 @@ type PilotRequest = {
 
 type QueueCursor = { before: string; id: string };
 
-export default function VisitRequestPilotInbox({ lane = 'pilot' }: { lane?: 'pilot' | 'operational' }) {
+export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnabled = false }: { lane?: 'pilot' | 'operational'; proposalsEnabled?: boolean }) {
   const readOnly = lane === 'operational';
   const ownerInbox = readOnly ? '/api/visit-requests/operational/owner' : '/api/visit-requests/pilot/owner';
   const [result, setResult] = useState<PilotRequest[]>();
@@ -91,7 +92,7 @@ export default function VisitRequestPilotInbox({ lane = 'pilot' }: { lane?: 'pil
 
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>{readOnly ? 'Online visit requests' : 'Visit requests'}</h1>
-    <p>{readOnly ? 'These are newly received online requests, not bookings. This queue is read-only.' : 'These are requests, not appointments. Review and reply personally.'} Nothing on this screen sends a message or collects a payment.</p>
+    <p>{readOnly ? 'These are open online requests, not bookings. Viewing the queue changes nothing.' : 'These are requests, not appointments. Review and reply personally.'} Nothing on this screen sends a message or collects a payment.</p>
     <button type="button" className="pf-button" disabled={busy || Boolean(marking)} onClick={() => { setBusy(true); setFailed(false); setNoteMessage(undefined); void load(); }}>Refresh requests</button>
     {busy && <p role="status">Loading requests…</p>}
     {failed && <p role="alert">Could not load requests. Refresh to try again.</p>}
@@ -125,6 +126,7 @@ export default function VisitRequestPilotInbox({ lane = 'pilot' }: { lane?: 'pil
         : visit.serviceArea === 'unavailable' ? 'Coverage configuration needs attention'
         : 'Verify coverage manually before quoting'}.</p>
       <p>Reference: {visit.reference}</p>
+      {readOnly && proposalsEnabled && <Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(visit.reference)}`}>Review and propose a time</Link>}
       {!readOnly && <><ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
       {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
         <p>After you reply yourself, mark it here.</p>

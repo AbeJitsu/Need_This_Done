@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
-import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
-import { operationalBookingAgreement, operationalBookingInput, planOperationalProposal, readOperationalBookingContext,
+import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { operationalBookingAgreement, operationalBookingInput, operationalVisitBookingSettings, planOperationalProposal, readOperationalBookingContext,
   readOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
@@ -20,12 +20,6 @@ const unavailable = () => respond({ error: 'Visit booking unavailable.' }, 404);
 const conflict = () => respond({ error: 'This visit or its availability changed. Refresh before continuing.' }, 409);
 const failed = () => respond({ error: 'Could not verify visit booking.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
-
-function bookingSettings() {
-  return process.env.CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED === 'true'
-    && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
-    ? operationalVisitAccessSettings() : null;
-}
 
 async function readScopedBooking(reference: string, customerId?: string) {
   const db = getSupabaseAdmin();
@@ -44,7 +38,7 @@ async function readScopedBooking(reference: string, customerId?: string) {
 }
 
 export async function GET(request: Request, { params }: Params) {
-  const settings = bookingSettings();
+  const settings = operationalVisitBookingSettings();
   if (!settings) return unavailable();
   try {
     const url = new URL(request.url);
@@ -66,7 +60,7 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const settings = bookingSettings();
+  const settings = operationalVisitBookingSettings();
   if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond({ error: 'JSON is required.' }, 415);
   try {

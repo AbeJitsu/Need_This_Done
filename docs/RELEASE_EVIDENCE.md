@@ -1,5 +1,17 @@
 # NeedThisDone — Release Evidence
 
+**Dec 9 front-end-first direction:** Abe now wants a complete fictional front-end walkthrough before further backend/database integration. This batch, started before that direction, adds owner proposal and customer acceptance/decline screens, owner meter controls, default-off ordinary replacement/cancel API, no-charge receipt/feedback API, and loopback-only simulated arrival link. TypeScript, lint, 41 focused tests and staged diff passed. No hosted/provider/production change. Preserve the new code but finish UI and clearly label remaining integration work.
+
+| Journey | UI state | Backend/database state |
+| --- | --- | --- |
+| Request and estimate | Built, ordinary intake UI wired | Default-off API coded; hosted persistence unproved |
+| Owner quote / customer decision | Built, ordinary UI wired | Guarded API coded; invitation delivery and hosted claim unproved |
+| Owner travel, arrive, pause, close | Built, ordinary timer UI wired | Guarded API coded; hosted clock unproved |
+| Customer status/arrival timer | Existing screen | Scoped API coded; live delivery/hosted proof pending |
+| Reschedule / cancel | Rehearsal screens exist; ordinary UI pending | Guarded ordinary API coded; hosted proof pending |
+| Receipt, rating, optional tip, next visit | Rehearsal UI exists; ordinary receipt UI pending | No-charge ordinary API coded; actual settlement/hosted proof pending |
+| Complete front-end walkthrough | Next priority: one fictional experience without database or provider | Integration phase deferred until review |
+
 **Dec 9 second parallel batch:** [Previous full CI passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48195395014). Connected the default-off ordinary request form and pinned owner read-only inbox; added ordinary owner quote proposal, linked-customer acceptance/decline and atomic reservation with an explicitly no-charge agreement; added saved owner clock transitions with no payment; added local fake lifecycle delivery using the existing ledger. The invitation HTTP endpoint now refuses to mint unrecoverable links until a transport can hold them; operational claim/status/renewal quota checks fail closed. Integrated TypeScript, lint, 56 distinct focused tests and staged diff passed. No migration, production or hosted change. Next coding: ordinary owner/customer quote and clock screens, invitation handoff with recoverable transport, arrival-token issuance, reschedule/cancel, receipt/payment and extension effects. Setup and final hosted proof remain separate.
 
 **Dec 9 parallel batch:** [Previous full CI passed](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48190881025). Integrated five independent changes: default-off ordinary request writer with shared quota and ZIP checks; owner-scoped invitation digest issuance and readback (delivery disabled, raw links never returned); separate arrival-token milestone and elapsed-minute projection; protected owner/customer extension offer and decision UI; private schedule lifecycle email readiness control. TypeScript, changed-file lint, 30 focused tests and staged diff check passed. No migration, provider activation or hosted data change. Ordinary request form and owner inbox wiring, actual invitation and delivery transport, ordinary booking and clock event writer, payment setup/receipt integration and extension cap effect remain open. Do not enable the new routes until the complete delivery and ownership flow is connected.

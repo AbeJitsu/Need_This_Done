@@ -1,10 +1,16 @@
 import 'server-only';
 import { z } from 'zod';
-import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
 import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
+
+export function operationalOwnerClockSettings(env = process.env) {
+  return env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED === 'true' && env.SKIP_EMAILS === 'true'
+    && env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled' && env.STRIPE_INVOICE_PROVIDER === 'disabled'
+    ? operationalVisitAccessSettings(env) : null;
+}
 
 export const operationalClockInput = z.object({
   revision: z.number().int().nonnegative(),
@@ -92,4 +98,19 @@ export function planOperationalVisitClock(
     operationalVisitClock: clock.data,
   };
   return { next, stage: meter.stage, paused: meter.paused, revision };
+}
+
+// Operator-only page gets only display state and usable actions, never the
+// agreement, underlying event/identity records or contact information.
+export function projectOperationalOwnerClock(row: z.infer<typeof operationalClockRow>, ownerId: string, now: number) {
+  const workflow = workflowSchema.safeParse(row.intake_context.workflow);
+  if (!workflow.success) return null;
+  const revision = workflow.data.revision;
+  const actions = visitMeterActions.filter(step => planOperationalVisitClock(row,
+    { revision, step, ...(step === 'checkout' ? { confirmCheckout: true as const } : {}) }, ownerId, now));
+  if (!actions.length) return null;
+  const prior = operationalClockSchema.safeParse(row.intake_context.operationalVisitClock);
+  const meter = readVisitMeter(prior.success ? prior.data.events : [], now);
+  if (!meter) return null;
+  return { revision, actions, stage: meter.stage, paused: meter.paused, elapsedSeconds: meter.elapsedSeconds };
 }

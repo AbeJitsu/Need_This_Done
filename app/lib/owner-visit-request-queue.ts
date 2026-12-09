@@ -27,7 +27,7 @@ export async function readOwnerVisitRequestQueue(
     .select('id,created_at,name,email,message,estimated_minutes:intake_context->estimatedMinutes,preferred_date:intake_context->>preferredDate,preferred_block:intake_context->>preferredBlock,service_zip:intake_context->>serviceZip,manual_follow_up_at:intake_context->>manualFollowUpAt')
     .eq('service', 'visit-request').eq('intake_context->>requestMode', mode).eq('status', 'submitted');
   if (mode === requestOnlyPilotMode) query = query.is('user_id', null);
-  else query = query.eq('intake_context->workflow->>state', 'received');
+  else query = query.in('intake_context->workflow->>state', ['received', 'under_review']);
   if (cursor?.success) {
     const { before, id } = cursor.data;
     query = query.or(`created_at.lt.${before},and(created_at.eq.${before},id.lt.${id})`);

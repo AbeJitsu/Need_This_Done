@@ -1,0 +1,77 @@
+import 'server-only';
+import { z } from 'zod';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
+import { previewVisitTip, readSavedTestVisitTip, readVisitRating, visitRating, visitTipPercent } from '@/lib/visit-feedback';
+import { readVisitMeter } from '@/lib/visit-meter';
+import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { buildTestMeteredCheckout } from '@/lib/visit-test-receipt';
+import { workflowSchema } from '@/lib/visit-workflow';
+
+const clockSchema = savedTestVisitMeter.extend({
+  version: z.literal(1), bookingId: z.uuid(), approvalRevision: z.number().int().positive(),
+}).strict();
+
+const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
+export const receiptInput = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('rating'), revision, rating: visitRating }).strict(),
+  z.object({ action: z.literal('tip'), revision, percent: visitTipPercent }).strict(),
+]);
+
+export const receiptRow = z.object({
+  id: z.uuid(), user_id: z.uuid(), email: z.string(),
+  intake_context: z.record(z.string(), z.unknown()),
+  updated_at: z.string().refine(value => Number.isFinite(Date.parse(value))),
+  visit_scheduled_start: z.string(), visit_scheduled_end: z.string(), visit_change_request: z.null(),
+});
+
+export type ReceiptRow = z.infer<typeof receiptRow>;
+
+export function readOperationalReceipt(row: ReceiptRow, ownerId: string, now: number) {
+  const context = row.intake_context;
+  const workflow = workflowSchema.safeParse(context.workflow);
+  if (context.kind !== 'visit_request' || context.requestMode !== operationalVisitMode
+    || context.operationalBookingPaymentMode !== 'no_charge' || !workflow.success || workflow.data.state !== 'completed'
+    || !revision.safeParse(workflow.data.revision).success
+    || workflow.data.simulatedArrivalCents !== undefined || workflow.data.simulatedFinalCents !== undefined) return null;
+  const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
+  const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, row.user_id, offer);
+  const booking = readTimeSuggestion(context.timeSuggestion);
+  const clock = clockSchema.safeParse(context.operationalVisitClock);
+  if (!agreement || !booking || booking.reply !== 'works' || booking.id !== context.customerBookedSuggestionId
+    || booking.start !== agreement.startsAt || booking.end !== agreement.endsAt
+    || !clock.success || clock.data.bookingId !== booking.id || clock.data.agreementId !== agreement.agreementId
+    || clock.data.approvalRevision !== agreement.approvalRevision
+    || clock.data.events[0]?.atMs !== Date.parse(workflow.data.startedAt ?? '')
+    || clock.data.events.some(event => event.actorId !== ownerId || event.atMs < Date.parse(agreement.consentedAt))) return null;
+  const meter = readVisitMeter(clock.data.events, now);
+  if (!meter || meter.endedAtMs !== Date.parse(workflow.data.endedAt ?? '')) return null;
+  const checkout = buildTestMeteredCheckout(agreement, meter);
+  if (!checkout) return null;
+  const rating = readVisitRating(context.operationalVisitFeedback);
+  const noAnswer = checkout.outcome === 'no_answer';
+  const tip = noAnswer ? null : readSavedTestVisitTip(context.operationalVisitTip, checkout.onSiteCents);
+  if ((context.operationalVisitFeedback !== undefined && rating === null)
+    || (context.operationalVisitTip !== undefined && tip === null)) return null;
+  return {
+    revision: workflow.data.revision, outcome: noAnswer ? 'no_answer' : 'completed',
+    travelMinutes: checkout.travelMinutes, onSiteMinutes: checkout.onSiteMinutes,
+    travelCents: checkout.travelCents, onSiteCents: checkout.onSiteCents, totalCents: checkout.totalCents,
+    payment: 'not_collected', tipAllowed: !noAnswer, rating, tip,
+  } as const;
+}
+
+export function planOperationalReceiptFeedback(row: ReceiptRow, ownerId: string, now: number, input: z.infer<typeof receiptInput>) {
+  const receipt = readOperationalReceipt(row, ownerId, now);
+  if (!receipt || receipt.revision !== input.revision || (input.action === 'tip' && !receipt.tipAllowed)) return null;
+  const context = row.intake_context;
+  const at = new Date(now).toISOString();
+  if (input.action === 'rating') {
+    if (receipt.rating !== null) return receipt.rating === input.rating ? { unchanged: receipt } : null;
+  } else if (receipt.tip) return receipt.tip.percent === input.percent ? { unchanged: receipt } : null;
+  const next = { ...context, workflow: { ...context.workflow as Record<string, unknown>, revision: receipt.revision + 1 },
+    ...(input.action === 'rating' ? { operationalVisitFeedback: { rating: input.rating, submittedAt: at } }
+      : { operationalVisitTip: { percent: input.percent, cents: previewVisitTip(receipt.onSiteCents, input.percent), selectedAt: at } }),
+  };
+  return { next };
+}
