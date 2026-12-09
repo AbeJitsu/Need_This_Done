@@ -1,5 +1,5 @@
 import DemoOwnerVisit from './DemoOwnerVisit';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimateSettings } from '@/lib/visit-pricing';
 
 type Screen = 'email' | 'queue' | 'request' | 'proposal' | 'waiting' | 'reply' | 'schedule' | 'timer';
@@ -13,8 +13,8 @@ const details = 'Help me organize my pantry.';
 const green = 'pf-button pf-button--green';
 const sampleAppointment = 'Tuesday at 10:30 a.m. Eastern';
 
-import type { DemoRequest, DemoQuote, DemoReply } from './demoJourney';
-export default function DemoOwner({request, onQuote, customerReply}: {request?: DemoRequest; onQuote?: (quote: DemoQuote) => void; customerReply?: DemoReply} = {}) {
+import type { DemoRequest, DemoQuote, DemoReply, DemoVisitSnapshot } from './demoJourney';
+export default function DemoOwner({request, onQuote, customerReply, onSnapshot}: {request?: DemoRequest; onQuote?: (quote: DemoQuote) => void; customerReply?: DemoReply; onSnapshot?: (snapshot: DemoVisitSnapshot) => void} = {}) {
   const customer = request?.name ?? 'Jamie Morgan';
   const [screen, setScreen] = useState<Screen>('email');
   const [appointment, setAppointment] = useState(sampleAppointment);
@@ -26,7 +26,8 @@ export default function DemoOwner({request, onQuote, customerReply}: {request?: 
   const [travelRate, setTravelRate] = useState('1');
   const [agreedHelpers, setAgreedHelpers] = useState(false);
   const [reply, setReply] = useState<'accepted' | 'change' | 'declined'>('accepted');
-  const rates = { ...visitMeteredRates, travelRateCentsPerMinute: Math.round(Number(travelRate) * 100), workRateCentsPerMinute: visitMeteredRates.workRateCentsPerMinute * (helper === 'Both' ? 2 : 1) };
+  const rates = useMemo(() => ({ ...visitMeteredRates, travelRateCentsPerMinute: Math.round(Number(travelRate) * 100), workRateCentsPerMinute: visitMeteredRates.workRateCentsPerMinute * (helper === 'Both' ? 2 : 1) }), [travelRate, helper]);
+  const limits = useMemo(() => ({travel:Number(travelCap),work:Number(workCap)}),[travelCap,workCap]);
   const valid = [travel, work, travelCap, workCap].every(value => value.trim() !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= 0)
     && Number(work) > 0 && Number(travelCap) >= Number(travel) && Number(workCap) >= Number(work)
     && Number(travelCap) <= visitEstimateSettings.maxTravelMinutes && Number(workCap) <= visitEstimateSettings.maxWorkMinutes
@@ -113,7 +114,7 @@ export default function DemoOwner({request, onQuote, customerReply}: {request?: 
     </>}
     {screen === 'timer' && <>
       <p>{customer} · {appointment} · {helper}</p>
-      <DemoOwnerVisit rates={rates} limits={{ travel: Number(travelCap), work: Number(workCap) }} onRestart={() => setScreen('email')} />
+      <DemoOwnerVisit rates={rates} limits={limits} onSnapshot={onSnapshot} onRestart={() => setScreen('email')} />
     </>}
   </section>;
 }

@@ -1,6 +1,10 @@
 # NeedThisDone — Release Evidence
 
 
+### 2026-12-09 · Shared fictional visit meter
+Owner sample timer events now feed the customer status and final checkout breakdown through the existing meter and pricing functions. Both views use the same quote limits and sample rates, including pause and no-answer termination. UI only; browser proof and hosted wiring remain pending. No real charge, email, or database action. Rollback by reviewed forward revert.
+
+
 ### 2026-12-09 · Connected fictional request and quote
 The customer request now passes sample contact and helper preference to the owner preview. The owner's edited quote is returned to the customer; accept (after sample card), request another time, and decline return a response to the owner. UI only, no API/database/provider wiring. The separate visit meter and final receipt still need to share the same session and amounts. Browser runtime proof pending; rollback by reviewed forward revert on the feature branch.
 

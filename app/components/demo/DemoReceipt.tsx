@@ -4,13 +4,16 @@ import { useEffect, useRef, useState } from 'react';
 import { previewVisitTip, visitRatingLabels, visitRatings, visitTipRates, type VisitRating } from '@/lib/visit-feedback';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates } from '@/lib/visit-pricing';
 
-const minutes = { travel: 15, work: 30 };
-const estimate = estimateMeteredVisit(visitMeteredRates, minutes);
+import type {DemoVisitCost} from './demoJourney';
+const defaultMinutes = { travel: 15, work: 30 };
+const defaultEstimate = estimateMeteredVisit(visitMeteredRates, defaultMinutes);
 const faces: Record<VisitRating, string> = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 type Tip = typeof visitTipRates[number];
 type Screen = 'checkout' | 'rating' | 'tip' | 'thanks' | 'another' | 'requested' | 'done';
 
-export default function DemoReceipt({ onRestart }: { onRestart: () => void }) {
+export default function DemoReceipt({ onRestart, cost }: { onRestart: () => void; cost?: DemoVisitCost }) {
+  const estimate = cost ?? defaultEstimate;
+  const minutes = cost?.minutes ?? defaultMinutes;
   const [screen, setScreen] = useState<Screen>('checkout');
   const [rating, setRating] = useState<VisitRating | null>(null);
   const [comment, setComment] = useState('');

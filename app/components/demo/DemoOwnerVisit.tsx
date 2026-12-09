@@ -1,18 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { readVisitMeter, visitMeterDisplay, visitMeterActionLabels, visitCustomerMeterLabels, visitCustomerMeterStatus, type VisitMeterAction } from '@/lib/visit-meter';
 import { calculateMeteredVisit, formatVisitPrice } from '@/lib/visit-pricing';
 
+import type { DemoVisitSnapshot } from './demoJourney';
 type Event = { action: VisitMeterAction; atMs: number };
 type Receipt = { name: string; description: string; cents: number; job: string };
 const jobRef = 'DEMO-0001';
 const minute = 60_000;
 
-export default function DemoOwnerVisit({ rates, limits, onRestart }: {
+export default function DemoOwnerVisit({ rates, limits, onRestart, onSnapshot }: {
   rates: Parameters<typeof calculateMeteredVisit>[0];
   limits: { travel: number; work: number };
   onRestart: () => void;
+  onSnapshot?: (snapshot: DemoVisitSnapshot) => void;
 }) {
   const [events, setEvents] = useState<Event[]>([]);
   const [now, setNow] = useState(0);
@@ -23,6 +25,7 @@ export default function DemoOwnerVisit({ rates, limits, onRestart }: {
   const [job, setJob] = useState(jobRef);
   const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState('all');
+  useEffect(() => { onSnapshot?.({events,now,rates,limits}); }, [events,now,onSnapshot,rates,limits]);
   const meter = readVisitMeter(events, now);
   if (!meter) return <p>Sample meter unavailable.</p>;
   const display = visitMeterDisplay({ ...meter, sampledAtMs: now }, 0);
@@ -72,7 +75,7 @@ export default function DemoOwnerVisit({ rates, limits, onRestart }: {
       <label className="grid gap-1">Filter receipts<select className="min-h-11 rounded border p-2" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All sample receipts</option><option value={jobRef}>This job</option><option value="overhead">General expenses</option></select></label>
       <ul className="space-y-2">{receipts.filter(receipt => filter === 'all' || receipt.job === filter).map((receipt, index) => <li key={index} className="rounded border p-3"><strong>{receipt.job}</strong> · {formatVisitPrice(receipt.cents)}<br />{receipt.description || 'Receipt'} · {receipt.name}</li>)}</ul>
       <p className="text-sm">Use fictional receipt images only. Nothing is uploaded, persisted, shared with customers or used for tax records.</p>
-      <button type="button" className="pf-button" onClick={onRestart}>Restart walkthrough</button>
+      {!onSnapshot && <button type="button" className="pf-button" onClick={onRestart}>Restart walkthrough</button>}
     </>}
   </div>;
 }

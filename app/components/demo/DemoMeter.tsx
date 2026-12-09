@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { readVisitMeter, visitCustomerMeterLabels, visitCustomerMeterStatus, type VisitMeterAction } from '@/lib/visit-meter';
 import { calculateMeteredVisit, formatVisitPrice, visitMeteredRates } from '@/lib/visit-pricing';
 
+import type {DemoVisitSnapshot} from './demoJourney';
 const minute = 60_000;
 const events: readonly { action: VisitMeterAction; atMs: number }[] = [
   { action: 'depart', atMs: 0 },
@@ -24,12 +25,12 @@ const frames = [
   { through: 6, now: 50 * minute, note: 'The timer stopped at checkout. You can review the breakdown next.', next: 'Review sample checkout' },
 ] as const;
 
-export default function DemoMeter({ onNext }: { onNext: () => void }) {
+export default function DemoMeter({ onNext, snapshot, shared }: { onNext: () => void; snapshot?: DemoVisitSnapshot; shared?: boolean }) {
   const [step, setStep] = useState(0);
   const frame = frames[step];
-  const meter = readVisitMeter(events.slice(0, frame.through), frame.now);
+  const meter = readVisitMeter(shared ? (snapshot?.events ?? []) : events.slice(0, frame.through), shared ? (snapshot?.now ?? 0) : frame.now);
   const status = visitCustomerMeterStatus(meter);
-  const price = meter && calculateMeteredVisit(visitMeteredRates, { travel: 15, work: 30 }, {
+  const price = meter && calculateMeteredVisit(snapshot?.rates ?? visitMeteredRates, snapshot?.limits ?? { travel: 15, work: 30 }, {
     travelSeconds: meter.travelSeconds, workSeconds: meter.onSiteSeconds,
   });
 
@@ -41,7 +42,7 @@ export default function DemoMeter({ onNext }: { onNext: () => void }) {
     <div className="space-y-3" role="status" aria-atomic="true">
       <p className="text-2xl font-semibold">{meter?.stage === 'checked_out' ? 'Visit complete'
         : status ? visitCustomerMeterLabels[status] : 'Appointment confirmed'}</p>
-      <p>{frame.note}</p>
+      <p>{shared ? 'This view follows the owner’s sample timer. Paused time is not billed.' : frame.note}</p>
       {price && meter && meter.stage !== 'ready' && <div className="rounded-xl border p-4">
         <p className="text-2xl font-semibold tabular-nums">{price.minutes.travel + price.minutes.work} min</p>
         <dl className="mt-2 space-y-1">
@@ -53,10 +54,10 @@ export default function DemoMeter({ onNext }: { onNext: () => void }) {
     </div>
     <div className="space-y-2">
       <p className="text-sm">Walkthrough controls only. No notice sent and no payment taken.</p>
-      <button type="button" className="pf-button pf-button--green" onClick={() => {
-        if (step === frames.length - 1) onNext();
+      {(!shared || meter?.stage === 'checked_out' || meter?.stage === 'no_answer') && <button type="button" className="pf-button pf-button--green" onClick={() => {
+        if (shared || step === frames.length - 1) onNext();
         else setStep(step + 1);
-      }}>{frame.next}</button>
+      }>{shared ? 'Review sample checkout' : frame.next}</button>}
     </div>
   </section>;
 }
