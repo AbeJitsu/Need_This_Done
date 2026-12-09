@@ -91,7 +91,9 @@ describe('ordinary appointment changes', () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it('only releases the original on explicit matched customer consent to the replacement', async () => {
+  it('only releases the original on explicit matched customer consent to the replacement, independent of email settings', async () => {
+    vi.stubEnv('SKIP_EMAILS', 'false');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
     const start = row.visit_scheduled_start;
     expect((await requestChange('reschedule')).status).toBe(200);
     const { id } = pending();

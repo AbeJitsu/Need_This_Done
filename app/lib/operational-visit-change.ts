@@ -1,11 +1,16 @@
 import 'server-only';
 import { z } from 'zod';
-import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
 import { matchingTestMeteredConsent, readTestMeteredOffer, testMeteredConsentHistory } from '@/lib/visit-billing-consent';
 import { operationalBookingInput, readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { readPendingVisitChange, canRequestVisitChange, visitChangeKinds } from '@/lib/visit-change-request';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
+
+export function operationalVisitChangeSettings(env = process.env) {
+  return env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
+    && env.STRIPE_INVOICE_PROVIDER === 'disabled' ? operationalVisitAccessSettings(env) : null;
+}
 
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
 const proposal = operationalBookingInput.options[0];

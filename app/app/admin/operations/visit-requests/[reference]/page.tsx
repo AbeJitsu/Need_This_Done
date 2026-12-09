@@ -5,10 +5,10 @@ import { z } from 'zod';
 import { requireOperator } from '@/lib/operator-access';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { operationalVisitBookingSettings, readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-import { operationalChangeRow, readOperationalChange, readOperationalReplacement } from '@/lib/operational-visit-change';
+import { operationalChangeRow, operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement } from '@/lib/operational-visit-change';
 import OperationalVisitOwnerChange from '@/components/dashboard/OperationalVisitOwnerChange';
 import OperationalVisitProposal from '@/components/dashboard/OperationalVisitProposal';
 
@@ -17,9 +17,7 @@ export const metadata: Metadata = { title: 'Private visit proposal', robots: { i
 
 export default async function OperationalVisitProposalPage({ params }: { params: Promise<{ reference: string }> }) {
   const bookingSettings = operationalVisitBookingSettings();
-  const changeSettings = process.env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
-    && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
-    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled' ? operationalVisitAccessSettings() : null;
+  const changeSettings = operationalVisitChangeSettings();
   const settings = bookingSettings ?? changeSettings;
   if (!settings) notFound();
   const owner = await requireOperator();

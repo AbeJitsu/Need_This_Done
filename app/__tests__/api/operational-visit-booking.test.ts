@@ -42,6 +42,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
   vi.stubEnv('CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED', 'true');
+  vi.stubEnv('STRIPE_INVOICE_PROVIDER', 'disabled');
   vi.stubEnv('SKIP_EMAILS', 'true');
   vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
   verifyAdmin.mockResolvedValue({ user: { id: owner } });

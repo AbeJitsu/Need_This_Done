@@ -7,9 +7,10 @@ import { bookingTimeIssue, buildVisitWindow, MAX_DRIVE_MINUTES, MIN_VISIT_RESERV
 import { buildVisitTimeSuggestion, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
 
+// Quote and reservation actions stage disabled notices only; email transport has its own gate.
 export function operationalVisitBookingSettings(env = process.env) {
   return env.CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED === 'true'
-    && env.SKIP_EMAILS === 'true' && env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    && env.STRIPE_INVOICE_PROVIDER === 'disabled'
     ? operationalVisitAccessSettings(env) : null;
 }
 

@@ -1,8 +1,9 @@
+import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { operationalOwnerClockSettings } from '@/lib/operational-visit-clock';
-import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { requireOperator } from '@/lib/operator-access';
 import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -62,9 +63,7 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
     ? easternDayBounds(selected) : null;
   const schedule = bounds ? await daySchedule(bounds) : null;
   const clockEnabled = Boolean(operationalOwnerClockSettings());
-  const changeEnabled = Boolean(operationalVisitAccessSettings()) && process.env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
-    && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
-    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled';
+  const changeEnabled = operationalVisitChangeSettings()?.ownerId === operator.id;
   const readinessEnabled = process.env.CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED === 'true'
     && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled';
   const full = schedule && (schedule.windows.length >= MAX_VISITS_PER_DAY

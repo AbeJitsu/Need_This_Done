@@ -128,6 +128,10 @@ it('follows one fictional record through handoffs including a simulated account 
   expect((await redeem()).status).toBe(404);
   expect(row!.user_id).toBe(customer);
   expect(row!.visit_claim_digest).toBeNull();
+  // Simulate a deployment where invitation delivery is configured, without
+  // connecting a provider. The visit actions must still stage unsent notices.
+  vi.stubEnv('SKIP_EMAILS', 'false');
+  vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
   const proposed = await expectStatus(await book(post(bookingPath, proposal), params), 200);
   expect(await expectStatus(await quote(get(bookingPath), params), 200)).toMatchObject({ revision: 1 });
   expect(await expectStatus(await book(post(bookingPath, {
@@ -149,4 +153,7 @@ it('follows one fictional record through handoffs including a simulated account 
   await expectStatus(await feedback(post(receiptPath, { action: 'tip', revision: 10, percent: 10 }), params), 201);
   expect(await expectStatus(await receipt(get(receiptPath), params), 200))
     .toMatchObject({ revision: 11, rating: 'happy', review, tip: { percent: 10 }, payment: 'not_collected' });
+  const { protectedNoticeIntents } = row!.intake_context as { protectedNoticeIntents: Array<{ delivery: string }> };
+  expect(protectedNoticeIntents.length).toBeGreaterThan(0);
+  expect(protectedNoticeIntents.every(intent => intent.delivery === 'disabled')).toBe(true);
 });

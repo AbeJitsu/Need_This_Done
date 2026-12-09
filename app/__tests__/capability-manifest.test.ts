@@ -144,7 +144,8 @@ describe('HTTP capability manifest', () => {
           expect(source).toContain("input.action === 'suggest' || input.action === 'cancel' || input.action === 'dismiss'");
           expect(source).toContain('const auth = isOwner ? await verifyAdmin() : await verifyAuth()');
           expect(source).toContain('verifiedOperationalVisitEmail');
-          expect(source).toContain('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED');
+          expect(source).toContain('operationalVisitChangeSettings()');
+          expect(readFileSync(resolve(appRoot, 'lib/operational-visit-change.ts'), 'utf8')).toContain('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED');
         } else expect(source).not.toMatch(/verifyAdmin(?:Auth)?\s*\(/);
       }
       if (entry.exposure === 'mcp_client') {

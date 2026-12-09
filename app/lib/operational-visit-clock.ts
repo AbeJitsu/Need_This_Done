@@ -7,8 +7,7 @@ import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 export function operationalOwnerClockSettings(env = process.env) {
-  return env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED === 'true' && env.SKIP_EMAILS === 'true'
-    && env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled' && env.STRIPE_INVOICE_PROVIDER === 'disabled'
+  return env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED === 'true' && env.STRIPE_INVOICE_PROVIDER === 'disabled'
     ? operationalVisitAccessSettings(env) : null;
 }
 

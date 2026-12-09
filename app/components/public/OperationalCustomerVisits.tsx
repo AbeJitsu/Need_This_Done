@@ -1,3 +1,4 @@
+import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { verifyAuth } from '@/lib/api-auth';
@@ -21,9 +22,7 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
       .eq('user_id', auth.user.id).eq('email', email).eq('intake_context->>requestMode', operationalVisitMode)
       .order('created_at', { ascending: false }).limit(100)), TIMEOUT_LIMITS.DATABASE, 'Read linked ordinary visits').catch(() => null)
     : undefined;
-  const changeEnabled = process.env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
-    && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
-    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled';
+  const changeEnabled = Boolean(operationalVisitChangeSettings());
   const receiptEnabled = process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
   const visits = result?.data?.flatMap(row => {
     const c = row.intake_context;

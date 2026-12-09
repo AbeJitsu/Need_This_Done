@@ -4,10 +4,10 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, planOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
 import { operationalChangeFields, operationalChangeInput, operationalChangeRow, operationalReplacementDraft,
-  readOperationalChange, readOperationalReplacement } from '@/lib/operational-visit-change';
+  operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement } from '@/lib/operational-visit-change';
 import { testMeteredConsentHistory } from '@/lib/visit-billing-consent';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
@@ -22,9 +22,6 @@ const respond = (body: object, status = 200) => NextResponse.json(body, { status
 const unavailable = () => respond({ error: 'Appointment change unavailable.' }, 404);
 const conflict = () => respond({ error: 'The appointment or availability changed. Refresh before trying again.' }, 409);
 const failed = () => respond({ error: 'Could not verify the appointment change. Refresh before trying again.' }, 503);
-const settings = () => process.env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
-  && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
-  && process.env.STRIPE_INVOICE_PROVIDER === 'disabled' ? operationalVisitAccessSettings() : null;
 type Params = { params: Promise<{ reference: string }> };
 
 async function read(reference: string, customerId?: string) {
@@ -41,7 +38,7 @@ async function read(reference: string, customerId?: string) {
 }
 
 export async function GET(request: Request, { params }: Params) {
-  const config = settings();
+  const config = operationalVisitChangeSettings();
   if (!config) return unavailable();
   try {
     const url = new URL(request.url);
@@ -67,7 +64,7 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const config = settings();
+  const config = operationalVisitChangeSettings();
   if (!config || !matchesVisitRequestPilotOrigin(request, config.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond({ error: 'JSON is required.' }, 415);
   try {
