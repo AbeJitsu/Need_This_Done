@@ -12,7 +12,8 @@ const browser = await chromium.launch({
   executablePath: process.env.CALMER_DEMO_CHROMIUM || undefined,
   headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'],
 });
-const page = await browser.newPage({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 1 });
+const width = Number(process.env.CALMER_DEMO_WIDTH ?? 430);
+const page = await browser.newPage({ viewport: { width, height: 932 }, deviceScaleFactor: 1 });
 const errors = [];
 const external = [];
 const frames = [];
@@ -24,6 +25,12 @@ await page.route('**/*', route => {
 });
 let frame = 0;
 async function capture(seconds = 2.5) {
+  const dimensions = await page.evaluate(() => ({
+    width: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth,
+    stage: document.querySelector('main h2')?.textContent,
+  }));
+  assert.ok(dimensions.content <= dimensions.width, `Horizontal overflow at ${width}px: ${dimensions.stage}`);
   const path = resolve(output, String(frame++).padStart(3, '0') + '.png');
   await page.screenshot({ path });
   frames.push([path, seconds]);
@@ -41,22 +48,41 @@ try {
   await page.goto('http://127.0.0.1:4173/');
   await page.getByRole('heading', { name: 'Request a visit' }).waitFor();
   await capture(3);
+  await click('Continue');
   await click('Review request');
   await click('Send sample request');
-  await click('Open sample quote', 3);
-  await page.getByRole('checkbox').check();
+  await click('Open owner dashboard');
+  await click('Review request');
+  await click('Prepare sample quote');
+  await page.getByLabel('Selected helper(s) agreed to the task and time.').check();
+  await click('Save sample proposal');
+  await page.getByLabel('I agree to this time and the travel and work limits.').check();
   await click('Accept sample quote');
   await click('Use sample card');
-  await click('View visit status');
-  for (const label of ['Show departure', 'Show arrival', 'Show visit in progress', 'Show a pause', 'Show the timer resume', 'Show completed visit', 'Review sample checkout']) await click(label);
+  await click('Continue to shared visit');
+  await click('Open visit schedule');
+  await click('Open owner timer');
+  await click('On my way');
+  await click('Advance sample 15 min');
+  await click('Arrived');
+  await click('With customer');
+  await click('Advance sample 15 min');
+  await click('Pause');
+  await click('Advance sample 5 min');
+  await click('Resume');
+  await click('Advance sample 15 min');
+  await click('Check out');
+  await click('Customer status');
+  await click('Review sample checkout');
   await page.getByText('$45', { exact: true }).waitFor();
   await click('Continue to feedback');
   await click('Happy');
+  await click('Continue to optional tip');
   await click('10% · $3');
   await click('Confirm sample tip');
   await click('Book another visit');
   await page.getByLabel('Preferred date').fill('2026-12-22');
-  await page.getByLabel('Preferred time').selectOption('Morning');
+  await page.getByLabel('Preferred time', { exact: true }).selectOption('Morning');
   await click('Preview next request');
   await click('Back to next-visit choices');
   await click('Not for now', 4);

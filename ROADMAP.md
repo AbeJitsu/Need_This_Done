@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Walkthrough recording harness
+
+Updated the offline recorder to follow the connected customer/owner handoff and capture checkout, feedback, optional tip and both return choices. Captures assert that the page does not overflow at the selected viewport width. Recording execution still awaits a usable browser; no API or database wiring.
+
 ### 2026-12-09 · Walkthrough spacing
 
 UI built: split the lengthy request into task and contact steps; profile information is expandable and rating/tip options use a compact three-column layout. Browser rendering still needs proof; no API or database changes.
