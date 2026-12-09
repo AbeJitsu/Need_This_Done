@@ -1,0 +1,98 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates } from '@/lib/visit-pricing';
+
+const example = {
+  name: 'Jamie Morgan',
+  email: 'jamie@example.invalid',
+  task: 'Help me organize my pantry.',
+  zip: '34442',
+  preference: 'Tuesday morning',
+  proposal: 'Tuesday at 10:30 a.m. Eastern',
+  travel: 15,
+  work: 30,
+  travelCap: 15,
+  workCap: 60,
+} as const;
+
+const estimate = estimateMeteredVisit(visitMeteredRates, { travel: example.travel, work: example.work });
+const limit = estimateMeteredVisit(visitMeteredRates, { travel: example.travelCap, work: example.workCap });
+const button = 'pf-button pf-button--green w-full';
+
+type Stage = 'request' | 'review' | 'received' | 'quote' | 'card' | 'confirmed';
+
+const titles: Record<Stage, string> = {
+  request: 'Request a visit',
+  review: 'Review your request',
+  received: 'Request received',
+  quote: 'Your proposed visit',
+  card: 'Payment method preview',
+  confirmed: 'Your visit is confirmed',
+};
+
+export default function DemoBooking({ onNext }: { onNext: () => void }) {
+  const [stage, setStage] = useState<Stage>('request');
+  const [agreed, setAgreed] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (stage !== 'request') heading.current?.focus();
+  }, [stage]);
+
+  return (
+    <section className="calmer-request-panel" aria-labelledby="demo-booking-heading">
+      <p className="pf-eyebrow">Fictional walkthrough</p>
+      <h2 id="demo-booking-heading" ref={heading} tabIndex={-1}>{titles[stage]}</h2>
+      {stage === 'request' && <>
+        <p>Start with what you need and when you’re free. These sample details stay in this demo.</p>
+        <dl className="my-4 grid grid-cols-2 gap-2 text-sm">
+          <dt>Service</dt><dd>Home &amp; Organization</dd>
+          <dt>What you need</dt><dd>{example.task}</dd>
+          <dt>Preferred time</dt><dd>{example.preference}</dd>
+          <dt>Service ZIP</dt><dd>{example.zip}</dd>
+          <dt>Contact</dt><dd className="break-words">{example.name}<br />{example.email}</dd>
+          <dt>Work estimate</dt><dd>{example.work} minutes</dd>
+        </dl>
+        <button type="button" className={button} onClick={() => setStage('review')}>Review request</button>
+      </>}
+      {(stage === 'review' || stage === 'quote') && estimate && limit && <>
+        {stage === 'review'
+          ? <p>{example.task} You asked for {example.preference.toLowerCase()}. Your appointment isn’t booked yet.</p>
+          : <p><strong>{example.proposal}</strong><br />{example.task}</p>}
+        <dl className="my-4 grid grid-cols-2 gap-2 text-sm">
+          <dt>Estimated travel</dt><dd>{example.travel} min · {formatVisitPrice(estimate.travelCents)}</dd>
+          <dt>Estimated work</dt><dd>{example.work} min · {formatVisitPrice(estimate.workCents)}</dd>
+          <dt><strong>Estimated total</strong></dt><dd><strong>{formatVisitPrice(estimate.totalCents)}</strong></dd>
+          {stage === 'quote' && <>
+            <dt>Agreed time limits</dt><dd>{example.travelCap} min travel, {example.workCap} min on site</dd>
+            <dt>Quote limit</dt><dd>{formatVisitPrice(limit.totalCents)}</dd>
+          </>}
+        </dl>
+        {stage === 'review' ? <>
+          <p className="mb-4">This is an estimate. Abe reviews your request before you agree to a time or price.</p>
+          <button type="button" className={button} onClick={() => setStage('received')}>Send sample request</button>
+          <button type="button" className="pf-text-link mt-3" onClick={() => setStage('request')}>Back to request</button>
+        </> : <>
+          <label className="my-4 flex min-h-11 items-start gap-3">
+            <input className="mt-1" type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} />
+            <span>I agree to this time and the travel and work limits.</span>
+          </label>
+          <button type="button" className={button} disabled={!agreed} onClick={() => setStage('card')}>Accept sample quote</button>
+        </>}
+      </>}
+      {stage === 'received' && <>
+        <p className="mb-4">Abe will review your request and suggest a time. You’re not booked or charged. In this walkthrough, a sample quote is ready to open.</p>
+        <button type="button" className={button} onClick={() => setStage('quote')}>Open sample quote</button>
+      </>}
+      {stage === 'card' && <>
+        <p>In the real booking, a secure payment provider will collect a card before the visit. No card information is needed here.</p>
+        <div className="rounded-xl border p-4 my-4"><strong>Sample card ···· 4242</strong><p>Fictional only. No authorization or payment.</p></div>
+        <button type="button" className={button} onClick={() => setStage('confirmed')}>Use sample card</button>
+      </>}
+      {stage === 'confirmed' && <>
+        <p className="mb-4"><strong>{example.proposal}</strong><br />This appointment exists only in the walkthrough. No payment was taken.</p>
+        <button type="button" className={button} onClick={onNext}>View visit status</button>
+      </>}
+    </section>
+  );
+}

@@ -1,0 +1,19 @@
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f6f4ed; }
+.demo-shell { min-height: 100vh; }
+.demo-header { display:flex; align-items:center; gap: 12px; padding: 16px 20px; background: #fff; border-bottom: 1px solid #d9dfd6; color:#18372e; }
+.demo-header strong, .demo-header span { display:block; }
+.demo-header span { font-size: 13px; color: #50645c; }
+.demo-main { max-width: 500px; margin:auto; padding:16px; }
+.demo-banner { color: #405c50; font-size: 12px; margin: 0 0 12px; }
+.demo-progress { display:flex; gap:6px; font-size:11px; margin-bottom: 12px; }
+.demo-progress span { flex:1; text-align:center; border-radius:20px; background:#e5e9e2; color:#354e42; padding:7px 3px; }
+.demo-progress span[aria-current] { color:white; background:#126b4e; font-weight:600; }
+.demo-main .calmer-request-panel { max-width:100%; margin:0; padding:20px; }
+.demo-main .pf-button { min-height:44px; width:100%; }
+.demo-main h2 { margin-top:6px; }
+.demo-main p { line-height:1.45; }
+.demo-footer { font-size:12px; color:#50645c; text-align:center; padding:14px 0; }
+.demo-main .pf-button:not(.pf-button--green) { border: 1px solid #bdcfc4; border-radius: 12px; background: #fff; }
+.demo-main .pf-button[aria-pressed="true"] { border: 2px solid #126b4e; background: #e3f0e8; font-weight: 700; }
+.demo-main .pf-button:focus-visible, .demo-main input:focus-visible, .demo-main select:focus-visible { outline: 2px solid #126b4e; outline-offset: 3px; }
+.demo-main .pf-button:disabled { opacity: .55; }
