@@ -54,6 +54,6 @@ export default async function OperationalVisitProposalPage({ params }: { params:
       estimatedWork={change.context.estimatedMinutes}
       pending={change.pending ? { id: change.pending.id, kind: change.pending.kind } : null}
       replacementStartsAt={replacement?.suggestion.start} />}
-    <OperationalLifecycleEmailPanel reference={ref.data} owner={owner.id} event="quote_ready" />
+    <OperationalLifecycleEmailPanel reference={ref.data} owner={owner.id} section="quote" />
   </main>;
 }

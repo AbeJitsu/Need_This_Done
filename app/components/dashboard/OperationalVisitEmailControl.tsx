@@ -3,11 +3,12 @@
 import { useRef, useState } from 'react';
 import { visitReference } from '@/lib/visit-link';
 
-type MailKind = { type: 'invitation' } | { type: 'quote_ready' | 'checkout'; revision: number };
+type MailKind = { type: 'invitation' } | { type: 'quote_ready' | 'arrive' | 'checkout'; revision: number };
 export type VisitEmailState = 'ready' | 'review' | 'accepted' | 'linked' | 'unavailable';
 const labels = {
   invitation: { noun: 'the account-link invitation', title: 'Send account invitation' },
   quote_ready: { noun: 'the visit quote', title: 'Send quote email' },
+  arrive: { noun: 'the arrival update', title: 'Send arrival email' },
   checkout: { noun: 'the post-visit summary', title: 'Send visit summary email' },
 };
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { z } from 'zod';
 import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
@@ -89,12 +90,13 @@ export function planOperationalVisitClock(
     workflow: {
       ...rawWorkflow, state, revision,
       // Workflow milestones and clock events have distinct roles. Use no
-      // rehearsal action labels and write no billing or delivery handoff.
+      // rehearsal action labels. Stage only a provider-free notice intent.
       events: state === workflow.data.state ? rawWorkflow.events : [...rawWorkflow.events, { state, at, actor: 'owner_clock' }],
       ...(input.step === 'depart' ? { startedAt: at } : {}),
       ...(terminal && meter.endedAtMs !== null ? { endedAt: new Date(meter.endedAtMs).toISOString() } : {}),
     },
     operationalVisitClock: clock.data,
+    ...protectedVisitNoticePatch(context, input.step, revision),
   };
   return { next, stage: meter.stage, paused: meter.paused, revision };
 }

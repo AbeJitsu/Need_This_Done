@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
-import { operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
+import { arrivalLifecyclePortalEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -24,10 +24,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
   if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin) || request.body !== null) return unavailable();
   // An explicit operator confirmation is tied to one event and revision, not
   // "send whatever the newest notice is". Other events keep their own gates.
-  const confirmation = /^"(quote_ready|checkout):(0|[1-9][0-9]{0,15})"$/.exec(request.headers.get('if-match') ?? '');
+  const confirmation = /^"(quote_ready|arrive|checkout):(0|[1-9][0-9]{0,15})"$/.exec(request.headers.get('if-match') ?? '');
   if (!confirmation || !Number.isSafeInteger(Number(confirmation[2]))) return respond({ outcome: 'confirmation_required' }, 428);
   const [, event, rawRevision] = confirmation;
   const revision = Number(rawRevision);
+  if (event === 'arrive' && !arrivalLifecyclePortalEnabled()) return unavailable();
   try {
     const reference = z.uuid().safeParse((await params).reference);
     if (!reference.success) return unavailable();

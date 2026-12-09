@@ -6,6 +6,7 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.admin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 
 import { POST } from '@/app/api/visit-requests/owner/clock/[reference]/route';
+import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { projectOperationalVisitArrival } from '@/lib/operational-visit-arrival';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
@@ -102,6 +103,7 @@ describe('ordinary owner clock', () => {
     await run(3, 'depart', 'travel');
     stamp(8); await run(4, 'arrive', 'waiting');
     const arrival = db.current();
+    expect(protectedVisitNoticeAtRevision(arrival.intake_context, 5)).toMatchObject({ event: 'arrive', delivery: 'disabled' });
     expect(projectOperationalVisitArrival(arrival.intake_context, arrival, 'in_progress', Date.now()))
       .toEqual({ status: 'arrived', elapsedMinutes: 8, testMode: false });
     stamp(9); await run(5, 'with_customer', 'with_customer');
@@ -109,6 +111,7 @@ describe('ordinary owner clock', () => {
     stamp(13); await run(7, 'resume', 'with_customer');
     stamp(15); await run(8, 'checkout', 'checked_out');
     const terminal = db.current();
+    expect(protectedVisitNoticeAtRevision(terminal.intake_context, 9)).toMatchObject({ event: 'checkout', delivery: 'disabled' });
     expect(terminal.intake_context.workflow.state).toBe('completed');
     expect(terminal.intake_context).not.toHaveProperty('protectedCheckoutHandoff');
     expect(terminal.intake_context).not.toHaveProperty('arrivalTracking');
