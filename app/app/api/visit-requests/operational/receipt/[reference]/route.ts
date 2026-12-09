@@ -58,7 +58,7 @@ export async function POST(request: Request, params: Params) {
   if (!config || !matchesVisitRequestPilotOrigin(request, config.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);
   try {
-    const json = await readBoundedVisitJson(request, 256);
+    const json = await readBoundedVisitJson(request, 4096);
     if (!json.ok) return reply({ error: json.error }, json.status);
     const input = receiptInput.safeParse(json.data);
     if (!input.success) return reply({ error: 'Invalid receipt choice.' }, 400);

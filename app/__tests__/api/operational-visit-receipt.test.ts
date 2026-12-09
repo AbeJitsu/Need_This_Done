@@ -93,7 +93,7 @@ describe('ordinary no-charge visit receipt', () => {
     const response = await get();
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(await response.json()).toEqual({ revision: 7, outcome: 'completed', travelMinutes: 8, onSiteMinutes: 12,
-      travelCents: 800, onSiteCents: 1200, totalCents: 2000, payment: 'not_collected', rating: null, tip: null, tipAllowed: true });
+      travelCents: 800, onSiteCents: 1200, totalCents: 2000, payment: 'not_collected', rating: null, review: null, tip: null, tipAllowed: true });
     expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
     expect(db.read.eq).toHaveBeenCalledWith('email', email);
     expect(db.update).not.toHaveBeenCalled();
@@ -111,6 +111,18 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).toHaveBeenCalledTimes(2);
     expect(db.write.eq).toHaveBeenCalledWith('updated_at', stamp(31));
     expect(db.write.eq).toHaveBeenCalledWith('intake_context', expect.any(String));
+  });
+
+  it('saves a private comment by default through the owned receipt, with anonymous or chosen-name publication consent explicit', async () => {
+    mockDb(fixture());
+    const review = { permission: 'private', comment: 'Very helpful' };
+    expect((await post({ action: 'review', revision: 7, review })).status).toBe(409);
+    expect((await post({ action: 'rating', revision: 7, rating: 'happy' })).status).toBe(201);
+    expect((await post({ action: 'review', revision: 8, review: { ...review, displayName: 'Customer' } })).status).toBe(400);
+    expect((await post({ action: 'review', revision: 8, review: { ...review, permission: 'named' } })).status).toBe(400);
+    expect((await post({ action: 'review', revision: 8, review })).status).toBe(201);
+    expect(await (await get()).json()).toMatchObject({ review, revision: 9 });
+    expect((await post({ action: 'review', revision: 9, review })).status).toBe(200);
   });
 
   it('excludes no-answer tips and cannot put an unverified clock or concurrent update on a receipt', async () => {

@@ -4,21 +4,22 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { visitRequestSchedulePath } from '@/lib/visit-link';
-import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitTipChoice, visitTipRates, type VisitRating, type VisitTipChoice } from '@/lib/visit-feedback';
+import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const receiptSchema = z.object({
   revision: amount, outcome: z.enum(['completed', 'no_answer']),
   travelMinutes: amount, onSiteMinutes: amount, travelCents: amount, onSiteCents: amount, totalCents: amount,
-  payment: z.literal('not_collected'), rating: visitRating.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
+  payment: z.literal('not_collected'), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
 }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
+  && (!receipt.review || (receipt.rating !== null && receipt.outcome === 'completed'))
   && receipt.tipAllowed === (receipt.outcome === 'completed')
   && (!receipt.tip || (receipt.tipAllowed && receipt.tip.cents === previewVisitTip(receipt.onSiteCents, receipt.tip.percent)))
 ));
 type Receipt = z.infer<typeof receiptSchema>;
-type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'tip'; percent: VisitTipChoice['percent'] };
+type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'tip'; percent: VisitTipChoice['percent'] };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
 export default function OperationalVisitReceipt({ reference }: { reference: string }) {
@@ -30,6 +31,12 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
   const [recheck, setRecheck] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [percent, setPercent] = useState<VisitTipChoice['percent']>(0);
+  const [comment, setComment] = useState('');
+  const [share, setShare] = useState(false);
+  const [named, setNamed] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const reviewChoice = visitReview.safeParse(!share ? { permission: 'private', comment }
+    : named ? { permission: 'named', comment, displayName } : { permission: 'anonymous', comment });
   const active = useRef(false);
 
   useEffect(() => {
@@ -60,7 +67,9 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...choice, revision: receipt.revision }) });
       const parsed = response.ok ? receiptSchema.safeParse(await response.json()) : null;
       if (!parsed?.success || parsed.data.revision < receipt.revision || parsed.data.revision > receipt.revision + 1
-        || (choice.action === 'rating' ? parsed.data.rating !== choice.rating : parsed.data.tip?.percent !== choice.percent)) {
+        || (choice.action === 'rating' ? parsed.data.rating !== choice.rating
+          : choice.action === 'review' ? JSON.stringify(parsed.data.review) !== JSON.stringify(choice.review)
+          : parsed.data.tip?.percent !== choice.percent)) {
         throw new Error('Unverified change');
       }
       setReceipt(parsed.data);
@@ -94,6 +103,37 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
           <div className="pf-actions">{visitRatings.map(choice => <button type="button" className="pf-button" key={choice}
             onClick={() => { void save({ action: 'rating', rating: choice }); }}><span aria-hidden="true">{faces[choice]}</span> {visitRatingLabels[choice]}</button>)}</div>
         </fieldset>}
+      {receipt.outcome === 'completed' && receipt.rating && (receipt.review
+        ? <p role="status">{receipt.review.permission === 'private' ? 'Private feedback saved.' : 'Feedback and sharing permission saved. Nothing was published.'}</p>
+        : <details>
+          <summary>Leave a comment (optional)</summary>
+          <fieldset className="space-y-2" disabled={busy || !!message}>
+            <legend className="sr-only">Optional review</legend>
+            <label className="block">Your comment
+              <textarea className="block w-full rounded border p-2" rows={3} maxLength={500} value={comment}
+                onChange={event => setComment(event.target.value)} />
+            </label>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" checked={share} onChange={event => {
+                setShare(event.target.checked); setNamed(false); setDisplayName('');
+              }} /> You may share this review on your website or social media.
+            </label>
+            {share && <>
+              <p>Your review stays anonymous unless you choose a display name.</p>
+              <label className="flex gap-2">
+                <input type="checkbox" checked={named} onChange={event => {
+                  setNamed(event.target.checked); setDisplayName('');
+                }} /> Use a display name
+              </label>
+              {named && <label className="block">Public display name
+                <input className="block w-full rounded border p-2" maxLength={40} value={displayName}
+                  onChange={event => setDisplayName(event.target.value)} />
+              </label>}
+            </>}
+            <button type="button" className="pf-button" disabled={!reviewChoice.success}
+              onClick={() => { if (reviewChoice.success) void save({ action: 'review', review: reviewChoice.data }); }}>Save comment</button>
+          </fieldset>
+        </details>)}
       {receipt.tipAllowed && <details>
         <summary>Optional tip</summary>
         <p>Tips are never required and are always appreciated. The amount is based on on-site time, not travel. Saving a choice does not charge you.</p>

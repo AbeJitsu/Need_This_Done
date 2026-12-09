@@ -12,6 +12,19 @@ export function readVisitRating(value: unknown): VisitRating | null {
   return parsed.success ? parsed.data.rating : null;
 }
 
+const reviewComment = z.string().trim().min(1).max(500);
+export const visitReview = z.discriminatedUnion('permission', [
+  z.object({ permission: z.literal('private'), comment: reviewComment }).strict(),
+  z.object({ permission: z.literal('anonymous'), comment: reviewComment }).strict(),
+  z.object({ permission: z.literal('named'), comment: reviewComment, displayName: z.string().trim().min(1).max(40) }).strict(),
+]);
+export type VisitReview = z.infer<typeof visitReview>;
+const savedReview = z.object({ review: visitReview, submittedAt: z.iso.datetime() }).strict();
+export function readSavedVisitReview(value: unknown): VisitReview | null {
+  const parsed = savedReview.safeParse(value);
+  return parsed.success ? parsed.data.review : null;
+}
+
 export const visitTipRates = [0, 5, 10, 20] as const;
 export const visitTipPercent = z.union([z.literal(visitTipRates[0]), z.literal(visitTipRates[1]),
   z.literal(visitTipRates[2]), z.literal(visitTipRates[3])]);

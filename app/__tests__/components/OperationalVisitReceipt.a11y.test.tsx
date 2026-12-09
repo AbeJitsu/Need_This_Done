@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import OperationalVisitReceipt from '@/components/public/OperationalVisitReceipt';
 
 const initial = { revision: 4, outcome: 'completed', travelMinutes: 15, onSiteMinutes: 30,
-  travelCents: 1500, onSiteCents: 3000, totalCents: 4500, payment: 'not_collected', rating: null, tipAllowed: true, tip: null };
+  travelCents: 1500, onSiteCents: 3000, totalCents: 4500, payment: 'not_collected', rating: null, review: null, tipAllowed: true, tip: null };
 const endpoint = '/api/visit-requests/operational/receipt/receipt-ref';
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -28,6 +28,23 @@ describe('Customer visit summary', () => {
     expect(screen.getByRole('link', { name: 'Choose a date and time' }).getAttribute('href')).toContain('/booking');
     fireEvent.click(screen.getByRole('button', { name: 'Not for now' }));
     expect(screen.getByText('No new visit was requested.')).toBeTruthy();
+  });
+
+  it('keeps public sharing unchecked and saves an anonymous review only with permission', async () => {
+    const review = { permission: 'anonymous', comment: 'Very helpful' };
+    const request = vi.fn().mockResolvedValueOnce(json({ ...initial, rating: 'happy' }))
+      .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy', review }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    fireEvent.click(await screen.findByText('Leave a comment (optional)'));
+    const permission = screen.getByRole('checkbox', { name: 'You may share this review on your website or social media.' }) as HTMLInputElement;
+    expect(permission.checked).toBe(false);
+    fireEvent.change(screen.getByLabelText('Your comment'), { target: { value: 'Very helpful' } });
+    fireEvent.click(permission);
+    expect(screen.queryByLabelText('Public display name')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }));
+    await screen.findByText('Feedback and sharing permission saved. Nothing was published.');
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'review', revision: 4, review });
   });
 
   it('never offers a tip for a no-contact receipt', async () => {

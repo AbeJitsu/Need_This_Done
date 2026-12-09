@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
-import { previewVisitTip, readSavedTestVisitTip, readVisitRating, visitRating, visitTipPercent } from '@/lib/visit-feedback';
+import { previewVisitTip, readSavedTestVisitTip, readSavedVisitReview, readVisitRating, visitRating, visitReview, visitTipPercent } from '@/lib/visit-feedback';
 import { readVisitMeter } from '@/lib/visit-meter';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { buildTestMeteredCheckout } from '@/lib/visit-test-receipt';
@@ -15,6 +15,7 @@ const clockSchema = savedTestVisitMeter.extend({
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
 export const receiptInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('rating'), revision, rating: visitRating }).strict(),
+  z.object({ action: z.literal('review'), revision, review: visitReview }).strict(),
   z.object({ action: z.literal('tip'), revision, percent: visitTipPercent }).strict(),
 ]);
 
@@ -49,15 +50,17 @@ export function readOperationalReceipt(row: ReceiptRow, ownerId: string, now: nu
   const checkout = buildTestMeteredCheckout(agreement, meter);
   if (!checkout) return null;
   const rating = readVisitRating(context.operationalVisitFeedback);
+  const review = readSavedVisitReview(context.operationalVisitReview);
   const noAnswer = checkout.outcome === 'no_answer';
   const tip = noAnswer ? null : readSavedTestVisitTip(context.operationalVisitTip, checkout.onSiteCents);
   if ((context.operationalVisitFeedback !== undefined && rating === null)
+    || (context.operationalVisitReview !== undefined && (!review || !rating || noAnswer))
     || (context.operationalVisitTip !== undefined && tip === null)) return null;
   return {
     revision: workflow.data.revision, outcome: noAnswer ? 'no_answer' : 'completed',
     travelMinutes: checkout.travelMinutes, onSiteMinutes: checkout.onSiteMinutes,
     travelCents: checkout.travelCents, onSiteCents: checkout.onSiteCents, totalCents: checkout.totalCents,
-    payment: 'not_collected', tipAllowed: !noAnswer, rating, tip,
+    payment: 'not_collected', tipAllowed: !noAnswer, rating, review, tip,
   } as const;
 }
 
@@ -68,9 +71,15 @@ export function planOperationalReceiptFeedback(row: ReceiptRow, ownerId: string,
   const at = new Date(now).toISOString();
   if (input.action === 'rating') {
     if (receipt.rating !== null) return receipt.rating === input.rating ? { unchanged: receipt } : null;
+  } else if (input.action === 'review') {
+    if (receipt.outcome !== 'completed' || !receipt.rating) return null;
+    if (receipt.review) {
+      return JSON.stringify(receipt.review) === JSON.stringify(input.review) ? { unchanged: receipt } : null;
+    }
   } else if (receipt.tip) return receipt.tip.percent === input.percent ? { unchanged: receipt } : null;
   const next = { ...context, workflow: { ...context.workflow as Record<string, unknown>, revision: receipt.revision + 1 },
     ...(input.action === 'rating' ? { operationalVisitFeedback: { rating: input.rating, submittedAt: at } }
+      : input.action === 'review' ? { operationalVisitReview: { review: input.review, submittedAt: at } }
       : { operationalVisitTip: { percent: input.percent, cents: previewVisitTip(receipt.onSiteCents, input.percent), selectedAt: at } }),
   };
   return { next };
