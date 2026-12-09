@@ -1,3 +1,4 @@
+import { operationalVisitReviewSettings } from '@/lib/operational-visit-reviews';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -24,6 +25,8 @@ export default async function VisitRequestsPage({ searchParams }: {
   return <>
     <nav className="pf-wrap" aria-label="Visit operations">
       <Link className="pf-text-link" href="/admin/operations/schedule">View visit schedule and capacity</Link>
+      {operationalVisitReviewSettings()?.ownerId === operator.id &&
+        <Link className="pf-text-link" href="/admin/operations/reviews">Review comments with sharing permission</Link>}
       {operational && <div className="flex flex-wrap gap-3">
         <Link className="pf-text-link" href="/admin/operations/visit-requests" aria-current={lane === 'pilot' ? 'page' : undefined}>Pilot requests</Link>
         <Link className="pf-text-link" href="/admin/operations/visit-requests?queue=operational" aria-current={lane === 'operational' ? 'page' : undefined}>Online requests</Link>
