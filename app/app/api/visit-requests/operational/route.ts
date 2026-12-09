@@ -29,7 +29,8 @@ export async function POST(request: Request) {
     if (!parsed.success) return respond({ error: 'Check your request details and try again.' }, 400);
     const area = pilotServiceAreaDecision(parsed.data.zip);
     if (area === 'unavailable') return respond({ error: 'Requests are temporarily unavailable. Retry the same draft shortly.' }, 503);
-    if (area === 'outside') return respond({ error: 'This ZIP code is outside our current service area.' }, 422);
+    // Outside the usual area is a request for owner review, not a booking.
+    // The separate request-only pilot retains its stricter coverage rule.
     const saved = await saveOperationalVisitRequest(parsed.data);
     if ('error' in saved) return respond({ error: saved.error }, saved.status);
     return respond({ reference: saved.id, status: 'received', appointmentConfirmed: false }, saved.status);

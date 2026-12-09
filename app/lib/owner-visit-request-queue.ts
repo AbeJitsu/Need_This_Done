@@ -40,10 +40,13 @@ export async function readOwnerVisitRequestQueue(
   const last = page.at(-1);
   const nextCursor = (rows.data?.length ?? 0) > pageSize && last
     ? { before: last.created_at, id: last.id } : null;
-  return respond({ nextCursor, visits: page.map(row => ({
-    reference: row.id, name: row.name, replyEmail: row.email, goals: row.message, estimatedMinutes: row.estimated_minutes,
-    preferredDate: row.preferred_date, preferredBlock: row.preferred_block, serviceZip: row.service_zip,
-    serviceArea: pilotServiceAreaDecision(row.service_zip ?? ''),
-    manualFollowUpAt: mode === requestOnlyPilotMode ? readManualVisitFollowUp(row.manual_follow_up_at) : null,
-  })) });
+  return respond({ nextCursor, visits: page.map(row => {
+    const area = pilotServiceAreaDecision(row.service_zip ?? '');
+    return {
+      reference: row.id, name: row.name, replyEmail: row.email, goals: row.message, estimatedMinutes: row.estimated_minutes,
+      preferredDate: row.preferred_date, preferredBlock: row.preferred_block, serviceZip: row.service_zip,
+      serviceArea: mode === operationalVisitMode && area === 'outside' ? 'manual_review' : area,
+      manualFollowUpAt: mode === requestOnlyPilotMode ? readManualVisitFollowUp(row.manual_follow_up_at) : null,
+    };
+  }) });
 }

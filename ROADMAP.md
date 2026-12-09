@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Private intake and owner handoff
+
+Operational intake now accepts requests from outside the usual service area for manual owner review; it still does not confirm a booking. The request-only pilot keeps its existing coverage rule. A provider-free contract test passes the saved fixture into the owner queue and verifies repeated private readback and owner scoping. Hosted persistence, migrations and account setup remain separate. Next: connect the customer link and notice handoff without sending real email.
+
 ### 2026-12-09 · Frontend review handoff
 
 **Ready for review, not open for booking.** The narrated and captioned phone walkthrough was delivered privately. The fictional success path passed at 320 px and 390 px; Build Verification passed for `983341b9` ([run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48285186652)). This was not a hosted or payment rehearsal. The public production site remains informational.
@@ -11,7 +15,7 @@
 | Visit status and clock | Customer and owner views share the fictional timer; pause and resume shown | Wire approved clock and status-link paths; verify only the intended customer can see them |
 | Checkout, rating, tip and return | Itemized sample checkout, feedback, optional tip and both return choices verified | Verify settlement and saved consent separately; connect feedback, optional payment and new request without enabling either prematurely |
 
-**Next:** Abe reviews the walkthrough. Once approved, start with one protected request-to-owner-inbox handoff using the existing database, with public bookings and providers off. Hosted writes or migrations, payment activation, and genuine email delivery remain separate gates. No live GPS or second database is needed for this step.
+**Next:** Abe approved coding before account setup. Start with the protected request-to-owner-inbox handoff, using disposable fixtures until hosted changes are separately approved. Hosted writes or migrations, payment activation, and genuine email delivery remain separate gates. No live GPS or second database is needed for this step.
 
 ### 2026-12-09 · Walkthrough recording harness
 
