@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { estimateMeteredVisit, formatVisitPrice, visitEstimateSettings, visitMeteredRates, visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
+import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitTravelRateLabel, visitWorkRateLabel } from "@/lib/visit-pricing";
 import CalmerServiceArt from "@/components/public/CalmerServiceArt";
 import { ArrowRight, CalendarDays, CheckCircle2, CreditCard, MessageCircle, Timer } from "lucide-react";
 import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
-import { CALMER_BRAND, CALMER_CHECK_VISIT, CALMER_EXTRA_TIME_MESSAGE, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PREVIEW_MESSAGE, CALMER_PRINCIPLES, CALMER_HELP_ACTION, CALMER_RATE_MESSAGE, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION } from "@/lib/calmer-public";
+import { CALMER_BOOKING_COMING_SOON, CALMER_BRAND, CALMER_CHECK_VISIT, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PREVIEW_MESSAGE, CALMER_PRINCIPLES, CALMER_HELP_ACTION, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION, CALMER_VISIT_SPACING_MESSAGE } from "@/lib/calmer-public";
 
 const STEP_ICONS = [MessageCircle, CalendarDays, Timer, CreditCard] as const;
 
@@ -20,7 +20,7 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
       <section className="pf-home-hero pf-wrap" aria-labelledby="home-heading">
         <div className="pf-hero-copy">
           <p className="pf-eyebrow"><span /> {CALMER_BRAND.serviceName} / {CALMER_BRAND.area}</p>
-          <h1 id="home-heading">Make everyday life easier.<br /><em>Make more time for what matters.</em></h1>
+          <h1 id="home-heading">{CALMER_BRAND.tagline}</h1><p className="calmer-preview-notice"><strong>{CALMER_BOOKING_COMING_SOON}</strong></p>
           <p className="pf-lead">One dependable person for home projects, everyday tasks, tech and things you enjoy. Tell us what matters most, and we’ll start there.</p>
           <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link><Link href={CALMER_CHECK_VISIT.href} className="pf-text-link">{CALMER_CHECK_VISIT.label} <ArrowRight size={17} aria-hidden="true" /></Link></div>
           <div className="pf-hero-context"><span>{visitTravelRateLabel}</span><span>{visitWorkRateLabel}</span><span>No minimum</span></div>
@@ -57,17 +57,16 @@ export default function HomePageClient({ testSubmissionEnabled = false }: { test
         </ol>
         <div className="pf-actions"><Link href="/how-it-works" className="pf-text-link">See the visit details <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
-      <section id="request-visit" className="pf-feature-section pf-wrap" aria-labelledby="request-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Let's get it done</p><h2 id="request-heading">What would make<br /><em>your life easier?</em></h2></div><p>{CALMER_BRAND.invitation} Try a sample quote below. You don’t have to know exactly how long the job will take.</p></div><CalmerQuoteRequest testSubmissionEnabled={testSubmissionEnabled} /><div className="pf-actions"><Link href="/booking" className="pf-text-link">Open the request form on its own</Link><Link href={CALMER_HELP_ACTION.href} className="pf-text-link">{CALMER_HELP_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
+      <section id="request-visit" className="pf-feature-section pf-wrap" aria-labelledby="request-heading"><div className="pf-section-heading"><div><p className="pf-eyebrow">Let's get it done</p><h2 id="request-heading">What would make<br /><em>your life easier?</em></h2></div><p>{CALMER_BRAND.invitation} Try a sample quote below. You don’t have to know exactly how long the job will take.</p></div><CalmerQuoteRequest testSubmissionEnabled={testSubmissionEnabled} /><div className="pf-actions"><Link href="/booking" className="pf-text-link">Open the visit planner</Link><Link href={CALMER_HELP_ACTION.href} className="pf-text-link">{CALMER_HELP_ACTION.label} <ArrowRight size={17} aria-hidden="true" /></Link></div></section>
       <section className="pf-feature-section pf-wrap" aria-labelledby="examples-heading">
         <div className="pf-section-heading"><div><p className="pf-eyebrow">Imagine the possibilities</p><h2 id="examples-heading">Different priorities.<br /><em>One appointment.</em></h2></div><p>Illustrative visit ideas, not actual customer projects. We review each task before acceptance.</p></div>
         <div className="calmer-outcome-grid">{visits.map(visit => <article className="pf-example-card" key={visit.name}><div className="pf-card-copy"><h3>{visit.name}</h3><p>{visit.detail}</p></div></article>)}</div>
         <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">Plan your own visit <ArrowRight size={17} aria-hidden="true" /></Link></div>
       </section>
       <section id="pricing" className="pf-project-band" aria-labelledby="pricing-heading">
-        <div className="pf-wrap pf-project-band-inner"><div><p className="pf-eyebrow">Make it clear</p><h2 id="pricing-heading">Simple pricing.<br /><em>Your time matters.</em></h2><p>{CALMER_RATE_MESSAGE} No rounding up to the next hour. Materials and agreed expenses are separate.</p><p>Choose how much time you’d like to start with. {CALMER_EXTRA_TIME_MESSAGE}</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--gold">Estimate and request a visit</Link><Link href="/pricing" className="pf-text-link">Pricing details <ArrowRight size={17} aria-hidden="true" /></Link></div></div><div className="pf-layer-map" aria-label="Example appointment estimates">{visitEstimateSettings.quickWorkMinutes.map(work => {
-          const travel = visitEstimateSettings.defaultTravelMinutes;
-          const estimate = estimateMeteredVisit(visitMeteredRates, { travel, work });
-          return estimate && <div key={work}><span>{travel} min travel + {work} min work</span><strong>{formatVisitPrice(estimate.totalCents)}</strong></div>;
+        <div className="pf-wrap pf-project-band-inner"><div><p className="pf-eyebrow">Make it clear</p><h2 id="pricing-heading">Simple pricing.<br /><em>Your time matters.</em></h2><p>{visitTravelRateLabel} and {visitWorkRateLabel}. No minimum.</p><p>{CALMER_VISIT_SPACING_MESSAGE}</p><div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--gold">Estimate a visit</Link><Link href="/pricing" className="pf-text-link">Pricing details <ArrowRight size={17} aria-hidden="true" /></Link></div></div><div className="pf-layer-map" aria-label="Example travel costs">{[1, 5, 15].map(travel => {
+          const estimate = estimateMeteredVisit(visitMeteredRates, { travel, work: 0 });
+          return estimate && <div key={travel}><span>{travel} {travel === 1 ? "minute" : "minutes"} of driving</span><strong>{formatVisitPrice(estimate.travelCents)}</strong></div>;
         })}</div></div>
       </section>
       <section className="pf-about-preview pf-wrap" aria-labelledby="about-heading"><div><p className="pf-eyebrow">Meet your specialist</p><h2 id="about-heading">Practical skills.<br /><em>A personal approach.</em></h2></div><div><p>Meet Abe, the person behind CALMER Home Services. His background brings together customer service, practical projects and technology support.</p><div className="pf-actions"><Link href="/about" className="pf-text-link">Get to know Abe <ArrowRight size={17} aria-hidden="true" /></Link></div></div></section>

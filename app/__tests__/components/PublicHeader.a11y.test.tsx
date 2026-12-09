@@ -13,7 +13,7 @@ it('marks the current route, returns focus on Escape, and closes on route change
   expect(view.getAllByRole('link', { name: 'Services' }).every(link => link.getAttribute('aria-current') === 'page')).toBe(true);
   const nav = view.getByRole('navigation', { name: 'Mobile navigation' });
   expect(nav.querySelector('a[aria-current="page"]')).toHaveTextContent('Services');
-  expect(nav.querySelector('a[href="/#request-visit"]')).toHaveTextContent('Request a Visit');
+  expect(nav.querySelector('a[href="/#request-visit"]')).toHaveTextContent('Plan a visit');
   nav.querySelector<HTMLAnchorElement>('a[aria-current="page"]')?.focus();
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(trigger).toHaveFocus();

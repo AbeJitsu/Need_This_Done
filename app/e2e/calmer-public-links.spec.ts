@@ -105,7 +105,7 @@ test('public next steps keep customer quote, status help, and owner sign-in sepa
   const how = page.getByRole('main');
   await expect(how.getByRole('heading', { name: 'Get an update by email' })).toBeVisible();
   await expect(how.getByText('A request is not a confirmed appointment.', { exact: true })).toBeVisible();
-  await how.getByRole('link', { name: 'Request a Visit', exact: true }).click();
+  await how.getByRole('link', { name: 'Plan a visit', exact: true }).click();
   await expect(page).toHaveURL(/#request-visit$/);
   await expect(page.getByRole('form', { name: 'Preview visit request' })).toBeVisible();
   await page.getByRole('link', { name: 'Owner sign-in', exact: true }).click();
@@ -126,13 +126,13 @@ test('a new customer can move from services to a clear price and the shared quot
   await expect(main.getByText(/first.hour minimum/i)).toHaveCount(0);
   await expect(main.getByText(/only if we both agree and the schedule allows/)).toBeVisible();
 
-  await main.getByRole('link', { name: 'Request a Visit', exact: true }).first().click();
+  await main.getByRole('link', { name: 'Plan a visit', exact: true }).first().click();
   await expect(page).toHaveURL(/\/#request-visit$/);
   const form = main.getByRole('form', { name: 'Preview visit request' });
-  await expect(main.getByText('Booking opens soon.', { exact: true })).toBeVisible();
+  await expect(page.locator('.calmer-request-panel').getByText('Bookings are not open yet. Opening soon.', { exact: true })).toBeVisible();
   await expect(form).toBeVisible();
 
-  await main.getByRole('link', { name: 'Open the request form on its own', exact: true }).click();
+  await main.getByRole('link', { name: 'Open the visit planner', exact: true }).click();
   await expect(page).toHaveURL(/\/booking$/);
   await expect(main.getByText(/A request is not a confirmed appointment/)).toBeVisible();
   await expect(form).toBeVisible();

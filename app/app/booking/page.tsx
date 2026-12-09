@@ -1,7 +1,7 @@
+import { visitRequestTestEnabled } from "@/lib/visit-request-test-mode";
 import { calmerPageMetadata } from '@/lib/seo-config';
 import Link from "next/link";
 import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
-import { visitRequestTestEnabled } from "@/lib/visit-request-test-mode";
 import { CALMER_RATE_MESSAGE, CALMER_REQUEST_MESSAGE } from "@/lib/calmer-public";
 
 export const metadata = calmerPageMetadata("/booking", "Request a Visit", "Plan a CALMER visit and review an estimated quote.");
