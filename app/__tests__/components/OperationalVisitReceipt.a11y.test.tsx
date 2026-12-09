@@ -33,7 +33,8 @@ describe('Customer visit summary', () => {
   it('keeps public sharing unchecked and saves an anonymous review only with permission', async () => {
     const review = { permission: 'anonymous', comment: 'Very helpful' };
     const request = vi.fn().mockResolvedValueOnce(json({ ...initial, rating: 'happy' }))
-      .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy', review }));
+      .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy', review }))
+      .mockResolvedValueOnce(json({ ...initial, revision: 6, rating: 'happy', review: { ...review, permission: 'private' } }));
     vi.stubGlobal('fetch', request);
     render(<OperationalVisitReceipt reference="receipt-ref" />);
     fireEvent.click(await screen.findByText('Leave a comment (optional)'));
@@ -43,8 +44,12 @@ describe('Customer visit summary', () => {
     fireEvent.click(permission);
     expect(screen.queryByLabelText('Public display name')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save comment' }));
-    await screen.findByText('Feedback and sharing permission saved. Nothing was published.');
+    await screen.findByText('Feedback and sharing permission saved. Nothing was published automatically.');
     expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'review', revision: 4, review });
+    fireEvent.click(screen.getByRole('button', { name: 'Make my feedback private' }));
+    await screen.findByText('Private feedback saved.');
+    expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ action: 'withdraw_review_permission', revision: 5 });
+    expect(screen.queryByRole('button', { name: 'Make my feedback private' })).toBeNull();
   });
 
   it('never offers a tip for a no-contact receipt', async () => {

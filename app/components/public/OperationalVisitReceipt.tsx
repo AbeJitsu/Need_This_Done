@@ -19,7 +19,7 @@ const receiptSchema = z.object({
   && (!receipt.tip || (receipt.tipAllowed && receipt.tip.cents === previewVisitTip(receipt.onSiteCents, receipt.tip.percent)))
 ));
 type Receipt = z.infer<typeof receiptSchema>;
-type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'tip'; percent: VisitTipChoice['percent'] };
+type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
 export default function OperationalVisitReceipt({ reference }: { reference: string }) {
@@ -69,6 +69,7 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
       if (!parsed?.success || parsed.data.revision < receipt.revision || parsed.data.revision > receipt.revision + 1
         || (choice.action === 'rating' ? parsed.data.rating !== choice.rating
           : choice.action === 'review' ? JSON.stringify(parsed.data.review) !== JSON.stringify(choice.review)
+          : choice.action === 'withdraw_review_permission' ? parsed.data.review?.permission !== 'private' || parsed.data.review.comment !== receipt.review?.comment
           : parsed.data.tip?.percent !== choice.percent)) {
         throw new Error('Unverified change');
       }
@@ -104,7 +105,11 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
             onClick={() => { void save({ action: 'rating', rating: choice }); }}><span aria-hidden="true">{faces[choice]}</span> {visitRatingLabels[choice]}</button>)}</div>
         </fieldset>}
       {receipt.outcome === 'completed' && receipt.rating && (receipt.review
-        ? <p role="status">{receipt.review.permission === 'private' ? 'Private feedback saved.' : 'Feedback and sharing permission saved. Nothing was published.'}</p>
+        ? <div className="space-y-2">
+          <p role="status">{receipt.review.permission === 'private' ? 'Private feedback saved.' : 'Feedback and sharing permission saved. Nothing was published automatically.'}</p>
+          {receipt.review.permission !== 'private' && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void save({ action: 'withdraw_review_permission' }); }}>Make my feedback private</button>}
+        </div>
         : <details>
           <summary>Leave a comment (optional)</summary>
           <fieldset className="space-y-2" disabled={busy || !!message}>

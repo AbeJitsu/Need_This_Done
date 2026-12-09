@@ -16,6 +16,7 @@ const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1)
 export const receiptInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('rating'), revision, rating: visitRating }).strict(),
   z.object({ action: z.literal('review'), revision, review: visitReview }).strict(),
+  z.object({ action: z.literal('withdraw_review_permission'), revision }).strict(),
   z.object({ action: z.literal('tip'), revision, percent: visitTipPercent }).strict(),
 ]);
 
@@ -69,6 +70,15 @@ export function planOperationalReceiptFeedback(row: ReceiptRow, ownerId: string,
   if (!receipt || receipt.revision !== input.revision || (input.action === 'tip' && !receipt.tipAllowed)) return null;
   const context = row.intake_context;
   const at = new Date(now).toISOString();
+  if (input.action === 'withdraw_review_permission') {
+    if (!receipt.review) return null;
+    if (receipt.review.permission === 'private') return { unchanged: receipt };
+    return { next: {
+      ...context,
+      workflow: { ...context.workflow as Record<string, unknown>, revision: receipt.revision + 1 },
+      operationalVisitReview: { review: { permission: 'private', comment: receipt.review.comment }, submittedAt: at },
+    } };
+  }
   if (input.action === 'rating') {
     if (receipt.rating !== null) return receipt.rating === input.rating ? { unchanged: receipt } : null;
   } else if (input.action === 'review') {

@@ -125,6 +125,19 @@ describe('ordinary no-charge visit receipt', () => {
     expect((await post({ action: 'review', revision: 9, review })).status).toBe(200);
   });
 
+  it('lets the customer withdraw named sharing while keeping the private comment and clearing the public name', async () => {
+    const db = mockDb(fixture());
+    const review = { permission: 'named', comment: 'Very helpful', displayName: 'Jamie' };
+    expect((await post({ action: 'rating', revision: 7, rating: 'happy' })).status).toBe(201);
+    expect((await post({ action: 'review', revision: 8, review })).status).toBe(201);
+    expect((await post({ action: 'withdraw_review_permission', revision: 8 })).status).toBe(409);
+    expect((await post({ action: 'withdraw_review_permission', revision: 9 })).status).toBe(201);
+    expect(await (await get()).json()).toMatchObject({ review: { permission: 'private', comment: review.comment }, revision: 10 });
+    expect(JSON.stringify(db.update.mock.lastCall)).not.toContain('Jamie');
+    expect((await post({ action: 'withdraw_review_permission', revision: 10 })).status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(3);
+  });
+
   it('excludes no-answer tips and cannot put an unverified clock or concurrent update on a receipt', async () => {
     const missed = mockDb(fixture(true));
     expect(await (await get()).json()).toMatchObject({ outcome: 'no_answer', tipAllowed: false, payment: 'not_collected' });
