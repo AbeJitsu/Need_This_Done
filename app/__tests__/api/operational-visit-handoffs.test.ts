@@ -1,0 +1,110 @@
+import { afterEach, expect, it, vi } from 'vitest';
+
+const fakes = vi.hoisted(() => ({ from: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: fakes.from }) }));
+vi.mock('@/lib/api-auth', () => ({ verifyAdmin: fakes.admin, verifyAuth: fakes.auth }));
+vi.mock('@/lib/rate-limit', () => ({ RATE_LIMITS: { API_GENERAL: {} }, checkRateLimit: async () => ({ allowed: true }) }));
+vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: async () => ({ ok: true, routeCheck: null }) }));
+
+import { POST as create } from '@/app/api/visit-requests/operational/route';
+import { GET as inbox } from '@/app/api/visit-requests/operational/owner/route';
+import { POST as invite } from '@/app/api/visit-requests/owner/access-invitation/[reference]/route';
+import { GET as quote, POST as book } from '@/app/api/visit-requests/operational/booking/[reference]/route';
+import { POST as clock } from '@/app/api/visit-requests/owner/clock/[reference]/route';
+import { GET as receipt, POST as feedback } from '@/app/api/visit-requests/operational/receipt/[reference]/route';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { visitMeteredRates } from '@/lib/visit-pricing';
+
+const origin = 'https://service.example';
+const uid = (i: number) => '00000000-0000-4000-8000-00000000000' + i;
+const reference = uid(1), owner = uid(2), customer = uid(3);
+const email = 'customer@example.org';
+const params = { params: Promise.resolve({ reference }) };
+const path = '/api/visit-requests/';
+const post = (route: string, body?: object) => new Request(origin + path + route, {
+  method: 'POST', headers: { origin, 'content-type': 'application/json' },
+  body: body && JSON.stringify(body),
+});
+const get = (route: string) => new Request(origin + path + route);
+async function expectStatus(response: Response, status: number) {
+  const body = await response.json();
+  expect(response.status, JSON.stringify(body)).toBe(status);
+  return body;
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); vi.resetAllMocks(); });
+
+it('follows one fictional record through handoffs and marks the disabled invitation step', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-09T13:00:00Z'));
+  for (const [key, value] of Object.entries({
+    CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_OWNER_INBOX_ENABLED: 'true',
+    CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_INVITATION_ENABLED: 'true',
+    CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true',
+    CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true', CALMER_REQUEST_PILOT_OWNER_ID: owner,
+    ENV_TARGET: 'cloud', VERCEL_ENV: 'production', NEXT_PUBLIC_SITE_URL: origin, SKIP_CACHE: 'false',
+    NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL, REDIS_URL: 'redis://example.org',
+    SKIP_EMAILS: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'disabled', STRIPE_INVOICE_PROVIDER: 'disabled',
+  })) vi.stubEnv(key, value);
+  fakes.admin.mockResolvedValue({ user: { id: owner } });
+  const verified = { user: { id: customer, email, email_confirmed_at: '2026-12-01T00:00:00Z' } };
+  fakes.auth.mockResolvedValue(verified);
+
+  let row: Record<string, unknown>;
+  fakes.from.mockImplementation(table => {
+    expect(table).toBe('projects');
+    let projection = '';
+    let patch: Record<string, unknown> | undefined;
+    const q = {
+      select: (fields: string) => { projection = fields; return q; },
+      eq: () => q, is: () => q, in: () => q, order: () => q,
+      insert: (value: Record<string, unknown>) => {
+        row = { updated_at: new Date().toISOString(), visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null, ...structuredClone(value) };
+        return q;
+      },
+      limit: async () => ({ data: [{ id: row.id, email: row.email, service_zip: '34442' }] }),
+      single: async () => ({ data: { id: row.id } }),
+      update: (value: Record<string, unknown>) => { patch = value; return q; },
+      maybeSingle: async () => {
+        if (patch) row = { ...row, ...structuredClone(patch) };
+        return { data: Object.fromEntries(projection.split(',').map(key => [key, structuredClone(row[key])])) };
+      },
+    };
+    return q;
+  });
+  expect(await expectStatus(await create(post('operational', {
+    requestId: reference, categories: ['home'], goals: 'Organize a shelf.', minutes: 30,
+    date: '', block: 'Flexible', participation: 'Flexible', zip: '34442', name: 'Sample Customer', email,
+  })), 201)).toEqual({ reference, status: 'received', appointmentConfirmed: false });
+  expect((await expectStatus(await inbox(get('operational/owner')), 200)).visits[0]).toMatchObject({ reference });
+  expect(await expectStatus(await invite(post('owner/access-invitation/' + reference), params), 503))
+    .toEqual({ invitation: 'not_started', delivery: 'disabled' });
+  const bookingPath = 'operational/booking/' + reference;
+  const proposal = { action: 'propose', revision: 0, date: '2026-12-10', time: '10:30',
+    quotedTravelMinutes: 8, caps: { travel: 10, work: 45 } };
+  await expectStatus(await book(post(bookingPath, proposal), params), 404);
+
+  // Explicit fixture handoff: this does not prove an invitation or claim works.
+  row!.user_id = customer;
+  const proposed = await expectStatus(await book(post(bookingPath, proposal), params), 200);
+  expect(await expectStatus(await quote(get(bookingPath), params), 200)).toMatchObject({ revision: 1 });
+  expect(await expectStatus(await book(post(bookingPath, {
+    action: 'accept', revision: 1, suggestionId: proposed.suggestionId,
+    termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true,
+  }), params), 200)).toMatchObject({ booked: true, revision: 2, charge: 'disabled' });
+  const clockPath = 'owner/clock/' + reference;
+  for (const [index, step] of ['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout'].entries()) {
+    vi.setSystemTime(new Date('2026-12-10T15:30:00Z').getTime() + [0, 8, 9, 13, 15, 24][index] * 60_000);
+    expect(await expectStatus(await clock(post(clockPath, { step, revision: 2 + index,
+      ...(step === 'checkout' ? { confirmCheckout: true } : {}) }), params), 200)).toMatchObject({ revision: 3 + index });
+  }
+  const receiptPath = 'operational/receipt/' + reference;
+  expect(await expectStatus(await receipt(get(receiptPath), params), 200))
+    .toMatchObject({ revision: 8, outcome: 'completed', travelMinutes: 8, payment: 'not_collected' });
+  await expectStatus(await feedback(post(receiptPath, { action: 'rating', revision: 8, rating: 'happy' }), params), 201);
+  const review = { permission: 'anonymous', comment: 'Helpful.' };
+  await expectStatus(await feedback(post(receiptPath, { action: 'review', revision: 9, review }), params), 201);
+  await expectStatus(await feedback(post(receiptPath, { action: 'tip', revision: 10, percent: 10 }), params), 201);
+  expect(await expectStatus(await receipt(get(receiptPath), params), 200))
+    .toMatchObject({ revision: 11, rating: 'happy', review, tip: { percent: 10 }, payment: 'not_collected' });
+});
