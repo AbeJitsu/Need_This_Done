@@ -1,0 +1,53 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import OperationalVisitReceipt from '@/components/public/OperationalVisitReceipt';
+
+const initial = { revision: 4, outcome: 'completed', travelMinutes: 15, onSiteMinutes: 30,
+  travelCents: 1500, onSiteCents: 3000, totalCents: 4500, payment: 'not_collected', rating: null, tipAllowed: true, tip: null };
+const endpoint = '/api/visit-requests/operational/receipt/receipt-ref';
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('Customer visit summary', () => {
+  it('verifies the latest revision before saving an optional tip and offers next-visit choices', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json(initial))
+      .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy' }))
+      .mockResolvedValueOnce(json({ ...initial, revision: 6, rating: 'happy', tip: { percent: 10, cents: 300 } }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    expect(await screen.findByText('No payment was collected.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Happy' }));
+    await screen.findByText('Thanks for your feedback: Happy.');
+    fireEvent.click(screen.getByText('Optional tip', { exact: true }));
+    fireEvent.click(screen.getByLabelText('10% ($3)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save tip choice' }));
+    await screen.findByText('Tip choice saved: $3. No payment was collected.');
+    expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+      body: JSON.stringify({ action: 'tip', percent: 10, revision: 5 }),
+    }));
+    expect(screen.getByRole('link', { name: 'Choose a date and time' }).getAttribute('href')).toContain('/booking');
+    fireEvent.click(screen.getByRole('button', { name: 'Not for now' }));
+    expect(screen.getByText('No new visit was requested.')).toBeTruthy();
+  });
+
+  it('never offers a tip for a no-contact receipt', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...initial, outcome: 'no_answer', tipAllowed: false })));
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    await screen.findByText('Visit ended without contact');
+    expect(screen.queryByText('Optional tip', { exact: true })).toBeNull();
+  });
+
+  it('requires reloading an uncertain write before trying again', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json(initial)).mockResolvedValueOnce(json({}, 409))
+      .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Happy' }));
+    await screen.findByRole('alert');
+    const happy = screen.getByRole('button', { name: 'Happy' });
+    expect(happy.closest('fieldset')?.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await screen.findByText('Thanks for your feedback: Happy.');
+  });
+});

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { operationalOwnerClockSettings } from '@/lib/operational-visit-clock';
-import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
 import { requireOperator } from '@/lib/operator-access';
 import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -62,6 +62,9 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
     ? easternDayBounds(selected) : null;
   const schedule = bounds ? await daySchedule(bounds) : null;
   const clockEnabled = Boolean(operationalOwnerClockSettings());
+  const changeEnabled = Boolean(operationalVisitAccessSettings()) && process.env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
+    && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled';
   const readinessEnabled = process.env.CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED === 'true'
     && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled';
   const full = schedule && (schedule.windows.length >= MAX_VISITS_PER_DAY
@@ -86,7 +89,7 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
           <p>{schedule.bookedMinutes} of {MAX_BOOKED_MINUTES_PER_DAY} booking minutes reserved.</p>
           {full && <p>This day is at its booking limit.</p>}
           {schedule.windows.length === 0 ? <p>No visits are reserved.</p>
-            : <ul>{schedule.windows.map(({ start, end, reference, revision, showClock }) => <li key={reference}>{formatVisitStart(start)} to {formatVisitStart(end)}{clockEnabled && showClock && <>{' · '}<Link className="pf-text-link" href={`/admin/operations/clock/${encodeURIComponent(reference)}`}>Open visit timer</Link></>}{readinessEnabled && <OwnerVisitDeliveryReadiness reference={reference} revision={revision} />}</li>)}</ul>}
+            : <ul>{schedule.windows.map(({ start, end, reference, revision, showClock }) => <li key={reference}>{formatVisitStart(start)} to {formatVisitStart(end)}{clockEnabled && showClock && <>{' · '}<Link className="pf-text-link" href={`/admin/operations/clock/${encodeURIComponent(reference)}`}>Open visit timer</Link></>}{changeEnabled && showClock && <>{' · '}<Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(reference)}`}>Review appointment changes</Link></>}{readinessEnabled && <OwnerVisitDeliveryReadiness reference={reference} revision={revision} />}</li>)}</ul>}
           <p>Unused capacity is not an available slot. Confirm notice, daylight, drive time and the separate {VISIT_BREAK_MINUTES}-minute break before booking.</p>
         </section>
         <section aria-label="Fictional checkout summary" className="mt-6">

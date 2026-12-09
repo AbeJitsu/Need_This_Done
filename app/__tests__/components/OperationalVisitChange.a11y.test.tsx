@@ -1,0 +1,59 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import OperationalVisitChange from '@/components/public/OperationalVisitChange';
+import { visitMeteredRates } from '@/lib/visit-pricing';
+
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+const reference = '00000000-0000-4000-8000-000000000001';
+const id = '00000000-0000-4000-8000-000000000002';
+const offer = '00000000-0000-4000-8000-000000000003';
+const base = { revision: 2, startsAt: '2026-12-10T15:00:00Z', endsAt: '2026-12-10T16:00:00Z',
+  pending: null, replacement: null, charge: 'disabled' };
+const proposed = { ...base, pending: { id, kind: 'reschedule' }, replacement: {
+  id: offer, startsAt: '2026-12-11T15:00:00Z', endsAt: '2026-12-11T16:00:00Z',
+  estimateMinutes: { travel: 15, work: 30 }, capMinutes: { travel: 20, work: 60 }, rates: visitMeteredRates,
+} };
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); refresh.mockClear(); });
+
+it('requests but does not confirm a cancellation', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(base))
+    .mockResolvedValueOnce(Response.json({ outcome: 'requested', revision: 3, charge: 'disabled' }))
+    .mockResolvedValueOnce(Response.json({ ...base, revision: 3, pending: { id, kind: 'cancel' } }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitChange reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Request cancellation' }));
+  expect(screen.getByText(/stays reserved until Abe confirms/)).toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Send cancellation request' }));
+  expect(await screen.findByText(/Cancellation requested/)).toBeInTheDocument();
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ action: 'request', kind: 'cancel', revision: 2 });
+});
+
+it('requires explicit acknowledgment for the exact replacement', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(proposed))
+    .mockResolvedValueOnce(Response.json({ outcome: 'rescheduled', revision: 3, charge: 'disabled' }))
+    .mockResolvedValueOnce(Response.json({ ...base, revision: 3, startsAt: proposed.replacement.startsAt, endsAt: proposed.replacement.endsAt }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitChange reference={reference} />);
+  const button = await screen.findByRole('button', { name: 'Accept new time' });
+  expect(button).toBeDisabled();
+  expect(screen.getByText(/Estimated total \$45/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button);
+  expect(await screen.findByText(/moved to the new time/)).toBeInTheDocument();
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+    action: 'replace', revision: 2, changeId: id, suggestionId: offer, termsVersion: visitMeteredRates.version,
+    acceptNoChargeTerms: true,
+  });
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('locks out stale controls when keeping a time cannot be verified', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(proposed)).mockResolvedValueOnce(Response.json({}, { status: 409 }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitChange reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep original time' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
+  expect(screen.queryByRole('button', { name: 'Accept new time' })).not.toBeInTheDocument();
+});

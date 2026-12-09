@@ -8,6 +8,8 @@ import { workflowSchema } from '@/lib/visit-workflow';
 import { visitPanelId } from '@/lib/visit-link';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import OperationalVisitBooking from './OperationalVisitBooking';
+import OperationalVisitChange from './OperationalVisitChange';
+import OperationalVisitReceipt from './OperationalVisitReceipt';
 
 export default async function OperationalCustomerVisits({ ownerId }: { ownerId: string }) {
   const auth = await verifyAuth();
@@ -19,6 +21,10 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
       .eq('user_id', auth.user.id).eq('email', email).eq('intake_context->>requestMode', operationalVisitMode)
       .order('created_at', { ascending: false }).limit(100)), TIMEOUT_LIMITS.DATABASE, 'Read linked ordinary visits').catch(() => null)
     : undefined;
+  const changeEnabled = process.env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
+    && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled'
+    && process.env.STRIPE_INVOICE_PROVIDER === 'disabled';
+  const receiptEnabled = process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
   const visits = result?.data?.flatMap(row => {
     const c = row.intake_context;
     const state = workflowSchema.safeParse(c?.workflow);
@@ -36,6 +42,9 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
         {!visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} />}
+        {changeEnabled && visit.state === 'accepted' && visit.startsAt && Date.parse(visit.startsAt) > Date.now()
+          && <OperationalVisitChange reference={visit.id} />}
+        {receiptEnabled && visit.state === 'completed' && <OperationalVisitReceipt reference={visit.id} />}
       </article>)}
     <Link href="/booking">Request another visit</Link>
   </main>;
