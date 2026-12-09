@@ -72,6 +72,11 @@ export default function DemoBooking({ onNext }: { onNext: () => void }) {
               <option>No preference</option><option>Abe</option><option>Andrea</option><option>Both</option>
             </select>
           </label>
+          <div className="grid gap-2" aria-label="Sample helper profiles">
+            <article className="rounded border p-3"><strong>Abe</strong><p>Everyday help, home organization and technology. We’ll agree on the task together.</p></article>
+            <article className="rounded border p-3"><strong>Andrea</strong><p>Organization and practical home support, subject to availability and agreement.</p></article>
+            <p className="text-sm">Request both for tasks where two helpers would be useful.</p>
+          </div>
           <p className="text-sm">Preferences are not guaranteed. Your quote will confirm who is available and what it costs. Use sample contact details only.</p>
           <button type="submit" className={button}>Review request</button>
         </form>

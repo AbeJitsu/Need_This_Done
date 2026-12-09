@@ -1,22 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
-import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates } from '@/lib/visit-pricing';
+import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimateSettings } from '@/lib/visit-pricing';
 
 type Screen = 'email' | 'queue' | 'request' | 'proposal' | 'waiting' | 'reply' | 'schedule' | 'timer';
 const title: Record<Screen, string> = {
   email: 'New visit request', queue: 'Visit requests', request: 'Pantry organization',
-  proposal: 'Propose a time', waiting: 'Waiting for Jamie', reply: 'Jamie accepted your quote',
+  proposal: 'Propose a time', waiting: 'Waiting for Jamie', reply: 'Jamie replied to your quote',
   schedule: 'Visit schedule', timer: 'Visit timer',
 };
 const customer = 'Jamie Morgan';
 const details = 'Help me organize my pantry.';
-const estimated = estimateMeteredVisit(visitMeteredRates, { travel: 15, work: 30 });
-const cap = estimateMeteredVisit(visitMeteredRates, { travel: 15, work: 60 });
 const green = 'pf-button pf-button--green';
-const appointment = 'Tuesday at 10:30 a.m. Eastern';
+const sampleAppointment = 'Tuesday at 10:30 a.m. Eastern';
 
 export default function DemoOwner() {
   const [screen, setScreen] = useState<Screen>('email');
   const [departed, setDeparted] = useState(false);
+  const [appointment, setAppointment] = useState(sampleAppointment);
+  const [helper, setHelper] = useState('Abe');
+  const [travel, setTravel] = useState('15');
+  const [work, setWork] = useState('30');
+  const [travelCap, setTravelCap] = useState('15');
+  const [workCap, setWorkCap] = useState('60');
+  const [travelRate, setTravelRate] = useState('1');
+  const [agreedHelpers, setAgreedHelpers] = useState(false);
+  const [reply, setReply] = useState<'accepted' | 'change' | 'declined'>('accepted');
+  const rates = { ...visitMeteredRates, travelRateCentsPerMinute: Math.round(Number(travelRate) * 100), workRateCentsPerMinute: visitMeteredRates.workRateCentsPerMinute * (helper === 'Both' ? 2 : 1) };
+  const valid = [travel, work, travelCap, workCap].every(value => value.trim() !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= 0)
+    && Number(work) > 0 && Number(travelCap) >= Number(travel) && Number(workCap) >= Number(work)
+    && Number(travelCap) <= visitEstimateSettings.maxTravelMinutes && Number(workCap) <= visitEstimateSettings.maxWorkMinutes
+    && travelRate.trim() !== '' && Number.isFinite(Number(travelRate)) && Number(travelRate) >= 0;
+  const estimated = valid ? estimateMeteredVisit(rates, { travel: Number(travel), work: Number(work) }) : null;
+  const cap = valid ? estimateMeteredVisit(rates, { travel: Number(travelCap), work: Number(workCap) }) : null;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [screen]);
 
@@ -44,36 +58,53 @@ export default function DemoOwner() {
       <dl className="grid grid-cols-2 gap-2">
         <dt>Preferred time</dt><dd>Tuesday morning</dd>
         <dt>Service ZIP</dt><dd>34442</dd>
+        <dt>Preferred helper</dt><dd>Both (not guaranteed)</dd>
         <dt>Estimated work</dt><dd>30 minutes</dd>
         <dt>Status</dt><dd>Not booked</dd>
       </dl>
       <button type="button" className={green} onClick={() => setScreen('proposal')}>Prepare sample quote</button>
     </>}
-    {screen === 'proposal' && estimated && cap && <>
+    {screen === 'proposal' && <>
+      <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (estimated && cap && agreedHelpers && appointment.trim()) setScreen('waiting'); }}>
+        <label className="grid gap-1">Proposed visit time<input className="min-h-11 rounded border p-2" required value={appointment} onChange={event => setAppointment(event.target.value)} /></label>
+        <label className="grid gap-1">Available helper(s)<select className="min-h-11 rounded border p-2" value={helper} onChange={event => { setHelper(event.target.value); setAgreedHelpers(false); }}><option>Abe</option><option>Andrea</option><option>Both</option></select></label>
+        <label className="flex items-start gap-2"><input type="checkbox" checked={agreedHelpers} onChange={event => setAgreedHelpers(event.target.checked)} />Selected helper(s) agreed to the task and time.</label>
+        <label className="grid gap-1">Estimated travel minutes<input className="min-h-11 rounded border p-2" type="number" min="0" max={visitEstimateSettings.maxTravelMinutes} required value={travel} onChange={event => setTravel(event.target.value)} /></label>
+        <label className="grid gap-1">Sample travel rate ($/minute)<input className="min-h-11 rounded border p-2" type="number" min="0" step="0.01" required value={travelRate} onChange={event => setTravelRate(event.target.value)} /><small>Illustration only. Joint travel pricing is not finalized.</small></label>
+        <label className="grid gap-1">Estimated work minutes<input className="min-h-11 rounded border p-2" type="number" min="1" max={visitEstimateSettings.maxWorkMinutes} required value={work} onChange={event => setWork(event.target.value)} /></label>
+        <label className="grid gap-1">Travel limit (minutes)<input className="min-h-11 rounded border p-2" type="number" min="0" required value={travelCap} onChange={event => setTravelCap(event.target.value)} /></label>
+        <label className="grid gap-1">Work limit (minutes)<input className="min-h-11 rounded border p-2" type="number" min="1" required value={workCap} onChange={event => setWorkCap(event.target.value)} /></label>
+        {estimated && cap ? <>
       <p><strong>{appointment}</strong><br />{customer} · Pantry organization</p>
       <dl className="grid grid-cols-2 gap-2">
-        <dt>Estimated drive</dt><dd>15 min · {formatVisitPrice(estimated.travelCents)}</dd>
-        <dt>Estimated work</dt><dd>30 min · {formatVisitPrice(estimated.workCents)}</dd>
+        <dt>Estimated drive</dt><dd>{travel} min · {formatVisitPrice(estimated.travelCents)}</dd>
+        <dt>Estimated work</dt><dd>{work} min · {formatVisitPrice(estimated.workCents)}</dd>
         <dt>Estimated total</dt><dd>{formatVisitPrice(estimated.totalCents)}</dd>
         <dt>Proposed limit</dt><dd>{formatVisitPrice(cap.totalCents)}</dd>
       </dl>
       <p className="text-sm">Keep the unpaid 30-minute break separate. A quote does not reserve time until the customer accepts.</p>
-      <button type="button" className={green} onClick={() => setScreen('waiting')}>Save sample proposal</button>
+      </> : <p role="status">Enter valid estimates and limits before saving.</p>}
+      <button type="submit" className={green} disabled={!estimated || !cap || !agreedHelpers || !appointment.trim()}>Save sample proposal</button>
+      </form>
     </>}
     {screen === 'waiting' && <>
       <p>The sample quote is ready for {customer}. Nothing is booked or emailed by this preview.</p>
-      <button type="button" className={green} onClick={() => setScreen('reply')}>Show customer reply email</button>
+      <p>Proposed: {appointment} · {helper}. No real messages are sent.</p>
+      <div className="pf-actions">
+        <button type="button" className={green} onClick={() => { setReply('accepted'); setScreen('reply'); }}>Preview acceptance</button>
+        <button type="button" className="pf-button" onClick={() => { setReply('change'); setScreen('reply'); }}>Preview request for another time</button>
+        <button type="button" className="pf-button" onClick={() => { setReply('declined'); setScreen('reply'); }}>Preview decline</button>
+      </div>
     </>}
     {screen === 'reply' && <>
       <p><strong>CALMER Home Services</strong><br />To: Abe (sample inbox)</p>
-      <p>{customer} accepted the proposed visit. Sign in to see the reserved time and next steps.</p>
-      <button type="button" className={green} onClick={() => setScreen('schedule')}>Open visit schedule</button>
+      {reply === 'accepted' ? <><p>{customer} accepted the sample proposal.</p><button type="button" className={green} onClick={() => setScreen('schedule')}>Open visit schedule</button></> : reply === 'change' ? <><p>{customer} requested another time. No appointment is reserved.</p><button type="button" className={green} onClick={() => setScreen('proposal')}>Revise sample proposal</button></> : <><p>{customer} declined. No appointment is booked. They are welcome to request another visit.</p><button type="button" className="pf-button" onClick={() => setScreen('queue')}>Return to sample requests</button></>}
     </>}
     {screen === 'schedule' && <>
       <article className="rounded-xl border p-4 space-y-2">
         <p className="font-semibold">Confirmed · {appointment}</p>
         <p>{customer}<br />Pantry organization</p>
-        <p>Drive estimate: 15 min. Keep a separate 30-minute break after the visit.</p>
+        <p>Helper(s): {helper}. Drive estimate: {travel} min. Keep a separate 30-minute break after the visit.</p>
         <button type="button" className={green} onClick={() => setScreen('timer')}>Open owner timer</button>
       </article>
     </>}

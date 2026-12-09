@@ -1,5 +1,7 @@
 # CALMER Home Services — Master Roadmap
 
+**Dec 9 sample owner quote:** The fictional dashboard now supports editable proposed time, helper assignment with explicit agreement, manual travel and work estimates/limits, adjustable illustrative travel rate and shared per-helper work calculation. It shows acceptance, change request and respectful decline branches. Customer demo has draft first-name helper profiles. This is not published or connected to scheduling, payment or consent storage; review profile wording and joint travel policy before integration. Runtime checks pending.
+
 **Dec 9 sample customer UI:** Added editable sample contact fields, independent unchecked appointment texting and news permissions, optional helper preference, and feedback comment/public review opt-in with anonymous default or chosen display name. These are standalone fictional screens only; storage, provider assignment and consent persistence are not wired. The sample quote explicitly uses one helper and does not determine joint travel pricing. Runtime review pending.
 
 **Dec 9 front-end integration:** Customer change/cancel and replacement-request controls, owner change handling and schedule/detail screens, visit receipt with optional rating/tip/rebooking controls, and standalone owner demo are implemented on the feature branch. Existing APIs are reused where wired; hosted database, payment, email and end-to-end provider proof remain pending. Local typecheck and 9 focused accessibility tests passed. No production or hosted changes.
