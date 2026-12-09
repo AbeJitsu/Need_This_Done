@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { savedRequestNoticeKey, savedRequestNoticeRecovery, replaySavedRequestNotice, prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { simulateOperationalRequestStatusNotice, savedRequestNoticeKey, savedRequestNoticeRecovery, replaySavedRequestNotice, prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -251,5 +251,39 @@ describe('saved request notice recovery', () => {
       { ...verified(ownerKey), status: 'pending' }, verified(customerKey),
     ] })).toEqual({ owner: 'needs_review', customer: 'needs_review' });
     expect(savedRequestNoticeRecovery({ reference, savedContext: { ...savedContext, requestMode: 'other' }, operations: [] })).toBeNull();
+  });
+});
+
+describe('ordinary intake to simulated customer status delivery', () => {
+  it('delivers only on saved readback, without exposing or rotating the status capability', async () => {
+    send.mockReset().mockResolvedValue('fake-acceptance');
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'local', VISIT_REQUEST_TEST_MODE: 'true', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      NEXT_PUBLIC_SITE_URL: 'http://localhost:3100', OFFLINE_ASSEMBLY_PROOF: 'true',
+      SKIP_EMAILS: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'fake', STRIPE_INVOICE_PROVIDER: 'disabled',
+    })) vi.stubEnv(key, value);
+    try {
+      const savedContext = { kind: 'visit_request', requestMode: 'operational_visit_v1',
+        workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-08T12:00:00Z', actor: 'intake' }] },
+        operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] } };
+      const input = { reference, savedContext, savedEmail: email, rowVersion: '2026-12-08T12:00:00Z' };
+      const save = vi.fn<Parameters<typeof simulateOperationalRequestStatusNotice>[1]>();
+      save.mockResolvedValueOnce(null);
+      expect(await simulateOperationalRequestStatusNotice(input, save)).toBe('needs_review');
+      expect(send).not.toHaveBeenCalled();
+      save.mockImplementationOnce(async change => ({ reference, savedContext: { ...savedContext, ...change.patch } }));
+      expect(await simulateOperationalRequestStatusNotice(input, save)).toBe('simulated');
+      const [payload] = send.mock.calls[0];
+      expect(payload).toMatchObject({ to: email, operationKey: savedRequestNoticeKey(reference, 'customer') });
+      expect(payload.html).toContain('http://localhost:3100/visit#' + reference);
+      const committed = { ...savedContext, ...save.mock.calls[1][0].patch };
+      expect(await simulateOperationalRequestStatusNotice({ ...input, savedContext: committed }, save)).toBe('needs_review');
+      expect(await simulateOperationalRequestStatusNotice({ ...input, savedContext: { ...savedContext, requestMode: 'request_only_pilot' } }, save)).toBe('needs_review');
+      expect(await simulateOperationalRequestStatusNotice({ ...input, savedEmail: 'person@example.com' }, save)).toBe('disabled');
+      vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+      expect(await simulateOperationalRequestStatusNotice(input, save)).toBe('disabled');
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllEnvs(); }
   });
 });

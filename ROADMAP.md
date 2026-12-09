@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Simulated customer status handoff
+
+The ordinary request record now reuses the first-issuance contract for fictional local delivery. The simulation verifies a saved status-link digest before handing the link to the fake email transport. Failed or uncertain persistence does not send, and retry does not replace a saved capability. Existing pilot callers retain their separate record scope. Local contract checks passed; owner-triggered route and ledger readback still need integration. No hosted changes or real emails.
+
 ### 2026-12-09 · Private intake and owner handoff
 
 Operational intake now accepts requests from outside the usual service area for manual owner review; it still does not confirm a booking. The request-only pilot keeps its existing coverage rule. A provider-free contract test passes the saved fixture into the owner queue and verifies repeated private readback and owner scoping. Hosted persistence, migrations and account setup remain separate. Next: connect the customer link and notice handoff without sending real email.

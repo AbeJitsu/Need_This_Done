@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { requestOnlyPilotMode } from '@/lib/visit-request';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { activeVisitTracking, issueTestTracking, verifiedVisitTrackingPath } from '@/lib/visit-tracking';
@@ -82,7 +83,7 @@ function prepareScopedVisitNotice(input: {
 // A customer notice deliberately waits for its separately issued status token.
 const stagedRequestNotice = z.object({
   kind: z.literal('visit_request'),
-  requestMode: z.literal(requestOnlyPilotMode),
+  requestMode: z.enum([requestOnlyPilotMode, operationalVisitMode]),
   workflow: workflowSchema,
   tracking: z.unknown().optional(),
   arrivalTracking: z.unknown().optional(),
@@ -92,9 +93,11 @@ const stagedRequestNotice = z.object({
   }).strict(),
 });
 
-function readStagedRequestNotice(savedContext: unknown) {
+type RequestNoticeRecordMode = typeof requestOnlyPilotMode | typeof operationalVisitMode;
+
+function readStagedRequestNotice(savedContext: unknown, recordMode: RequestNoticeRecordMode = requestOnlyPilotMode) {
   const parsed = stagedRequestNotice.safeParse(savedContext);
-  return parsed.success && parsed.data.workflow.events[0]?.state === 'received'
+  return parsed.success && parsed.data.requestMode === recordMode && parsed.data.workflow.events[0]?.state === 'received'
     && parsed.data.workflow.events[0]?.actor === 'intake' ? parsed.data : null;
 }
 
@@ -136,8 +139,8 @@ function requestNoticeLinks(siteUrl: string | undefined, reference: string, mode
 // contains only the digest and expiration; the raw token must stay ephemeral.
 export function prepareRequestStatusIssuance(input: {
   reference: string; savedContext: unknown;
-}, siteUrl: string | undefined, mode: RequestNoticeOrigin = 'configured') {
-  const saved = readStagedRequestNotice(input.savedContext);
+}, siteUrl: string | undefined, mode: RequestNoticeOrigin = 'configured', recordMode: RequestNoticeRecordMode = requestOnlyPilotMode) {
+  const saved = readStagedRequestNotice(input.savedContext, recordMode);
   if (!saved || saved.workflow.revision !== 0 || saved.workflow.state !== 'received'
     || saved.tracking !== undefined || saved.arrivalTracking !== undefined
     || !requestNoticeLinks(siteUrl, input.reference, mode).review) return null;
@@ -153,9 +156,9 @@ export async function commitPreparedRequestStatus(input: {
 }, siteUrl: string | undefined, compareAndSave: (change: {
   reference: string; expectedContext: unknown; expectedRowVersion: string;
   patch: NonNullable<ReturnType<typeof prepareRequestStatusIssuance>>['patch'];
-}) => Promise<{ reference: string; savedContext: unknown } | null>, mode: RequestNoticeOrigin = 'configured') {
+}) => Promise<{ reference: string; savedContext: unknown } | null>, mode: RequestNoticeOrigin = 'configured', recordMode: RequestNoticeRecordMode = requestOnlyPilotMode) {
   if (!input.rowVersion) return null;
-  const prepared = prepareRequestStatusIssuance(input, siteUrl, mode);
+  const prepared = prepareRequestStatusIssuance(input, siteUrl, mode, recordMode);
   if (!prepared) return null;
   try {
     const committed = await compareAndSave({
@@ -165,7 +168,7 @@ export async function commitPreparedRequestStatus(input: {
     if (!committed || committed.reference !== input.reference) return null;
     return prepareSavedRequestCustomerNotice({
       reference: committed.reference, savedContext: committed.savedContext, token: prepared.token,
-    }, siteUrl, mode);
+    }, siteUrl, mode, recordMode);
   } catch {
     // A lost response could mean the digest was saved; never send or silently
     // replace it. Explicit renewal is required to recover an unknown token.
@@ -177,8 +180,8 @@ export async function commitPreparedRequestStatus(input: {
 // It cannot activate delivery or create an account claim.
 export function prepareSavedRequestCustomerNotice(input: {
   reference: string; savedContext: unknown; token: string;
-}, siteUrl: string | undefined, mode: RequestNoticeOrigin = 'configured') {
-  const saved = readStagedRequestNotice(input.savedContext);
+}, siteUrl: string | undefined, mode: RequestNoticeOrigin = 'configured', recordMode: RequestNoticeRecordMode = requestOnlyPilotMode) {
+  const saved = readStagedRequestNotice(input.savedContext, recordMode);
   if (!saved) return null;
   const plan = prepareScopedVisitNotice({
     reference: input.reference, event: 'request_received',
@@ -221,6 +224,33 @@ export async function prepareSavedRequestEmail(input: {
     operationKey: plan.operationKey,
     domainReference: plan.operationKey,
   };
+}
+
+// The ordinary intake record can exercise its first release of a status
+// link locally. The fake transport receives a link only after saved readback;
+// callers receive an outcome, never the token or rendered email.
+export async function simulateOperationalRequestStatusNotice(input: {
+  reference: string; savedContext: unknown; rowVersion: string; savedEmail: string;
+}, compareAndSave: Parameters<typeof commitPreparedRequestStatus>[2]): Promise<'simulated' | 'disabled' | 'needs_review'> {
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const email = z.email().safeParse(input.savedEmail);
+  if (!email.success || !visitTestCanSimulateEmail(email.data) || process.env.SKIP_EMAILS !== 'true'
+    || process.env.STRIPE_INVOICE_PROVIDER !== 'disabled'
+    || !requestNoticeLinks(siteUrl, input.reference, 'disposable').review) return 'disabled';
+  try {
+    // Resolve the fake delivery boundary before creating a new capability.
+    const { sendDurableTransactionalEmail } = await import('@/lib/transactional-email-service');
+    const plan = await commitPreparedRequestStatus(input, siteUrl, compareAndSave, 'disposable', operationalVisitMode);
+    if (!plan) return 'needs_review';
+    const content = await renderVisitEmail(plan.template, plan.links, true);
+    const accepted = await sendDurableTransactionalEmail({
+      ...content, to: email.data, projectId: input.reference, operationKey: plan.operationKey,
+      domainReference: plan.operationKey,
+    });
+    return accepted ? 'simulated' : 'needs_review';
+  } catch {
+    return 'needs_review';
+  }
 }
 
 // Rehearse the exact new request operation keys through the existing durable
