@@ -82,7 +82,7 @@ try {
   await click('Confirm sample tip');
   await click('Book another visit');
   await page.getByLabel('Preferred date').fill('2026-12-22');
-  await page.getByLabel('Preferred time', { exact: true }).selectOption('Morning');
+  await page.locator('#demo-next-time').selectOption('Morning');
   await click('Preview next request');
   await click('Back to next-visit choices');
   await click('Not for now', 4);

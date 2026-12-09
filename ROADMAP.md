@@ -2,7 +2,7 @@
 
 ### 2026-12-09 · Walkthrough recording harness
 
-Updated the offline recorder to follow the connected customer/owner handoff and capture checkout, feedback, optional tip and both return choices. Captures assert that the page does not overflow at the selected viewport width. Recording execution still awaits a usable browser; no API or database wiring.
+Updated the offline recorder to follow the connected customer/owner handoff and capture checkout, feedback, optional tip and both return choices. Captures assert that the page does not overflow at the selected viewport width. Offline Chromium replay verified the complete fictional journey at 390 px and 320 px with no horizontal overflow, external requests or JavaScript errors. A silent walkthrough was rendered; branded narration and captions remain separate. No API or database wiring.
 
 ### 2026-12-09 · Walkthrough spacing
 
