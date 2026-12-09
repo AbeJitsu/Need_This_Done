@@ -1,8 +1,21 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Frontend review handoff
+
+**Ready for review, not open for booking.** The narrated and captioned phone walkthrough was delivered privately. The fictional success path passed at 320 px and 390 px; Build Verification passed for `983341b9` ([run](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48285186652)). This was not a hosted or payment rehearsal. The public production site remains informational.
+
+| Step | Frontend evidence | Before enabling real bookings |
+| --- | --- | --- |
+| Request and owner inbox | Editable request travels to the sample inbox | Connect the existing gated intake and owner inbox; prove persistence and owner-only access against the existing database |
+| Quote and scheduling | Manual travel estimate, owner proposal, customer acceptance; alternate-time UI present | Wire scoped decisions and saved reservations; verify availability, limits, and policies |
+| Visit status and clock | Customer and owner views share the fictional timer; pause and resume shown | Wire approved clock and status-link paths; verify only the intended customer can see them |
+| Checkout, rating, tip and return | Itemized sample checkout, feedback, optional tip and both return choices verified | Verify settlement and saved consent separately; connect feedback, optional payment and new request without enabling either prematurely |
+
+**Next:** Abe reviews the walkthrough. Once approved, start with one protected request-to-owner-inbox handoff using the existing database, with public bookings and providers off. Hosted writes or migrations, payment activation, and genuine email delivery remain separate gates. No live GPS or second database is needed for this step.
+
 ### 2026-12-09 · Walkthrough recording harness
 
-Updated the offline recorder to follow the connected customer/owner handoff and capture checkout, feedback, optional tip and both return choices. Captures assert that the page does not overflow at the selected viewport width. Offline Chromium replay verified the complete fictional journey at 390 px and 320 px with no horizontal overflow, external requests or JavaScript errors. A silent walkthrough was rendered; branded narration and captions remain separate. No API or database wiring.
+Updated the offline recorder to follow the connected customer/owner handoff and capture checkout, feedback, optional tip and both return choices. Captures assert that the page does not overflow at the selected viewport width. Offline Chromium replay verified the complete fictional journey at 390 px and 320 px with no horizontal overflow, external requests or JavaScript errors. A silent walkthrough was rendered first, followed by the narrated and captioned review copy. No API or database wiring.
 
 ### 2026-12-09 · Walkthrough spacing
 
