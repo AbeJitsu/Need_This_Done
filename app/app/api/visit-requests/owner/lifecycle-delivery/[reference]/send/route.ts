@@ -1,0 +1,90 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { verifyAdmin } from '@/lib/api-auth';
+import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { sendDurableTransactionalEmail } from '@/lib/transactional-email-service';
+import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
+import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
+
+export const dynamic = 'force-dynamic';
+const respond = (body: object, status: number) => NextResponse.json(body, { status, headers: {
+  'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
+} });
+const unavailable = () => respond({ error: 'Appointment notice sending unavailable.' }, 404);
+const review = () => respond({ outcome: 'needs_review' }, 409);
+const fields = 'user_id,email,intake_context,updated_at';
+
+export async function POST(request: Request, { params }: { params: Promise<{ reference: string }> }) {
+  const settings = operationalLifecycleDeliverySettings();
+  if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin) || request.body !== null) return unavailable();
+  // An explicit operator confirmation is tied to one event and revision, not
+  // "send whatever the newest notice is". Other events keep their own gates.
+  const confirmation = /^"(quote_ready|checkout):(0|[1-9][0-9]{0,15})"$/.exec(request.headers.get('if-match') ?? '');
+  if (!confirmation || !Number.isSafeInteger(Number(confirmation[2]))) return respond({ outcome: 'confirmation_required' }, 428);
+  const [, event, rawRevision] = confirmation;
+  const revision = Number(rawRevision);
+  try {
+    const reference = z.uuid().safeParse((await params).reference);
+    if (!reference.success) return unavailable();
+    const auth = await verifyAdmin();
+    if (auth.error || auth.user.id !== settings.ownerId) return unavailable();
+
+    const db = getSupabaseAdmin();
+    const scoped = () => db.from('projects').select(fields).eq('id', reference.data)
+      .eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode);
+    const read = await withTimeout(Promise.resolve(scoped().maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read saved visit notice');
+    if (read.error) return review();
+    const row = read.data;
+    if (!row?.user_id || !row.email || !row.updated_at) return unavailable();
+    if (protectedVisitNoticeAtRevision(row.intake_context, revision)?.event !== event) return review();
+
+    const accountEmail = async () => {
+      const linked = await withTimeout(db.auth.admin.getUserById(row.user_id!),
+        TIMEOUT_LIMITS.DATABASE, 'Verify linked notice recipient');
+      if (linked.error) throw new Error('Linked notice recipient unavailable.');
+      const user = linked.data.user;
+      return user?.id === row.user_id ? verifiedOperationalVisitEmail(user) : null;
+    };
+    const verifiedLinkedEmail = await accountEmail();
+    if (!verifiedLinkedEmail) return unavailable();
+    const input = { reference: reference.data, revision, savedContext: row.intake_context,
+      savedCustomerEmail: row.email, verifiedLinkedEmail };
+    let expectedReceipt: string | undefined;
+    const options = { siteUrl: settings.origin, readOperations: async (operationKey: string) => {
+      const ledger = await withTimeout(Promise.resolve(db.from('provider_operations')
+        .select('idempotency_key,status,provider_reference,request_metadata')
+        .eq('provider', 'resend_transactional').eq('operation_type', 'send_email')
+        .eq('idempotency_key', operationKey).limit(2)), TIMEOUT_LIMITS.DATABASE, 'Read saved notice delivery outcome');
+      if (ledger.error || !ledger.data || (expectedReceipt !== undefined && ledger.data.length !== 1)
+        || ledger.data.some(entry =>
+        !z.uuid().safeParse(entry.provider_reference).success
+        || (expectedReceipt !== undefined && expectedReceipt !== entry.provider_reference))) {
+        throw new Error('Notice delivery outcome needs review.');
+      }
+      return ledger.data;
+    } };
+    const prepared = await prepareVisitLifecycleDelivery(input, options);
+    if (prepared.outcome === 'already_accepted') return respond({ outcome: 'already_accepted', delivery: 'provider_accepted' }, 200);
+    if (prepared.outcome !== 'prepared') return review();
+
+    // Recheck the saved recipient and snapshot immediately before dispatch.
+    // Links open the current signed-in visit, never an actionable old quote.
+    if (await accountEmail() !== verifiedLinkedEmail || !operationalLifecycleDeliverySettings()) return review();
+    const current = await withTimeout(Promise.resolve(scoped().eq('user_id', row.user_id)
+      .eq('email', row.email).eq('updated_at', row.updated_at)
+      .eq('intake_context', JSON.stringify(row.intake_context)).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Recheck saved visit notice');
+    if (current.error || !current.data) return review();
+    const providerReceipt = await sendDurableTransactionalEmail({ ...prepared.email, redactProviderFailure: true });
+    if (!providerReceipt || !z.uuid().safeParse(providerReceipt).success) return review();
+    expectedReceipt = providerReceipt;
+    const evidence = await prepareVisitLifecycleDelivery(input, options);
+    return evidence.outcome === 'already_accepted'
+      ? respond({ outcome: 'accepted', delivery: 'provider_accepted' }, 200) : review();
+  } catch {
+    return review();
+  }
+}

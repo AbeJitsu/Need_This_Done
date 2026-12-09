@@ -1,5 +1,9 @@
 # CALMER Home Services — Master Roadmap
 
+### 2026-12-09 · Protected quote and checkout emails
+
+The default-off operator endpoint can prepare a **current** saved quote or checkout notice only after the pinned owner confirms its exact revision. It checks the linked recipient, rechecks the saved visit before sending, and uses the existing durable email adapter. Matching provider acceptance is not proof of inbox delivery. Mocked route checks cover repeat requests, changed quotes and incomplete receipts. No hosted settings, migrations, real email, public booking or payment changes. Next: put the confirmation and review states in the owner dashboard, then handle arrival separately.
+
 ### 2026-12-09 · Quote and checkout notice verification
 
 The ordinary local notification flow now checks the saved fake-delivery record before declaring a quote or checkout message delivered. An absent or mismatched readback reports needs review, not success. The checkout fixture confirms the message leads to the signed-in visit summary and optional feedback. Hosted or real provider delivery stays off. Next: connect the remaining receipt and repeat-visit handoffs in the provider-free lane.
