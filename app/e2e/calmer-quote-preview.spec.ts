@@ -12,7 +12,7 @@ for (const entry of ['/', '/booking']) {
     await page.goto(entry);
     if (entry === '/') {
       const main = page.getByRole('main');
-      const hero = main.getByRole('region', { name: /Make everyday life easier/ });
+      const hero = main.getByRole('region', { name: /A little help. A calmer life./ });
       await expect(hero.getByRole('link', { name: 'Check your visit' })).toHaveAttribute('href', '/visit');
       await hero.getByRole('link', { name: 'Check your visit' }).click();
       await expect(page.getByRole('heading', { name: 'How to check a visit' })).toBeVisible();
@@ -43,7 +43,7 @@ for (const entry of ['/', '/booking']) {
     const reviewButton = form.getByRole('button', { name: 'Review quote request' });
     const heading = page.getByRole('heading', { name: '5. Review your draft' });
 
-    await expect(page.getByText('Explore your price.', { exact: true })).toBeVisible();
+    await expect(page.locator('.calmer-request-panel').getByText('Bookings are not open yet. Opening soon.', { exact: true })).toBeVisible();
     await expect(form.getByText('2. How much time would you like to start with?', { exact: true })).toBeVisible();
     await expect(form.getByRole('slider')).toHaveAttribute('aria-valuetext', '30 minutes');
     await expect(form.getByText(/If you want more time and we both agree/)).toBeVisible();

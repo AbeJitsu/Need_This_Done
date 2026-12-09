@@ -3,7 +3,7 @@ import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitTravelR
 import CalmerServiceArt from "@/components/public/CalmerServiceArt";
 import { ArrowRight, CalendarDays, CheckCircle2, CreditCard, MessageCircle, Timer } from "lucide-react";
 import CalmerQuoteRequest from "@/components/public/CalmerQuoteRequest";
-import { CALMER_BRAND, CALMER_CHECK_VISIT, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PREVIEW_MESSAGE, CALMER_PRINCIPLES, CALMER_HELP_ACTION, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION, CALMER_VISIT_SPACING_MESSAGE } from "@/lib/calmer-public";
+import { CALMER_BOOKING_COMING_SOON, CALMER_BRAND, CALMER_CHECK_VISIT, CALMER_FAQ, CALMER_OUTCOMES, CALMER_PREVIEW_MESSAGE, CALMER_PRINCIPLES, CALMER_HELP_ACTION, CALMER_SCOPE_MESSAGE, CALMER_STEPS, CALMER_VISIT_ACTION, CALMER_VISIT_SPACING_MESSAGE } from "@/lib/calmer-public";
 
 const STEP_ICONS = [MessageCircle, CalendarDays, Timer, CreditCard] as const;
 
@@ -20,7 +20,7 @@ export default function HomePageClient({ testSubmissionEnabled = false, meteredT
       <section className="pf-home-hero pf-wrap" aria-labelledby="home-heading">
         <div className="pf-hero-copy">
           <p className="pf-eyebrow"><span /> {CALMER_BRAND.serviceName} / {CALMER_BRAND.area}</p>
-          <h1 id="home-heading">{CALMER_BRAND.tagline}</h1>
+          <h1 id="home-heading">{CALMER_BRAND.tagline}</h1>{!requestPilotOpen && !operationalIntakeOpen && <p className="calmer-preview-notice"><strong>{CALMER_BOOKING_COMING_SOON}</strong></p>}
           <p className="pf-lead">One dependable person for home projects, everyday tasks, tech and things you enjoy. Tell us what matters most, and we’ll start there.</p>
           <div className="pf-actions"><Link href={CALMER_VISIT_ACTION.href} className="pf-button pf-button--green">{CALMER_VISIT_ACTION.label} <ArrowRight size={18} aria-hidden="true" /></Link><Link href={CALMER_CHECK_VISIT.href} className="pf-text-link">{CALMER_CHECK_VISIT.label} <ArrowRight size={17} aria-hidden="true" /></Link></div>
           <div className="pf-hero-context"><span>{visitTravelRateLabel}</span><span>{visitWorkRateLabel}</span><span>No minimum</span></div>

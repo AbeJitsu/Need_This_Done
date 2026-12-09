@@ -11,7 +11,7 @@ import { existingVisitRehearsalEmail, existingVisitRehearsalMode, permitsExistin
 import { readExistingVisitRehearsalReceipt } from '../app/lib/existing-visit-rehearsal-read.mjs';
 
 const env = {
-  VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
+  VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-09',
   VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: 'calmer-commit.vercel.app',
   VERCEL_BRANCH_URL: 'calmer-git-branch.vercel.app', VERCEL_PROJECT_PRODUCTION_URL: 'calmer.vercel.app',
   NEXT_PUBLIC_SITE_URL: 'https://calmer-commit.vercel.app', NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,

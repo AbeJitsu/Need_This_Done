@@ -67,7 +67,7 @@ The customer request now passes sample contact and helper preference to the owne
 
 
 Updated: 2026-12-08 UTC
-Working branch: `feature/calmer-home-services-2026-12-04`
+Working branch: `feature/calmer-home-services-2026-12-09`
 Status: **Informational site is live; hosted intake and paid bookings remain off.** The dated branch passed the [fictional request-to-feedback walkthrough and all required checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667). This is disposable evidence, not a hosted or paid launch.
 
 ## Build checklist

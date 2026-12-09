@@ -52,7 +52,7 @@ beforeEach(() => {
   spies.updateResult.mockResolvedValue({ data: { id: visit }, error: null });
   spies.auth.mockResolvedValue({ user: { id: owner } });
   spies.availability.mockResolvedValue({ ok: true, routeCheck: null });
-  const env = { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
+  const env = { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-09',
     VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: host, VERCEL_BRANCH_URL: 'branch.vercel.app',
     VERCEL_PROJECT_PRODUCTION_URL: 'calmer.vercel.app', NEXT_PUBLIC_SITE_URL: preview,
     NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,

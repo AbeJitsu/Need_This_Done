@@ -60,7 +60,7 @@ it.each(['completed', 'no_answer', 'change_requested', 'rescheduled', 'declined_
     operatorId = owner.data.user!.id;
     expect((await db.from('user_roles').upsert({ user_id: operatorId, role: 'admin' })).error).toBeNull();
     const env = {
-      VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-04',
+      VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/calmer-home-services-2026-12-09',
       VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40), VERCEL_URL: host, VERCEL_BRANCH_URL: 'moving-branch.vercel.app',
       VERCEL_PROJECT_PRODUCTION_URL: 'calmer.vercel.app', NEXT_PUBLIC_SITE_URL: origin,
       NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL, CALMER_EXISTING_REHEARSAL_GIT_SHA: 'a'.repeat(40),

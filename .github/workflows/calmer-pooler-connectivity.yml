@@ -1,7 +1,7 @@
 name: CALMER Supabase network preflight
 on:
   push:
-    branches: [feature/calmer-home-services-2026-12-04]
+    branches: [feature/calmer-home-services-2026-12-09]
     paths: ['.github/workflows/calmer-pooler-connectivity.yml']
 permissions: {}
 jobs:

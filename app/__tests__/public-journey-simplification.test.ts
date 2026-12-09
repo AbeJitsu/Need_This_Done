@@ -22,7 +22,7 @@ describe('CALMER preview and retained legacy contracts', () => {
     expect(home).toContain('CALMER_BRAND.tagline');
     expect(home).toContain('CALMER_OUTCOMES');
     expect(home).toContain('<CalmerQuoteRequest testSubmissionEnabled=');
-    expect(source('lib/calmer-public.ts')).toContain('Booking opens soon.');
+    expect(source('lib/calmer-public.ts')).toContain('Bookings are not open yet. Opening soon.');
     expect(source('components/public/CalmerQuoteRequest.tsx')).toContain('CALMER_BOOKING_COMING_SOON');
     expect(home).toContain('href="/philosophy"');
     expect(CALMER_SERVICE_GROUPS.some(service => service.name.includes('Websites'))).toBe(true);

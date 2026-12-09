@@ -141,7 +141,7 @@ test('a new customer can move from services to a clear price and the shared quot
   await main.getByRole('link', { name: 'Plan a visit', exact: true }).first().click();
   await expect(page).toHaveURL(/\/#request-visit$/);
   const form = main.getByRole('form', { name: 'Preview visit request' });
-  await expect(main.getByText('Explore your price.', { exact: true })).toBeVisible();
+  await expect(page.locator('.calmer-request-panel').getByText('Bookings are not open yet. Opening soon.', { exact: true })).toBeVisible();
   await expect(form).toBeVisible();
 
   await main.getByRole('link', { name: 'Open the visit planner', exact: true }).click();

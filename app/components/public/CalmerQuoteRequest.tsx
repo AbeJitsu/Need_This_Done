@@ -82,7 +82,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
   return (
     <div className="calmer-request-panel">
       <p className="calmer-preview-notice">{realIntakeOpen ? <><strong>Request a visit.</strong> {operationalIntakeOpen ? "Abe reviews requests before booking." : "Abe will reply by email to confirm the details."} No appointment or payment is created here.</>
-        : testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>Explore your price.</strong> {CALMER_BOOKING_COMING_SOON} In the meantime, try the estimate. Nothing is sent, saved or charged.</>}</p>
+        : testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>{CALMER_BOOKING_COMING_SOON}</strong> In the meantime, try the estimate. Nothing is sent, saved or charged.</>}</p>
       <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label={realIntakeOpen ? "Request a visit" : "Preview visit request"}>
         <fieldset disabled={busy || receipt !== null}>
           <legend>1. What would you like to accomplish?</legend>
