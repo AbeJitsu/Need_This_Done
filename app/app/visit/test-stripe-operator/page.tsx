@@ -22,12 +22,14 @@ export default async function OperationalStripeTestOperatorPage() {
   const bookedCheckout = localStripeTestPreBookingCardSettings();
   const canInspect = bookedCheckout?.ownerId === settings.ownerId && bookedCheckout.visitId === settings.visitId
     && bookedCheckout.userId === settings.userId;
+  const canStage = canInspect && localOperationalVisitTestPaymentConsentSettings() !== null
+    && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>Stripe test payment verification</h1>
     <p>Owner-only local test. These controls can check a closed visit’s amount or an existing test payment. They cannot collect a payment.</p>
     <OperationalStripeTestOperator canRegister={operationalStripeTestOperatorRegistration() !== null}
       canInspect={canInspect}
-      canStage={canInspect && localOperationalVisitTestPaymentConsentSettings() !== null
-        && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'} />
+      canStage={canStage}
+      canPrepare={canStage && process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED === 'true'} />
   </main>;
 }

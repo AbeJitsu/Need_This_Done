@@ -5,6 +5,9 @@ import Stripe from 'stripe';
 import { z } from 'zod';
 import { bookingCardSetupRequired, preparePreBookingTestCard, verifyPreBookingTestCard } from '@/lib/operational-booking-card-gate';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
+import type { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
+import { operationalVisitCheckoutMetadata, operationalVisitCheckoutScope } from '@/lib/operational-visit-checkout-evidence';
+import { verifiedTestSetupMethod } from '@/lib/visit-card-setup';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
 
@@ -188,6 +191,69 @@ export async function readOperationalPreBookingStripeTest(binding: Binding, save
       customerId: config.plan.parameters.customer, expectedIntent: session.setup_intent,
     }, intent);
     return witness ? { outcome: 'verified', witness } as const : { outcome: 'unverified' } as const;
+  } catch {
+    return { outcome: 'unverified' } as const;
+  }
+}
+
+
+type PreparedCheckout = NonNullable<ReturnType<typeof prepareOperationalBookedStripeTestCheckout>>;
+const unconfirmedIntent = z.object({
+  id: z.string().regex(/^pi_[A-Za-z0-9]+$/),
+  object: z.literal('payment_intent'),
+  livemode: z.literal(false),
+  status: z.literal('requires_confirmation'),
+  amount: z.number().int().positive(),
+  amount_received: z.literal(0),
+  currency: z.literal('usd'),
+  customer: z.string(),
+  payment_method: z.string(),
+  metadata: z.record(z.string(), z.string()),
+});
+
+/**
+ * Internal test-only staging port. The caller must first persist its claimed
+ * attempt and match exact saved customer consent. Read only the booked setup
+ * session, then create one unconfirmed intent. This port has no confirm path.
+ */
+export async function createOperationalBookedStripeTestIntent(prepared: PreparedCheckout, attemptId: string) {
+  const checkout = operationalVisitCheckoutScope.safeParse(prepared.scope);
+  const savedSession = sessionId.safeParse(prepared.sessionId);
+  if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true'
+    || !checkout.success || !savedSession.success || !/^[a-f0-9]{64}$/.test(attemptId)) {
+    return { outcome: 'unavailable' } as const;
+  }
+  const scope = checkout.data;
+  if (scope.travelCents + scope.onSiteCents !== scope.totalCents) return { outcome: 'unavailable' } as const;
+  const config = configuration(bookingSetupBinding(scope));
+  if (!config) return { outcome: 'unavailable' } as const;
+
+  try {
+    const stripe = new Stripe(config.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const rawSession = await stripe.checkout.sessions.retrieve(savedSession.data);
+    const session = matchingSession(rawSession, config.plan, savedSession.data);
+    if (session?.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) {
+      return { outcome: 'unverified' } as const;
+    }
+    const customer = config.plan.parameters.customer;
+    const rawSetup = await stripe.setupIntents.retrieve(session.setup_intent);
+    const method = verifiedTestSetupMethod({
+      customerId: customer, expectedIntent: session.setup_intent, tags: config.plan.parameters.metadata,
+    }, rawSetup);
+    if (!method) return { outcome: 'unverified' } as const;
+
+    const metadata = { ...operationalVisitCheckoutMetadata(scope), visit_checkout_attempt_id: attemptId };
+    const rawIntent = await stripe.paymentIntents.create({
+      amount: scope.totalCents, currency: 'usd', customer, payment_method: method,
+      payment_method_types: ['card'], confirm: false, metadata,
+    }, { idempotencyKey: ['calmer-test', 'operational-checkout', scope.visitId, attemptId].join(':') });
+    const intent = unconfirmedIntent.safeParse(rawIntent);
+    if (!intent.success || intent.data.customer !== customer || intent.data.payment_method !== method
+      || intent.data.amount !== scope.totalCents
+      || !Object.entries(metadata).every(([key, value]) => intent.data.metadata[key] === value)) {
+      return { outcome: 'unverified' } as const;
+    }
+    return { outcome: 'intent_prepared', intentId: intent.data.id } as const;
   } catch {
     return { outcome: 'unverified' } as const;
   }

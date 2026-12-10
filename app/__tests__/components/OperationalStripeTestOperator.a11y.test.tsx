@@ -95,3 +95,20 @@ it('stages only after the owner sees the saved amount and does not imply a charg
   }));
   expect(request.mock.calls[1][1]).not.toHaveProperty('body');
 });
+
+it('prepares only after staging and displays an unconfirmed unpaid result', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_amount_verified', 200, { totalCents: 2250 }))
+    .mockResolvedValueOnce(reply('checkout_attempt_staged')).mockResolvedValueOnce(reply('checkout_intent_prepared'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canInspect canStage canPrepare />);
+  expect(screen.queryByRole('button', { name: 'Prepare Stripe test payment' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stage test checkout' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare Stripe test payment' }));
+  await screen.findByText('Stripe test payment prepared, not confirmed. No payment was collected.');
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+    method: 'POST', headers: { 'x-calmer-stripe-test-operation': 'prepare_booked_intent' },
+  }));
+  expect(request.mock.calls[2][1]).not.toHaveProperty('body');
+});

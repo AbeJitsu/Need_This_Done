@@ -3,7 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const fakes = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn() }));
+const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn(), prepareIntent: vi.fn() }));
+vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/operational-pre-booking-stripe-test')>(),
+  createOperationalBookedStripeTestIntent: stripeTestLedger.prepareIntent,
+}));
 vi.mock('@/lib/operational-visit-stripe-test-ledger', () => ({
   recordVerifiedOperationalVisitStripeTestLink: stripeTestLedger.record,
   readRecordedOperationalVisitStripeTestResult: stripeTestLedger.read,
@@ -89,6 +93,7 @@ it('follows one fictional record through handoffs including a simulated account 
 
   let row: Record<string, unknown>;
   let updateAttempts = 0;
+  let loseNextIntentClaimReadback = false;
   let nextCheckoutCasLoss: 'same' | 'missing' | 'conflicting' | undefined;
   fakes.from.mockImplementation(table => {
     expect(table).toBe('projects');
@@ -112,6 +117,11 @@ it('follows one fictional record through handoffs including a simulated account 
       update: (value: Record<string, unknown>) => { updateAttempts++; patch = value; return q; },
       maybeSingle: async () => {
         const context = patch?.intake_context as Record<string, unknown> | undefined;
+        if (patch && context?.operationalBookedStripeTestIntentProgress && loseNextIntentClaimReadback) {
+          loseNextIntentClaimReadback = false;
+          row = { ...row, ...structuredClone(patch) };
+          return { data: null };
+        }
         if (patch && context?.operationalVisitTestCheckout && nextCheckoutCasLoss) {
           const loss = nextCheckoutCasLoss;
           nextCheckoutCasLoss = undefined;
@@ -405,7 +415,7 @@ it('follows one fictional record through handoffs including a simulated account 
       CALMER_OPERATIONAL_TEST_STRIPE_PROVISION_ENABLED: 'true', VISIT_STRIPE_SANDBOX_MODE: '',
       CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
       CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Sample',
-      CALMER_OPERATIONAL_TEST_PAYMENT_CONSENT_ENABLED: 'true',
+      CALMER_OPERATIONAL_TEST_PAYMENT_CONSENT_ENABLED: 'true', CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED: 'true',
       VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_FictionalOnly',
       CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
       CALMER_OPERATIONAL_TEST_STRIPE_INTENT_ID: 'pi_Sample',
@@ -415,7 +425,7 @@ it('follows one fictional record through handoffs including a simulated account 
     const previous = Object.fromEntries(Object.keys(operatorSettings).map(key => [key, process.env[key]]));
     for (const [key, value] of Object.entries(operatorSettings)) vi.stubEnv(key, value);
     const saved = structuredClone(row!);
-    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout', body?: string, originOverride = operatorOrigin) =>
+    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent', body?: string, originOverride = operatorOrigin) =>
       operatorTest(new Request(operatorOrigin + '/api/visit-billing/operational-stripe-test-operator', {
         method: 'POST', headers: { origin: originOverride, 'x-calmer-stripe-test-operation': action },
         body,
@@ -494,6 +504,46 @@ it('follows one fictional record through handoffs including a simulated account 
           expect(await expectStatus(await stage(), 200)).toEqual({ result: 'checkout_attempt_staged', payment: 'not_collected' });
           expect(updateAttempts).toBe(before + 2);
           expect(row).toEqual(staged);
+
+          await checkpoint('07g A saved claim allows at most one unconfirmed Stripe test intent', async () => {
+            const prepare = () => call('prepare_booked_intent');
+            vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED', 'false');
+            expect((await prepare()).status).toBe(404);
+            expect(stripeTestLedger.prepareIntent).not.toHaveBeenCalled();
+            vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED', 'true');
+            loseNextIntentClaimReadback = true;
+            expect((await prepare()).status).toBe(409);
+            expect((await prepare()).status).toBe(409);
+            expect(stripeTestLedger.prepareIntent).not.toHaveBeenCalled();
+            expect(updateAttempts).toBe(before + 3);
+            row = staged; // Test fixture only: independently rehearse a provider timeout.
+            stripeTestLedger.prepareIntent.mockResolvedValueOnce({ outcome: 'unverified' });
+            expect(await expectStatus(await prepare(), 409)).toEqual({
+              result: 'checkout_intent_in_review', payment: 'not_collected',
+            });
+            expect(updateAttempts).toBe(before + 4);
+            expect((await prepare()).status).toBe(409);
+            expect(stripeTestLedger.prepareIntent).toHaveBeenCalledTimes(1);
+            expect(updateAttempts).toBe(before + 4);
+
+            // Independently rehearse successful provider readback using the
+            // original staged fixture. No actual reset exists in the app.
+            row = staged;
+            stripeTestLedger.prepareIntent.mockClear().mockResolvedValue({ outcome: 'intent_prepared', intentId: 'pi_CheckoutFixture' });
+            expect(await expectStatus(await prepare(), 200)).toEqual({
+              result: 'checkout_intent_prepared', payment: 'not_collected',
+            });
+            expect(stripeTestLedger.prepareIntent).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ scope: expect.objectContaining({ totalCents: scope.totalCents }) }),
+              expect.stringMatching(/^[a-f0-9]{64}$/),
+            );
+            expect(updateAttempts).toBe(before + 6);
+            expect(await expectStatus(await prepare(), 200)).toEqual({
+              result: 'checkout_intent_prepared', payment: 'not_collected',
+            });
+            expect(stripeTestLedger.prepareIntent).toHaveBeenCalledTimes(1);
+            expect(updateAttempts).toBe(before + 6);
+          });
         });
         expect(stripeTestLedger.record).toHaveBeenCalledTimes(1);
         expect(stripeTestLedger.read).toHaveBeenCalledTimes(1);

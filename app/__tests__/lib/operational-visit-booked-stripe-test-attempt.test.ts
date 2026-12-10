@@ -9,7 +9,8 @@ vi.mock('@/lib/operational-visit-test-payment-consent', () => ({
   hasOperationalVisitTestPaymentConsent: mocks.consent,
 }));
 
-import { operationalBookedStripeTestAttemptKey, planOperationalBookedStripeTestAttempt } from '@/lib/operational-visit-booked-stripe-test-attempt';
+import { operationalBookedStripeTestAttemptKey, operationalBookedStripeTestIntentProgressKey,
+  planOperationalBookedStripeTestAttempt, planOperationalBookedStripeTestIntent } from '@/lib/operational-visit-booked-stripe-test-attempt';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const uuid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
@@ -70,5 +71,69 @@ describe('booked Stripe test checkout attempt', () => {
     if (staged?.outcome !== 'staged') throw new Error('Expected a staged marker');
     expect(call({ ...row, intake_context: staged.nextContext })).toBeNull();
     expect(call()).toBeNull();
+  });
+});
+
+
+describe('booked Stripe test checkout intent progress', () => {
+  const plan = (saved = row, result?: { intentId: string }) => planOperationalBookedStripeTestIntent(saved, ownerId, now, result);
+  const intentId = 'pi_FictionalTest';
+
+  function stagedRow() {
+    mocks.prepare.mockReturnValue(prepared);
+    mocks.consent.mockReturnValue(true);
+    const staged = call();
+    if (staged?.outcome !== 'staged') throw new Error('Expected a staged marker');
+    return { ...row, intake_context: staged.nextContext };
+  }
+
+  it('only links a trusted result to an already saved claim and never claims again', () => {
+    const staged = stagedRow();
+    expect(plan()).toBeNull();
+    expect(plan(staged, { intentId })).toBeNull();
+    const claim = plan(staged);
+    if (claim?.outcome !== 'claim') throw new Error('Expected a claim plan');
+    expect(claim.prepared).toEqual(prepared);
+    expect(claim.attemptId).toMatch(/^[0-9a-f]{64}$/);
+    expect(staged.intake_context).not.toHaveProperty(operationalBookedStripeTestIntentProgressKey);
+    expect(JSON.stringify(claim.nextContext)).not.toContain(prepared.sessionId);
+    const claimed = { ...staged, intake_context: claim.nextContext };
+
+    expect(plan(claimed)).toEqual({ outcome: 'in_review' });
+    expect(plan(claimed, { intentId: 'not-an-intent' })).toBeNull();
+    expect(plan(claimed, { intentId, fetched: true } as { intentId: string })).toBeNull();
+    const link = plan(claimed, { intentId });
+    if (link?.outcome !== 'link') throw new Error('Expected an intent link plan');
+    const linked = { ...claimed, intake_context: link.nextContext };
+    expect(plan(linked)).toEqual({ outcome: 'already_prepared' });
+    expect(plan(linked, { intentId })).toBeNull();
+    expect(plan(linked, { intentId: 'pi_Conflicting' })).toBeNull();
+    expect(call(linked)).toEqual({ outcome: 'already_staged' });
+    expect(linked.intake_context[operationalBookedStripeTestIntentProgressKey]).toMatchObject({
+      stage: 'linked', intentId, attempt: { scope, attemptId: claim.attemptId },
+    });
+  });
+
+  it('refuses inconsistent progress, a missing original marker, changed binding, or withdrawn consent', () => {
+    const staged = stagedRow();
+    const claim = plan(staged);
+    if (claim?.outcome !== 'claim') throw new Error('Expected a claim plan');
+    const claimed = { ...staged, intake_context: claim.nextContext };
+    const key = operationalBookedStripeTestIntentProgressKey;
+    const corrupted = { ...claimed, intake_context: { ...claimed.intake_context, [key]: {
+      ...claimed.intake_context[key] as object, attempt: {},
+    } } };
+    expect(plan(corrupted)).toBeNull();
+    expect(plan(corrupted, { intentId })).toBeNull();
+    expect(call(corrupted)).toBeNull();
+    const missingStage = { ...row, intake_context: { [key]: claimed.intake_context[key] } };
+    expect(plan(missingStage)).toBeNull();
+    expect(call(missingStage)).toBeNull();
+    mocks.prepare.mockReturnValue({ ...prepared, sessionId: 'cs_test_Other' });
+    expect(plan(claimed, { intentId })).toBeNull();
+    mocks.prepare.mockReturnValue(prepared);
+    mocks.consent.mockReturnValue(false);
+    expect(plan(claimed)).toBeNull();
+    expect(plan(claimed, { intentId })).toBeNull();
   });
 });

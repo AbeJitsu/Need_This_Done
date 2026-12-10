@@ -3,22 +3,24 @@
 import { useRef, useState } from 'react';
 
 const endpoint = '/api/visit-billing/operational-stripe-test-operator';
-type Operation = 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout';
+type Operation = 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent';
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified' | 'staging' | 'staged' | 'stage_unverified';
+type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified' | 'staging' | 'staged' | 'stage_unverified' | 'preparing_intent' | 'intent_prepared' | 'intent_in_review';
 
-export default function OperationalStripeTestOperator({ canRegister, canInspect = false, canStage = false }: { canRegister: boolean; canInspect?: boolean; canStage?: boolean }) {
+export default function OperationalStripeTestOperator({ canRegister, canInspect = false, canStage = false, canPrepare = false }: { canRegister: boolean; canInspect?: boolean; canStage?: boolean; canPrepare?: boolean }) {
   const [status, setStatus] = useState<Status>('idle');
   const [total, setTotal] = useState<number | null>(null);
   const active = useRef(false);
-  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting' || status === 'staging';
+  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting' || status === 'staging' || status === 'preparing_intent';
 
   async function run(operation: Operation) {
     if (active.current || (operation === 'register' && !canRegister) || (operation === 'inspect_booked_checkout' && !canInspect)
-      || (operation === 'stage_booked_checkout' && (!canStage || status !== 'inspected'))) return;
+      || (operation === 'stage_booked_checkout' && (!canStage || status !== 'inspected'))
+      || (operation === 'prepare_booked_intent' && (!canPrepare || status !== 'staged'))) return;
     active.current = true;
     setTotal(null);
-    setStatus(operation === 'register' ? 'registering' : operation === 'verify' ? 'verifying' : operation === 'stage_booked_checkout' ? 'staging' : 'inspecting');
+    setStatus(operation === 'register' ? 'registering' : operation === 'verify' ? 'verifying' : operation === 'stage_booked_checkout' ? 'staging'
+      : operation === 'prepare_booked_intent' ? 'preparing_intent' : 'inspecting');
     try {
       const response = await fetch(endpoint, {
         method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
@@ -60,6 +62,13 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
           && 'payment' in result && result.payment === 'not_collected' ? 'staged' : 'stage_unverified');
         return;
       }
+      if (operation === 'prepare_booked_intent') {
+        const safeResult = result && typeof result === 'object' && Object.keys(result).length === 2
+          && 'result' in result && 'payment' in result && result.payment === 'not_collected' ? result.result : null;
+        setStatus(response.status === 200 && safeResult === 'checkout_intent_prepared' ? 'intent_prepared'
+          : response.status === 409 && safeResult === 'checkout_intent_in_review' ? 'intent_in_review' : 'unverified');
+        return;
+      }
       const expected = operation === 'register' ? 'recorded' : 'verified_test_result';
       if (!result || typeof result !== 'object' || Object.keys(result).length !== 2
         || !('result' in result) || !('payment' in result) || result.payment !== 'not_collected') {
@@ -92,7 +101,14 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
         onClick={() => void run('stage_booked_checkout')}>Stage test checkout</button>}
     </>}
     {status === 'staging' && <p role="status">Staging the approved test checkout…</p>}
-    {status === 'staged' && <p role="status">One test checkout attempt is staged. No payment was collected.</p>}
+    {status === 'staged' && <>
+      <p role="status">One test checkout attempt is staged. No payment was collected.</p>
+      {canPrepare && <button type="button" className="pf-button"
+        onClick={() => void run('prepare_booked_intent')}>Prepare Stripe test payment</button>}
+    </>}
+    {status === 'preparing_intent' && <p role="status">Preparing an unconfirmed Stripe test payment…</p>}
+    {status === 'intent_prepared' && <p role="status">Stripe test payment prepared, not confirmed. No payment was collected.</p>}
+    {status === 'intent_in_review' && <p role="alert">The test payment needs review. Nothing will be retried automatically.</p>}
     {status === 'stage_unverified' && <p role="alert">Could not confirm a staged test checkout. Check the customer’s approval and saved amount.</p>}
     {status === 'nothing_due' && <p role="status">Nothing due. No payment was collected.</p>}
     {status === 'no_answer' && <p role="status">Visit marked no answer. No payment was collected.</p>}
