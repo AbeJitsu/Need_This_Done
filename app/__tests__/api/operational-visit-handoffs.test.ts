@@ -37,6 +37,16 @@ async function expectStatus(response: Response, status: number) {
   expect(response.status, JSON.stringify(body)).toBe(status);
   return body;
 }
+// One record is carried forward. Stop at the first failed handoff and
+// annotate the original assertion; subsequent steps have not been reached.
+async function checkpoint<T>(name: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (cause) {
+    throw new Error('CALMER first failed checkpoint: ' + name, { cause });
+  }
+}
+
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); vi.resetAllMocks(); });
 
 it('follows one fictional record through handoffs including a simulated account invitation and claim', async () => {
@@ -87,73 +97,94 @@ it('follows one fictional record through handoffs including a simulated account 
     if (match) row = { ...row, user_id: args.p_user, visit_claim_digest: null, visit_claim_expires_at: null };
     return { data: match };
   });
-  expect(await expectStatus(await create(post('operational', {
-    requestId: reference, categories: ['home'], goals: 'Organize a shelf.', minutes: 30,
-    date: '', block: 'Flexible', participation: 'Flexible', zip: '34442', name: 'Sample Customer', email,
-  })), 201)).toEqual({ reference, status: 'received', appointmentConfirmed: false });
-  expect((await expectStatus(await inbox(get('operational/owner')), 200)).visits[0]).toMatchObject({ reference });
-  expect(await expectStatus(await invite(post('owner/access-invitation/' + reference), params), 503))
-    .toEqual({ invitation: 'not_started', delivery: 'disabled' });
+  await checkpoint('01 Request saved', async () => {
+    expect(await expectStatus(await create(post('operational', {
+      requestId: reference, categories: ['home'], goals: 'Organize a shelf.', minutes: 30,
+      date: '', block: 'Flexible', participation: 'Flexible', zip: '34442', name: 'Sample Customer', email,
+    })), 201)).toEqual({ reference, status: 'received', appointmentConfirmed: false });
+  });
+  await checkpoint('02 Owner inbox and disabled email boundary', async () => {
+    expect((await expectStatus(await inbox(get('operational/owner')), 200)).visits[0]).toMatchObject({ reference });
+    expect(await expectStatus(await invite(post('owner/access-invitation/' + reference), params), 503))
+      .toEqual({ invitation: 'not_started', delivery: 'disabled' });
+  });
   const bookingPath = 'operational/booking/' + reference;
   const proposal = { action: 'propose', revision: 0, date: '2026-12-10', time: '10:30',
     quotedTravelMinutes: 8, caps: { travel: 10, work: 45 } };
-  await expectStatus(await book(post(bookingPath, proposal), params), 404);
+  await checkpoint('03 Private invitation and account claim', async () => {
+    await expectStatus(await book(post(bookingPath, proposal), params), 404);
 
-  // Only this process plays the role of a mailbox and the SQL transport.
-  // The real issuance helper and claim HTTP handler still run.
-  const prepared = await issueOperationalVisitInvitation({ reference, siteUrl: origin, saved: row! }, async patch => {
-    row = { ...row, ...structuredClone(patch) };
-    return row;
+    // Only this process plays the role of a mailbox and the SQL transport.
+    // The real issuance helper and claim HTTP handler still run.
+    const prepared = await issueOperationalVisitInvitation({ reference, siteUrl: origin, saved: row! }, async patch => {
+      row = { ...row, ...structuredClone(patch) };
+      return row;
+    });
+    if (prepared.state !== 'prepared') throw new Error('Could not prepare mock invitation: ' + prepared.state);
+    expect(prepared.privateNotices.recipient).toBe(email);
+    const claimUrl = prepared.privateNotices.claim.action?.url;
+    if (!claimUrl) throw new Error('Simulated invitation has no claim link');
+    const mailbox = await renderVisitEmail('customer_account_invite', { claim: claimUrl }, true);
+    expect(mailbox.subject).toMatch(/^\[Test\]/);
+    const link = new URL(claimUrl);
+    expect(link.pathname).toBe('/visit/claim');
+    const [, token] = link.hash.slice(1).split('.');
+    expect(mailbox.text.includes(token)).toBe(true);
+    expect(row!.visit_claim_digest).toBe(visitClaimDigest(token));
+    expect(JSON.stringify(row!).includes(token)).toBe(false);
+    const redeem = () => claim(new NextRequest(origin + '/api/visit-claims', {
+      method: 'POST', headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ reference, token }),
+    }));
+    fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, email: 'different@example.org' } });
+    // Wrong account does not consume the invitation.
+    expect((await redeem()).status).toBe(404);
+    expect(await expectStatus(await redeem(), 200)).toEqual({ linked: true });
+    expect((await redeem()).status).toBe(404);
+    expect(row!.user_id).toBe(customer);
+    expect(row!.visit_claim_digest).toBeNull();
   });
-  if (prepared.state !== 'prepared') throw new Error('Could not prepare mock invitation: ' + prepared.state);
-  expect(prepared.privateNotices.recipient).toBe(email);
-  const claimUrl = prepared.privateNotices.claim.action?.url;
-  if (!claimUrl) throw new Error('Simulated invitation has no claim link');
-  const mailbox = await renderVisitEmail('customer_account_invite', { claim: claimUrl }, true);
-  expect(mailbox.subject).toMatch(/^\[Test\]/);
-  const link = new URL(claimUrl);
-  expect(link.pathname).toBe('/visit/claim');
-  const [, token] = link.hash.slice(1).split('.');
-  expect(mailbox.text.includes(token)).toBe(true);
-  expect(row!.visit_claim_digest).toBe(visitClaimDigest(token));
-  expect(JSON.stringify(row!).includes(token)).toBe(false);
-  const redeem = () => claim(new NextRequest(origin + '/api/visit-claims', {
-    method: 'POST', headers: { origin, 'content-type': 'application/json' },
-    body: JSON.stringify({ reference, token }),
-  }));
-  fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, email: 'different@example.org' } });
-  // Wrong account does not consume the invitation.
-  expect((await redeem()).status).toBe(404);
-  expect(await expectStatus(await redeem(), 200)).toEqual({ linked: true });
-  expect((await redeem()).status).toBe(404);
-  expect(row!.user_id).toBe(customer);
-  expect(row!.visit_claim_digest).toBeNull();
   // Simulate a deployment where invitation delivery is configured, without
   // connecting a provider. The visit actions must still stage unsent notices.
   vi.stubEnv('SKIP_EMAILS', 'false');
   vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
-  const proposed = await expectStatus(await book(post(bookingPath, proposal), params), 200);
-  expect(await expectStatus(await quote(get(bookingPath), params), 200)).toMatchObject({ revision: 1 });
-  expect(await expectStatus(await book(post(bookingPath, {
-    action: 'accept', revision: 1, suggestionId: proposed.suggestionId,
-    termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true,
-  }), params), 200)).toMatchObject({ booked: true, revision: 2, charge: 'disabled' });
+  await checkpoint('04 Quote accepted and booking recorded', async () => {
+    const proposed = await expectStatus(await book(post(bookingPath, proposal), params), 200);
+    expect(await expectStatus(await quote(get(bookingPath), params), 200)).toMatchObject({ revision: 1 });
+    expect(await expectStatus(await book(post(bookingPath, {
+      action: 'accept', revision: 1, suggestionId: proposed.suggestionId,
+      termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true,
+    }), params), 200)).toMatchObject({ booked: true, revision: 2, charge: 'disabled' });
+  });
   const clockPath = 'owner/clock/' + reference;
-  for (const [index, step] of ['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout'].entries()) {
-    vi.setSystemTime(new Date('2026-12-10T15:30:00Z').getTime() + [0, 8, 9, 13, 15, 24][index] * 60_000);
-    expect(await expectStatus(await clock(post(clockPath, { step, revision: 2 + index,
-      ...(step === 'checkout' ? { confirmCheckout: true } : {}) }), params), 200)).toMatchObject({ revision: 3 + index });
-  }
+  await checkpoint('05 Travel, arrival, pause, resume, checkout', async () => {
+    for (const [index, step] of ['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout'].entries()) {
+      vi.setSystemTime(new Date('2026-12-10T15:30:00Z').getTime() + [0, 8, 9, 13, 15, 24][index] * 60_000);
+      expect(await expectStatus(await clock(post(clockPath, { step, revision: 2 + index,
+        ...(step === 'checkout' ? { confirmCheckout: true } : {}) }), params), 200)).toMatchObject({ revision: 3 + index });
+    }
+  });
   const receiptPath = 'operational/receipt/' + reference;
-  expect(await expectStatus(await receipt(get(receiptPath), params), 200))
-    .toMatchObject({ revision: 8, outcome: 'completed', travelMinutes: 8, payment: 'not_collected' });
-  await expectStatus(await feedback(post(receiptPath, { action: 'rating', revision: 8, rating: 'happy' }), params), 201);
-  const review = { permission: 'anonymous', comment: 'Helpful.' };
-  await expectStatus(await feedback(post(receiptPath, { action: 'review', revision: 9, review }), params), 201);
-  await expectStatus(await feedback(post(receiptPath, { action: 'tip', revision: 10, percent: 10 }), params), 201);
-  expect(await expectStatus(await receipt(get(receiptPath), params), 200))
-    .toMatchObject({ revision: 11, rating: 'happy', review, tip: { percent: 10 }, payment: 'not_collected' });
-  const { protectedNoticeIntents } = row!.intake_context as { protectedNoticeIntents: Array<{ delivery: string }> };
-  expect(protectedNoticeIntents.length).toBeGreaterThan(0);
-  expect(protectedNoticeIntents.every(intent => intent.delivery === 'disabled')).toBe(true);
+  await checkpoint('06 Another account cannot read the receipt', async () => {
+    fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, id: uid(4), email: 'other@example.org' } });
+    const response = await receipt(get(receiptPath), params);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'Visit receipt unavailable.' });
+  });
+  await checkpoint('07 Linked customer sees itemized receipt', async () => {
+    expect(await expectStatus(await receipt(get(receiptPath), params), 200))
+      .toMatchObject({ revision: 8, outcome: 'completed', travelMinutes: 8, payment: 'not_collected' });
+  });
+  await checkpoint('08 Feedback and optional tip recorded without payment', async () => {
+    await expectStatus(await feedback(post(receiptPath, { action: 'rating', revision: 8, rating: 'happy' }), params), 201);
+    const review = { permission: 'anonymous', comment: 'Helpful.' };
+    await expectStatus(await feedback(post(receiptPath, { action: 'review', revision: 9, review }), params), 201);
+    await expectStatus(await feedback(post(receiptPath, { action: 'tip', revision: 10, percent: 10 }), params), 201);
+    expect(await expectStatus(await receipt(get(receiptPath), params), 200))
+      .toMatchObject({ revision: 11, rating: 'happy', review, tip: { percent: 10 }, payment: 'not_collected' });
+    const { protectedNoticeIntents } = row!.intake_context as { protectedNoticeIntents: Array<{ delivery: string }> };
+    expect(protectedNoticeIntents.length).toBeGreaterThan(0);
+    expect(protectedNoticeIntents.every(intent => intent.delivery === 'disabled')).toBe(true);
+  });
+  // The browser walkthrough covers the next-date link and Not for now.
 });
