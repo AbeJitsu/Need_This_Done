@@ -54,6 +54,7 @@ jobs:
           env -i HOME="$HOME" PATH="$PATH" CI=true OFFLINE_ASSEMBLY_PROOF=true
           ./node_modules/.bin/vitest run --config vitest.unit.config.ts
           __tests__/api/operational-visit-booking.test.ts
+          __tests__/lib/operational-ordinary-booking-card-evidence.test.ts
           __tests__/api/operational-visit-clock.test.ts
           __tests__/api/operational-visit-receipt.test.ts
           __tests__/api/operational-owner-preview-test-payment.test.ts

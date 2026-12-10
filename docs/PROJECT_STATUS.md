@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Regular booking card safeguard
+Added a fail-closed regular booking response and customer message while required secure card setup is unavailable. The regular card verifier is separate from fictional and single-visit preview evidence. No current caller can use an unconnected verifier to reserve a slot. No hosted data, provider settings or charges changed. Rollback: reviewed forward revert; never substitute a fictional proof for a regular visit.
+
 ### 2026-12-10 · Private preview receipt follow-up
 The pinned customer can now save a private rating and an optional Eastern date for another visit, or choose not now, on the same completed test receipt. Changes are revision-bound and reread from the existing visit record. No-answer visits, public reviews, tips, charges, messages and new reservations are excluded. Rollback: leave the follow-up switch off or use a reviewed forward revert.
 

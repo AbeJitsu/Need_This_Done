@@ -52,10 +52,14 @@ export function verifyPreBookingTestCard(binding: BookingCardBinding, pins: unkn
   return { ...scope.data, kind: 'booking_card_test_v1' as const };
 }
 
+export function offlinePreBookingCardAllowed(env = process.env) {
+  return env.OFFLINE_ASSEMBLY_PROOF === 'true' && env.STRIPE_INVOICE_PROVIDER === 'disabled'
+    && env.ENV_TARGET === 'local' && env.VERCEL_ENV !== 'production'
+    && Boolean(operationalTestCheckoutLoopbackOrigin(env.NEXT_PUBLIC_SUPABASE_URL));
+}
+
 export function hasOfflinePreBookingCard(binding: BookingCardBinding, saved: unknown, env = process.env) {
-  if (env.OFFLINE_ASSEMBLY_PROOF !== 'true' || env.STRIPE_INVOICE_PROVIDER !== 'disabled'
-    || env.ENV_TARGET !== 'local' || env.VERCEL_ENV === 'production'
-    || !operationalTestCheckoutLoopbackOrigin(env.NEXT_PUBLIC_SUPABASE_URL)) return false;
+  if (!offlinePreBookingCardAllowed(env)) return false;
   const proof = witnessSchema.safeParse(saved);
   return proof.success && proof.data.visitId === binding.visitId && proof.data.userId === binding.userId
     && proof.data.suggestionId === binding.suggestionId && proof.data.revision === binding.revision;

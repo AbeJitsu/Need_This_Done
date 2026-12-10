@@ -268,3 +268,55 @@ it('does not expose any hosted-preview actions without an explicitly verified St
   expect(screen.queryByRole('button')).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+describe('Ordinary booking when secure card setup is unavailable', () => {
+  const unavailableQuote = { ...quote, cardSetup: 'required', cardSetupUnavailable: true };
+
+  it('shows an unreserved quote with decline and alternate, but no reservation or fake setup controls', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json(unavailableQuote))
+      .mockResolvedValueOnce(json({ booked: false, revision: 3, charge: 'disabled', alternateRequested: true }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    expect(await screen.findByText('This time isn’t reserved. You can ask for another time while secure card setup is unavailable.')).toBeVisible();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /reserve|fictional|stripe/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Decline this time' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Request another time' }));
+    fireEvent.change(screen.getByLabelText('Preferred date (Eastern)'), { target: { value: '2026-12-11' } });
+    fireEvent.change(screen.getByLabelText('Preferred time (Eastern)'), { target: { value: '11:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send preferred time' }));
+    await screen.findByText('Your preferred time was saved for review. No appointment was booked.');
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+      action: 'decline', revision: 2, suggestionId, alternate: { date: '2026-12-11', time: '11:30' },
+    });
+  });
+
+  it('withdraws stale reservation controls after 428 and requires a fresh quote before another attempt', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json(quote))
+      .mockResolvedValueOnce(json({ code: 'card_setup_unavailable' }, 428))
+      .mockResolvedValueOnce(json({ ...unavailableQuote, revision: 3, scope: 'Updated quote scope' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    const button = await screen.findByRole('button', { name: 'Reserve this time' });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This time isn’t reserved');
+    expect(screen.queryByRole('button', { name: /reserve|fictional|stripe/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Request another time' })).toBeEnabled();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload quote' }));
+    expect(await screen.findByText('Visit scope: Updated quote scope')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reserve this time' })).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher.mock.calls[2][1].method).toBeUndefined();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects contradictory unavailable and simulated setup capabilities', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ ...unavailableQuote, simulateCardSetup: true })));
+    render(<OperationalVisitBooking reference={reference} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the visit proposal');
+    expect(screen.queryByRole('button', { name: /reserve|fictional|stripe/i })).toBeNull();
+  });
+});

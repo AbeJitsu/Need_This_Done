@@ -7,7 +7,7 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, operationalBookingInput, operationalVisitBookingSettings, planOperationalProposal, readOperationalBookingContext,
   readOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
-import { bookingCardSetupRequired, createFictionalPreBookingWitness, hasOfflinePreBookingCard, localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
+import { bookingCardSetupRequired, createFictionalPreBookingWitness, hasOfflinePreBookingCard, localPreBookingCardSettings, offlinePreBookingCardAllowed } from '@/lib/operational-booking-card-gate';
 import {
   associateOperationalBookedStripeTestCard, hostedStripeTestPreBookingCardSettings, localStripeTestPreBookingCardSettings, operationalBookedStripeTestCardKey, readOperationalPreBookingStripeTest, readSavedOperationalPreBookingStripeTest,
   stagedOperationalPreBookingStripeTest, startOperationalPreBookingStripeTest, verifiedOperationalPreBookingStripeTest,
@@ -26,6 +26,12 @@ const respond = (body: object, status = 200) => NextResponse.json(body, { status
 } });
 const unavailable = () => respond({ error: 'Visit booking unavailable.' }, 404);
 const conflict = () => respond({ error: 'This visit or its availability changed. Refresh before continuing.' }, 409);
+const cardSetupUnavailable = () => respond({
+  error: 'Secure card setup is unavailable. This time was not reserved.',
+  code: 'card_setup_unavailable',
+}, 428);
+const ordinaryCardSetupUnavailable = (protectedTest: boolean) =>
+  bookingCardSetupRequired() && !protectedTest && !offlinePreBookingCardAllowed();
 const failed = () => respond({ error: 'Could not verify visit booking.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
 
@@ -103,6 +109,7 @@ export async function GET(request: Request, { params }: Params) {
     return respond({ suggestionId: suggestion.id, revision: offer.approvalRevision, start: offer.startsAt, end: offer.endsAt,
       estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes, rates: offer.rates, scope: offer.scope, charge: 'disabled',
       ...(bookingCardSetupRequired() ? { cardSetup: verified ? 'test_verified' : 'required' } : {}),
+      ...(ordinaryCardSetupUnavailable(Boolean(exact)) ? { cardSetupUnavailable: true } : {}),
       ...(local ? { simulateCardSetup: true } : {}),
       ...(stripe ? { stripeTestCardSetup: true,
         ...(stripeCard?.state === 'started' ? { stripeTestCardStarted: true } : {}) } : {}) });
@@ -226,6 +233,7 @@ export async function POST(request: Request, { params }: Params) {
       const { suggestion, offer } = proposal;
       const workflow = { ...context.workflow, revision: input.revision + 1 };
       if (input.action === 'accept') {
+        if (ordinaryCardSetupUnavailable(Boolean(exact))) return cardSetupUnavailable();
         const binding = { visitId: reference.data, userId: auth.user.id,
           suggestionId: suggestion.id, revision: offer.approvalRevision };
         const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard, stripe.lane) : null;

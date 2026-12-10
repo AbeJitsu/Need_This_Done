@@ -58,7 +58,7 @@ export function preparePreviewCardSetup(input: SetupPlanInput) {
 const setupEvidence = z.object({
   id: z.string().regex(/^seti_[A-Za-z0-9]+$/),
   object: z.literal('setup_intent'),
-  livemode: z.literal(false),
+  livemode: z.boolean(),
   status: z.literal('succeeded'),
   customer: z.string(),
   payment_method: z.string().regex(/^pm_[A-Za-z0-9]+$/),
@@ -66,12 +66,42 @@ const setupEvidence = z.object({
   metadata: z.record(z.string(), z.string()),
 });
 
-// This checks already-trusted retrieval evidence, not signatures or auth.
+// These validators compare trusted provider retrievals; callers still own
+// provenance, authentication, and the saved expected intent/account binding.
+export function verifiedSetupMethod(expected: {
+  customerId: string; expectedIntent: string; tags: SetupTags; mode: 'test' | 'live'; exactTags?: boolean;
+}, evidence: unknown) {
+  if (expected.mode !== 'test' && expected.mode !== 'live') return null;
+  const setup = setupEvidence.safeParse(evidence);
+  return setup.success && setup.data.id === expected.expectedIntent && setup.data.customer === expected.customerId
+    && setup.data.livemode === (expected.mode === 'live')
+    && (!expected.exactTags || Object.keys(setup.data.metadata).length === Object.keys(expected.tags).length)
+    && Object.entries(expected.tags).every(([key, value]) =>
+      Object.prototype.hasOwnProperty.call(setup.data.metadata, key) && setup.data.metadata[key] === value)
+    ? setup.data.payment_method : null;
+}
+
 export function verifiedTestSetupMethod(expected: {
   customerId: string; expectedIntent: string; tags: SetupTags;
 }, evidence: unknown) {
-  const setup = setupEvidence.safeParse(evidence);
-  return setup.success && setup.data.id === expected.expectedIntent && setup.data.customer === expected.customerId
-    && Object.entries(expected.tags).every(([key, value]) => setup.data.metadata[key] === value)
-    ? setup.data.payment_method : null;
+  return verifiedSetupMethod({ ...expected, mode: 'test' }, evidence);
+}
+
+const attachedCard = z.object({
+  id: z.string().regex(/^pm_[A-Za-z0-9]+$/), object: z.literal('payment_method'),
+  livemode: z.boolean(), type: z.literal('card'), customer: z.string(),
+  card: z.object({ exp_month: z.number().int().min(1).max(12), exp_year: z.number().int().min(2000).max(9999) }),
+});
+
+/** Confirm the exact test/live method remains attached through this UTC month. */
+export function isVerifiedAttachedSetupCard(expected: {
+  customerId: string; methodId: string; mode: 'test' | 'live';
+}, evidence: unknown, nowMs: number): boolean {
+  if ((expected.mode !== 'test' && expected.mode !== 'live') || !Number.isSafeInteger(nowMs) || nowMs < 0) return false;
+  const now = new Date(nowMs);
+  if (!Number.isFinite(now.getTime())) return false;
+  const card = attachedCard.safeParse(evidence);
+  return card.success && card.data.id === expected.methodId && card.data.customer === expected.customerId
+    && card.data.livemode === (expected.mode === 'live')
+    && card.data.card.exp_year * 12 + card.data.card.exp_month >= now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
 }

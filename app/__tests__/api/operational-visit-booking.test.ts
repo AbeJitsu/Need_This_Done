@@ -151,6 +151,33 @@ describe('ordinary visit booking', () => {
       protectedNoticeIntents: [{ event: 'quote_ready' }, { event: 'booked', delivery: 'disabled' }] });
   });
 
+  it('leaves a regular quote unreserved when required secure card setup is unavailable', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
+    vi.stubEnv('ENV_TARGET', 'cloud');
+    vi.stubEnv('VERCEL_ENV', 'production');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', APPROVED_CLOUD_SUPABASE_URL);
+    expect((await action(proposed)).status).toBe(200);
+    const quote = write.mock.calls[0][0].intake_context;
+    const suggestionId = quote.timeSuggestion.id;
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: {
+      ...quote, operationalPreBookingCard: { kind: 'booking_card_test_v1', visitId: reference,
+        userId: customer, suggestionId, revision: 1 },
+    } } });
+    const snapshot = await (await GET(new Request(url), params)).json();
+    expect(snapshot).toMatchObject({ cardSetup: 'required', cardSetupUnavailable: true, charge: 'disabled' });
+    expect(snapshot).not.toHaveProperty('simulateCardSetup');
+    expect(snapshot).not.toHaveProperty('stripeTestCardSetup');
+    const blocked = await action(accepted(suggestionId));
+    expect(blocked.status).toBe(428);
+    expect(await blocked.json()).toMatchObject({ code: 'card_setup_unavailable' });
+    expect(checkVisitReservation).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(sdk.Stripe).not.toHaveBeenCalled();
+    expect((await action({ action: 'decline', revision: 1, suggestionId,
+      alternate: { date: '2026-01-09', time: '13:00' } })).status).toBe(200);
+    expect(write.mock.calls[1][0]).not.toHaveProperty('visit_scheduled_start');
+  });
+
   it('blocks reservation before any write unless the current customer and quote have trusted test-card evidence', async () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
     vi.stubEnv('ENV_TARGET', 'local');
