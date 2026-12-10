@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { preparePreBookingTestCard, verifyPreBookingTestCard } from '@/lib/operational-booking-card-gate';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { readOperationalBookingAlternate, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 import { visitMeteredRates } from '@/lib/visit-pricing';
@@ -129,6 +130,67 @@ describe('ordinary visit booking', () => {
       operationalBookingPaymentMode: 'no_charge', customerBookedSuggestionId: proposal.timeSuggestion.id, meteredBillingOffer: proposal.operationalBookingOffer.offer,
       meteredBillingConsentHistory: [{ userId: customer, approvalRevision: 1, startsAt: saved.visit_scheduled_start }],
       protectedNoticeIntents: [{ event: 'quote_ready' }, { event: 'booked', delivery: 'disabled' }] });
+  });
+
+  it('blocks reservation before any write unless the current customer and quote have trusted test-card evidence', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
+    vi.stubEnv('ENV_TARGET', 'local');
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+    expect((await action(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    const suggestionId = proposal.timeSuggestion.id;
+    const binding = { visitId: reference, userId: customer, suggestionId, revision: 1 };
+    const pins = { customerId: 'cus_TestCustomer', expectedIntent: 'seti_TestSetup' };
+    const intent = { id: pins.expectedIntent, object: 'setup_intent', livemode: false, status: 'succeeded',
+      customer: pins.customerId, payment_method: 'pm_TestOnly', usage: 'off_session', metadata: {
+        visit_id: reference, visit_customer_account_id: customer, visit_proposal_id: suggestionId,
+        visit_approval_revision: '1', visit_payment_purpose: 'pre_booking_card_setup_v1',
+      } };
+    const plan = preparePreBookingTestCard(binding, pins.customerId, 'http://127.0.0.1:3000');
+    expect(plan?.parameters).toMatchObject({ mode: 'setup', customer: pins.customerId, payment_method_types: ['card'],
+      metadata: intent.metadata, setup_intent_data: { metadata: intent.metadata } });
+    expect(plan?.parameters).not.toHaveProperty('line_items');
+    expect(plan?.parameters).not.toHaveProperty('payment_intent_data');
+    expect(preparePreBookingTestCard(binding, pins.customerId, origin)).toBeNull();
+    const proof = verifyPreBookingTestCard(binding, pins, intent);
+    expect(proof).toEqual({ ...binding, kind: 'booking_card_test_v1' });
+    for (const invalid of [{ status: 'requires_payment_method' }, { status: 'requires_action' },
+      { status: 'processing' }, { livemode: true }, { id: 'seti_Other' }, { customer: 'cus_Other' },
+      { payment_method: null }, { metadata: { ...intent.metadata, visit_approval_revision: '2' } }]) {
+      expect(verifyPreBookingTestCard(binding, pins, { ...intent, ...invalid })).toBeNull();
+    }
+    const stored = (witness: unknown) => ({
+      data: { ...row(), intake_context: { ...proposal, operationalPreBookingCard: witness } },
+    });
+    const input = accepted(suggestionId);
+    for (const witness of [undefined, { ...proof, revision: 2 }, { ...proof, userId: owner },
+      { ...proof, visitId: customer }, { ...proof, suggestionId: owner }]) {
+      selectRow.mockResolvedValue(stored(witness));
+      expect(await (await GET(new Request(url), params)).json()).toMatchObject({ cardSetup: 'required' });
+      const response = await action(input);
+      expect(response.status).toBe(428);
+      expect(await response.json()).toMatchObject({ code: 'card_setup_required' });
+    }
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(checkVisitReservation).toHaveBeenCalledTimes(1);
+    expect((await action({ ...input, operationalPreBookingCard: proof })).status).toBe(400);
+    selectRow.mockResolvedValue(stored(proof));
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'false');
+    expect((await action(input)).status).toBe(428);
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect((await action(input)).status).toBe(428);
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    const ready = await (await GET(new Request(url), params)).json();
+    expect(ready).toMatchObject({ cardSetup: 'test_verified' });
+    expect(JSON.stringify(ready)).not.toContain('TestSetup');
+    const response = await action(input);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ booked: true, charge: 'disabled' });
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write.mock.calls[1][0].intake_context).not.toHaveProperty('operationalPreBookingCard');
   });
 
   it('never reuses a drive estimate after the other reservation changes', async () => {

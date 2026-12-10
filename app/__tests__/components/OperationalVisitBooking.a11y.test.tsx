@@ -32,6 +32,30 @@ describe('ordinary no-charge booking controls', () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it('keeps reservation disabled when verified setup is missing but leaves decline available', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...quote, cardSetup: 'required' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    const button = await screen.findByRole('button', { name: 'Reserve this time' });
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(button).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Decline this time' })).toBeEnabled();
+    expect(screen.getByText('A verified card is required before booking. This time is not reserved.')).toBeVisible();
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the quote visible and does not claim a booking when the server requires card setup', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json(quote)).mockResolvedValueOnce(json({ code: 'card_setup_required' }, 428));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    const button = await screen.findByRole('button', { name: 'Reserve this time' });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This time has not been reserved');
+    expect(button).toBeDisabled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it('does not claim success when a stale decline is rejected and removes the old controls', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(json(quote)).mockResolvedValueOnce(json({}, 409));
     vi.stubGlobal('fetch', fetcher);

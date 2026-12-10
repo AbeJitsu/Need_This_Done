@@ -13,7 +13,7 @@ const quoteSchema = z.object({
   estimateMinutes: minutes, capMinutes: minutes,
   rates: z.object({ version: z.literal(visitMeteredRateVersion),
     travelRateCentsPerMinute: z.number().int().nonnegative(), workRateCentsPerMinute: z.number().int().nonnegative() }).strict(),
-  charge: z.literal('disabled'),
+  charge: z.literal('disabled'), cardSetup: z.enum(['required', 'test_verified']).optional(),
 }).strict().refine(q => Date.parse(q.start) < Date.parse(q.end) && q.estimateMinutes.travel <= q.capMinutes.travel
   && q.estimateMinutes.work <= q.capMinutes.work);
 type Quote = z.infer<typeof quoteSchema>;
@@ -49,7 +49,7 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
   }, [endpoint]);
 
   async function decide(action: 'accept' | 'decline', requestedTime?: Alternate) {
-    if (!quote || active.current || (action === 'accept' && !accepted)
+    if (!quote || active.current || (action === 'accept' && (!accepted || quote.cardSetup === 'required'))
       || (requestedTime && (!requestedTime.date || !requestedTime.time))) return;
     active.current = true;
     setBusy(true);
@@ -62,6 +62,12 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
           ...(action === 'accept' ? { termsVersion: quote.rates.version, acceptNoChargeTerms: true } : {}),
           ...(requestedTime ? { alternate: requestedTime } : {}) }),
       });
+      if (action === 'accept' && response.status === 428) {
+        setQuote({ ...quote, cardSetup: 'required' });
+        keepQuote = true;
+        setMessage({ text: 'A verified card is required. This time has not been reserved.', error: true });
+        return;
+      }
       if (requestedTime && response.status === 400) {
         keepQuote = true;
         setMessage({ text: 'Choose a valid future date and time (Eastern).', error: true });
@@ -96,7 +102,9 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
       <p>Estimated total {formatVisitPrice(result.totalCents)}. Agreed limit {formatVisitPrice(cap.totalCents)} ({quote.capMinutes.travel} min travel and {quote.capMinutes.work} min work). This booking does not authorize a charge.</p>
       <p className="whitespace-pre-wrap break-words">Visit scope: {quote.scope}</p>
       <label className="block"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I agree to this time and quote without payment authorization.</label>
-      <button className="pf-button" type="button" disabled={!accepted} onClick={() => { void decide('accept'); }}>Reserve this time</button>{' '}
+      {quote.cardSetup === 'required' && <p>A verified card is required before booking. This time is not reserved.</p>}
+      {quote.cardSetup === 'test_verified' && <p>Test card setup verified. You won’t be charged.</p>}
+      <button className="pf-button" type="button" disabled={!accepted || quote.cardSetup === 'required'} onClick={() => { void decide('accept'); }}>Reserve this time</button>{' '}
       <button className="pf-button" type="button" onClick={() => { void decide('decline'); }}>Decline this time</button>{' '}
       {!showAlternate ? <button className="pf-button" type="button" onClick={() => setShowAlternate(true)}>Request another time</button>
         : <fieldset>

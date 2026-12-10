@@ -6,6 +6,7 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, operationalBookingInput, operationalVisitBookingSettings, planOperationalProposal, readOperationalBookingContext,
   readOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
+import { bookingCardSetupRequired, hasOfflinePreBookingCard } from '@/lib/operational-booking-card-gate';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -56,7 +57,10 @@ export async function GET(request: Request, { params }: Params) {
     if (!proposal) return unavailable();
     const { offer, suggestion } = proposal;
     return respond({ suggestionId: suggestion.id, revision: offer.approvalRevision, start: offer.startsAt, end: offer.endsAt,
-      estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes, rates: offer.rates, scope: offer.scope, charge: 'disabled' });
+      estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes, rates: offer.rates, scope: offer.scope, charge: 'disabled',
+      ...(bookingCardSetupRequired() ? { cardSetup: hasOfflinePreBookingCard({
+        visitId: reference.data, userId: auth.user.id, suggestionId: suggestion.id, revision: offer.approvalRevision,
+      }, saved.context.operationalPreBookingCard) ? 'test_verified' : 'required' } : {}) });
   } catch { return failed(); }
 }
 
@@ -92,7 +96,7 @@ export async function POST(request: Request, { params }: Params) {
         date: suggestion.date, window: suggestion, now, driveMinutes: suggestion.driveMinutes, suggesting: true }),
       TIMEOUT_LIMITS.DATABASE, 'Check operational proposal slot');
       if (!check.ok) return check.status === 503 ? failed() : conflict();
-      const { operationalBookingAlternate: _previousAlternate, ...prior } = context;
+      const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, ...prior } = context;
       patch = { intake_context: { ...prior, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
         offer, routeCheck: check.routeCheck }, ...protectedVisitNoticePatch(context, 'quote_ready', workflow.revision) } };
       result = { proposed: true, revision: workflow.revision, suggestionId: suggestion.id };
@@ -102,6 +106,11 @@ export async function POST(request: Request, { params }: Params) {
       const { suggestion, offer } = proposal;
       const workflow = { ...context.workflow, revision: input.revision + 1 };
       if (input.action === 'accept') {
+        if (bookingCardSetupRequired() && !hasOfflinePreBookingCard({
+          visitId: reference.data, userId: auth.user.id, suggestionId: suggestion.id, revision: offer.approvalRevision,
+        }, context.operationalPreBookingCard)) {
+          return respond({ error: 'Card setup is required before you can book.', code: 'card_setup_required' }, 428);
+        }
         const check = await withTimeout(checkVisitReservation(db, { reference: reference.data,
           date: suggestion.date, window: suggestion, now, driveMinutes: suggestion.driveMinutes }),
         TIMEOUT_LIMITS.DATABASE, 'Recheck operational booking slot');
@@ -111,7 +120,8 @@ export async function POST(request: Request, { params }: Params) {
         if (!agreement) return failed();
         workflow.state = 'accepted';
         workflow.events = [...workflow.events, { state: 'accepted', at: new Date(now).toISOString(), actor: auth.user.id }];
-        patch = { intake_context: { ...context, workflow, timeSuggestion: { ...suggestion, reply: 'works' },
+        const { operationalPreBookingCard: _usedCard, ...prior } = context;
+        patch = { intake_context: { ...prior, workflow, timeSuggestion: { ...suggestion, reply: 'works' },
           operationalBookingOffer: null, customerBookedSuggestionId: suggestion.id, billingApprovalRevision: offer.approvalRevision,
           meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
           operationalBookingPaymentMode: 'no_charge', ...protectedVisitNoticePatch(context, 'booked', workflow.revision) },
@@ -121,7 +131,7 @@ export async function POST(request: Request, { params }: Params) {
         if (alternate && !buildVisitWindow(alternate.date, alternate.time, MIN_VISIT_RESERVATION_MINUTES, now)) {
           return respond({ error: 'Choose a valid future date and time (Eastern).' }, 400);
         }
-        const { operationalBookingAlternate: _previousAlternate, ...prior } = context;
+        const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, ...prior } = context;
         patch = { intake_context: { ...prior, workflow,
           timeSuggestion: { ...suggestion, reply: 'different' }, operationalBookingOffer: null,
           ...(alternate ? { operationalBookingAlternate: { ...alternate, suggestionId: suggestion.id, revision: workflow.revision } } : {}) } };
