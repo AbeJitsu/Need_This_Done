@@ -80,3 +80,18 @@ it.each([
   await screen.findByText(message);
   expect(screen.queryByText(/saved test checkout amount/i)).toBeNull();
 });
+
+it('stages only after the owner sees the saved amount and does not imply a charge', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_amount_verified', 200, { totalCents: 2250 }))
+    .mockResolvedValueOnce(reply('checkout_attempt_staged'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canInspect canStage />);
+  expect(screen.queryByRole('button', { name: 'Stage test checkout' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stage test checkout' }));
+  expect(await screen.findByText('One test checkout attempt is staged. No payment was collected.')).toBeVisible();
+  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+    method: 'POST', headers: { 'x-calmer-stripe-test-operation': 'stage_booked_checkout' },
+  }));
+  expect(request.mock.calls[1][1]).not.toHaveProperty('body');
+});

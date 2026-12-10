@@ -405,6 +405,7 @@ it('follows one fictional record through handoffs including a simulated account 
       CALMER_OPERATIONAL_TEST_STRIPE_PROVISION_ENABLED: 'true', VISIT_STRIPE_SANDBOX_MODE: '',
       CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
       CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Sample',
+      CALMER_OPERATIONAL_TEST_PAYMENT_CONSENT_ENABLED: 'true',
       VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_FictionalOnly',
       CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
       CALMER_OPERATIONAL_TEST_STRIPE_INTENT_ID: 'pi_Sample',
@@ -414,7 +415,7 @@ it('follows one fictional record through handoffs including a simulated account 
     const previous = Object.fromEntries(Object.keys(operatorSettings).map(key => [key, process.env[key]]));
     for (const [key, value] of Object.entries(operatorSettings)) vi.stubEnv(key, value);
     const saved = structuredClone(row!);
-    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout', body?: string, originOverride = operatorOrigin) =>
+    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout', body?: string, originOverride = operatorOrigin) =>
       operatorTest(new Request(operatorOrigin + '/api/visit-billing/operational-stripe-test-operator', {
         method: 'POST', headers: { origin: originOverride, 'x-calmer-stripe-test-operation': action },
         body,
@@ -471,6 +472,29 @@ it('follows one fictional record through handoffs including a simulated account 
           result: 'checkout_amount_verified', totalCents: scope.totalCents, payment: 'not_collected',
         });
         expect(row).toEqual(snapshot);
+
+        await checkpoint('07f Customer approves exact total and owner stages one test attempt', async () => {
+          const stage = () => call('stage_booked_checkout');
+          const consentUrl = operatorOrigin + path + receiptPath;
+          const approve = (totalCents: number) => feedback(new Request(consentUrl, {
+            method: 'POST', headers: { origin: operatorOrigin, 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'approve_test_payment', revision: 8, totalCents }),
+          }), params);
+          const before = updateAttempts;
+          expect((await stage()).status).toBe(409);
+          expect((await approve(Number(scope.totalCents) + 1)).status).toBe(409);
+          expect(updateAttempts).toBe(before);
+          expect(await expectStatus(await approve(Number(scope.totalCents)), 201))
+            .toMatchObject({ testPaymentApproval: 'approved', payment: 'not_collected', revision: 8 });
+          expect(await expectStatus(await receipt(new Request(consentUrl), params), 200))
+            .toMatchObject({ testPaymentApproval: 'approved', payment: 'not_collected' });
+          expect(await expectStatus(await stage(), 200)).toEqual({ result: 'checkout_attempt_staged', payment: 'not_collected' });
+          const staged = structuredClone(row);
+          expect(updateAttempts).toBe(before + 2);
+          expect(await expectStatus(await stage(), 200)).toEqual({ result: 'checkout_attempt_staged', payment: 'not_collected' });
+          expect(updateAttempts).toBe(before + 2);
+          expect(row).toEqual(staged);
+        });
         expect(stripeTestLedger.record).toHaveBeenCalledTimes(1);
         expect(stripeTestLedger.read).toHaveBeenCalledTimes(1);
       });

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { verifyAdmin } from '@/lib/api-auth';
 import { operationalStripeTestOperatorRegistration, operationalStripeTestOperatorSettings } from '@/lib/operational-stripe-test-operator-settings';
 import { localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
+import { localOperationalVisitTestPaymentConsentSettings } from '@/lib/operational-visit-test-payment-consent';
 import OperationalStripeTestOperator from './OperationalStripeTestOperator';
 
 export const dynamic = 'force-dynamic';
@@ -19,11 +20,14 @@ export default async function OperationalStripeTestOperatorPage() {
   if (auth.error || auth.user.id !== settings.ownerId) notFound();
 
   const bookedCheckout = localStripeTestPreBookingCardSettings();
+  const canInspect = bookedCheckout?.ownerId === settings.ownerId && bookedCheckout.visitId === settings.visitId
+    && bookedCheckout.userId === settings.userId;
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>Stripe test payment verification</h1>
     <p>Owner-only local test. These controls can check a closed visit’s amount or an existing test payment. They cannot collect a payment.</p>
     <OperationalStripeTestOperator canRegister={operationalStripeTestOperatorRegistration() !== null}
-      canInspect={bookedCheckout?.ownerId === settings.ownerId && bookedCheckout.visitId === settings.visitId
-        && bookedCheckout.userId === settings.userId} />
+      canInspect={canInspect}
+      canStage={canInspect && localOperationalVisitTestPaymentConsentSettings() !== null
+        && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'} />
   </main>;
 }

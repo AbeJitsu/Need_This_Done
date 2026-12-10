@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ prepare: vi.fn(), consent: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/operational-visit-booked-stripe-test-checkout', () => ({
+  prepareOperationalBookedStripeTestCheckout: mocks.prepare,
+}));
+vi.mock('@/lib/operational-visit-test-payment-consent', () => ({
+  hasOperationalVisitTestPaymentConsent: mocks.consent,
+}));
+
+import { operationalBookedStripeTestAttemptKey, planOperationalBookedStripeTestAttempt } from '@/lib/operational-visit-booked-stripe-test-attempt';
+import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+
+const uuid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
+const ownerId = uuid(1);
+const now = Date.parse('2026-12-09T15:31:00Z');
+const scope = {
+  visitId: uuid(2), userId: uuid(3), bookingId: uuid(4), agreementId: uuid(5), approvalRevision: 2, rateVersion: 'test-v1',
+  endedAtMs: now - 60000, currency: 'usd', travelCents: 800, onSiteCents: 1200, totalCents: 2000,
+};
+const prepared = { scope, sessionId: 'cs_test_FictionalOnly' };
+const row: ReceiptRow = {
+  id: scope.visitId, user_id: scope.userId, email: 'customer@example.org', updated_at: new Date(now).toISOString(),
+  intake_context: { note: 'Preserve this' }, visit_scheduled_start: '2026-12-09T15:00:00Z',
+  visit_scheduled_end: '2026-12-09T16:00:00Z', visit_change_request: null,
+};
+const call = (saved = row) => planOperationalBookedStripeTestAttempt(saved, ownerId, now);
+
+afterEach(() => vi.resetAllMocks());
+
+describe('booked Stripe test checkout attempt', () => {
+  it('proposes one across replays without mutating the input or storing raw payment fields', () => {
+    mocks.prepare.mockReturnValue(prepared);
+    mocks.consent.mockReturnValue(true);
+    const result = call();
+    if (result?.outcome !== 'staged') throw new Error('Expected a staged marker');
+    const marker = result.nextContext[operationalBookedStripeTestAttemptKey];
+    expect(result.nextContext.note).toBe(row.intake_context.note);
+    expect(row.intake_context).not.toHaveProperty(operationalBookedStripeTestAttemptKey);
+    expect(marker).toMatchObject({ mode: 'booked_stripe_test_attempt_only', version: 1, scope });
+    expect(JSON.stringify(marker)).not.toContain(prepared.sessionId);
+    expect(call()).toEqual(result);
+    expect(call({ ...row, intake_context: result.nextContext })).toEqual({ outcome: 'already_staged' });
+    expect(mocks.consent).toHaveBeenCalledWith(prepared, row.intake_context);
+  });
+
+  it('fails closed on any malformed marker, or a changed scope or session', () => {
+    mocks.prepare.mockReturnValue(prepared);
+    mocks.consent.mockReturnValue(true);
+    const staged = call();
+    if (staged?.outcome !== 'staged') throw new Error('Expected a staged marker');
+    const saved = { ...row, intake_context: staged.nextContext };
+    for (const bad of [null, undefined, {}, { ...(staged.nextContext[operationalBookedStripeTestAttemptKey] as object), card: 'unexpected' }]) {
+      expect(call({ ...row, intake_context: { [operationalBookedStripeTestAttemptKey]: bad } })).toBeNull();
+    }
+    mocks.prepare.mockReturnValue({ ...prepared, scope: { ...scope, onSiteCents: 1201, totalCents: 2001 } });
+    expect(call(saved)).toBeNull();
+    mocks.prepare.mockReturnValue({ ...prepared, sessionId: 'cs_test_Different' });
+    expect(call(saved)).toBeNull();
+  });
+
+  it('refuses either missing closed checkout state or missing exact consent, including on replay', () => {
+    mocks.prepare.mockReturnValue(null);
+    expect(call()).toBeNull();
+    expect(mocks.consent).not.toHaveBeenCalled();
+    mocks.prepare.mockReturnValue(prepared);
+    mocks.consent.mockReturnValueOnce(true).mockReturnValue(false);
+    const staged = call();
+    if (staged?.outcome !== 'staged') throw new Error('Expected a staged marker');
+    expect(call({ ...row, intake_context: staged.nextContext })).toBeNull();
+    expect(call()).toBeNull();
+  });
+});

@@ -77,3 +77,18 @@ describe('Customer visit summary', () => {
     await screen.findByText('Thanks for your feedback: Happy.');
   });
 });
+
+it('requires an explicit approval of the exact displayed test amount without recording payment', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ ...initial, testPaymentApproval: 'required' }))
+    .mockResolvedValueOnce(json({ ...initial, testPaymentApproval: 'approved' }, 201));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  const approve = await screen.findByRole('button', { name: 'Approve $45 in test mode' });
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(approve);
+  await screen.findByText('Test payment approval saved. No charge was made.');
+  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+    body: JSON.stringify({ action: 'approve_test_payment', totalCents: 4500, revision: 4 }),
+  }));
+  expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
+});

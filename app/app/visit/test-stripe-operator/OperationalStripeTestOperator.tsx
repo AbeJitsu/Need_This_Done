@@ -3,21 +3,22 @@
 import { useRef, useState } from 'react';
 
 const endpoint = '/api/visit-billing/operational-stripe-test-operator';
-type Operation = 'register' | 'verify' | 'inspect_booked_checkout';
+type Operation = 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout';
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified';
+type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified' | 'staging' | 'staged' | 'stage_unverified';
 
-export default function OperationalStripeTestOperator({ canRegister, canInspect = false }: { canRegister: boolean; canInspect?: boolean }) {
+export default function OperationalStripeTestOperator({ canRegister, canInspect = false, canStage = false }: { canRegister: boolean; canInspect?: boolean; canStage?: boolean }) {
   const [status, setStatus] = useState<Status>('idle');
   const [total, setTotal] = useState<number | null>(null);
   const active = useRef(false);
-  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting';
+  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting' || status === 'staging';
 
   async function run(operation: Operation) {
-    if (active.current || (operation === 'register' && !canRegister) || (operation === 'inspect_booked_checkout' && !canInspect)) return;
+    if (active.current || (operation === 'register' && !canRegister) || (operation === 'inspect_booked_checkout' && !canInspect)
+      || (operation === 'stage_booked_checkout' && (!canStage || status !== 'inspected'))) return;
     active.current = true;
     setTotal(null);
-    setStatus(operation === 'register' ? 'registering' : operation === 'verify' ? 'verifying' : 'inspecting');
+    setStatus(operation === 'register' ? 'registering' : operation === 'verify' ? 'verifying' : operation === 'stage_booked_checkout' ? 'staging' : 'inspecting');
     try {
       const response = await fetch(endpoint, {
         method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
@@ -53,6 +54,12 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
         setStatus('unverified');
         return;
       }
+      if (operation === 'stage_booked_checkout') {
+        setStatus(response.status === 200 && result && typeof result === 'object' && Object.keys(result).length === 2
+          && 'result' in result && result.result === 'checkout_attempt_staged'
+          && 'payment' in result && result.payment === 'not_collected' ? 'staged' : 'stage_unverified');
+        return;
+      }
       const expected = operation === 'register' ? 'recorded' : 'verified_test_result';
       if (!result || typeof result !== 'object' || Object.keys(result).length !== 2
         || !('result' in result) || !('payment' in result) || result.payment !== 'not_collected') {
@@ -79,7 +86,14 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
     <button type="button" className="pf-button" disabled={busy}
       onClick={() => void run('verify')}>Verify saved test payment</button>
     {status === 'inspecting' && <p role="status">Checking the saved visit total…</p>}
-    {status === 'inspected' && total !== null && <p role="status">Saved test checkout amount: {usd.format(total / 100)}. No payment was collected.</p>}
+    {status === 'inspected' && total !== null && <>
+      <p role="status">Saved test checkout amount: {usd.format(total / 100)}. No payment was collected.</p>
+      {canStage && <button type="button" className="pf-button"
+        onClick={() => void run('stage_booked_checkout')}>Stage test checkout</button>}
+    </>}
+    {status === 'staging' && <p role="status">Staging the approved test checkout…</p>}
+    {status === 'staged' && <p role="status">One test checkout attempt is staged. No payment was collected.</p>}
+    {status === 'stage_unverified' && <p role="alert">Could not confirm a staged test checkout. Check the customer’s approval and saved amount.</p>}
     {status === 'nothing_due' && <p role="status">Nothing due. No payment was collected.</p>}
     {status === 'no_answer' && <p role="status">Visit marked no answer. No payment was collected.</p>}
     {status === 'setup_unverified' && <p role="alert">The saved booking’s test card could not be verified. No payment was collected.</p>}

@@ -3,19 +3,24 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/visit/test-stripe-operator/page';
 
 const mock = vi.hoisted(() => ({
-  settings: vi.fn(), registration: vi.fn(), auth: vi.fn(),
+  settings: vi.fn(), registration: vi.fn(), auth: vi.fn(), pin: vi.fn(), consent: vi.fn(),
 }));
 vi.mock('@/lib/operational-stripe-test-operator-settings', () => ({
   operationalStripeTestOperatorSettings: mock.settings,
   operationalStripeTestOperatorRegistration: mock.registration,
 }));
+vi.mock('@/lib/operational-pre-booking-stripe-test', () => ({ localStripeTestPreBookingCardSettings: mock.pin }));
+vi.mock('@/lib/operational-visit-test-payment-consent', () => ({ localOperationalVisitTestPaymentConsentSettings: mock.consent }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mock.auth }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not found'); } }));
 vi.mock('@/app/visit/test-stripe-operator/OperationalStripeTestOperator', () => ({
-  default: ({ canRegister }: { canRegister: boolean }) => <p>{canRegister ? 'Registration available' : 'Read only'}</p>,
+  default: ({ canRegister, canStage }: { canRegister: boolean; canStage: boolean }) => <>
+    <p>{canRegister ? 'Registration available' : 'Read only'}</p>
+    {canStage && <p>Staging available</p>}
+  </>,
 }));
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 it('does not check auth or registration when the local operator screen is disabled', async () => {
   mock.settings.mockReturnValue(null);
@@ -31,7 +36,7 @@ it('does not show controls to any other account', async () => {
   expect(mock.registration).not.toHaveBeenCalled();
 });
 
-it('passes only registration availability to the protected client', async () => {
+it('passes only availability flags to the protected client', async () => {
   mock.settings.mockReturnValue({ ownerId: 'pinned' });
   mock.auth.mockResolvedValue({ user: { id: 'pinned' } });
   mock.registration.mockReturnValue({ intentId: 'pi_NeverRenderThis' });
@@ -39,4 +44,19 @@ it('passes only registration availability to the protected client', async () => 
   expect(screen.getByRole('heading', { name: 'Stripe test payment verification' })).toBeInTheDocument();
   expect(screen.getByText('Registration available')).toBeInTheDocument();
   expect(screen.queryByText(/pi_NeverRenderThis/)).not.toBeInTheDocument();
+});
+
+it('only exposes staging when the receipt and the matching test consent lane are enabled', async () => {
+  const pin = { ownerId: 'pinned', userId: 'customer', visitId: 'visit' };
+  mock.settings.mockReturnValue(pin);
+  mock.auth.mockResolvedValue({ user: { id: 'pinned' } });
+  mock.pin.mockReturnValue(pin);
+  mock.consent.mockReturnValue(pin);
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
+  render(await Page());
+  expect(screen.getByText('Staging available')).toBeInTheDocument();
+  cleanup();
+  mock.pin.mockReturnValue({ ...pin, visitId: 'another' });
+  render(await Page());
+  expect(screen.queryByText('Staging available')).toBeNull();
 });

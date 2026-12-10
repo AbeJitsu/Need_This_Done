@@ -1,3 +1,4 @@
+import { localOperationalVisitTestPaymentConsentSettings } from '@/lib/operational-visit-test-payment-consent';
 import { localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
 import { localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
@@ -50,12 +51,15 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
       <h1>Visit summary</h1><p>This visit summary isn’t available.</p><Link href="/my-visits">See all appointments</Link>
     </main>;
   }
-  const localCard = localStripeTestPreBookingCardSettings() ?? localPreBookingCardSettings();
+  const stripeFixture = localStripeTestPreBookingCardSettings();
+  const localCard = stripeFixture ?? localPreBookingCardSettings();
   if (localCard) {
     const auth = await verifyAuth();
     if (auth.error) redirect('/login?next=/my-visits');
     if (auth.user.id === localCard.userId) return <OperationalCustomerVisits ownerId={localCard.ownerId}
-      fixture={{ reference: localCard.visitId, userId: localCard.userId }} />;
+      fixture={{ reference: localCard.visitId, userId: localCard.userId,
+        ...(stripeFixture && localOperationalVisitTestPaymentConsentSettings() ? { testCheckout: true } : {}),
+      }} />;
   }
   if (process.env.CALMER_EXISTING_REHEARSAL_READ_ENABLED === 'true'
     && existingVisitRehearsalConfigIssues(process.env).length === 0) {

@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
-import { planOperationalReceiptFeedback, readOperationalReceipt, receiptInput, receiptRow } from '@/lib/operational-visit-receipt';
+import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
+import {
+  hasOperationalVisitTestPaymentConsent, localOperationalVisitTestPaymentConsentSettings,
+  operationalVisitTestPaymentConsentKey, prepareOperationalVisitTestPaymentConsent,
+} from '@/lib/operational-visit-test-payment-consent';
+import { planOperationalReceiptFeedback, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -19,15 +24,36 @@ const reply = (body: object, status = 200) => NextResponse.json(body, { status, 
 const unavailable = () => reply({ error: 'Visit receipt unavailable.' }, 404);
 const conflict = () => reply({ error: 'The visit changed. Refresh to verify your saved choices.' }, 409);
 const failed = () => reply({ error: 'Could not verify the visit receipt.' }, 503);
-function settings() {
-  return process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true' ? operationalVisitAccessSettings() : null;
+type TestPaymentPin = NonNullable<ReturnType<typeof localOperationalVisitTestPaymentConsentSettings>>;
+const testPaymentInput = z.object({
+  action: z.literal('approve_test_payment'),
+  revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
+  totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+}).strict();
+const inputSchema = z.union([receiptInput, testPaymentInput]);
+
+function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
+  if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return null;
+  const testPayment = localOperationalVisitTestPaymentConsentSettings();
+  if (testPayment) return { ownerId: testPayment.ownerId, origin: testPayment.origin, testPayment };
+  const ordinary = operationalVisitAccessSettings();
+  return ordinary ? { ...ordinary, testPayment: null } : null;
 }
 
-async function readOwned(params: Params, ownerId: string) {
+function readableReceipt(row: ReceiptRow, ownerId: string, now: number, pin: TestPaymentPin | null) {
+  const receipt = readOperationalReceipt(row, ownerId, now);
+  if (!receipt || !pin) return receipt;
+  const prepared = prepareOperationalBookedStripeTestCheckout(row, ownerId, now);
+  if (!prepared) return receipt;
+  return { ...receipt,
+    testPaymentApproval: hasOperationalVisitTestPaymentConsent(prepared, row.intake_context) ? 'approved' : 'required' };
+}
+
+async function readOwned(params: Params, ownerId: string, pin: TestPaymentPin | null) {
   const reference = z.uuid().safeParse((await params.params).reference);
-  if (!reference.success) return null;
+  if (!reference.success || (pin && reference.data !== pin.visitId)) return null;
   const auth = await verifyAuth();
-  if (auth.error || auth.user.id === ownerId) return null;
+  if (auth.error || auth.user.id === ownerId || (pin && auth.user.id !== pin.userId)) return null;
   const email = verifiedOperationalVisitEmail(auth.user);
   if (!email) return null;
   const db = getSupabaseAdmin();
@@ -47,8 +73,8 @@ export async function GET(request: Request, params: Params) {
   try {
     const url = new URL(request.url);
     if (url.origin !== config.origin || url.search || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))) return unavailable();
-    const saved = await readOwned(params, config.ownerId);
-    const receipt = saved && readOperationalReceipt(saved.row, config.ownerId, Date.now());
+    const saved = await readOwned(params, config.ownerId, config.testPayment);
+    const receipt = saved && readableReceipt(saved.row, config.ownerId, Date.now(), config.testPayment);
     return receipt ? reply(receipt) : unavailable();
   } catch { return failed(); }
 }
@@ -60,9 +86,10 @@ export async function POST(request: Request, params: Params) {
   try {
     const json = await readBoundedVisitJson(request, 4096);
     if (!json.ok) return reply({ error: json.error }, json.status);
-    const input = receiptInput.safeParse(json.data);
+    const input = inputSchema.safeParse(json.data);
     if (!input.success) return reply({ error: 'Invalid receipt choice.' }, 400);
-    const saved = await readOwned(params, config.ownerId);
+    if (input.data.action === 'approve_test_payment' && !config.testPayment) return unavailable();
+    const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
     const { row, scope } = saved;
     const quota = await checkRateLimit('operational-visit-feedback:' + row.user_id, { maxAttempts: 8, windowSeconds: 60 },
@@ -70,10 +97,24 @@ export async function POST(request: Request, params: Params) {
     if (quota.unavailable) return failed();
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
     const now = Date.now();
-    const plan = planOperationalReceiptFeedback(row, config.ownerId, now, input.data);
-    if (!plan) return conflict();
-    if (plan.unchanged) return reply(plan.unchanged);
-    const updated = await withTimeout(Promise.resolve(scope().update({ intake_context: plan.next, updated_at: new Date(now).toISOString() })
+    let next: Record<string, unknown>;
+    if (input.data.action === 'approve_test_payment') {
+      const receipt = readableReceipt(row, config.ownerId, now, config.testPayment);
+      const prepared = prepareOperationalBookedStripeTestCheckout(row, config.ownerId, now);
+      if (!receipt || !prepared || receipt.revision !== input.data.revision
+        || prepared.scope.totalCents !== input.data.totalCents) return conflict();
+      if (hasOperationalVisitTestPaymentConsent(prepared, row.intake_context)) return reply(receipt);
+      if (Object.prototype.hasOwnProperty.call(row.intake_context, operationalVisitTestPaymentConsentKey)) return conflict();
+      const consent = prepareOperationalVisitTestPaymentConsent(prepared, now);
+      if (!consent) return conflict();
+      next = { ...row.intake_context, [operationalVisitTestPaymentConsentKey]: consent };
+    } else {
+      const plan = planOperationalReceiptFeedback(row, config.ownerId, now, input.data);
+      if (!plan) return conflict();
+      if (plan.unchanged) return reply(readableReceipt(row, config.ownerId, now, config.testPayment) ?? plan.unchanged);
+      next = plan.next;
+    }
+    const updated = await withTimeout(Promise.resolve(scope().update({ intake_context: next, updated_at: new Date(now).toISOString() })
       .eq('id', row.id).eq('user_id', row.user_id).eq('email', row.email).eq('service', 'visit-request')
       .eq('updated_at', row.updated_at).eq('visit_scheduled_start', row.visit_scheduled_start).eq('visit_scheduled_end', row.visit_scheduled_end)
       .is('visit_change_request', null)
@@ -83,8 +124,10 @@ export async function POST(request: Request, params: Params) {
     if (!updated.data) return conflict();
     const committed = receiptRow.safeParse(updated.data);
     if (!committed.success || committed.data.id !== row.id || committed.data.user_id !== row.user_id
-      || committed.data.email !== row.email || !isDeepStrictEqual(committed.data.intake_context, plan.next)) return failed();
-    const receipt = readOperationalReceipt(committed.data, config.ownerId, now);
+      || committed.data.email !== row.email || committed.data.visit_scheduled_start !== row.visit_scheduled_start
+      || committed.data.visit_scheduled_end !== row.visit_scheduled_end
+      || !isDeepStrictEqual(committed.data.intake_context, next)) return failed();
+    const receipt = readableReceipt(committed.data, config.ownerId, now, config.testPayment);
     return receipt ? reply(receipt, 201) : failed();
   } catch { return failed(); }
 }

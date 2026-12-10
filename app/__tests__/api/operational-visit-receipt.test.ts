@@ -7,6 +7,13 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }) }));
 
 import { GET, POST } from '@/app/api/visit-requests/operational/receipt/[reference]/route';
+import {
+  associateOperationalBookedStripeTestCard, operationalBookedStripeTestCardKey,
+  verifiedOperationalPreBookingStripeTest,
+} from '@/lib/operational-pre-booking-stripe-test';
+import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
+import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConsentKey } from '@/lib/operational-visit-test-payment-consent';
+import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
@@ -57,7 +64,7 @@ function mockDb(row: ReceiptRow, conflict = false) {
     return write;
   });
   mocks.from.mockReturnValue({ ...read, update });
-  return { update, write, read };
+  return { update, write, read, saved: () => row };
 }
 const get = () => GET(new Request(url), params);
 const post = (body: object, source = origin) => POST(new Request(url, {
@@ -152,6 +159,105 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).toHaveBeenCalledTimes(2);
     expect((await post({ action: 'rating', revision: 9, rating: 'happy' })).status).toBe(201);
     expect(await (await get()).json()).toMatchObject({ rebookingDismissed: true, revision: 10, rating: 'happy' });
+  });
+
+  const localTestOrigin = 'http://127.0.0.1:3000';
+  const testSession = 'cs_test_FictionalCheckout';
+  const localTestUrl = url.replace(origin, localTestOrigin);
+
+  function enableLocalTestPayment() {
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SITE_URL: localTestOrigin,
+      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', VISIT_REQUEST_TEST_MODE: 'true',
+      CALMER_OPERATIONAL_TEST_PAYMENT_CONSENT_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
+      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: id, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: userId,
+      CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Fictional', VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_Fictional',
+      OFFLINE_ASSEMBLY_PROOF: 'false', STRIPE_INVOICE_PROVIDER: 'disabled',
+      TRANSACTIONAL_RESEND_PROVIDER: 'disabled', SKIP_EMAILS: 'true',
+    })) vi.stubEnv(key, value);
+  }
+
+  function stripeFixture(noAnswer = false) {
+    const row = fixture(noAnswer);
+    const binding = { visitId: id, userId, suggestionId: bookingId, revision: 2 };
+    const verified = verifiedOperationalPreBookingStripeTest(binding, testSession, {
+      outcome: 'verified', witness: { ...binding, kind: 'booking_card_test_v1' },
+    });
+    const association = associateOperationalBookedStripeTestCard({
+      visitId: id, userId, bookingId, agreementId, approvalRevision: 2, rateVersion: visitMeteredRates.version,
+    }, verified);
+    if (!association) throw new Error('Could not build the Stripe test-only checkout fixture');
+    row.intake_context[operationalBookedStripeTestCardKey] = association;
+    return row;
+  }
+
+  const getTest = () => GET(new Request(localTestUrl), params);
+  const approve = (changes: object = {}, requestOrigin = localTestOrigin) => POST(new Request(localTestUrl, {
+    method: 'POST', headers: { origin: requestOrigin, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'approve_test_payment', revision: 7, totalCents: 2000, ...changes }),
+  }), params);
+
+  it('never offers or saves a test approval on the ordinary hosted receipt', async () => {
+    const db = mockDb(fixture());
+    expect((await post({ action: 'approve_test_payment', revision: 7, totalCents: 2000 })).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(await (await get()).json()).not.toHaveProperty('testPaymentApproval');
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('requires exact owned loopback session and itemization, saving consent without incrementing the visit revision', async () => {
+    enableLocalTestPayment();
+    const before = stripeFixture();
+    const db = mockDb(before);
+    expect(await (await getTest()).json()).toMatchObject({ revision: 7, testPaymentApproval: 'required', payment: 'not_collected' });
+    expect((await approve({}, 'http://outside.invalid')).status).toBe(404);
+    mocks.auth.mockResolvedValueOnce({ user: { id: bookingId, email, email_confirmed_at: stamp(-10) } });
+    expect((await approve()).status).toBe(404);
+    expect((await approve({ totalCents: 2001 })).status).toBe(409);
+    expect((await approve({ revision: 6 })).status).toBe(409);
+    expect((await approve({ sessionId: testSession })).status).toBe(400);
+    expect(db.update).not.toHaveBeenCalled();
+
+    const approval = await approve();
+    expect(approval.status).toBe(201);
+    const body = await approval.json();
+    expect(body).toMatchObject({ revision: 7, totalCents: 2000, testPaymentApproval: 'approved', payment: 'not_collected' });
+    expect(JSON.stringify(body)).not.toContain(testSession);
+    expect(db.update).toHaveBeenCalledOnce();
+    expect(db.write.eq).toHaveBeenCalledWith('intake_context', JSON.stringify(before.intake_context));
+    const saved = db.saved();
+    expect(saved.intake_context.workflow).toEqual(before.intake_context.workflow);
+    const prepared = prepareOperationalBookedStripeTestCheckout(saved, ownerId, Date.now());
+    if (!prepared) throw new Error('Missing frozen test checkout scope');
+    const consent = saved.intake_context[operationalVisitTestPaymentConsentKey];
+    expect(consent).toMatchObject({ scope: prepared.scope });
+    expect(JSON.stringify(consent)).not.toMatch(/cs_test_|cus_|pm_|seti_/);
+    expect(hasOperationalVisitTestPaymentConsent(prepared, saved.intake_context)).toBe(true);
+    expect(hasOperationalVisitTestPaymentConsent({ ...prepared, sessionId: 'cs_test_Other' }, saved.intake_context)).toBe(false);
+    expect(hasOperationalVisitTestPaymentConsent({ ...prepared, scope: { ...prepared.scope, endedAtMs: Date.now() } },
+      saved.intake_context)).toBe(false);
+    expect(await (await getTest()).json()).toMatchObject({ testPaymentApproval: 'approved' });
+    expect((await approve()).status).toBe(200);
+    expect(db.update).toHaveBeenCalledOnce();
+
+    const feedback = await POST(new Request(localTestUrl, { method: 'POST',
+      headers: { origin: localTestOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'rating', revision: 7, rating: 'happy' }),
+    }), params);
+    expect(feedback.status).toBe(201);
+    expect(await feedback.json()).toMatchObject({ revision: 8, testPaymentApproval: 'approved', payment: 'not_collected' });
+  });
+
+  it('does not approve no-answer items or a failed compare-and-save', async () => {
+    enableLocalTestPayment();
+    const missed = mockDb(stripeFixture(true));
+    expect(await (await getTest()).json()).not.toHaveProperty('testPaymentApproval');
+    expect((await approve({ revision: 6 })).status).toBe(409);
+    expect(missed.update).not.toHaveBeenCalled();
+    mockDb(stripeFixture(), true);
+    expect((await approve()).status).toBe(409);
+    expect(await (await getTest()).json()).toMatchObject({ testPaymentApproval: 'required', payment: 'not_collected' });
   });
 
   it('excludes no-answer tips and cannot put an unverified clock or concurrent update on a receipt', async () => {

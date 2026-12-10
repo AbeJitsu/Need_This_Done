@@ -12,16 +12,18 @@ const receiptSchema = z.object({
   revision: amount, outcome: z.enum(['completed', 'no_answer']),
   travelMinutes: amount, onSiteMinutes: amount, travelCents: amount, onSiteCents: amount, totalCents: amount,
   payment: z.literal('not_collected'), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
+  testPaymentApproval: z.enum(['required', 'approved']).optional(),
   rebookingDismissed: z.boolean().default(false),
 }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
+  && (!receipt.testPaymentApproval || (receipt.outcome === 'completed' && receipt.totalCents > 0))
   && (!receipt.review || (receipt.rating !== null && receipt.outcome === 'completed'))
   && receipt.tipAllowed === (receipt.outcome === 'completed')
   && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && receipt.tip !== null))
   && (!receipt.tip || (receipt.tipAllowed && receipt.tip.cents === previewVisitTip(receipt.onSiteCents, receipt.tip.percent)))
 ));
 type Receipt = z.infer<typeof receiptSchema>;
-type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' };
+type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
 export default function OperationalVisitReceipt({ reference }: { reference: string }) {
@@ -72,6 +74,8 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
           : choice.action === 'review' ? JSON.stringify(parsed.data.review) !== JSON.stringify(choice.review)
           : choice.action === 'withdraw_review_permission' ? parsed.data.review?.permission !== 'private' || parsed.data.review.comment !== receipt.review?.comment
           : choice.action === 'tip' ? parsed.data.tip?.percent !== choice.percent
+          : choice.action === 'approve_test_payment' ? parsed.data.testPaymentApproval !== 'approved'
+            || parsed.data.revision !== receipt.revision || parsed.data.totalCents !== choice.totalCents
           : !parsed.data.rebookingDismissed)) {
         throw new Error('Unverified change');
       }
@@ -100,6 +104,14 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
         <div className="flex justify-between gap-2"><dt>Visit total</dt><dd>{formatVisitPrice(receipt.totalCents)}</dd></div>
       </dl>
       <p>No payment was collected.</p>
+      {receipt.testPaymentApproval === 'required' && <div className="space-y-2">
+        <p>This is a test. Approving this exact amount won’t charge your card.</p>
+        <button className="pf-button" type="button" disabled={busy || !!message}
+          onClick={() => { void save({ action: 'approve_test_payment', totalCents: receipt.totalCents }); }}>
+          Approve {formatVisitPrice(receipt.totalCents)} in test mode
+        </button>
+      </div>}
+      {receipt.testPaymentApproval === 'approved' && <p role="status">Test payment approval saved. No charge was made.</p>}
       {receipt.rating ? <p role="status">Thanks for your feedback: {visitRatingLabels[receipt.rating]}.</p>
         : <fieldset disabled={busy || !!message}>
           <legend>How was your visit? (Optional)</legend>

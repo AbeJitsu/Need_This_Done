@@ -17,7 +17,7 @@ import OperationalVisitReceipt from './OperationalVisitReceipt';
 import OperationalVisitClockStatus from './OperationalVisitClockStatus';
 
 export default async function OperationalCustomerVisits({ ownerId, receiptReference, fixture }: {
-  ownerId: string; receiptReference?: string; fixture?: { reference: string; userId: string };
+  ownerId: string; receiptReference?: string; fixture?: { reference: string; userId: string; testCheckout?: boolean };
 }) {
   const auth = await verifyAuth();
   if (auth.error) redirect(customerVisitLoginPath(visitReceiptPath(receiptReference) ?? '/my-visits'));
@@ -35,7 +35,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     : undefined;
   const bookingEnabled = Boolean(fixture) || operationalVisitBookingSettings()?.ownerId === ownerId;
   const changeEnabled = !fixture && Boolean(operationalVisitChangeSettings());
-  const receiptEnabled = !fixture && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
+  const receiptEnabled = (!fixture || fixture.testCheckout === true) && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
   const clockEnabled = !fixture && process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true';
   const now = Date.now();
   const visits = result?.data?.flatMap(row => {
