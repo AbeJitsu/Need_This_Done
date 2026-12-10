@@ -18,3 +18,39 @@ it('reads the saved state and simulates once without collecting card details', a
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Simulate test card setup' })).toBeNull();
 });
+
+const checkoutReply = (checkout: string, totalCents = 2300) => new Response(JSON.stringify({
+  setup: 'test_setup_verified', payment: 'not_collected', checkout, totalCents,
+}));
+
+it('runs the completed-visit checkout simulation once and reads the verified result on reload', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(checkoutReply('not_rehearsed'))
+    .mockResolvedValueOnce(checkoutReply('simulated_checkout_verified'))
+    .mockResolvedValueOnce(checkoutReply('simulated_checkout_verified'));
+  vi.stubGlobal('fetch', request);
+  const { unmount } = render(<OperationalTestCardSetup />);
+  const button = await screen.findByRole('button', { name: 'Run simulated checkout' });
+  expect(screen.getByRole('status').textContent).toContain('Simulated checkout total: $23.00');
+  fireEvent.click(button);
+  await screen.findByText('Simulated checkout verified: $23.00. No payment was collected.');
+  expect(request).toHaveBeenNthCalledWith(2, '/api/visit-billing/operational-test-card-setup',
+    expect.objectContaining({ method: 'POST', credentials: 'same-origin' }));
+  expect(request.mock.calls[1][1]).not.toHaveProperty('body');
+  unmount();
+  render(<OperationalTestCardSetup />);
+  await screen.findByText('Simulated checkout verified: $23.00. No payment was collected.');
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'POST', 'GET']);
+  expect(screen.queryByRole('button', { name: 'Run simulated checkout' })).toBeNull();
+});
+
+it('requires readback rather than offering a retry when the checkout amount changes', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(checkoutReply('not_rehearsed'))
+    .mockResolvedValueOnce(checkoutReply('simulated_checkout_verified', 999));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalTestCardSetup />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Run simulated checkout' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Check the saved status');
+  expect(screen.queryByRole('button', { name: 'Run simulated checkout' })).toBeNull();
+});

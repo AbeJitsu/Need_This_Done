@@ -267,6 +267,42 @@ it('follows one fictional record through handoffs including a simulated account 
       operationalVisitTestCardSetup: { ...(setup as Record<string, unknown>), visitId: uid(4) } } }, owner, Date.now()))
       .toMatchObject({ outcome: 'setup_unverified', payment: 'not_collected' });
   });
+  await checkpoint('07c Protected simulated checkout saves the matching total and reloads without payment', async () => {
+    const url = 'http://localhost:3000/api/visit-billing/operational-test-card-setup';
+    const read = () => cardRehearsalRead(new Request(url));
+    const simulate = () => cardRehearsalSimulate(new Request(url, { method: 'POST', headers: { origin: 'http://localhost:3000' } }));
+    const settings = {
+      ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
+      CALMER_LOCAL_TEST_CARD_BROWSER_ENABLED: 'true', NEXT_PUBLIC_SITE_URL: 'http://localhost:3000',
+    };
+    const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+    for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
+    try {
+      const saved = projectOperationalVisitTestSettlement(receiptRow.parse(row), owner, Date.now());
+      if (saved.outcome !== 'test_setup_verified') throw new Error('Saved test setup missing');
+      const pending = { setup: 'test_setup_verified', payment: 'not_collected', checkout: 'not_rehearsed', totalCents: saved.totalCents };
+      const done = { ...pending, checkout: 'simulated_checkout_verified' };
+      expect(await expectStatus(await read(), 200)).toEqual(pending);
+      fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, id: uid(4) } });
+      expect((await simulate()).status).toBe(404);
+      expect(await expectStatus(await simulate(), 200)).toEqual(done);
+      expect(await expectStatus(await read(), 200)).toEqual(done);
+      const persisted = structuredClone(row!);
+      expect(await expectStatus(await simulate(), 200)).toEqual(done);
+      expect(row!).toEqual(persisted);
+
+      // A previously verified result is not reusable if the stored total drifts.
+      row = { ...row!, intake_context: { ...receiptRow.parse(row).intake_context,
+        operationalVisitTestCheckout: { ...receiptRow.parse(row).intake_context.operationalVisitTestCheckout as object,
+          totalCents: saved.totalCents + 1 } } };
+      expect((await simulate()).status).toBe(409);
+      expect((await read()).status).toBe(409);
+      row = persisted;
+    } finally {
+      for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
+    }
+  });
   await checkpoint('08 Feedback and optional tip recorded without payment', async () => {
     await expectStatus(await feedback(post(receiptPath, { action: 'rating', revision: 8, rating: 'happy' }), params), 201);
     const review = { permission: 'anonymous', comment: 'Helpful.' };

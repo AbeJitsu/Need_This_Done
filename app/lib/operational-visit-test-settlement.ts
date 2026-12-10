@@ -1,6 +1,9 @@
 import 'server-only';
 
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { operationalTestCardBrowserSettings } from '@/lib/operational-test-card-browser-settings';
+import { workflowSchema } from '@/lib/visit-workflow';
 import { readOperationalReceipt, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { matchingTestMeteredConsent, readTestMeteredOffer } from '@/lib/visit-billing-consent';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
@@ -54,4 +57,67 @@ export function projectOperationalVisitTestSettlement(
   return matchesSetup
     ? { outcome: 'test_setup_verified', ...totals } as const
     : { outcome: 'setup_unverified', ...totals } as const;
+}
+
+export const operationalVisitTestCheckoutKey = 'operationalVisitTestCheckout';
+const cents = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const testCheckoutMarker = operationalVisitTestCardSetupMarker.omit({ mode: true }).extend({
+  mode: z.literal('simulated_checkout_only'),
+  endedAtMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  currency: z.literal('usd'),
+  travelCents: cents,
+  onSiteCents: cents,
+  totalCents: cents.positive(),
+}).strict();
+
+type TestCheckoutResult = {
+  checkout: 'not_rehearsed' | 'simulated_checkout_verified';
+  totalCents: number;
+  nextContext?: Record<string, unknown>;
+};
+
+/**
+ * Rehearse the completed, previously verified booking without a provider.
+ * The route accepts no evidence from the browser. A result is proposed for
+ * the local compare-and-save adapter and only the persisted marker is
+ * projected on a read. Neither branch can create or collect a payment.
+ */
+export function evaluateOperationalVisitTestCheckout(
+  row: ReceiptRow,
+  ownerId: string,
+  now: number,
+  simulate: boolean,
+): TestCheckoutResult | null {
+  const settings = operationalTestCardBrowserSettings();
+  if (!settings || settings.visitId !== row.id || settings.userId !== row.user_id
+    || settings.ownerId !== ownerId) return null;
+  const settlement = projectOperationalVisitTestSettlement(row, ownerId, now);
+  if (settlement.outcome !== 'test_setup_verified') return null;
+  const context = row.intake_context;
+  const setup = operationalVisitTestCardSetupMarker.safeParse(context[operationalVisitTestCardSetupKey]);
+  const workflow = workflowSchema.safeParse(context.workflow);
+  if (!setup.success || !workflow.success) return null;
+  const { mode: _setupMode, ...scope } = setup.data;
+  const { travelCents, onSiteCents, totalCents } = settlement;
+  // Do not use the mutable feedback revision; changes to reviews and tips
+  // happen after checkout and must not invalidate the original evidence.
+  const expected = testCheckoutMarker.safeParse({
+    ...scope, mode: 'simulated_checkout_only', currency: 'usd',
+    endedAtMs: Date.parse(workflow.data.endedAt ?? ''),
+    travelCents, onSiteCents, totalCents,
+  });
+  if (!expected.success || travelCents + onSiteCents !== totalCents) return null;
+  if (Object.hasOwn(context, operationalVisitTestCheckoutKey)) {
+    const stored = testCheckoutMarker.safeParse(context[operationalVisitTestCheckoutKey]);
+    return stored.success && isDeepStrictEqual(stored.data, expected.data)
+      ? { checkout: 'simulated_checkout_verified', totalCents } : null;
+  }
+  if (!simulate) return { checkout: 'not_rehearsed', totalCents };
+
+  // Write a rehearsal marker only; verification comes from comparing the
+  // reloaded marker with this exact closed receipt, not a provider result.
+  return {
+    checkout: 'simulated_checkout_verified', totalCents,
+    nextContext: { ...context, [operationalVisitTestCheckoutKey]: expected.data },
+  };
 }

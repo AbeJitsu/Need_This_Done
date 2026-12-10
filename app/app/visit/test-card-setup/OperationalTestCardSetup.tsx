@@ -4,9 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 
 const endpoint = '/api/visit-billing/operational-test-card-setup';
 
-type State = 'loading' | 'not_verified' | 'test_setup_verified' | 'saving' | 'unavailable';
+type Checkout = { checkout: 'not_rehearsed' | 'simulated_checkout_verified'; totalCents: number };
+type SavedResult =
+  | { setup: 'not_verified' }
+  | ({ setup: 'test_setup_verified' } & (Checkout | { checkout?: undefined }));
+type State = SavedResult | 'loading' | 'saving_setup' | 'saving_checkout' | 'unavailable';
 
-async function readSetup(method: 'GET' | 'POST', signal?: AbortSignal) {
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+async function readSetup(method: 'GET' | 'POST', signal?: AbortSignal): Promise<SavedResult> {
   const response = await fetch(endpoint, {
     method, signal: signal ?? AbortSignal.timeout(25_000), cache: 'no-store',
     credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer',
@@ -17,7 +23,17 @@ async function readSetup(method: 'GET' | 'POST', signal?: AbortSignal) {
     || result.payment !== 'not_collected' || (result.setup !== 'not_verified' && result.setup !== 'test_setup_verified')) {
     throw new Error('Unexpected test card setup result');
   }
-  return result.setup;
+  if (!('checkout' in result) && !('totalCents' in result)) {
+    if (Object.keys(result).length !== 2) throw new Error('Unexpected test card setup result');
+    return { setup: result.setup };
+  }
+  if (Object.keys(result).length !== 4 || result.setup !== 'test_setup_verified'
+    || !('checkout' in result) || !('totalCents' in result)
+    || (result.checkout !== 'not_rehearsed' && result.checkout !== 'simulated_checkout_verified')
+    || typeof result.totalCents !== 'number' || !Number.isSafeInteger(result.totalCents) || result.totalCents <= 0) {
+    throw new Error('Unexpected simulated checkout result');
+  }
+  return { setup: result.setup, checkout: result.checkout, totalCents: result.totalCents };
 }
 
 export default function OperationalTestCardSetup() {
@@ -35,12 +51,16 @@ export default function OperationalTestCardSetup() {
   }, [check]);
 
   async function simulate() {
-    if (pending.current || state !== 'not_verified') return;
+    if (pending.current || typeof state !== 'object') return;
+    const checkout = state.setup === 'test_setup_verified' && state.checkout === 'not_rehearsed' ? state : null;
+    if (state.setup !== 'not_verified' && !checkout) return;
     pending.current = true;
-    setState('saving');
+    setState(checkout ? 'saving_checkout' : 'saving_setup');
     try {
       const result = await readSetup('POST');
-      setState(result === 'test_setup_verified' ? result : 'unavailable');
+      const verified = result.setup === 'test_setup_verified'
+        && (!checkout || (result.checkout === 'simulated_checkout_verified' && checkout.totalCents === result.totalCents));
+      setState(verified ? result : 'unavailable');
     } catch {
       setState('unavailable');
     } finally {
@@ -53,11 +73,20 @@ export default function OperationalTestCardSetup() {
     setCheck(value => value + 1);
   }
 
+  const saved = typeof state === 'object' ? state : null;
   return <section aria-label="Test card status">
     {state === 'loading' && <p role="status">Checking the saved test result…</p>}
-    {state === 'saving' && <p role="status">Verifying the simulated setup…</p>}
-    {state === 'test_setup_verified' && <p role="status">Simulated card setup verified for this visit. No payment was collected.</p>}
-    {state === 'not_verified' && <>
+    {state === 'saving_setup' && <p role="status">Verifying the simulated setup…</p>}
+    {state === 'saving_checkout' && <p role="status">Verifying the simulated checkout…</p>}
+    {saved?.setup === 'test_setup_verified' && saved.checkout === undefined
+      && <p role="status">Simulated card setup verified for this visit. No payment was collected.</p>}
+    {saved?.setup === 'test_setup_verified' && saved.checkout === 'not_rehearsed' && <>
+      <p role="status">Simulated checkout total: {dollars.format(saved.totalCents / 100)}. No payment will be collected.</p>
+      <button type="button" className="pf-button pf-button--green" onClick={() => void simulate()}>Run simulated checkout</button>
+    </>}
+    {saved?.setup === 'test_setup_verified' && saved.checkout === 'simulated_checkout_verified'
+      && <p role="status">Simulated checkout verified: {dollars.format(saved.totalCents / 100)}. No payment was collected.</p>}
+    {saved?.setup === 'not_verified' && <>
       <p role="status">Test card setup is not verified for this visit.</p>
       <button type="button" className="pf-button pf-button--green" onClick={() => void simulate()}>Simulate test card setup</button>
     </>}

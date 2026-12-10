@@ -11,6 +11,8 @@ import {
 } from '@/lib/operational-visit-test-card-evidence-store';
 import { compareAndSaveLocalOperationalTestCardEvidence } from '@/lib/operational-visit-test-card-local-store';
 import { prepareOperationalVisitTestCardSetup, verifyOperationalVisitTestCardSetup } from '@/lib/operational-visit-test-card-setup';
+import { receiptRow } from '@/lib/operational-visit-receipt';
+import { evaluateOperationalVisitTestCheckout } from '@/lib/operational-visit-test-settlement';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -47,6 +49,28 @@ async function handle(request: Request, write: boolean) {
     if (rowResult.error) throw new Error('Local fixture read failed');
     const row = rowResult.data;
     if (!row || row.id !== settings.visitId || row.user_id !== settings.userId || row.email !== email) return unavailable();
+
+    // The original setup plan must reject a started or completed clock.
+    // After checkout, use the separate saved receipt and setup bindings instead.
+    if (row.intake_context?.workflow?.state === 'completed') {
+      const saved = receiptRow.safeParse(row);
+      if (!saved.success) return conflict();
+      const now = Date.now();
+      let result = evaluateOperationalVisitTestCheckout(saved.data, settings.ownerId, now, write);
+      if (!result) return conflict();
+      if (result.nextContext) {
+        const next = result.nextContext;
+        const persisted = receiptRow.safeParse(await compareAndSaveLocalOperationalTestCardEvidence(saved.data, next));
+        if (!persisted.success || persisted.data.id !== saved.data.id || persisted.data.user_id !== saved.data.user_id
+          || persisted.data.email !== saved.data.email || persisted.data.visit_scheduled_start !== saved.data.visit_scheduled_start
+          || persisted.data.visit_scheduled_end !== saved.data.visit_scheduled_end
+          || !isDeepStrictEqual(persisted.data.intake_context, next)) return conflict();
+        result = evaluateOperationalVisitTestCheckout(persisted.data, settings.ownerId, now, false);
+        if (result?.checkout !== 'simulated_checkout_verified') return conflict();
+      }
+      return respond({ setup: 'test_setup_verified', payment: 'not_collected',
+        checkout: result.checkout, totalCents: result.totalCents });
+    }
 
     // Only the server synthesizes these values. They model verified setup for
     // this one offline fixture and are never returned, stored, or sent anywhere.
