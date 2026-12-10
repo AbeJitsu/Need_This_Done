@@ -45,14 +45,18 @@ async function handle(request: Request, write: boolean) {
     const email = verifiedOperationalVisitEmail(auth.user);
     if (!email) return unavailable();
 
-    const rowResult = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-      .select(savedFields).eq('id', settings.visitId).eq('user_id', settings.userId).eq('email', email)
-      .eq('service', 'visit-request').eq('status', 'submitted')
-      .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()),
-    TIMEOUT_LIMITS.DATABASE, 'Read local test card fixture');
-    if (rowResult.error) throw new Error('Local fixture read failed');
-    const row = rowResult.data;
-    if (!row || row.id !== settings.visitId || row.user_id !== settings.userId || row.email !== email) return unavailable();
+    const readPinnedRow = async () => {
+      const rowResult = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
+        .select(savedFields).eq('id', settings.visitId).eq('user_id', settings.userId).eq('email', email)
+        .eq('service', 'visit-request').eq('status', 'submitted')
+        .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Read local test card fixture');
+      if (rowResult.error) throw new Error('Local fixture read failed');
+      const row = rowResult.data;
+      return row && row.id === settings.visitId && row.user_id === settings.userId && row.email === email ? row : null;
+    };
+    const row = await readPinnedRow();
+    if (!row) return unavailable();
 
     // The original setup plan must reject a started or completed clock.
     // After checkout, use the separate saved receipt and setup bindings instead.
@@ -70,11 +74,16 @@ async function handle(request: Request, write: boolean) {
       if (!result) return conflict();
       if (result.nextContext) {
         const next = result.nextContext;
-        const persisted = receiptRow.safeParse(await compareAndSaveLocalOperationalTestCardEvidence(saved.data, next));
+        const updated = await compareAndSaveLocalOperationalTestCardEvidence(saved.data, next);
+        // A lost compare-and-save may mean an identical browser request won.
+        // Re-read once with the same identity predicates; never retry the write.
+        const persisted = receiptRow.safeParse(updated ?? await readPinnedRow());
         if (!persisted.success || persisted.data.id !== saved.data.id || persisted.data.user_id !== saved.data.user_id
           || persisted.data.email !== saved.data.email || persisted.data.visit_scheduled_start !== saved.data.visit_scheduled_start
           || persisted.data.visit_scheduled_end !== saved.data.visit_scheduled_end
-          || !isDeepStrictEqual(persisted.data.intake_context, next)) return conflict();
+          || (updated == null
+            ? !isDeepStrictEqual(persisted.data.intake_context[operationalVisitTestCheckoutKey], next[operationalVisitTestCheckoutKey])
+            : !isDeepStrictEqual(persisted.data.intake_context, next))) return conflict();
         result = evaluateOperationalVisitTestCheckout(persisted.data, settings.ownerId, now, false);
         if (result?.checkout !== 'simulated_checkout_verified') return conflict();
       }

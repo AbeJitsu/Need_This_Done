@@ -74,6 +74,8 @@ it('follows one fictional record through handoffs including a simulated account 
   fakes.auth.mockResolvedValue(verified);
 
   let row: Record<string, unknown>;
+  let updateAttempts = 0;
+  let nextCheckoutCasLoss: 'same' | 'missing' | 'conflicting' | undefined;
   fakes.from.mockImplementation(table => {
     expect(table).toBe('projects');
     let projection = '';
@@ -93,8 +95,19 @@ it('follows one fictional record through handoffs including a simulated account 
         return [alias, structuredClone(value)];
       }))] }),
       single: async () => ({ data: { id: row.id } }),
-      update: (value: Record<string, unknown>) => { patch = value; return q; },
+      update: (value: Record<string, unknown>) => { updateAttempts++; patch = value; return q; },
       maybeSingle: async () => {
+        const context = patch?.intake_context as Record<string, unknown> | undefined;
+        if (patch && context?.operationalVisitTestCheckout && nextCheckoutCasLoss) {
+          const loss = nextCheckoutCasLoss;
+          nextCheckoutCasLoss = undefined;
+          if (loss === 'same') row = { ...row, ...structuredClone(patch) };
+          if (loss === 'conflicting') {
+            row = { ...row, ...structuredClone(patch), intake_context: { ...context,
+              operationalVisitTestCheckout: { ...context.operationalVisitTestCheckout as object, totalCents: 1 } } };
+          }
+          return { data: null };
+        }
         if (patch) row = { ...row, ...structuredClone(patch) };
         return { data: Object.fromEntries(projection.split(',').map(key => [key, structuredClone(row[key])])) };
       },
@@ -293,11 +306,34 @@ it('follows one fictional record through handoffs including a simulated account 
       expect(await expectStatus(await read(), 200)).toEqual(pending);
       fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, id: uid(4) } });
       expect((await simulate()).status).toBe(404);
+      const beforeSettlement = structuredClone(row!);
       expect(await expectStatus(await simulate(), 200)).toEqual(done);
       expect(await expectStatus(await read(), 200)).toEqual(done);
       const persisted = structuredClone(row!);
       expect(await expectStatus(await simulate(), 200)).toEqual(done);
       expect(row!).toEqual(persisted);
+
+      // A single winning update can persist the exact evidence even when
+      // this request loses the conditional write; the loser may only reread.
+      for (const loss of ['same', 'missing', 'conflicting'] as const) {
+        row = structuredClone(beforeSettlement);
+        nextCheckoutCasLoss = loss;
+        const readsAndWrites = fakes.from.mock.calls.length;
+        const updates = updateAttempts;
+        const response = await simulate();
+        if (loss === 'same') {
+          expect(await expectStatus(response, 200)).toEqual(done);
+          expect(row).toEqual(persisted);
+        } else {
+          expect(response.status).toBe(409);
+          if (loss === 'missing') expect(row).toEqual(beforeSettlement);
+          else expect(receiptRow.parse(row).intake_context.operationalVisitTestCheckout)
+            .toMatchObject({ totalCents: 1 });
+        }
+        expect(updateAttempts - updates).toBe(1);
+        expect(fakes.from.mock.calls.length - readsAndWrites).toBe(3);
+      }
+      row = persisted;
 
       // A previously verified result is not reusable if the stored total drifts.
       row = { ...row!, intake_context: { ...receiptRow.parse(row).intake_context,
@@ -307,6 +343,7 @@ it('follows one fictional record through handoffs including a simulated account 
       expect((await read()).status).toBe(409);
       row = persisted;
     } finally {
+      nextCheckoutCasLoss = undefined;
       for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
     }
   });
