@@ -1,5 +1,12 @@
 # CALMER Home Services — Master Roadmap
 
+### Current launch gates (Dec 9, Eastern)
+
+- **Front end:** Public informational release only. Customer and owner workflows are wired behind gates; a fictional walkthrough and an in-memory route rehearsal are not hosted proof.
+- **Still to wire:** Automatic owner alert and first customer acknowledgment/status email after saved intake; invitation recovery; real Stripe card setup, checkout settlement and reconciliation. No real tips charged yet. En-route cancellation settlement is not complete; do not enable that charge. Joint travel policy and owner receipt uploads are not launch prerequisites for a one-provider pilot.
+- **Owner alert progress:** Added a privacy-safe email preparer for a saved ordinary request and the owner’s matching verified mailbox. It links to the signed-in inbox and includes no customer details. It does not send or enqueue anything. Next: connect it to the verified saved intake and the durable delivery record.
+- **Setup and proof:** Use the existing Supabase project. Verify a restorable backup and required schema, then prove saved records and cross-account privacy. Separately configure Resend and Stripe test mode. Run one protected hosted request-to-receipt walkthrough before offering public booking.
+
 ### 2026-12-09 · Booking change emails
 
 On the private visit management page, the owner can confirm a saved booking, alternate time, accepted reschedule, or pre-visit cancellation email. The latest saved visit revision is required; links open the linked customer’s signed-in page. The original time remains reserved until a replacement is accepted or cancellation confirmed. A canceled appointment displays a friendly invitation to return, with no payment collected by the change route. Email sending remains off; no production changes or provider requests. Recent pre-visit cancellations remain visible in the private online requests inbox after their reserved time is released. The schedule links to that list; open a visit to review its confirmation status. This is a bounded read-only list, not a full archive.

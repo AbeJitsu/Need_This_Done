@@ -8,7 +8,7 @@ vi.mock('@/lib/visit-request-test-mode', () => ({
 }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 import { issueTestTracking } from '@/lib/visit-tracking';
-import { simulateOperationalRequestStatusNotice, savedRequestNoticeKey, savedRequestNoticeRecovery, replaySavedRequestNotice, prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
+import { prepareOperationalOwnerRequestAlert, simulateOperationalRequestStatusNotice, savedRequestNoticeKey, savedRequestNoticeRecovery, replaySavedRequestNotice, prepareSavedRequestEmail, commitPreparedRequestStatus, prepareConfiguredVisitNotice, prepareRequestStatusIssuance, prepareSavedRequestCustomerNotice, prepareSavedRequestOwnerNotice, sendVisitTestNotifications } from '@/lib/visit-notifications';
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const email = 'example@example.invalid';
@@ -286,4 +286,23 @@ describe('ordinary intake to simulated customer status delivery', () => {
       expect(send).toHaveBeenCalledTimes(1);
     } finally { vi.unstubAllEnvs(); }
   });
+});
+
+it('prepares a minimal owner alert for a saved ordinary intake and verified configured mailbox', async () => {
+  const savedContext = { kind: 'visit_request', requestMode: 'operational_visit_v1',
+    workflow: { revision: 0, state: 'received', events: [{ state: 'received', at: '2026-12-09T23:00:00Z', actor: 'intake' }] },
+    operationalRequestNotice: { version: 1, revision: 0, event: 'request_received', delivery: 'disabled', audiences: ['customer', 'owner'] },
+    goals: 'PRIVATE CUSTOMER DETAILS' };
+  const input = { reference, savedContext, verifiedOwnerEmail: 'Owner@example.org', configuredOwnerEmail: 'owner@example.org' };
+  const site = 'https://needthisdone.com';
+  const email = await prepareOperationalOwnerRequestAlert(input, site);
+  expect(email).toMatchObject({ to: 'owner@example.org', subject: 'A visit request needs review',
+    operationKey: savedRequestNoticeKey(reference, 'owner') });
+  expect(email?.text).toContain(site + '/admin/operations/visit-requests?queue=operational');
+  expect(email?.html).not.toContain('PRIVATE CUSTOMER DETAILS');
+  expect(await prepareOperationalOwnerRequestAlert({ ...input, verifiedOwnerEmail: 'other@example.org' }, site)).toBeNull();
+  expect(await prepareOperationalOwnerRequestAlert({ ...input, savedContext: { ...savedContext, requestMode: 'request_only_pilot' } }, site)).toBeNull();
+  expect(await prepareOperationalOwnerRequestAlert({ ...input, savedContext: {
+    ...savedContext, workflow: { ...savedContext.workflow, revision: 1, state: 'under_review' },
+  } }, site)).toBeNull();
 });

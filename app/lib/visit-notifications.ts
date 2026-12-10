@@ -202,6 +202,28 @@ export function prepareSavedRequestOwnerNotice(input: {
   };
 }
 
+// Ordinary intake alert preparation only. The future dispatcher must load
+// the saved request and look up the pinned owner's verified account first.
+export async function prepareOperationalOwnerRequestAlert(input: {
+  reference: string; savedContext: unknown;
+  verifiedOwnerEmail: string; configuredOwnerEmail: string | undefined;
+}, siteUrl: string | undefined) {
+  const saved = readStagedRequestNotice(input.savedContext, operationalVisitMode);
+  const normalize = z.string().trim().email().transform(value => value.toLowerCase());
+  const mailbox = normalize.safeParse(input.configuredOwnerEmail);
+  const verified = normalize.safeParse(input.verifiedOwnerEmail);
+  const links = configuredVisitEmailLinks(siteUrl, input.reference);
+  if (!saved || saved.workflow.revision !== 0 || saved.workflow.state !== 'received'
+    || !mailbox.success || !verified.success || mailbox.data !== verified.data
+    || mailbox.data.endsWith('.invalid') || !links.review) return null;
+  const review = new URL('/admin/operations/visit-requests?queue=operational', links.review).href;
+  const operationKey = savedRequestNoticeKey(input.reference, 'owner');
+  return {
+    ...await renderVisitEmail('owner_request', { review }, false),
+    to: mailbox.data, projectId: input.reference, operationKey, domainReference: operationKey,
+  };
+}
+
 // Render the existing saved-request notices for the durable email boundary.
 // Recipient addresses come only from a trusted row or server configuration.
 // Nothing is queued or sent here, and a missing recipient fails closed.
