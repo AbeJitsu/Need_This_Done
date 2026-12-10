@@ -238,3 +238,33 @@ it('reopens a saved setup after reload without treating it as verified', async (
   expect(screen.getByRole('button', { name: 'Check card setup' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
 });
+
+
+it('in the hosted preview, allows only explicit no-charge reservation after Stripe card verification', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...stripeQuote, stripeTestCardStarted: true }))
+    .mockResolvedValueOnce(json({ outcome: 'card_setup_verified', cardSetup: { status: 'test_verified' } }))
+    .mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} hostedTestCard />);
+  const verify = await screen.findByRole('button', { name: 'Check card setup' });
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: /reserve|decline|request another time/i })).toBeNull();
+  fireEvent.click(verify);
+  const reserve = await screen.findByRole('button', { name: 'Reserve this test time' });
+  expect(reserve).toBeDisabled();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button', { name: /decline|request another time/i })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: /without authorizing payment/i }));
+  fireEvent.click(reserve);
+  await screen.findByText('Test visit reserved. No payment was taken.');
+  expect(JSON.parse(fetcher.mock.calls[2][1].body)).toMatchObject({ action: 'accept', acceptNoChargeTerms: true });
+});
+
+it('does not expose any hosted-preview actions without an explicitly verified Stripe test profile', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...quote, cardSetup: 'test_verified', simulateCardSetup: true }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} hostedTestCard />);
+  await screen.findByText('No eligible test quote is available.');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

@@ -1,6 +1,6 @@
 import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
 import { localOperationalVisitTestPaymentConsentSettings } from '@/lib/operational-visit-test-payment-consent';
-import { localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
+import { hostedStripeTestPreBookingCardSettings, localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
 import { localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
@@ -45,6 +45,14 @@ type Query = Record<string, string | string[] | undefined>;
 export default async function MyVisitsPage({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams;
   const { receipt, visit } = query;
+  const hostedCard = hostedStripeTestPreBookingCardSettings();
+  if (hostedCard || process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') {
+    if (!hostedCard || Object.keys(query).length !== 0) return <main id="main-content" className="pf-wrap pf-feature-section">
+      <h1>Stripe card setup preview</h1><p>This preview link isn’t available.</p>
+    </main>;
+    return <OperationalCustomerVisits ownerId={hostedCard.ownerId}
+      hostedCardFixture={{ reference: hostedCard.visitId, userId: hostedCard.userId }} />;
+  }
   const localNotice = localOperationalClockNoticeSettings();
   if (visit !== undefined || (localNotice && receipt !== undefined)) {
     const view = receipt === undefined ? 'visit' : 'receipt';

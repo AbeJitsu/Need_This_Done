@@ -9,7 +9,7 @@ import { operationalBookingAgreement, operationalBookingInput, operationalVisitB
   readOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
 import { bookingCardSetupRequired, createFictionalPreBookingWitness, hasOfflinePreBookingCard, localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
 import {
-  associateOperationalBookedStripeTestCard, localStripeTestPreBookingCardSettings, operationalBookedStripeTestCardKey, readOperationalPreBookingStripeTest, readSavedOperationalPreBookingStripeTest,
+  associateOperationalBookedStripeTestCard, hostedStripeTestPreBookingCardSettings, localStripeTestPreBookingCardSettings, operationalBookedStripeTestCardKey, readOperationalPreBookingStripeTest, readSavedOperationalPreBookingStripeTest,
   stagedOperationalPreBookingStripeTest, startOperationalPreBookingStripeTest, verifiedOperationalPreBookingStripeTest,
 } from '@/lib/operational-pre-booking-stripe-test';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -45,10 +45,18 @@ async function readScopedBooking(reference: string, customerId?: string) {
   return { db, row, context };
 }
 
-function scopedStripeSettings() {
+function scopedBookingSettings() {
+  // Explicit hosted preview mode cannot silently fall back to another
+  // booking flow if a pin, provider profile, or origin is missing.
+  if (process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') {
+    const hosted = hostedStripeTestPreBookingCardSettings();
+    return { local: null, stripe: hosted ? { ...hosted, lane: 'hosted-preview' as const } : null, settings: hosted };
+  }
+  const local = localPreBookingCardSettings();
   const pin = localStripeTestPreBookingCardSettings();
   const origin = operationalTestCheckoutLoopbackOrigin(process.env.NEXT_PUBLIC_SITE_URL);
-  return pin && origin ? { ...pin, origin } : null;
+  const stripe = pin && origin ? { ...pin, origin, lane: 'local' as const } : null;
+  return { local, stripe, settings: local ?? stripe ?? operationalVisitBookingSettings() };
 }
 
 async function saveScopedStripeCard(
@@ -69,10 +77,8 @@ async function saveScopedStripeCard(
 }
 
 export async function GET(request: Request, { params }: Params) {
-  const local = localPreBookingCardSettings();
-  const stripe = scopedStripeSettings();
+  const { local, stripe, settings } = scopedBookingSettings();
   const exact = local ?? stripe;
-  const settings = exact ?? operationalVisitBookingSettings();
   if (!settings) return unavailable();
   try {
     const url = new URL(request.url);
@@ -84,13 +90,14 @@ export async function GET(request: Request, { params }: Params) {
     const email = verifiedOperationalVisitEmail(auth.user);
     if (!email) return unavailable();
     const saved = await readScopedBooking(reference.data, auth.user.id);
-    if (!saved || email !== saved.row.email) return unavailable();
+    if (!saved || email !== saved.row.email
+      || (saved.context.operationalHostedCardTestFixture === true) !== (stripe?.lane === 'hosted-preview')) return unavailable();
     const proposal = readOperationalProposal(saved.context, Date.now());
     if (!proposal) return unavailable();
     const { offer, suggestion } = proposal;
     const binding = { visitId: reference.data, userId: auth.user.id,
       suggestionId: suggestion.id, revision: offer.approvalRevision };
-    const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, saved.context.operationalPreBookingStripeCard) : null;
+    const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, saved.context.operationalPreBookingStripeCard, stripe.lane) : null;
     const verified = stripe ? stripeCard?.state === 'verified'
       : hasOfflinePreBookingCard(binding, saved.context.operationalPreBookingCard);
     return respond({ suggestionId: suggestion.id, revision: offer.approvalRevision, start: offer.startsAt, end: offer.endsAt,
@@ -103,10 +110,8 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const local = localPreBookingCardSettings();
-  const stripe = scopedStripeSettings();
+  const { local, stripe, settings } = scopedBookingSettings();
   const exact = local ?? stripe;
-  const settings = exact ?? operationalVisitBookingSettings();
   if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond({ error: 'JSON is required.' }, 415);
   try {
@@ -126,7 +131,9 @@ export async function POST(request: Request, { params }: Params) {
     const customerEmail = isOwner ? null : verifiedOperationalVisitEmail(auth.user);
     if (!isOwner && !customerEmail) return unavailable();
     const saved = await readScopedBooking(reference.data, isOwner ? undefined : auth.user.id);
-    if (!saved || (!isOwner && customerEmail !== saved.row.email) || saved.row.user_id === settings.ownerId || (exact && saved.row.user_id !== exact.userId)) return unavailable();
+    if (!saved || (!isOwner && customerEmail !== saved.row.email) || saved.row.user_id === settings.ownerId
+      || (exact && saved.row.user_id !== exact.userId)
+      || (saved.context.operationalHostedCardTestFixture === true) !== (stripe?.lane === 'hosted-preview')) return unavailable();
     const { db, row, context } = saved;
     if (context.workflow.revision !== input.revision) return conflict();
     const now = Date.now();
@@ -159,19 +166,19 @@ export async function POST(request: Request, { params }: Params) {
       if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
       const binding = { visitId: reference.data, userId: auth.user.id,
         suggestionId: proposal.suggestion.id, revision: proposal.offer.approvalRevision };
-      const previous = readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard);
+      const previous = readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard, stripe.lane);
       if (!previous && context.operationalPreBookingStripeCard !== undefined) return conflict();
 
       if (input.action === 'start_stripe_test_card_setup') {
         if (previous?.state === 'verified') return conflict();
-        const started = await startOperationalPreBookingStripeTest(binding, previous?.sessionId);
+        const started = await startOperationalPreBookingStripeTest(binding, previous?.sessionId, stripe.lane);
         if (started.outcome !== 'started') return respond({
           error: 'Test card setup could not be opened. Refresh and check its status.',
           code: 'card_setup_unverified',
         }, 409);
         if (!readOperationalProposal(context, Date.now())) return conflict();
         if (!previous) {
-          const proof = stagedOperationalPreBookingStripeTest(binding, started.sessionId);
+          const proof = stagedOperationalPreBookingStripeTest(binding, started.sessionId, stripe.lane);
           if (!proof) return failed();
           const stored = await saveScopedStripeCard(saved, { ...context, operationalPreBookingStripeCard: proof });
           if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
@@ -187,11 +194,11 @@ export async function POST(request: Request, { params }: Params) {
       if (!previous) return respond({ error: 'Start test card setup first.', code: 'card_setup_not_started' }, 409);
       const confirmed = { outcome: 'card_setup_verified', cardSetup: { status: 'test_verified' } };
       if (previous.state === 'verified') return respond(confirmed);
-      const evidence = await readOperationalPreBookingStripeTest(binding, previous.sessionId);
+      const evidence = await readOperationalPreBookingStripeTest(binding, previous.sessionId, stripe.lane);
       if (evidence.outcome === 'pending') return respond({
         error: 'Finish test card setup in Stripe, then check again.', code: 'card_setup_pending',
       }, 409);
-      const proof = verifiedOperationalPreBookingStripeTest(binding, previous.sessionId, evidence);
+      const proof = verifiedOperationalPreBookingStripeTest(binding, previous.sessionId, evidence, stripe.lane);
       if (!proof) return respond({ error: 'Test card setup could not be verified.', code: 'card_setup_unverified' }, 409);
       if (!readOperationalProposal(context, Date.now())) return conflict();
       const stored = await saveScopedStripeCard(saved, { ...context, operationalPreBookingStripeCard: proof });
@@ -221,25 +228,34 @@ export async function POST(request: Request, { params }: Params) {
       if (input.action === 'accept') {
         const binding = { visitId: reference.data, userId: auth.user.id,
           suggestionId: suggestion.id, revision: offer.approvalRevision };
-        const verified = stripe ? readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard)?.state === 'verified'
-          : hasOfflinePreBookingCard(binding, context.operationalPreBookingCard);
-        if (bookingCardSetupRequired() && !verified) {
-          return respond({ error: 'Card setup is required before you can book.', code: 'card_setup_required' }, 428);
+        const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard, stripe.lane) : null;
+        const verified = stripe ? stripeCard?.state === 'verified' : hasOfflinePreBookingCard(binding, context.operationalPreBookingCard);
+        const cardRequired = () => respond({ error: 'Card setup is required before you can book.', code: 'card_setup_required' }, 428);
+        if (bookingCardSetupRequired() && !verified) return cardRequired();
+        if (stripe?.lane === 'hosted-preview') {
+          if (stripeCard?.state !== 'verified') return cardRequired();
+          // A saved success is not enough: a card could have been detached
+          // since setup. Read provider evidence again before checking or
+          // reserving the slot. No payment or authorization is created.
+          const current = await readOperationalPreBookingStripeTest(binding, stripeCard.sessionId, stripe.lane);
+          if (!verifiedOperationalPreBookingStripeTest(binding, stripeCard.sessionId, current, stripe.lane)) return cardRequired();
+          if (!readOperationalProposal(context, Date.now())) return conflict();
         }
+        const acceptedAt = stripe?.lane === 'hosted-preview' ? Date.now() : now;
         const check = await withTimeout(checkVisitReservation(db, { reference: reference.data,
-          date: suggestion.date, window: suggestion, now, driveMinutes: suggestion.driveMinutes }),
+          date: suggestion.date, window: suggestion, now: acceptedAt, driveMinutes: suggestion.driveMinutes }),
         TIMEOUT_LIMITS.DATABASE, 'Recheck operational booking slot');
         if (!check.ok) return check.status === 503 ? failed() : conflict();
         if (!sameOperationalBookingRoute(proposal.routeCheck, check.routeCheck)) return conflict();
-        const agreement = operationalBookingAgreement(offer, randomUUID(), auth.user.id, now);
+        const agreement = operationalBookingAgreement(offer, randomUUID(), auth.user.id, acceptedAt);
         if (!agreement) return failed();
         const bookedStripe = stripe ? associateOperationalBookedStripeTestCard({
           visitId: reference.data, userId: auth.user.id, bookingId: suggestion.id, agreementId: agreement.agreementId,
           approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version,
-        }, context.operationalPreBookingStripeCard) : null;
+        }, context.operationalPreBookingStripeCard, stripe.lane) : null;
         if (stripe && !bookedStripe) return conflict();
         workflow.state = 'accepted';
-        workflow.events = [...workflow.events, { state: 'accepted', at: new Date(now).toISOString(), actor: auth.user.id }];
+        workflow.events = [...workflow.events, { state: 'accepted', at: new Date(acceptedAt).toISOString(), actor: auth.user.id }];
         const { operationalPreBookingCard: _usedCard, operationalPreBookingStripeCard: _usedStripe,
           [operationalBookedStripeTestCardKey]: _oldBookedStripe, ...prior } = context;
         patch = { intake_context: { ...prior, workflow, timeSuggestion: { ...suggestion, reply: 'works' },

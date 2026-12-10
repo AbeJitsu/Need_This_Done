@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { preparePreBookingTestCard, verifyPreBookingTestCard } from '@/lib/operational-booking-card-gate';
 import { operationalBookedStripeTestCardKey, readOperationalBookedStripeTestCard } from '@/lib/operational-pre-booking-stripe-test';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { readOperationalBookingAlternate, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 import { visitMeteredRates } from '@/lib/visit-pricing';
@@ -17,10 +18,10 @@ const { verifyAdmin, verifyAuth, getSupabaseAdmin, checkVisitReservation, select
   selectRow: vi.fn(), write: vi.fn(), equalities: vi.fn(),
 }));
 const sdk = vi.hoisted(() => {
-  const start = vi.fn(), readSession = vi.fn(), readSetup = vi.fn(), pay = vi.fn();
-  return { start, readSession, readSetup, pay, Stripe: vi.fn(function () {
+  const start = vi.fn(), readSession = vi.fn(), readSetup = vi.fn(), readCard = vi.fn(), pay = vi.fn();
+  return { start, readSession, readSetup, readCard, pay, Stripe: vi.fn(function () {
     return { checkout: { sessions: { create: start, retrieve: readSession } },
-      setupIntents: { retrieve: readSetup }, paymentIntents: { create: pay, confirm: pay } };
+      setupIntents: { retrieve: readSetup }, paymentMethods: { retrieve: readCard }, paymentIntents: { create: pay, confirm: pay } };
   }) };
 });
 const stripeWriteReadback = vi.fn();
@@ -382,6 +383,84 @@ describe('ordinary visit booking', () => {
     vi.stubEnv('CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID', stripeCustomer);
     vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
     expect(readOperationalBookedStripeTestCard(binding, association)).toBeNull();
+    expect(sdk.pay).not.toHaveBeenCalled();
+  });
+
+  it('reserves a marked hosted preview fixture only after fresh matching test-card evidence', async () => {
+    const site = 'https://calmer-private-preview.vercel.app';
+    const previewUrl = url.replace(origin, site);
+    const stripeCustomer = 'cus_Fictional';
+    const sessionId = 'cs_test_Fictional';
+    const setupIntentId = 'seti_Fictional';
+    const methodId = 'pm_Fictional';
+    const checkoutUrl = 'https://checkout.stripe.com/c/pay/' + sessionId;
+    const post = (body: object) => POST(new Request(previewUrl, {
+      method: 'POST', headers: { origin: site, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }), params);
+    for (const [key, value] of Object.entries({
+      CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID: reference,
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID: customer,
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_ID: owner,
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: stripeCustomer,
+      ENV_TARGET: 'cloud', VERCEL_ENV: 'preview', VERCEL_URL: new URL(site).hostname,
+      NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+      VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_Fictional', OFFLINE_ASSEMBLY_PROOF: 'false',
+    })) vi.stubEnv(key, value);
+
+    expect((await post(proposed)).status).toBe(404); // Pin alone is not a fictional record.
+    expect(write).not.toHaveBeenCalled();
+    expect(sdk.Stripe).not.toHaveBeenCalled();
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: { ...context(), operationalHostedCardTestFixture: true } } });
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect((await action(proposed)).status).toBe(404); // No ordinary fallback on a misconfigured preview deployment.
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    expect((await post(proposed)).status).toBe(200);
+    const proposal = write.mock.calls.at(-1)![0].intake_context;
+    const suggestionId = proposal.timeSuggestion.id;
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: proposal } });
+    const start = { action: 'start_stripe_test_card_setup', revision: 1, suggestionId };
+    const verify = { ...start, action: 'verify_stripe_test_card_setup' };
+    const book = accepted(suggestionId);
+    expect((await post(book)).status).toBe(428);
+    expect(sdk.Stripe).not.toHaveBeenCalled();
+
+    sdk.start.mockImplementation(async params => ({
+      id: sessionId, object: 'checkout.session', livemode: false, status: 'open', mode: 'setup', customer: stripeCustomer,
+      payment_status: 'no_payment_required', amount_total: null, payment_intent: null, client_reference_id: reference,
+      metadata: params.metadata, url: checkoutUrl, setup_intent: null,
+    }));
+    const started = await post(start);
+    expect(await started.json()).toEqual({ outcome: 'card_setup_started', checkoutUrl });
+    const request = sdk.start.mock.calls[0][0];
+    expect(request).toMatchObject({ mode: 'setup', customer: stripeCustomer, payment_method_types: ['card'] });
+    expect(request).not.toHaveProperty('payment_intent_data');
+    expect(new URL(request.success_url).origin).toBe(site);
+    const staged = write.mock.calls.at(-1)![0].intake_context;
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: staged } });
+    sdk.readSession.mockResolvedValue({ id: sessionId, object: 'checkout.session', livemode: false, status: 'complete',
+      mode: 'setup', customer: stripeCustomer, payment_status: 'no_payment_required', amount_total: null, payment_intent: null,
+      client_reference_id: reference, metadata: request.metadata, url: null, setup_intent: setupIntentId });
+    sdk.readSetup.mockResolvedValue({ id: setupIntentId, object: 'setup_intent', livemode: false, status: 'succeeded',
+      customer: stripeCustomer, payment_method: methodId, usage: 'off_session', metadata: request.metadata });
+    const activeCard = { id: methodId, object: 'payment_method', livemode: false, type: 'card',
+      customer: stripeCustomer, card: { exp_month: 12, exp_year: 2028 } };
+    sdk.readCard.mockResolvedValue(activeCard);
+    expect((await post(verify)).status).toBe(200);
+
+    const verified = write.mock.calls.at(-1)![0].intake_context;
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: verified } });
+    const writtenBeforeAcceptance = write.mock.calls.length;
+    sdk.readCard.mockResolvedValueOnce({ ...activeCard, customer: null });
+    expect((await post(book)).status).toBe(428);
+    expect(write).toHaveBeenCalledTimes(writtenBeforeAcceptance);
+    expect(await (await post(book)).json()).toEqual({ booked: true, revision: 2, charge: 'disabled' });
+    expect(write.mock.calls.at(-1)![0].visit_scheduled_start).toBeDefined();
+    const saved = write.mock.calls.at(-1)![0].intake_context;
+    expect(saved.operationalBookingPaymentMode).toBe('no_charge');
+    expect(saved[operationalBookedStripeTestCardKey]).toBeDefined();
+    expect(sdk.readCard).toHaveBeenCalledTimes(3);
     expect(sdk.pay).not.toHaveBeenCalled();
   });
 

@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
-  const create = vi.fn(), retrieveSession = vi.fn(), retrieveSetup = vi.fn();
+  const create = vi.fn(), retrieveSession = vi.fn(), retrieveSetup = vi.fn(), retrieveMethod = vi.fn();
   const createIntent = vi.fn(), retrieveIntent = vi.fn(), confirmIntent = vi.fn(), capture = vi.fn(), listIntents = vi.fn();
-  return { create, retrieveSession, retrieveSetup, createIntent, retrieveIntent, confirmIntent, capture, listIntents,
+  return { create, retrieveSession, retrieveSetup, retrieveMethod, createIntent, retrieveIntent, confirmIntent, capture, listIntents,
     Stripe: vi.fn(function () {
     return { checkout: { sessions: { create, retrieve: retrieveSession } },
-      setupIntents: { retrieve: retrieveSetup },
+      setupIntents: { retrieve: retrieveSetup }, paymentMethods: { retrieve: retrieveMethod },
       paymentIntents: { create: createIntent, retrieve: retrieveIntent, confirm: confirmIntent, capture, list: listIntents } };
   }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: mocks.Stripe }));
-import { confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, findOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, reconcileOperationalBookedStripeTestIntent, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { associateOperationalBookedStripeTestCard, hostedStripeTestPreBookingCardSettings, readOperationalBookedStripeTestCard, stagedOperationalPreBookingStripeTest, verifiedOperationalPreBookingStripeTest, confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, findOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, reconcileOperationalBookedStripeTestIntent, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
 
 const binding = {
   visitId: '00000000-0000-4000-8000-000000000001', userId: '00000000-0000-4000-8000-000000000002',
@@ -466,4 +467,96 @@ describe('unconfirmed operational Stripe test checkout intent preparation', () =
     });
   });
 
+});
+
+describe('isolated hosted-preview no-charge test setup', () => {
+  const host = 'calmer-git-preview-example.vercel.app';
+  const origin = 'https://' + host;
+  const testedMethod = {
+    id: savedSetup.payment_method, object: 'payment_method', livemode: false, type: 'card', customer,
+    card: { exp_month: 12, exp_year: 2099 },
+  };
+  const booked = { visitId: binding.visitId, userId: binding.userId, bookingId: binding.suggestionId,
+    agreementId: ownerId, approvalRevision: binding.revision, rateVersion: 'test-v1' };
+
+  beforeEach(() => {
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'cloud', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+      NEXT_PUBLIC_SITE_URL: origin, VERCEL_URL: host, VERCEL_BRANCH_URL: 'calmer-alias.vercel.app',
+      VERCEL_PROJECT_PRODUCTION_URL: 'calmer-live.vercel.app',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID: binding.visitId, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID: binding.userId,
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_ID: ownerId, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: customer,
+    })) vi.stubEnv(key, value);
+    let hostedMetadata: Record<string, string> = {};
+    mocks.create.mockImplementation(async parameters => {
+      hostedMetadata = parameters.metadata;
+      return { ...open, metadata: hostedMetadata };
+    });
+    mocks.retrieveSession.mockImplementation(async () => ({ ...complete, metadata: hostedMetadata }));
+    mocks.retrieveSetup.mockImplementation(async () => ({ ...savedSetup, metadata: hostedMetadata }));
+    mocks.retrieveMethod.mockReset().mockResolvedValue(testedMethod);
+  });
+
+  it('binds hosted setup to its pinned preview and keeps payment SDK paths local', async () => {
+    expect(hostedStripeTestPreBookingCardSettings()).toEqual({ visitId: binding.visitId, userId: binding.userId, ownerId, origin });
+    expect(await startOperationalPreBookingStripeTest(binding)).toEqual({ outcome: 'unavailable' });
+    expect(await startOperationalPreBookingStripeTest(binding, undefined, 'hosted-preview'))
+      .toEqual({ outcome: 'started', sessionId, checkoutUrl });
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      mode: 'setup', success_url: origin + '/my-visits', cancel_url: origin + '/my-visits',
+      setup_intent_data: { metadata: expect.objectContaining({ visit_setup_preview_binding: expect.stringMatching(/^[a-f0-9]{64}$/) }) },
+    }), expect.objectContaining({ idempotencyKey: expect.stringMatching(/^calmer-test-preview:/) }));
+    for (const property of ['amount', 'amount_total', 'line_items', 'payment_intent_data']) {
+      expect(mocks.create.mock.calls[0][0]).not.toHaveProperty(property);
+    }
+    expect(stagedOperationalPreBookingStripeTest(binding, sessionId)).toBeNull();
+    const result = await readOperationalPreBookingStripeTest(binding, sessionId, 'hosted-preview');
+    expect(result).toEqual({ outcome: 'verified', witness: { ...binding, kind: 'booking_card_test_v1' } });
+    expect(mocks.retrieveMethod).toHaveBeenCalledExactlyOnceWith(testedMethod.id);
+    const proof = verifiedOperationalPreBookingStripeTest(binding, sessionId, result, 'hosted-preview');
+    const association = associateOperationalBookedStripeTestCard(booked, proof, 'hosted-preview');
+    expect(association?.sessionId).toBe(sessionId);
+    expect(readOperationalBookedStripeTestCard(booked, association)).toBeNull();
+    vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED', 'true');
+    vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED', 'true');
+    vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED', 'true');
+    const prepared = { scope: { ...booked, endedAtMs: 1796916240000, currency: 'usd' as const,
+      travelCents: 1, onSiteCents: 1, totalCents: 2 }, sessionId };
+    const attempt = 'b'.repeat(64);
+    expect(await createOperationalBookedStripeTestIntent(prepared, attempt)).toEqual({ outcome: 'unavailable' });
+    expect(await findOperationalBookedStripeTestIntent(prepared, attempt)).toEqual({ outcome: 'unavailable' });
+    expect(await confirmOperationalBookedStripeTestIntent(prepared, attempt, 'pi_Fiction')).toEqual({ outcome: 'unavailable' });
+    expect(await reconcileOperationalBookedStripeTestIntent(prepared, attempt, 'pi_Fiction')).toEqual({ outcome: 'unavailable' });
+    expect(mocks.createIntent).not.toHaveBeenCalled();
+    expect(mocks.listIntents).not.toHaveBeenCalled();
+    expect(mocks.retrieveIntent).not.toHaveBeenCalled();
+    expect(mocks.confirmIntent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED', 'false'], ['VERCEL_ENV', 'production'], ['ENV_TARGET', 'local'],
+    ['NEXT_PUBLIC_SUPABASE_URL', 'https://outside.supabase.co'], ['NEXT_PUBLIC_SITE_URL', 'https://other.vercel.app'],
+    ['NEXT_PUBLIC_SITE_URL', origin + '/'], ['NEXT_PUBLIC_SITE_URL', origin + '?test=true'],
+    ['NEXT_PUBLIC_SITE_URL', 'http://' + host], ['VERCEL_PROJECT_PRODUCTION_URL', host],
+    ['OFFLINE_ASSEMBLY_PROOF', 'true'], ['SKIP_EMAILS', 'false'], ['STRIPE_INVOICE_PROVIDER', 'sandbox'],
+    ['TRANSACTIONAL_RESEND_PROVIDER', 'fake'], ['VISIT_STRIPE_SANDBOX_MODE', 'approved-test'],
+    ['VISIT_STRIPE_SANDBOX_SECRET_KEY', 'rk_live_Fictional'], ['VISIT_STRIPE_SANDBOX_SECRET_KEY', 'sk_test_Fictional'],
+    ['CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID', undefined], ['CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID', undefined],
+    ['CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_ID', binding.userId], ['CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID', undefined],
+  ])('closes before SDK access on %s=%s', async (key, value) => {
+    vi.stubEnv(key, value);
+    expect(hostedStripeTestPreBookingCardSettings()).toBeNull();
+    expect(await startOperationalPreBookingStripeTest(binding, undefined, 'hosted-preview')).toEqual({ outcome: 'unavailable' });
+    expect(mocks.Stripe).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { customer: null }, { customer: 'cus_Another' }, { type: 'link' }, { livemode: true },
+    { card: { exp_month: 1, exp_year: 2001 } }, { id: 'pm_Mismatch' },
+  ])('rejects unusable linked preview card evidence: %o', async patch => {
+    await startOperationalPreBookingStripeTest(binding, undefined, 'hosted-preview');
+    mocks.retrieveMethod.mockResolvedValueOnce({ ...testedMethod, ...patch });
+    expect(await readOperationalPreBookingStripeTest(binding, sessionId, 'hosted-preview')).toEqual({ outcome: 'unverified' });
+  });
 });

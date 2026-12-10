@@ -8,7 +8,8 @@ import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-ca
 import type { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import { operationalVisitCheckoutMetadata, operationalVisitCheckoutScope } from '@/lib/operational-visit-checkout-evidence';
 import { verifyTestVisitPaymentIntent } from '@/lib/visit-billing';
-import { verifiedTestSetupMethod } from '@/lib/visit-card-setup';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { stripeTestPreviewOrigin, verifiedTestSetupMethod } from '@/lib/visit-card-setup';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
 
@@ -46,6 +47,38 @@ function readSettings() {
   return { key, origin, pin: pin.data };
 }
 
+function hostedSettings() {
+  const env = process.env;
+  if (env.ENV_TARGET !== 'cloud' || env.VERCEL_ENV !== 'preview'
+    || env.NEXT_PUBLIC_SUPABASE_URL !== APPROVED_CLOUD_SUPABASE_URL
+    || !bookingCardSetupRequired(env) || env.CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED !== 'true'
+    || env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED !== 'true'
+    || env.OFFLINE_ASSEMBLY_PROOF !== 'false' || env.VISIT_STRIPE_SANDBOX_MODE === 'approved-test'
+    || env.STRIPE_INVOICE_PROVIDER !== 'disabled' || env.TRANSACTIONAL_RESEND_PROVIDER !== 'disabled'
+    || env.SKIP_EMAILS !== 'true') return null;
+  const origin = stripeTestPreviewOrigin(env.NEXT_PUBLIC_SITE_URL);
+  const host = origin?.slice('https://'.length);
+  if (!origin || !host || host === env.VERCEL_PROJECT_PRODUCTION_URL
+    || (host !== env.VERCEL_URL && host !== env.VERCEL_BRANCH_URL)) return null;
+
+  const key = env.VISIT_STRIPE_SANDBOX_SECRET_KEY ?? '';
+  const pin = ids.safeParse({
+    visitId: env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID, userId: env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID,
+    ownerId: env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_ID, customerId: env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID,
+  });
+  if (!/^rk_test_[A-Za-z0-9]+$/.test(key) || !pin.success || pin.data.ownerId === pin.data.userId) return null;
+  return { key, origin, pin: pin.data };
+}
+
+export function hostedStripeTestPreBookingCardSettings() {
+  const config = hostedSettings();
+  if (!config) return null;
+  const { visitId, userId, ownerId } = config.pin;
+  return { visitId, userId, ownerId, origin: config.origin };
+}
+
+type PreBookingLane = 'local' | 'hosted-preview';
+
 export function localStripeTestPreBookingCardSettings() {
   const config = readSettings();
   if (!config) return null;
@@ -53,13 +86,18 @@ export function localStripeTestPreBookingCardSettings() {
   return { visitId, userId, ownerId };
 }
 
-function configuration(binding: Binding) {
-  const config = readSettings();
+function configuration(binding: Binding, lane: PreBookingLane = 'local') {
+  const config = lane === 'hosted-preview' ? hostedSettings() : readSettings();
   if (!config || config.pin.visitId !== binding.visitId || config.pin.userId !== binding.userId) return null;
-  const plan = preparePreBookingTestCard(binding, config.pin.customerId, config.origin);
+  const previewDigest = lane === 'hosted-preview'
+    ? createHash('sha256').update(config.origin).update(':').update(config.pin.ownerId).digest('hex')
+    : undefined;
+  const plan = preparePreBookingTestCard(binding, config.pin.customerId, config.origin, previewDigest);
   // Keep the provider/customer mapping stable across start, verification and
   // reservation without exposing customer IDs or the restricted key.
-  const fixtureDigest = createHash('sha256').update(config.key).update(':').update(config.pin.customerId).digest('hex');
+  const digest = createHash('sha256').update(config.key).update(':').update(config.pin.customerId);
+  if (previewDigest) digest.update(':hosted-preview:').update(previewDigest);
+  const fixtureDigest = digest.digest('hex');
   return plan ? { key: config.key, plan, fixtureDigest } : null;
 }
 
@@ -72,8 +110,8 @@ const savedStripeTestCard = z.discriminatedUnion('state', [
   savedCard.extend({ state: z.literal('verified'), sessionId }).strict(),
 ]);
 
-export function readSavedOperationalPreBookingStripeTest(binding: Binding, value: unknown) {
-  const config = configuration(binding);
+export function readSavedOperationalPreBookingStripeTest(binding: Binding, value: unknown, lane?: PreBookingLane) {
+  const config = configuration(binding, lane);
   const saved = savedStripeTestCard.safeParse(value);
   if (!config || !saved.success || saved.data.fixtureDigest !== config.fixtureDigest
     || saved.data.visitId !== binding.visitId || saved.data.userId !== binding.userId
@@ -81,17 +119,17 @@ export function readSavedOperationalPreBookingStripeTest(binding: Binding, value
   return saved.data;
 }
 
-export function stagedOperationalPreBookingStripeTest(binding: Binding, startedSessionId: string) {
-  const config = configuration(binding);
+export function stagedOperationalPreBookingStripeTest(binding: Binding, startedSessionId: string, lane?: PreBookingLane) {
+  const config = configuration(binding, lane);
   const id = sessionId.safeParse(startedSessionId);
   if (!config || !id.success) return null;
   return { ...binding, fixtureDigest: config.fixtureDigest, state: 'started', sessionId: id.data } as const;
 }
 
 export function verifiedOperationalPreBookingStripeTest(
-  binding: Binding, savedSessionId: string, result: Awaited<ReturnType<typeof readOperationalPreBookingStripeTest>>,
+  binding: Binding, savedSessionId: string, result: Awaited<ReturnType<typeof readOperationalPreBookingStripeTest>>, lane?: PreBookingLane,
 ) {
-  const config = configuration(binding);
+  const config = configuration(binding, lane);
   const session = sessionId.safeParse(savedSessionId);
   if (!config || !session.success || result.outcome !== 'verified' || result.witness.visitId !== binding.visitId
     || result.witness.userId !== binding.userId || result.witness.suggestionId !== binding.suggestionId
@@ -117,11 +155,11 @@ const bookingSetupBinding = (value: BookedCardBinding): Binding => ({
   visitId: value.visitId, userId: value.userId, suggestionId: value.bookingId, revision: value.approvalRevision,
 });
 
-/** Only a verified and current local Stripe-test proposal can supply this. */
-export function associateOperationalBookedStripeTestCard(binding: BookedCardBinding, saved: unknown) {
+/** Only a verified and current Stripe-test proposal can supply this. */
+export function associateOperationalBookedStripeTestCard(binding: BookedCardBinding, saved: unknown, lane?: PreBookingLane) {
   const scope = bookedCardBinding.safeParse(binding);
   if (!scope.success) return null;
-  const proof = readSavedOperationalPreBookingStripeTest(bookingSetupBinding(scope.data), saved);
+  const proof = readSavedOperationalPreBookingStripeTest(bookingSetupBinding(scope.data), saved, lane);
   return proof?.state === 'verified' ? {
     ...scope.data, kind: 'booked_stripe_test_setup_v1', sessionId: proof.sessionId, fixtureDigest: proof.fixtureDigest,
   } as const : null;
@@ -149,16 +187,16 @@ function matchingSession(value: unknown, plan: Plan, expectedId?: string) {
   return session.data;
 }
 
-export function operationalPreBookingStripeTestConfigured(binding: Binding) {
-  return configuration(binding) !== null;
+export function operationalPreBookingStripeTestConfigured(binding: Binding, lane?: PreBookingLane) {
+  return configuration(binding, lane) !== null;
 }
 
 /** Internal test-only port. Caller must load the current quote and authenticated
  * customer scope on the server. Persist the matching session before returning
  * its temporary Checkout URL; neither card inputs nor redirect data belong here.
  * A repeated start may only resume the already-recorded session. */
-export async function startOperationalPreBookingStripeTest(binding: Binding, savedSessionId?: string) {
-  const config = configuration(binding);
+export async function startOperationalPreBookingStripeTest(binding: Binding, savedSessionId?: string, lane?: PreBookingLane) {
+  const config = configuration(binding, lane);
   const savedId = sessionId.optional().safeParse(savedSessionId);
   if (!config || !savedId.success) return { outcome: 'unavailable' } as const;
   try {
@@ -174,10 +212,26 @@ export async function startOperationalPreBookingStripeTest(binding: Binding, sav
   }
 }
 
+const hostedSetupCard = z.object({
+  id: z.string().regex(/^pm_[A-Za-z0-9]+$/), object: z.literal('payment_method'),
+  livemode: z.literal(false), type: z.literal('card'), customer: z.string(),
+  card: z.object({ exp_month: z.number().int().min(1).max(12), exp_year: z.number().int().min(2000).max(9999) }),
+});
+
+async function readCurrentHostedSetupCard(stripe: Stripe, plan: Plan, setupIntentId: string, intent: unknown) {
+  const customerId = plan.parameters.customer;
+  const method = verifiedTestSetupMethod({ customerId, expectedIntent: setupIntentId, tags: plan.parameters.metadata }, intent);
+  if (!method) return false;
+  const card = hostedSetupCard.safeParse(await stripe.paymentMethods.retrieve(method));
+  if (!card.success || card.data.id !== method || card.data.customer !== customerId) return false;
+  const now = new Date();
+  return card.data.card.exp_year * 12 + card.data.card.exp_month >= now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
+}
+
 /** Only pass a session ID already saved against this customer's current quote.
  * An open session, expired session, or redirected browser cannot prove setup. */
-export async function readOperationalPreBookingStripeTest(binding: Binding, savedSessionId: unknown) {
-  const config = configuration(binding);
+export async function readOperationalPreBookingStripeTest(binding: Binding, savedSessionId: unknown, lane?: PreBookingLane) {
+  const config = configuration(binding, lane);
   const id = sessionId.safeParse(savedSessionId);
   if (!config || !id.success) return { outcome: 'unavailable' } as const;
   try {
@@ -188,6 +242,9 @@ export async function readOperationalPreBookingStripeTest(binding: Binding, save
       return { outcome: 'unverified' } as const;
     }
     const intent = await stripe.setupIntents.retrieve(session.setup_intent);
+    if (lane === 'hosted-preview' && !await readCurrentHostedSetupCard(stripe, config.plan, session.setup_intent, intent)) {
+      return { outcome: 'unverified' } as const;
+    }
     const witness = verifyPreBookingTestCard(binding, {
       customerId: config.plan.parameters.customer, expectedIntent: session.setup_intent,
     }, intent);
@@ -220,7 +277,8 @@ function testCheckoutPreparation(prepared: PreparedCheckout, attemptId: string) 
   if (!checkout.success || !savedSession.success || !testCheckoutAttemptId.safeParse(attemptId).success) return null;
   const scope = checkout.data;
   if (scope.travelCents + scope.onSiteCents !== scope.totalCents) return null;
-  const config = configuration(bookingSetupBinding(scope));
+  // Never pass the hosted setup lane to a payment SDK entrypoint.
+  const config = configuration(bookingSetupBinding(scope), 'local');
   if (!config) return null;
   return {
     config, scope, savedSession: savedSession.data,

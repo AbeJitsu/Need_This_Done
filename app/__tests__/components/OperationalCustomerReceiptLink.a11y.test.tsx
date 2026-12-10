@@ -7,7 +7,7 @@ const stub = vi.hoisted(() => {
   const limit = vi.fn();
   const eq = vi.fn(() => ({ eq, limit }));
   return { auth: vi.fn(), from: vi.fn(() => ({ select: () => ({ eq }) })), eq, limit,
-    local: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
+    local: vi.fn(), hosted: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('next/navigation', () => ({ redirect: stub.redirect }));
@@ -15,6 +15,12 @@ vi.mock('@/lib/operational-visit-clock', () => ({ localOperationalClockNoticeSet
 vi.mock('@/lib/operational-signed-in-visit-clock', () => ({ projectOperationalSignedInVisitClock: stub.clock }));
 vi.mock('@/components/public/OperationalVisitClockStatus', () => ({ default: ({ status, elapsedMinutes }: { status: string; elapsedMinutes: number }) =>
   <p>{status}: {elapsedMinutes} minutes</p> }));
+vi.mock('@/lib/operational-pre-booking-stripe-test', () => ({
+  hostedStripeTestPreBookingCardSettings: stub.hosted, localStripeTestPreBookingCardSettings: () => null,
+}));
+vi.mock('@/components/public/OperationalVisitBooking', () => ({
+  default: ({ hostedTestCard }: { hostedTestCard?: boolean }) => <p>{hostedTestCard ? 'Hosted card setup controls' : 'Booking controls'}</p>,
+}));
 vi.mock('@/lib/api-auth', () => ({ verifyAuth: stub.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: stub.from }) }));
 vi.mock('@/components/public/OperationalVisitReceipt', () => ({ default: ({ reference, readOnly }: { reference: string; readOnly?: boolean }) =>
@@ -154,4 +160,34 @@ it('shows the verified fictional arrival on the linked page, without booking or 
   expect(screen.getByText('arrived: 8 minutes')).toBeVisible();
   expect(screen.queryByText(/summary reference/i)).toBeNull();
   expect(screen.queryByRole('link')).toBeNull();
+});
+
+
+it('keeps the hosted profile on the exact marked fixture without falling through to receipt or regular appointments', async () => {
+  stub.hosted.mockReturnValue({ ownerId: owner, userId: customer.id, visitId: reference });
+  const denied = await MyVisitsPage({ searchParams: Promise.resolve({ receipt: reference }) });
+  render(denied);
+  expect(screen.getByText('This preview link isn’t available.')).toBeVisible();
+  cleanup();
+
+  const page = await MyVisitsPage({ searchParams: Promise.resolve({}) });
+  expect(page.props.hostedCardFixture).toEqual({ reference, userId: customer.id });
+  const unmarked = {
+    ...row, visit_scheduled_start: null, visit_scheduled_end: null,
+    intake_context: { ...row.intake_context, estimatedMinutes: 20, workflow: { state: 'under_review', revision: 8, events: [] } },
+  };
+  stub.limit.mockResolvedValue({ data: [unmarked] });
+  render(await OperationalCustomerVisits(page.props));
+  expect(screen.getByText('Card setup isn’t available for this account or visit.')).toBeVisible();
+  expect(stub.eq).toHaveBeenCalledWith('intake_context->>operationalHostedCardTestFixture', 'true');
+  expect(stub.eq).toHaveBeenCalledWith('id', reference);
+  cleanup();
+
+  stub.limit.mockResolvedValue({ data: [{ ...unmarked,
+    intake_context: { ...unmarked.intake_context, operationalHostedCardTestFixture: true },
+  }] });
+  render(await OperationalCustomerVisits(page.props));
+  expect(screen.getByText('Hosted card setup controls')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Request another visit' })).toBeNull();
+  expect(screen.queryByText(/summary reference/i)).toBeNull();
 });

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { operationalTestCardBrowserSettings, operationalTestCardFixture, operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
-import { prepareLoopbackCardSetup, verifiedTestSetupMethod } from '@/lib/visit-card-setup';
+import { prepareLoopbackCardSetup, preparePreviewCardSetup, verifiedTestSetupMethod } from '@/lib/visit-card-setup';
 
 const bindingSchema = z.object({
   visitId: z.uuid(), userId: z.uuid(), suggestionId: z.uuid(),
@@ -27,12 +27,18 @@ function setupTags({ visitId, userId, suggestionId, revision }: BookingCardBindi
 }
 
 // Prepares (but does not start) a card-only, no-payment test setup session.
-export function preparePreBookingTestCard(binding: BookingCardBinding, customerId: string, siteUrl: string) {
+export function preparePreBookingTestCard(binding: BookingCardBinding, customerId: string, siteUrl: string, previewDigest?: string) {
   const scope = bindingSchema.safeParse(binding);
   if (!scope.success || !customerSchema.safeParse(customerId).success) return null;
   const { visitId, userId, suggestionId, revision } = scope.data;
-  return prepareLoopbackCardSetup({ visitId, customerId, siteUrl, tags: setupTags(scope.data),
-    idempotencyKey: ['calmer-test', 'pre-booking-setup', visitId, userId, suggestionId, revision, customerId].join(':') });
+  if (previewDigest !== undefined && !/^[a-f0-9]{64}$/.test(previewDigest)) return null;
+  const tags = setupTags(scope.data);
+  const key = ['calmer-test', 'pre-booking-setup', visitId, userId, suggestionId, revision, customerId];
+  return previewDigest === undefined
+    ? prepareLoopbackCardSetup({ visitId, customerId, siteUrl, tags, idempotencyKey: key.join(':') })
+    : preparePreviewCardSetup({ visitId, customerId, siteUrl,
+      tags: { ...tags, visit_setup_preview_binding: previewDigest },
+      idempotencyKey: ['calmer-test-preview', previewDigest, visitId, userId, suggestionId, revision, customerId].join(':') });
 }
 
 // Only the server may supply stored provider/customer pins and retrieved test
