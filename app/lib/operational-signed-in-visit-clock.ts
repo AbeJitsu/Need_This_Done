@@ -16,7 +16,7 @@ const operationalClock = savedTestVisitMeter.extend({
 // separate arrival-token contracts still require their existing capabilities.
 export function projectOperationalSignedInVisitClock(context: Record<string, unknown>, row: {
   user_id: unknown; visit_scheduled_start: unknown; visit_scheduled_end: unknown;
-}, customerId: string, ownerId: string, now: number) {
+}, customerId: string, ownerId: string, now: number, options?: { arrivalOnly?: boolean }) {
   if (row.user_id !== customerId || customerId === ownerId || context.requestMode !== operationalVisitMode
     || context.kind !== 'visit_request') return null;
   const workflow = workflowSchema.safeParse(context.workflow);
@@ -29,7 +29,7 @@ export function projectOperationalSignedInVisitClock(context: Record<string, unk
     || clock.data.events.some(event => event.actorId !== ownerId)) return null;
 
   const arrival = projectOperationalVisitArrival(context, row, workflow.data.state, now);
-  if (arrival) return arrival;
+  if (arrival || options?.arrivalOnly) return arrival;
 
   if (workflow.data.state !== 'in_progress' || workflow.data.endedAt !== undefined) return null;
 

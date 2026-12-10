@@ -4,10 +4,11 @@ const mocks = vi.hoisted(() => ({ verifyAdmin: vi.fn(), getSupabaseAdmin: vi.fn(
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.verifyAdmin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: mocks.getSupabaseAdmin }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: mocks.send }));
-vi.mock('@/lib/visit-notifications', () => ({
-  visitTestCanSimulateEmail: (email: string) => process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake' && email.endsWith('.invalid'),
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn().mockResolvedValue({ allowed: true }), RATE_LIMITS: { API_GENERAL: {} },
 }));
-vi.mock('@/lib/visit-request-test-mode', () => ({ isSameLocalVisitOrigin: () => true }));
+import { NextRequest } from 'next/server';
+import { POST as readStatus } from '@/app/api/visit-status/route';
 import { POST } from '@/app/api/visit-requests/owner/arrival-link/[reference]/simulate/route';
 import { simulateOperationalArrivalIssuance } from '@/lib/operational-visit-arrival-issuance';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
@@ -35,7 +36,7 @@ function snapshot() {
     visit_scheduled_start: start, visit_scheduled_end: end, visit_change_request: null,
     intake_context: {
       kind: 'visit_request', requestMode: 'operational_visit_v1', goals: scope,
-      workflow: { ...initialVisitWorkflow(start), state: 'in_progress', revision: 3 },
+      workflow: { ...initialVisitWorkflow(start), state: 'in_progress', revision: 3, startedAt: new Date(now - 130_000).toISOString() },
       tracking: status.record,
       billingApprovalRevision: 2, meteredBillingOffer: offer,
       meteredBillingConsentHistory: [snapshotTestMeteredConsent(offer, { agreementId, userId, consentedAt: start })],
@@ -51,9 +52,9 @@ function snapshot() {
 const input = (saved: unknown = snapshot()) => ({ reference, verifiedAccountEmail: email, siteUrl, now, saved });
 
 describe('ordinary arrival link simulation', () => {
-  afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.clearAllMocks(); });
   it('keeps the route closed if switched off, non-loopback, or no fake transport', async () => {
-    const request = (origin = siteUrl) => new Request(origin + '/api/arrival', { method: 'POST' });
+    const request = (origin = siteUrl) => new Request(origin + '/api/arrival', { method: 'POST', headers: { origin } });
     const params = { params: Promise.resolve({ reference }) };
     expect((await POST(request(), params)).status).toBe(404);
     for (const [key, value] of Object.entries({
@@ -65,6 +66,77 @@ describe('ordinary arrival link simulation', () => {
     expect((await POST(request(), params)).status).toBe(404);
     expect(mocks.verifyAdmin).not.toHaveBeenCalled();
     expect(mocks.getSupabaseAdmin).not.toHaveBeenCalled();
+  });
+
+  it('opens the exact issued fake arrival fragment through the real scoped status API', async () => {
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'local', VERCEL_ENV: 'development', VISIT_REQUEST_TEST_MODE: 'true',
+      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', NEXT_PUBLIC_SITE_URL: siteUrl,
+      OFFLINE_ASSEMBLY_PROOF: 'true', SKIP_EMAILS: 'true',
+      TRANSACTIONAL_RESEND_PROVIDER: 'fake', STRIPE_INVOICE_PROVIDER: 'disabled',
+      CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true',
+      CALMER_REQUEST_PILOT_OWNER_ID: ownerId,
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference,
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: userId,
+    })) vi.stubEnv(key, value);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    let row = { ...snapshot(), intake_context: snapshot().intake_context as Record<string, unknown> };
+    const query = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+      update: vi.fn((patch: { intake_context: Record<string, unknown> }) => {
+        row = { ...row, ...patch };
+        return query;
+      }),
+      maybeSingle: vi.fn(async () => ({ data: row })),
+    };
+    const getUserById = vi.fn(async () => ({ data: { user: { id: userId, email, email_confirmed_at: start } } }));
+    mocks.verifyAdmin.mockResolvedValue({ user: { id: ownerId } });
+    mocks.getSupabaseAdmin.mockReturnValue({ from: () => query, auth: { admin: { getUserById } } });
+    mocks.send.mockImplementation(async (message: DurableTransactionalEmail) => 'fake-resend-' + message.operationKey);
+
+    const issue = await POST(new Request(siteUrl + '/api/visit-requests/owner/arrival-link/' + reference + '/simulate', {
+      method: 'POST', headers: { origin: siteUrl, 'sec-fetch-site': 'same-origin' },
+    }), { params: Promise.resolve({ reference }) });
+    expect(issue.status).toBe(200);
+    expect(await issue.json()).toEqual({ outcome: 'simulated', delivery: 'simulated_only' });
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    const fragment = (mocks.send.mock.calls[0][0] as DurableTransactionalEmail).text.match(/\/visit#([^\s]+)/)?.[1] ?? '';
+    const [issuedReference, arrivalToken] = fragment.split('.');
+    expect(issuedReference).toBe(reference);
+    expect(arrivalToken).toHaveLength(43);
+    expect(JSON.stringify(row)).not.toContain(arrivalToken);
+
+    const lookup = (token: string, origin = siteUrl) => readStatus(new NextRequest(siteUrl + '/api/visit-status', {
+      method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: JSON.stringify({ reference: issuedReference, token }),
+    }));
+    const arrival = await lookup(arrivalToken);
+    expect(arrival.status).toBe(200);
+    expect(await arrival.json()).toEqual({ status: 'arrived', elapsedMinutes: 2, testMode: true });
+    const general = await lookup(status.token);
+    expect(general.status).toBe(200);
+    expect(await general.json()).toEqual({ status: 'in_progress', testMode: true });
+    expect((await lookup(arrivalToken, 'http://localhost:3000')).status).toBe(404);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'false');
+    expect((await lookup(arrivalToken)).status).toBe(404);
+    expect(await (await lookup(status.token)).json()).toEqual({ status: 'in_progress', testMode: true });
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'true');
+
+    const scopedContext = row.intake_context;
+    const savedClock = snapshot().intake_context.operationalVisitClock;
+    row.intake_context = { ...scopedContext, operationalVisitClock: { ...savedClock,
+      events: savedClock.events.map(event => ({ ...event, actorId: userId })),
+    } };
+    expect((await lookup(arrivalToken)).status).toBe(404);
+    row.intake_context = scopedContext;
+    clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+    const expired = await lookup(arrivalToken);
+    expect(expired.status).toBe(404);
+    expect(await expired.json()).toEqual({ error: 'This tracking link is unavailable.' });
   });
 
   it('requires available custody, matching recipient and an actual arrival', async () => {

@@ -22,7 +22,7 @@ vi.mock('@/components/dashboard/OperationalOwnerVisitClock', () => ({
 const id = (i: number) => '00000000-0000-4000-8000-00000000000' + i;
 const visitId = id(1), ownerId = id(2), userId = id(3);
 const props = (reference = visitId) => ({ params: Promise.resolve({ reference }) });
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 it('shows the rehearsal timer only for the pinned owner, visit and customer, never with hosted send controls', async () => {
   mocks.local.mockReturnValue({ origin: 'http://localhost:3000', visitId, ownerId, userId });
@@ -52,4 +52,39 @@ it('shows the rehearsal timer only for the pinned owner, visit and customer, nev
   expect(screen.getByText(/No real email or payment/)).toBeInTheDocument();
   expect(screen.queryByText('Hosted email controls')).toBeNull();
   expect(query.eq).toHaveBeenCalledWith('user_id', userId);
+});
+
+
+it('shows guest arrival simulation only on the pinned local screen after arrival and with both flags', async () => {
+  const settings = { origin: 'http://localhost:3000', visitId, ownerId, userId };
+  mocks.local.mockReturnValue(settings);
+  mocks.operator.mockResolvedValue({ id: ownerId });
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+  const stamp = '2026-12-09T15:00:00.000Z';
+  query.maybeSingle.mockResolvedValue({ data: { id: visitId, user_id: userId, updated_at: stamp,
+    visit_scheduled_start: stamp, visit_scheduled_end: stamp, visit_change_request: null, intake_context: {} } });
+  mocks.from.mockReturnValue(query);
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'false');
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED', 'true');
+  const button = () => screen.queryByRole('button', { name: 'Simulate guest arrival email' });
+  mocks.project.mockReturnValue({ revision: 3, stage: 'waiting' });
+  render(await Page(props()));
+  expect(button()).toBeNull();
+  cleanup();
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'true');
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED', 'false');
+  render(await Page(props()));
+  expect(button()).toBeNull();
+  cleanup();
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED', 'true');
+  for (const stage of ['ready', 'travel', 'checked_out', 'no_answer', 'waiting', 'with_customer']) {
+    mocks.project.mockReturnValue({ revision: 3, stage });
+    render(await Page(props()));
+    expect(Boolean(button()), stage).toBe(stage === 'waiting' || stage === 'with_customer');
+    cleanup();
+  }
+  mocks.cloud.mockReturnValue(settings);
+  render(await Page(props()));
+  expect(button()).toBeNull();
+  expect(screen.getByText('Hosted email controls')).toBeVisible();
 });

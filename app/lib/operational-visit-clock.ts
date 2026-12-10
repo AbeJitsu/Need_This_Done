@@ -35,6 +35,28 @@ export function localOperationalClockNoticeSettings() {
   return pins.success && pins.data.userId !== pins.data.ownerId ? { origin, ...pins.data } : null;
 }
 
+export function operationalGuestArrivalRehearsalEnabled() {
+  return process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED === 'true'
+    && process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true';
+}
+
+export function localOperationalGuestArrivalSettings() {
+  return operationalGuestArrivalRehearsalEnabled() ? localOperationalClockNoticeSettings() : null;
+}
+
+export function matchesLocalOperationalGuestArrivalRequest(request: Request, origin: string) {
+  const url = new URL(request.url);
+  const configured = new URL(origin);
+  const fetchSite = request.headers.get('sec-fetch-site');
+  // NextRequest normalizes literal loopback IPs to localhost. Preserve the
+  // browser's exact configured Origin header, protocol and port regardless.
+  const normalizedLoopback = url.hostname === 'localhost'
+    && (configured.hostname === '127.0.0.1' || configured.hostname === '[::1]')
+    && url.port === configured.port && url.protocol === configured.protocol;
+  return request.method === 'POST' && (url.origin === origin || normalizedLoopback) && !url.search
+    && request.headers.get('origin') === origin && [null, 'same-origin'].includes(fetchSite);
+}
+
 export function operationalOwnerClockSettings(env = process.env) {
   return env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED === 'true' && env.STRIPE_INVOICE_PROVIDER === 'disabled'
     ? operationalVisitAccessSettings(env) : null;

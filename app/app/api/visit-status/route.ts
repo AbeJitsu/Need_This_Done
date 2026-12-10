@@ -7,6 +7,8 @@ import { matchingTestMeteredConsent, readTestMeteredOffer, readTestVisitCustomer
 import { visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
+import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
+import { localOperationalGuestArrivalSettings, matchesLocalOperationalGuestArrivalRequest } from '@/lib/operational-visit-clock';
 import { projectOperationalVisitArrival } from '@/lib/operational-visit-arrival';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
 import { readSmallVisitJson } from '@/lib/read-small-visit-json';
@@ -29,9 +31,16 @@ export async function POST(request: NextRequest) {
     if (!request.headers.get('content-type')?.startsWith('application/json')) return unavailable();
     const input = trackingInputSchema.safeParse(await readSmallVisitJson(request));
     if (!input.success) return unavailable();
-    const query = getSupabaseAdmin().from('projects').select('intake_context,user_id,visit_scheduled_start,visit_scheduled_end')
+    const rehearsal = local ? localOperationalGuestArrivalSettings() : null;
+    const pinned = rehearsal && input.data.reference === rehearsal.visitId ? rehearsal : null;
+    if (pinned && !matchesLocalOperationalGuestArrivalRequest(request, pinned.origin)) return unavailable();
+    const projects = getSupabaseAdmin().from('projects');
+    const query = (pinned
+      ? projects.select('id,email,intake_context,user_id,visit_scheduled_start,visit_scheduled_end')
+      : projects.select('intake_context,user_id,visit_scheduled_start,visit_scheduled_end'))
       .eq('id', input.data.reference).eq('service', 'visit-request');
-    if (operational) query.eq('intake_context->>requestMode', operationalVisitMode);
+    if (operational || pinned) query.eq('intake_context->>requestMode', operationalVisitMode);
+    if (pinned) query.eq('user_id', pinned.userId);
     const row = await withTimeout(Promise.resolve(query.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read visit status');
     if (row.error || !row.data || row.data.intake_context?.kind !== 'visit_request') return unavailable();
     const context = row.data.intake_context;
@@ -40,6 +49,17 @@ export async function POST(request: NextRequest) {
     const now = Date.now();
     const scope = verifiedVisitTrackingScope({ tracking: context.tracking, arrivalTracking: context.arrivalTracking }, input.data.token, now);
     if (!scope) return unavailable();
+    if (local && context.requestMode === operationalVisitMode) {
+      // Ordinary rows never fall through to the legacy fictional timer.
+      // A capability may read only its exact pinned fake row and purpose.
+      if (pinned && (!('id' in row.data) || row.data.id !== pinned.visitId || row.data.user_id !== pinned.userId
+        || !('email' in row.data) || typeof row.data.email !== 'string' || !row.data.email.endsWith('.invalid'))) return unavailable();
+      if (scope === 'status') return response({ status: workflow.data.state, testMode: true }, 200);
+      if (!pinned) return unavailable();
+      const arrival = projectOperationalSignedInVisitClock(context, row.data, pinned.userId, pinned.ownerId, now, { arrivalOnly: true });
+      return arrival ? response({ ...arrival, testMode: true }, 200) : unavailable();
+    }
+    if (pinned && context.requestMode !== operationalVisitMode) return unavailable();
     if (operational) {
       if (context.requestMode !== operationalVisitMode) return unavailable();
       // A general status invitation never gains timer access.

@@ -7,7 +7,8 @@ import { operationalArrivalIssuanceFields, simulateOperationalArrivalIssuance } 
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendDurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { visitTestCanSimulateEmail } from '@/lib/visit-notifications';
-import { isSameLocalVisitOrigin } from '@/lib/visit-request-test-mode';
+import { localOperationalGuestArrivalSettings, matchesLocalOperationalGuestArrivalRequest } from '@/lib/operational-visit-clock';
+import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
 
 export const dynamic = 'force-dynamic';
 const respond = (body: object, status: number) => NextResponse.json(body, { status, headers: {
@@ -17,33 +18,31 @@ const unavailable = () => respond({ error: 'Arrival link simulation unavailable.
 const review = () => respond({ outcome: 'needs_review', delivery: 'simulated_only' }, 409);
 
 export async function POST(request: Request, { params }: { params: Promise<{ reference: string }> }) {
-  if (process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED !== 'true'
-    || !visitTestCanSimulateEmail('test@example.invalid') || process.env.SKIP_EMAILS !== 'true'
-    || request.body !== null || !isSameLocalVisitOrigin(request)) return unavailable();
+  const settings = localOperationalGuestArrivalSettings();
+  if (!settings || request.body !== null || !matchesLocalOperationalGuestArrivalRequest(request, settings.origin)) return unavailable();
   try {
-    const url = new URL(request.url);
-    if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-      || url.search || ![null, 'same-origin'].includes(request.headers.get('sec-fetch-site'))) return unavailable();
-    const owner = z.uuid().safeParse(process.env.CALMER_REQUEST_PILOT_OWNER_ID);
     const reference = z.uuid().safeParse((await params).reference);
-    if (!owner.success || !reference.success) return unavailable();
+    if (!reference.success || reference.data !== settings.visitId) return unavailable();
     const auth = await verifyAdmin();
-    if (auth.error || auth.user.id !== owner.data) return unavailable();
+    if (auth.error || auth.user.id !== settings.ownerId) return unavailable();
 
     const db = getSupabaseAdmin();
     const saved = await withTimeout(Promise.resolve(db.from('projects').select(operationalArrivalIssuanceFields)
-      .eq('id', reference.data).eq('service', 'visit-request').eq('status', 'submitted')
+      .eq('id', reference.data).eq('user_id', settings.userId).eq('service', 'visit-request').eq('status', 'submitted')
       .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()),
     TIMEOUT_LIMITS.DATABASE, 'Read local ordinary arrival');
     if (saved.error) return review();
-    if (!saved.data?.user_id || saved.data.user_id === owner.data || !saved.data.email?.endsWith('.invalid')) return unavailable();
+    if (!saved.data || saved.data.id !== settings.visitId || saved.data.user_id !== settings.userId
+      || !saved.data.email?.endsWith('.invalid') || !saved.data.intake_context
+      || !projectOperationalSignedInVisitClock(saved.data.intake_context, saved.data, settings.userId,
+        settings.ownerId, Date.now(), { arrivalOnly: true })) return unavailable();
     const account = await withTimeout(db.auth.admin.getUserById(saved.data.user_id), TIMEOUT_LIMITS.DATABASE, 'Verify local arrival customer');
     if (account.error) return review();
     const customer = account.data.user;
     if (!customer?.email_confirmed_at || !customer.email || customer.is_anonymous || customer.id !== saved.data.user_id) return unavailable();
 
     const outcome = await simulateOperationalArrivalIssuance({
-      reference: reference.data, saved: saved.data, verifiedAccountEmail: customer.email, siteUrl: url.origin, now: Date.now(),
+      reference: reference.data, saved: saved.data, verifiedAccountEmail: customer.email, siteUrl: settings.origin, now: Date.now(),
     }, visitTestCanSimulateEmail(customer.email) ? {
       compareAndSave: async (row, intakeContext) => {
         const updated = await withTimeout(Promise.resolve(db.from('projects').update({
