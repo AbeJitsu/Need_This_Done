@@ -2,7 +2,7 @@
 
 ### 2026-12-09 · Booking change emails
 
-On the private visit management page, the owner can confirm a saved booking, alternate time, accepted reschedule, or pre-visit cancellation email. The latest saved visit revision is required; links open the linked customer’s signed-in page. The original time remains reserved until a replacement is accepted or cancellation confirmed. A canceled appointment displays a friendly invitation to return, with no payment collected by the change route. Email sending remains off; no production changes or provider requests. A durable inbox entry for canceled visits after leaving the detail page remains pending.
+On the private visit management page, the owner can confirm a saved booking, alternate time, accepted reschedule, or pre-visit cancellation email. The latest saved visit revision is required; links open the linked customer’s signed-in page. The original time remains reserved until a replacement is accepted or cancellation confirmed. A canceled appointment displays a friendly invitation to return, with no payment collected by the change route. Email sending remains off; no production changes or provider requests. Recent pre-visit cancellations remain visible in the private online requests inbox after their reserved time is released. The schedule links to that list; open a visit to review its confirmation status. This is a bounded read-only list, not a full archive.
 
 ### 2026-12-09 · Protected quote and checkout emails
 

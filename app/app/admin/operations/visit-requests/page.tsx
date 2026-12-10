@@ -4,6 +4,7 @@ import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
+import OwnerCanceledVisits from '@/components/dashboard/OwnerCanceledVisits';
 import VisitRequestPilotInbox from '@/components/dashboard/VisitRequestPilotInbox';
 import { requireOperator } from '@/lib/operator-access';
 import { operationalOwnerInboxSettings } from '@/lib/owner-visit-request-queue';
@@ -35,5 +36,6 @@ export default async function VisitRequestsPage({ searchParams }: {
     </nav>
     <VisitRequestPilotInbox key={lane} lane={lane} proposalsEnabled={lane === 'operational' && Boolean(operationalVisitBookingSettings())}
       invitationsEnabled={lane === 'operational' && operationalInvitationDeliverySettings()?.ownerId === operator.id} />
+    {lane === 'operational' && <OwnerCanceledVisits ownerId={operator.id} />}
   </>;
 }

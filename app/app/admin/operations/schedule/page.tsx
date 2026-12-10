@@ -1,5 +1,6 @@
 import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
 import Link from 'next/link';
+import { operationalOwnerInboxSettings } from '@/lib/owner-visit-request-queue';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { operationalOwnerClockSettings } from '@/lib/operational-visit-clock';
@@ -71,6 +72,8 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
 
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <Link className="pf-text-link" href="/admin/operations/visit-requests">Back to visit requests</Link>
+    {changeEnabled && operationalOwnerInboxSettings()?.ownerId === operator.id
+      && <p><Link className="pf-text-link" href="/admin/operations/visit-requests?queue=operational#recent-cancellations">Find recent cancellations</Link></p>}
     <h1>Visit schedule</h1>
     <p>Review saved reservations and daily limits before suggesting a time. This screen does not reserve time.</p>
     <form method="get" className="my-4">
