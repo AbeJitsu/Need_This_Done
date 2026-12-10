@@ -107,7 +107,7 @@ export function evaluateOperationalVisitTestCheckout(
     travelCents, onSiteCents, totalCents,
   });
   if (!expected.success || travelCents + onSiteCents !== totalCents) return null;
-  if (Object.hasOwn(context, operationalVisitTestCheckoutKey)) {
+  if (Object.prototype.hasOwnProperty.call(context, operationalVisitTestCheckoutKey)) {
     const stored = testCheckoutMarker.safeParse(context[operationalVisitTestCheckoutKey]);
     return stored.success && isDeepStrictEqual(stored.data, expected.data)
       ? { checkout: 'simulated_checkout_verified', totalCents } : null;

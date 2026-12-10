@@ -25,7 +25,7 @@ async function readSetup(method: 'GET' | 'POST', signal?: AbortSignal): Promise<
   }
   if (!('checkout' in result) && !('totalCents' in result)) {
     if (Object.keys(result).length !== 2) throw new Error('Unexpected test card setup result');
-    return { setup: result.setup };
+    return result.setup === 'not_verified' ? { setup: 'not_verified' } : { setup: 'test_setup_verified' };
   }
   if (Object.keys(result).length !== 4 || result.setup !== 'test_setup_verified'
     || !('checkout' in result) || !('totalCents' in result)

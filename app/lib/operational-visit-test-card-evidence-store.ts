@@ -52,7 +52,7 @@ export async function saveOperationalVisitTestCardEvidence(
   const marker = operationalVisitTestCardSetupMarker.safeParse(verified);
   if (!marker.success) return { outcome: 'unverified' };
 
-  if (Object.hasOwn(row.intake_context, operationalVisitTestCardSetupKey)) {
+  if (Object.prototype.hasOwnProperty.call(row.intake_context, operationalVisitTestCardSetupKey)) {
     const stored = operationalVisitTestCardSetupMarker.safeParse(row.intake_context[operationalVisitTestCardSetupKey]);
     return { outcome: stored.success && isDeepStrictEqual(stored.data, marker.data) ? 'verified' : 'conflict' };
   }

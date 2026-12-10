@@ -94,7 +94,7 @@ async function handle(request: Request, write: boolean) {
       return result.outcome === 'verified' ? project('test_setup_verified') : conflict();
     }
 
-    if (!Object.hasOwn(row.intake_context, operationalVisitTestCardSetupKey)) return project('not_verified');
+    if (!Object.prototype.hasOwnProperty.call(row.intake_context, operationalVisitTestCardSetupKey)) return project('not_verified');
     const saved = operationalVisitTestCardSetupMarker.safeParse(row.intake_context[operationalVisitTestCardSetupKey]);
     const expected = verifyOperationalVisitTestCardSetup(input, sessionId, evidence);
     return saved.success && expected && isDeepStrictEqual(saved.data, expected) ? project('test_setup_verified') : conflict();
