@@ -1,0 +1,160 @@
+import { strict as assert } from 'node:assert';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+// Fictional Vite walkthrough only. No Next deployment, user data, DB,
+// email, payment, or network providers participate in this browser lane.
+const width = 390;
+const configFile = fileURLToPath(new URL('./vite.config.mjs', import.meta.url));
+let checkpoint = '00 Start offline browser';
+let server;
+let browser;
+let page;
+let origin;
+const pageErrors = [];
+const blockedOrigins = [];
+
+const button = (name) => page.getByRole('button', { name, exact: true });
+const click = (name) => button(name).click();
+const heading = (name) => page.getByRole('heading', { name, exact: true }).waitFor({ state: 'visible' });
+const text = (value) => page.getByText(value, { exact: true }).waitFor({ state: 'visible' });
+
+async function step(name, run) {
+  checkpoint = name;
+  await run();
+  assert.deepEqual(blockedOrigins, [], 'no external requests');
+  assert.deepEqual(pageErrors, [], 'no browser runtime errors');
+  assert.ok(await page.evaluate(() =>
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+  `no horizontal overflow at ${width}px`);
+  console.log('PASS ' + name);
+}
+
+async function requestToCheckout() {
+  await step('01 Customer submits fictional request', async () => {
+    await heading('Request a visit');
+    await click('Continue');
+    await click('Review request');
+    await click('Send sample request');
+    await button('Open owner dashboard').waitFor({ state: 'visible' });
+  });
+  await step('02 Owner sends quote and customer accepts', async () => {
+    await click('Open owner dashboard');
+    await click('Review request');
+    await click('Prepare sample quote');
+    await page.getByLabel('Selected helper(s) agreed to the task and time.').check();
+    await click('Save sample proposal');
+    await page.getByLabel('I agree to this time and the travel and work limits.').check();
+    await click('Accept sample quote');
+    await click('Use sample card');
+    await click('Continue to shared visit');
+    await button('Open visit schedule').waitFor({ state: 'visible' });
+  });
+  await step('03 Owner records travel, work, and break', async () => {
+    await click('Open visit schedule');
+    await click('Open owner timer');
+    await click('On my way');
+    await click('Advance sample 15 min');
+    await click('Arrived');
+    await click('With customer');
+    await click('Advance sample 15 min');
+    await click('Pause');
+    await click('Advance sample 5 min');
+    await click('Resume');
+    await click('Advance sample 15 min');
+  });
+  await step('04 Customer sees itemized no-charge checkout', async () => {
+    await click('Check out');
+    await click('Customer status');
+    await click('Review sample checkout');
+    await heading('Your visit is complete');
+    await text('Travel · 15 min');
+    await text('On-site time · 30 min');
+    await text('$45');
+    await text('No payment was taken.');
+  });
+}
+
+try {
+  server = await createServer({ configFile, server: { host: '127.0.0.1', port: 0, hmr: false } });
+  await server.listen();
+  const address = server.httpServer?.address();
+  assert.ok(address && typeof address === 'object' && address.address === '127.0.0.1');
+  origin = `http://127.0.0.1:${address.port}`;
+  browser = await chromium.launch({
+    executablePath: process.env.CALMER_DEMO_CHROMIUM || undefined,
+    headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  const context = await browser.newContext({
+    viewport: { width, height: 844 }, deviceScaleFactor: 1, serviceWorkers: 'block',
+  });
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin && (route.request().method() === 'GET' || route.request().method() === 'HEAD')) {
+      return route.continue();
+    }
+    blockedOrigins.push(url.origin);
+    return route.abort();
+  });
+  // The standalone test fixture does not exchange messages over WebSockets.
+  await context.routeWebSocket('**/*', socket => {
+    blockedOrigins.push(new URL(socket.url()).origin);
+    socket.close();
+  });
+  page = await context.newPage();
+  page.setDefaultTimeout(7000);
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(origin + '/', { waitUntil: 'load', timeout: 20000 });
+  await requestToCheckout();
+  await step('05 Customer records feedback and confirms sample tip', async () => {
+    await click('Continue to feedback');
+    await click('Happy');
+    await click('Continue to optional tip');
+    await click('10% · $3');
+    await click('Confirm sample tip');
+    await text('Thank you for choosing a $3 sample tip. Nothing was charged.');
+  });
+  await step('06 Customer previews a new request, then declines', async () => {
+    await click('Book another visit');
+    await page.getByLabel('Preferred date').fill('2026-12-22');
+    await page.getByLabel('Preferred time', { exact: true }).selectOption('Morning');
+    await click('Preview next request');
+    await heading('Next visit request preview');
+    await text('December 22, 2026 · Morning');
+    await click('Back to next-visit choices');
+    await click('Not for now');
+    await heading('You’re all set');
+    await text('No new visit was requested. Thanks for walking through the preview.');
+    await click('Restart walkthrough');
+  });
+  // Use the same fixture again to verify that the tip can be skipped.
+  await requestToCheckout();
+  await step('07 Skipping the tip still offers a return choice', async () => {
+    await click('Continue to feedback');
+    await click('Skip feedback');
+    await click('No tip');
+    await text('Thanks for trying the preview.');
+    await click('Not for now');
+    await heading('You’re all set');
+  });
+  console.log('Passed: complete fictional customer/owner browser journey with tipping and no-tip paths.');
+} catch (error) {
+  console.error('CALMER first failed checkpoint: ' + checkpoint);
+  console.error(error);
+  process.exitCode = 1;
+  if (page && process.env.CALMER_ARTIFACT_DIR) {
+    try {
+      const directory = resolve(process.env.CALMER_ARTIFACT_DIR);
+      await mkdir(directory, { recursive: true });
+      await page.screenshot({ path: resolve(directory, 'failed-checkpoint.png'), timeout: 3000 });
+    } catch (captureError) {
+      console.error('Could not capture failure screenshot:', captureError.message);
+    }
+  }
+} finally {
+  await browser?.close();
+  await server?.close();
+}

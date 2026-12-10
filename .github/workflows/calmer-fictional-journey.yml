@@ -1,0 +1,100 @@
+name: CALMER fictional journey
+
+on:
+  push:
+    branches: [feature/calmer-home-services-2026-12-09]
+  pull_request:
+    branches: [production, feature/calmer-home-services-2026-12-09]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+  OFFLINE_ASSEMBLY_PROOF: 'true'
+  SKIP_EMAILS: 'true'
+  TRANSACTIONAL_RESEND_PROVIDER: disabled
+  PROSPECTING_RESEND_PROVIDER: disabled
+  STRIPE_INVOICE_PROVIDER: disabled
+  CALENDAR_PROVIDER: disabled
+
+jobs:
+  integration:
+    name: Fictional booking integration
+    if: >-
+      github.ref == 'refs/heads/feature/calmer-home-services-2026-12-09' ||
+      (github.event_name == 'pull_request' &&
+      (github.head_ref == 'feature/calmer-home-services-2026-12-09' ||
+      github.base_ref == 'feature/calmer-home-services-2026-12-09'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+      - name: Run and report booking handoffs
+        id: journey
+        run: bash app/scripts/report-calmer-journey.sh integration
+      - name: Report setup failure before test
+        if: ${{ failure() && steps.journey.outcome == 'skipped' }}
+        run: echo 'Integration checkpoints not reached. Check the first failed setup step above.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload integration diagnostic
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: calmer-integration
+          path: artifacts/calmer-integration/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  browser:
+    name: Fictional browser walkthrough
+    if: >-
+      github.ref == 'refs/heads/feature/calmer-home-services-2026-12-09' ||
+      (github.event_name == 'pull_request' &&
+      (github.head_ref == 'feature/calmer-home-services-2026-12-09' ||
+      github.base_ref == 'feature/calmer-home-services-2026-12-09'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+      - name: Install Chromium and system dependencies
+        working-directory: app
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Run and report browser walkthrough
+        id: journey
+        run: bash app/scripts/report-calmer-journey.sh browser
+      - name: Report setup failure before test
+        if: ${{ failure() && steps.journey.outcome == 'skipped' }}
+        run: echo 'Browser checkpoints not reached. Check the first failed setup step above.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload browser diagnostic
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: calmer-browser
+          path: artifacts/calmer-browser/
+          if-no-files-found: ignore
+          retention-days: 14
