@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { readOperationalBookingAlternate, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const owner = '10000000-0000-4000-8000-000000000001';
@@ -84,6 +85,32 @@ describe('ordinary visit booking', () => {
     expect(await current.json()).toMatchObject({ revision: 1, capMinutes: { travel: 20, work: 75 }, charge: 'disabled' });
     verifyAuth.mockResolvedValue({ user: { id: customer, email: 'other@example.com', email_confirmed_at: '2025-12-01' } });
     expect((await get()).status).toBe(404);
+  });
+
+  it('saves the linked customer’s alternate preference for the owner without reserving a slot', async () => {
+    expect((await action(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: proposal } });
+    const input = { action: 'decline', revision: 1, suggestionId: proposal.timeSuggestion.id };
+    expect((await action({ ...input, alternate: { date: '2026-02-30', time: '13:00' } })).status).toBe(400);
+    expect(write).toHaveBeenCalledTimes(1);
+    const alternate = { date: '2026-01-09', time: '13:00' };
+    const response = await action({ ...input, alternate });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ booked: false, revision: 2, alternateRequested: true, charge: 'disabled' });
+    const saved = write.mock.calls[1][0];
+    expect(saved).not.toHaveProperty('visit_scheduled_start');
+    expect(saved).not.toHaveProperty('visit_scheduled_end');
+    expect(saved.intake_context.protectedNoticeIntents).toEqual(proposal.protectedNoticeIntents);
+    expect(checkVisitReservation).toHaveBeenCalledTimes(1);
+    const readback = readOperationalBookingContext(saved.intake_context);
+    if (!readback) throw new Error('Could not read the saved customer preference');
+    expect(readOperationalBookingAlternate(readback)).toEqual(alternate);
+    expect(readOperationalBookingAlternate({ ...readback,
+      workflow: { ...readback.workflow, revision: readback.workflow.revision + 1 } })).toBeNull();
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: saved.intake_context } });
+    expect((await action({ ...input, alternate })).status).toBe(409);
+    expect(write).toHaveBeenCalledTimes(2);
   });
 
   it('atomically reserves only the current accepted proposal and saves the exact no-charge agreement', async () => {

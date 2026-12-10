@@ -1,3 +1,4 @@
+import { operationalVisitBookingSettings, readOperationalBookingAlternate, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -24,6 +25,7 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
       .eq('user_id', auth.user.id).eq('email', email).eq('intake_context->>requestMode', operationalVisitMode)
       .order('created_at', { ascending: false }).limit(100)), TIMEOUT_LIMITS.DATABASE, 'Read linked ordinary visits').catch(() => null)
     : undefined;
+  const bookingEnabled = operationalVisitBookingSettings()?.ownerId === ownerId;
   const changeEnabled = Boolean(operationalVisitChangeSettings());
   const receiptEnabled = process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
   const clockEnabled = process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true';
@@ -33,8 +35,11 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
     const state = workflowSchema.safeParse(c?.workflow);
     if (!state.success || c?.kind !== 'visit_request' || c.requestMode !== operationalVisitMode || row.email !== email
       || row.user_id !== auth.user.id || typeof c.goals !== 'string') return [];
+    const quoteContext = bookingEnabled && row.visit_scheduled_start === null && row.visit_scheduled_end === null
+      ? readOperationalBookingContext(c) : null;
+    const alternateRequested = !!(quoteContext && readOperationalBookingAlternate(quoteContext));
     return [{ id: row.id, revision: state.data.revision, state: state.data.state, goals: c.goals,
-      startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
+      alternateRequested, startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
       clock: clockEnabled ? projectOperationalSignedInVisitClock(c, row, auth.user.id, ownerId, now) : null }];
   }) ?? [];
   return <main id="main-content" className="pf-wrap pf-feature-section">
@@ -46,7 +51,8 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
         {visit.clock && <p>Status: {visitCustomerMeterLabels[visit.clock.status]}. Recorded time: {visit.clock.elapsedMinutes} {visit.clock.elapsedMinutes === 1 ? 'minute' : 'minutes'}. Refresh for updates.</p>}
-        {!visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
+        {visit.alternateRequested && <p>Your preferred time was saved for review. No appointment was booked.</p>}
+        {!visit.alternateRequested && !visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} />}
         {changeEnabled && visit.state === 'accepted' && visit.startsAt && Date.parse(visit.startsAt) > Date.now()
           && <OperationalVisitChange reference={visit.id} />}

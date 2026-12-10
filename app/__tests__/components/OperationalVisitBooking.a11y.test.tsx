@@ -43,6 +43,31 @@ describe('ordinary no-charge booking controls', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('requires both Eastern fields and confirms a saved alternate only with matching evidence (%s)', async (confirmed) => {
+    const result = { booked: false, revision: 3, charge: 'disabled', ...(confirmed ? { alternateRequested: true } : {}) };
+    const fetcher = vi.fn().mockResolvedValueOnce(json(quote)).mockResolvedValueOnce(json(result));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Request another time' }));
+    const submit = screen.getByRole('button', { name: 'Send preferred time' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Preferred date (Eastern)'), { target: { value: '2026-12-11' } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Preferred time (Eastern)'), { target: { value: '11:30' } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    if (confirmed) {
+      expect(await screen.findByText('Your preferred time was saved for review. No appointment was booked.')).toBeInTheDocument();
+      expect(refresh).toHaveBeenCalledOnce();
+    } else {
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify your choice');
+      expect(refresh).not.toHaveBeenCalled();
+    }
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+      action: 'decline', revision: 2, suggestionId, alternate: { date: '2026-12-11', time: '11:30' },
+    });
+  });
+
   it('renders no decision if the API does not certify no-charge', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...quote, charge: 'enabled' })));
     render(<OperationalVisitBooking reference={reference} />);

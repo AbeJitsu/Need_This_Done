@@ -10,6 +10,7 @@ import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents'
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
+import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
 
 export const dynamic = 'force-dynamic';
@@ -91,7 +92,8 @@ export async function POST(request: Request, { params }: Params) {
         date: suggestion.date, window: suggestion, now, driveMinutes: suggestion.driveMinutes, suggesting: true }),
       TIMEOUT_LIMITS.DATABASE, 'Check operational proposal slot');
       if (!check.ok) return check.status === 503 ? failed() : conflict();
-      patch = { intake_context: { ...context, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
+      const { operationalBookingAlternate: _previousAlternate, ...prior } = context;
+      patch = { intake_context: { ...prior, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
         offer, routeCheck: check.routeCheck }, ...protectedVisitNoticePatch(context, 'quote_ready', workflow.revision) } };
       result = { proposed: true, revision: workflow.revision, suggestionId: suggestion.id };
     } else {
@@ -115,9 +117,17 @@ export async function POST(request: Request, { params }: Params) {
           operationalBookingPaymentMode: 'no_charge', ...protectedVisitNoticePatch(context, 'booked', workflow.revision) },
         visit_scheduled_start: suggestion.start, visit_scheduled_end: suggestion.end, visit_route_check: check.routeCheck };
       } else {
-        patch = { intake_context: { ...context, workflow, timeSuggestion: { ...suggestion, reply: 'different' }, operationalBookingOffer: null } };
+        const alternate = input.alternate;
+        if (alternate && !buildVisitWindow(alternate.date, alternate.time, MIN_VISIT_RESERVATION_MINUTES, now)) {
+          return respond({ error: 'Choose a valid future date and time (Eastern).' }, 400);
+        }
+        const { operationalBookingAlternate: _previousAlternate, ...prior } = context;
+        patch = { intake_context: { ...prior, workflow,
+          timeSuggestion: { ...suggestion, reply: 'different' }, operationalBookingOffer: null,
+          ...(alternate ? { operationalBookingAlternate: { ...alternate, suggestionId: suggestion.id, revision: workflow.revision } } : {}) } };
       }
-      result = { booked: input.action === 'accept', revision: workflow.revision };
+      result = { booked: input.action === 'accept', revision: workflow.revision,
+        ...(input.action === 'decline' && input.alternate ? { alternateRequested: true } : {}) };
     }
     const written = await withTimeout(Promise.resolve(db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
       .eq('id', reference.data).eq('service', 'visit-request').eq('status', 'submitted').eq('user_id', row.user_id)

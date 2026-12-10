@@ -10,7 +10,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { isOperationalVisitContactEnabled, operationalVisitTextConsentVersion } from '@/lib/operational-visit-contact-settings';
-import { operationalVisitBookingSettings, readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
+import { operationalVisitBookingSettings, readOperationalBookingAlternate, readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { visitPreferredClockTime } from '@/lib/visit-request';
 import { workflowSchema } from '@/lib/visit-workflow';
@@ -56,6 +56,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
     && protectedVisitNoticeAtRevision(data.intake_context, workflow.data.revision)?.event === 'canceled';
   const proposal = context ? readOperationalProposal(context, Date.now()) : null;
   const linked = z.uuid().safeParse(data.user_id).success && data.user_id !== settings.ownerId;
+  const alternate = bookingSettings && context && linked ? readOperationalBookingAlternate(context) : null;
   const changeRow = changeSettings && linked ? operationalChangeRow.safeParse(data) : null;
   const now = Date.now();
   const change = changeRow?.success ? readOperationalChange(changeRow.data, now) : null;
@@ -72,12 +73,13 @@ export default async function OperationalVisitProposalPage({ params }: { params:
           <dt>Permission to text</dt><dd>{allowedToText ? 'Yes' : 'Not given'}. The app does not send texts.</dd></>}
       </dl>
     </section>}
+    {alternate && <p>The customer requested another time. Their preference is filled in below. No time is reserved.</p>}
     {proposal && <p>Current proposal: {formatVisitStart(proposal.offer.startsAt)}. Not reserved.</p>}
     {canceled && <p>The reserved time was released. Canceling did not send an email or collect payment.</p>}
     {!canceled && bookingSettings && context && linked && data.visit_scheduled_start === null && data.visit_scheduled_end === null && data.visit_change_request === null
-      ? <OperationalVisitProposal reference={ref.data} revision={context.workflow.revision} estimatedWork={context.estimatedMinutes}
-        preferredTime={visitPreferredClockTime.safeParse(context.preferredTime).data}
-        preferredDate={typeof context.preferredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(context.preferredDate) ? context.preferredDate : undefined} />
+      ? <OperationalVisitProposal key={context.workflow.revision} reference={ref.data} revision={context.workflow.revision} estimatedWork={context.estimatedMinutes}
+        preferredTime={alternate?.time ?? visitPreferredClockTime.safeParse(context.preferredTime).data}
+        preferredDate={alternate?.date ?? (typeof context.preferredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(context.preferredDate) ? context.preferredDate : undefined)} />
       : !change && !canceled && <p>{!linked ? 'The customer must link this visit to a verified account before you can propose a time.' : 'This request is not open for a new proposal.'}</p>}
     {change && <OperationalVisitOwnerChange key={change.workflow.revision}
       reference={ref.data} revision={change.workflow.revision} startsAt={change.current.start}

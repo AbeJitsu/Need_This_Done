@@ -17,6 +17,7 @@ const quoteSchema = z.object({
 }).strict().refine(q => Date.parse(q.start) < Date.parse(q.end) && q.estimateMinutes.travel <= q.capMinutes.travel
   && q.estimateMinutes.work <= q.capMinutes.work);
 type Quote = z.infer<typeof quoteSchema>;
+type Alternate = { date: string; time: string };
 
 export default function OperationalVisitBooking({ reference }: { reference: string }) {
   const router = useRouter();
@@ -25,6 +26,8 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
   const [accepted, setAccepted] = useState(false);
+  const [showAlternate, setShowAlternate] = useState(false);
+  const [alternate, setAlternate] = useState<Alternate>({ date: '', time: '' });
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
   useEffect(() => {
@@ -45,26 +48,37 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
     return () => controller.abort();
   }, [endpoint]);
 
-  async function decide(action: 'accept' | 'decline') {
-    if (!quote || active.current || (action === 'accept' && !accepted)) return;
+  async function decide(action: 'accept' | 'decline', requestedTime?: Alternate) {
+    if (!quote || active.current || (action === 'accept' && !accepted)
+      || (requestedTime && (!requestedTime.date || !requestedTime.time))) return;
     active.current = true;
     setBusy(true);
     setMessage(undefined);
+    let keepQuote = false;
     try {
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, revision: quote.revision, suggestionId: quote.suggestionId,
-          ...(action === 'accept' ? { termsVersion: quote.rates.version, acceptNoChargeTerms: true } : {}) }),
+          ...(action === 'accept' ? { termsVersion: quote.rates.version, acceptNoChargeTerms: true } : {}),
+          ...(requestedTime ? { alternate: requestedTime } : {}) }),
       });
+      if (requestedTime && response.status === 400) {
+        keepQuote = true;
+        setMessage({ text: 'Choose a valid future date and time (Eastern).', error: true });
+        return;
+      }
       const body = await response.json();
       if (!response.ok || body?.booked !== (action === 'accept')
-        || body?.revision !== quote.revision + 1 || body?.charge !== 'disabled') throw new Error('Decision unverified');
-      setMessage({ text: action === 'accept' ? 'Visit reserved. No payment was taken.' : 'Time declined. No appointment was booked.', error: false });
+        || body?.revision !== quote.revision + 1 || body?.charge !== 'disabled'
+        || (requestedTime && body?.alternateRequested !== true)) throw new Error('Decision unverified');
+      const text = requestedTime ? 'Your preferred time was saved for review. No appointment was booked.'
+        : action === 'accept' ? 'Visit reserved. No payment was taken.' : 'Time declined. No appointment was booked.';
+      setMessage({ text, error: false });
       router.refresh();
     } catch {
       setMessage({ text: 'Could not verify your choice. Refresh before trying again.', error: true });
     } finally {
-      setQuote(undefined);
+      if (!keepQuote) setQuote(undefined);
       setAccepted(false);
       active.current = false;
       setBusy(false);
@@ -83,7 +97,20 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
       <p className="whitespace-pre-wrap break-words">Visit scope: {quote.scope}</p>
       <label className="block"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I agree to this time and quote without payment authorization.</label>
       <button className="pf-button" type="button" disabled={!accepted} onClick={() => { void decide('accept'); }}>Reserve this time</button>{' '}
-      <button className="pf-button" type="button" onClick={() => { void decide('decline'); }}>Decline this time</button>
+      <button className="pf-button" type="button" onClick={() => { void decide('decline'); }}>Decline this time</button>{' '}
+      {!showAlternate ? <button className="pf-button" type="button" onClick={() => setShowAlternate(true)}>Request another time</button>
+        : <fieldset>
+          <legend>Choose a preferred date and time</legend>
+          <p>This is a request, not an appointment.</p>
+          <label className="block">Preferred date (Eastern)
+            <input type="date" required value={alternate.date} onChange={event => setAlternate({ ...alternate, date: event.target.value })} />
+          </label>
+          <label className="block">Preferred time (Eastern)
+            <input type="time" required value={alternate.time} onChange={event => setAlternate({ ...alternate, time: event.target.value })} />
+          </label>
+          <button className="pf-button" type="button" disabled={!alternate.date || !alternate.time}
+            onClick={() => { void decide('decline', alternate); }}>Send preferred time</button>
+        </fieldset>}
     </fieldset> : !message && <p>No active proposal. Check back after Abe reviews your request.</p>}
   </>;
 }
