@@ -8,6 +8,7 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin: fakes.admin, verifyAuth: fakes.a
 vi.mock('@/lib/rate-limit', () => ({ RATE_LIMITS: { API_GENERAL: {} }, checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: async () => ({ ok: true, routeCheck: null }) }));
 
+import { GET as cardRehearsalRead, POST as cardRehearsalSimulate } from '@/app/api/visit-billing/operational-test-card-setup/route';
 import { POST as claim } from '@/app/api/visit-claims/route';
 import { issueOperationalVisitInvitation } from '@/lib/operational-visit-invitation';
 import { renderVisitEmail } from '@/lib/visit-email-content';
@@ -197,6 +198,7 @@ it('follows one fictional record through handoffs including a simulated account 
     // The real compare/write transport refuses the cloud profile, even though
     // this test's database is mocked.
     const calls = fakes.from.mock.calls.length;
+    expect((await cardRehearsalRead(new Request(input.siteUrl + '/api/visit-billing/operational-test-card-setup'))).status).toBe(404);
     expect(await saveOperationalVisitTestCardEvidence(input, session.id, evidence, compareAndSaveLocalOperationalTestCardEvidence))
       .toEqual({ outcome: 'conflict' });
     expect(fakes.from.mock.calls.length).toBe(calls);
@@ -204,11 +206,25 @@ it('follows one fictional record through handoffs including a simulated account 
     vi.stubEnv('VERCEL_ENV', 'preview');
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
     vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID', reference);
+    vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID', customer);
+    vi.stubEnv('CALMER_LOCAL_TEST_CARD_BROWSER_ENABLED', 'true');
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', input.siteUrl);
     try {
-      expect(await saveOperationalVisitTestCardEvidence(input, session.id, evidence, compareAndSaveLocalOperationalTestCardEvidence))
-        .toEqual({ outcome: 'verified' });
+      const url = input.siteUrl + '/api/visit-billing/operational-test-card-setup';
+      const read = () => cardRehearsalRead(new Request(url));
+      const simulate = (from = input.siteUrl) => cardRehearsalSimulate(new Request(url, { method: 'POST', headers: { origin: from } }));
+      const initialState = { setup: 'not_verified', payment: 'not_collected' };
+      const finalState = { setup: 'test_setup_verified', payment: 'not_collected' };
+      expect(await expectStatus(await read(), 200)).toEqual(initialState);
+      const before = fakes.from.mock.calls.length;
+      fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, id: uid(4) } });
+      expect((await simulate()).status).toBe(404);
+      expect((await simulate('https://outside.invalid')).ok).toBe(false);
+      expect(fakes.from.mock.calls.length).toBe(before);
+      expect(await expectStatus(await simulate(), 200)).toEqual(finalState);
       const verifiedRow = receiptRow.parse(row);
       expect(verifiedRow.intake_context.operationalVisitTestCardSetup).toEqual(setupProof);
+      expect(await expectStatus(await read(), 200)).toEqual(finalState);
       const afterSave = fakes.from.mock.calls.length;
       expect(await saveOperationalVisitTestCardEvidence({ ...input, row: verifiedRow }, session.id, evidence,
         compareAndSaveLocalOperationalTestCardEvidence)).toEqual({ outcome: 'verified' });
@@ -218,6 +234,9 @@ it('follows one fictional record through handoffs including a simulated account 
       vi.stubEnv('VERCEL_ENV', 'production');
       vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', APPROVED_CLOUD_SUPABASE_URL);
       vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID', '');
+      vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID', '');
+      vi.stubEnv('CALMER_LOCAL_TEST_CARD_BROWSER_ENABLED', 'false');
+      vi.stubEnv('NEXT_PUBLIC_SITE_URL', origin);
     }
   });
   const clockPath = 'owner/clock/' + reference;
