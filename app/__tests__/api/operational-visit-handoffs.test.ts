@@ -21,6 +21,8 @@ import { GET as receipt, POST as feedback } from '@/app/api/visit-requests/opera
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { operationalVisitTextConsentVersion } from '@/lib/visit-request';
 import { prepareOperationalVisitTestCardSetup, verifyOperationalVisitTestCardSetup } from '@/lib/operational-visit-test-card-setup';
+import { saveOperationalVisitTestCardEvidence } from '@/lib/operational-visit-test-card-evidence-store';
+import { compareAndSaveLocalOperationalTestCardEvidence } from '@/lib/operational-visit-test-card-local-store';
 import { projectOperationalVisitTestSettlement } from '@/lib/operational-visit-test-settlement';
 import { receiptRow } from '@/lib/operational-visit-receipt';
 import { visitMeteredRates } from '@/lib/visit-pricing';
@@ -167,7 +169,6 @@ it('follows one fictional record through handoffs including a simulated account 
       termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true,
     }), params), 200)).toMatchObject({ booked: true, revision: 2, charge: 'disabled' });
   });
-  let setupProof: ReturnType<typeof verifyOperationalVisitTestCardSetup> = null;
   await checkpoint('04b Test card evidence belongs to the accepted booking', async () => {
     const input = { row: receiptRow.parse(row), user: verified.user, ownerId: owner,
       customerId: 'cus_Fictional1', siteUrl: 'http://127.0.0.1:3000', now: Date.now() };
@@ -189,9 +190,35 @@ it('follows one fictional record through handoffs including a simulated account 
       { session, intent: { ...intent, metadata: { ...metadata, visit_booking_id: uid(5) } } })).toBeNull();
     expect(verifyOperationalVisitTestCardSetup(input, session.id,
       { session: { ...session, livemode: true }, intent })).toBeNull();
-    setupProof = verifyOperationalVisitTestCardSetup(input, session.id, { session, intent });
+    const setupProof = verifyOperationalVisitTestCardSetup(input, session.id, { session, intent });
     expect(setupProof).toMatchObject({ mode: 'test_setup_only', visitId: reference, userId: customer });
     expect(JSON.stringify(setupProof)).not.toMatch(/cs_test_|seti_|pm_|cus_/);
+    const evidence = { session, intent };
+    // The real compare/write transport refuses the cloud profile, even though
+    // this test's database is mocked.
+    const calls = fakes.from.mock.calls.length;
+    expect(await saveOperationalVisitTestCardEvidence(input, session.id, evidence, compareAndSaveLocalOperationalTestCardEvidence))
+      .toEqual({ outcome: 'conflict' });
+    expect(fakes.from.mock.calls.length).toBe(calls);
+    vi.stubEnv('ENV_TARGET', 'local');
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
+    vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID', reference);
+    try {
+      expect(await saveOperationalVisitTestCardEvidence(input, session.id, evidence, compareAndSaveLocalOperationalTestCardEvidence))
+        .toEqual({ outcome: 'verified' });
+      const verifiedRow = receiptRow.parse(row);
+      expect(verifiedRow.intake_context.operationalVisitTestCardSetup).toEqual(setupProof);
+      const afterSave = fakes.from.mock.calls.length;
+      expect(await saveOperationalVisitTestCardEvidence({ ...input, row: verifiedRow }, session.id, evidence,
+        compareAndSaveLocalOperationalTestCardEvidence)).toEqual({ outcome: 'verified' });
+      expect(fakes.from.mock.calls.length).toBe(afterSave);
+    } finally {
+      vi.stubEnv('ENV_TARGET', 'cloud');
+      vi.stubEnv('VERCEL_ENV', 'production');
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', APPROVED_CLOUD_SUPABASE_URL);
+      vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID', '');
+    }
   });
   const clockPath = 'owner/clock/' + reference;
   await checkpoint('05 Travel, arrival, pause, resume, checkout', async () => {
@@ -214,10 +241,11 @@ it('follows one fictional record through handoffs including a simulated account 
   });
   await checkpoint('07b Test card setup is not a collected payment', async () => {
     const saved = receiptRow.parse(row);
-    if (!setupProof) throw new Error('No verified fictional setup from the accepted booking');
-    expect(projectOperationalVisitTestSettlement(saved, owner, Date.now(), setupProof))
+    const setup = saved.intake_context.operationalVisitTestCardSetup;
+    expect(projectOperationalVisitTestSettlement(saved, owner, Date.now()))
       .toMatchObject({ outcome: 'test_setup_verified', payment: 'not_collected' });
-    expect(projectOperationalVisitTestSettlement(saved, owner, Date.now(), { ...setupProof, visitId: uid(4) }))
+    expect(projectOperationalVisitTestSettlement({ ...saved, intake_context: { ...saved.intake_context,
+      operationalVisitTestCardSetup: { ...(setup as Record<string, unknown>), visitId: uid(4) } } }, owner, Date.now()))
       .toMatchObject({ outcome: 'setup_unverified', payment: 'not_collected' });
   });
   await checkpoint('08 Feedback and optional tip recorded without payment', async () => {

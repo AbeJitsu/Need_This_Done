@@ -4,27 +4,18 @@ import { z } from 'zod';
 import { readOperationalReceipt, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { matchingTestMeteredConsent, readTestMeteredOffer } from '@/lib/visit-billing-consent';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
-
-const recordedTestSetup = z.object({
-  visitId: z.uuid(),
-  userId: z.uuid(),
-  bookingId: z.uuid(),
-  agreementId: z.uuid(),
-  approvalRevision: z.number().int().positive(),
-  rateVersion: z.string().min(1).max(64),
-  mode: z.literal('test_setup_only'),
-}).strict();
+import { operationalVisitTestCardSetupKey, operationalVisitTestCardSetupMarker } from '@/lib/operational-visit-test-card-evidence-store';
 
 /**
  * Internal offline-only read of the same saved checkout as the customer
- * receipt. Pass only a marker from server-side test setup verification, never
- * a browser response or saved customer input. This has no settlement action.
+ * receipt. Read only a server-written setup marker from the saved visit; an
+ * in-memory response or caller-provided marker cannot verify this handoff.
+ * Test setup only verifies this booking binding and has no settlement action.
  */
 export function projectOperationalVisitTestSettlement(
   row: ReceiptRow,
   ownerId: string,
   now: number,
-  setup?: unknown,
 ) {
   if (process.env.OFFLINE_ASSEMBLY_PROOF !== 'true' || process.env.STRIPE_INVOICE_PROVIDER !== 'disabled'
     || !z.uuid().safeParse(ownerId).success || !Number.isSafeInteger(now)) {
@@ -48,7 +39,7 @@ export function projectOperationalVisitTestSettlement(
   const offer = readTestMeteredOffer(context, visit.visit_scheduled_start, visit.visit_scheduled_end);
   const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, visit.user_id, offer);
   const booking = readTimeSuggestion(context.timeSuggestion);
-  const marker = recordedTestSetup.safeParse(setup);
+  const marker = operationalVisitTestCardSetupMarker.safeParse(context[operationalVisitTestCardSetupKey]);
   const matchesSetup = agreement && booking && marker.success
     && marker.data.visitId === visit.id && marker.data.userId === visit.user_id
     && marker.data.bookingId === booking.id && marker.data.agreementId === agreement.agreementId
