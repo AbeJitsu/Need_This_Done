@@ -1,0 +1,48 @@
+import 'server-only';
+
+import { z } from 'zod';
+import { operationalBookedStripeTestCardKey, readOperationalBookedStripeTestCard } from '@/lib/operational-pre-booking-stripe-test';
+import { operationalVisitCheckoutScope } from '@/lib/operational-visit-checkout-evidence';
+import { readOperationalReceipt, receiptRow } from '@/lib/operational-visit-receipt';
+import { matchingTestMeteredConsent, readTestMeteredOffer } from '@/lib/visit-billing-consent';
+import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { workflowSchema } from '@/lib/visit-workflow';
+
+const testCheckoutSessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
+
+/**
+ * Read only the closed visit and exact saved booking/test-card association.
+ * Caller owns local test configuration, access checks, and fixture pinning.
+ * The session and payment scope are internal inputs, never public receipt data.
+ * This does not access Stripe, collect payment, or update the visit.
+ */
+export function prepareOperationalBookedStripeTestCheckout(savedRow: unknown, ownerId: string, now: number) {
+  const saved = receiptRow.safeParse(savedRow);
+  if (!saved.success || !z.uuid().safeParse(ownerId).success || !Number.isSafeInteger(now)
+    || saved.data.user_id === ownerId) return null;
+  const row = saved.data;
+  const receipt = readOperationalReceipt(row, ownerId, now);
+  if (receipt?.outcome !== 'completed' || receipt.totalCents <= 0
+    || receipt.travelCents + receipt.onSiteCents !== receipt.totalCents) return null;
+
+  const context = row.intake_context;
+  const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
+  const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, row.user_id, offer);
+  const booking = readTimeSuggestion(context.timeSuggestion);
+  const workflow = workflowSchema.safeParse(context.workflow);
+  if (!agreement || !booking || !workflow.success) return null;
+
+  const binding = {
+    visitId: row.id, userId: row.user_id, bookingId: booking.id,
+    agreementId: agreement.agreementId, approvalRevision: agreement.approvalRevision,
+    rateVersion: agreement.rates.version,
+  };
+  const card = readOperationalBookedStripeTestCard(binding, context[operationalBookedStripeTestCardKey]);
+  const sessionId = testCheckoutSessionId.safeParse(card?.sessionId);
+  if (!sessionId.success) return null;
+  const scope = operationalVisitCheckoutScope.safeParse({
+    ...binding, endedAtMs: Date.parse(workflow.data.endedAt ?? ''), currency: 'usd',
+    travelCents: receipt.travelCents, onSiteCents: receipt.onSiteCents, totalCents: receipt.totalCents,
+  });
+  return scope.success ? { scope: scope.data, sessionId: sessionId.data } : null;
+}

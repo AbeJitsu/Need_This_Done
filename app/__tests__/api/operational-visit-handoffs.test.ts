@@ -32,6 +32,9 @@ import { operationalVisitTextConsentVersion } from '@/lib/visit-request';
 import { prepareOperationalVisitTestCardSetup, verifyOperationalVisitTestCardSetup } from '@/lib/operational-visit-test-card-setup';
 import { saveOperationalVisitTestCardEvidence } from '@/lib/operational-visit-test-card-evidence-store';
 import { compareAndSaveLocalOperationalTestCardEvidence } from '@/lib/operational-visit-test-card-local-store';
+import { operationalVisitTestCardSetupMarker } from '@/lib/operational-visit-test-card-evidence-store';
+import { associateOperationalBookedStripeTestCard, operationalBookedStripeTestCardKey,
+  verifiedOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
 import { projectOperationalVisitTestSettlement } from '@/lib/operational-visit-test-settlement';
 import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
 import { receiptRow } from '@/lib/operational-visit-receipt';
@@ -59,6 +62,7 @@ async function checkpoint<T>(name: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (cause) {
+    if (cause instanceof Error && cause.message.startsWith('CALMER first failed checkpoint: ')) throw cause;
     throw new Error('CALMER first failed checkpoint: ' + name, { cause });
   }
 }
@@ -399,6 +403,8 @@ it('follows one fictional record through handoffs including a simulated account 
       NEXT_PUBLIC_SITE_URL: operatorOrigin, VISIT_REQUEST_TEST_MODE: 'true', OFFLINE_ASSEMBLY_PROOF: 'false',
       CALMER_OPERATIONAL_TEST_STRIPE_READBACK_ENABLED: 'true', CALMER_OPERATIONAL_TEST_STRIPE_OPERATOR_ENABLED: 'true',
       CALMER_OPERATIONAL_TEST_STRIPE_PROVISION_ENABLED: 'true', VISIT_STRIPE_SANDBOX_MODE: '',
+      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
+      CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Sample',
       VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_FictionalOnly',
       CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
       CALMER_OPERATIONAL_TEST_STRIPE_INTENT_ID: 'pi_Sample',
@@ -408,7 +414,7 @@ it('follows one fictional record through handoffs including a simulated account 
     const previous = Object.fromEntries(Object.keys(operatorSettings).map(key => [key, process.env[key]]));
     for (const [key, value] of Object.entries(operatorSettings)) vi.stubEnv(key, value);
     const saved = structuredClone(row!);
-    const call = (action: 'register' | 'verify', body?: string, originOverride = operatorOrigin) =>
+    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout', body?: string, originOverride = operatorOrigin) =>
       operatorTest(new Request(operatorOrigin + '/api/visit-billing/operational-stripe-test-operator', {
         method: 'POST', headers: { origin: originOverride, 'x-calmer-stripe-test-operation': action },
         body,
@@ -441,6 +447,33 @@ it('follows one fictional record through handoffs including a simulated account 
       expect(await expectStatus(await call('verify'), 200)).toEqual({ result: 'verified_test_result', payment: 'not_collected' });
       expect(stripeTestLedger.read).toHaveBeenCalledExactlyOnceWith(scope);
       expect(row).toEqual(saved);
+
+      await checkpoint('07e Booked test card reaches the saved checkout amount without payment', async () => {
+        const inspect = () => call('inspect_booked_checkout');
+        fakes.admin.mockResolvedValueOnce({ user: { id: customer } });
+        expect((await inspect()).status).toBe(404);
+        expect(await expectStatus(await inspect(), 409)).toEqual({ result: 'setup_unverified', payment: 'not_collected' });
+
+        // The booking route independently tests genuine server readback using a
+        // mocked SDK. Here stage that exact association on this completed fixture.
+        const { mode: _mode, ...booking } = operationalVisitTestCardSetupMarker.parse(context.operationalVisitTestCardSetup);
+        const quoteBinding = { visitId: booking.visitId, userId: booking.userId,
+          suggestionId: booking.bookingId, revision: booking.approvalRevision };
+        const proof = verifiedOperationalPreBookingStripeTest(quoteBinding, 'cs_test_CheckoutFixture', {
+          outcome: 'verified', witness: { ...quoteBinding, kind: 'booking_card_test_v1' },
+        });
+        expect(proof).not.toBeNull();
+        const linked = associateOperationalBookedStripeTestCard(booking, proof);
+        expect(linked).not.toBeNull();
+        row = { ...saved, intake_context: { ...context, [operationalBookedStripeTestCardKey]: linked } };
+        const snapshot = structuredClone(row);
+        expect(await expectStatus(await inspect(), 200)).toEqual({
+          result: 'checkout_amount_verified', totalCents: scope.totalCents, payment: 'not_collected',
+        });
+        expect(row).toEqual(snapshot);
+        expect(stripeTestLedger.record).toHaveBeenCalledTimes(1);
+        expect(stripeTestLedger.read).toHaveBeenCalledTimes(1);
+      });
     } finally {
       row = saved;
       for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);

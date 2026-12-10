@@ -65,7 +65,7 @@ const savedCard = z.object({
 }).strict();
 const savedStripeTestCard = z.discriminatedUnion('state', [
   savedCard.extend({ state: z.literal('started'), sessionId }).strict(),
-  savedCard.extend({ state: z.literal('verified') }).strict(),
+  savedCard.extend({ state: z.literal('verified'), sessionId }).strict(),
 ]);
 
 export function readSavedOperationalPreBookingStripeTest(binding: Binding, value: unknown) {
@@ -85,13 +85,55 @@ export function stagedOperationalPreBookingStripeTest(binding: Binding, startedS
 }
 
 export function verifiedOperationalPreBookingStripeTest(
-  binding: Binding, result: Awaited<ReturnType<typeof readOperationalPreBookingStripeTest>>,
+  binding: Binding, savedSessionId: string, result: Awaited<ReturnType<typeof readOperationalPreBookingStripeTest>>,
 ) {
   const config = configuration(binding);
-  if (!config || result.outcome !== 'verified' || result.witness.visitId !== binding.visitId
+  const session = sessionId.safeParse(savedSessionId);
+  if (!config || !session.success || result.outcome !== 'verified' || result.witness.visitId !== binding.visitId
     || result.witness.userId !== binding.userId || result.witness.suggestionId !== binding.suggestionId
     || result.witness.revision !== binding.revision) return null;
-  return { ...binding, fixtureDigest: config.fixtureDigest, state: 'verified' } as const;
+  // Preserve the one opaque Checkout Session reference for this fixture;
+  // card/PaymentMethod, SetupIntent and Customer IDs are never stored here.
+  return { ...binding, fixtureDigest: config.fixtureDigest, state: 'verified', sessionId: session.data } as const;
+}
+
+export const operationalBookedStripeTestCardKey = 'operationalBookedStripeTestCard';
+const bookedCardBinding = z.object({
+  visitId: z.uuid(), userId: z.uuid(), bookingId: z.uuid(), agreementId: z.uuid(),
+  approvalRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  rateVersion: z.string().min(1).max(64),
+}).strict();
+type BookedCardBinding = z.infer<typeof bookedCardBinding>;
+const bookedCard = bookedCardBinding.extend({
+  kind: z.literal('booked_stripe_test_setup_v1'), sessionId,
+  fixtureDigest: savedCard.shape.fixtureDigest,
+}).strict();
+
+const bookingSetupBinding = (value: BookedCardBinding): Binding => ({
+  visitId: value.visitId, userId: value.userId, suggestionId: value.bookingId, revision: value.approvalRevision,
+});
+
+/** Only a verified and current local Stripe-test proposal can supply this. */
+export function associateOperationalBookedStripeTestCard(binding: BookedCardBinding, saved: unknown) {
+  const scope = bookedCardBinding.safeParse(binding);
+  if (!scope.success) return null;
+  const proof = readSavedOperationalPreBookingStripeTest(bookingSetupBinding(scope.data), saved);
+  return proof?.state === 'verified' ? {
+    ...scope.data, kind: 'booked_stripe_test_setup_v1', sessionId: proof.sessionId, fixtureDigest: proof.fixtureDigest,
+  } as const : null;
+}
+
+/** Server-side only, from the exact accepted visit's saved association. */
+export function readOperationalBookedStripeTestCard(binding: BookedCardBinding, saved: unknown): { sessionId: string } | null {
+  const scope = bookedCardBinding.safeParse(binding);
+  const proof = bookedCard.safeParse(saved);
+  if (!scope.success || !proof.success) return null;
+  const config = configuration(bookingSetupBinding(scope.data));
+  if (!config || proof.data.fixtureDigest !== config.fixtureDigest || proof.data.visitId !== scope.data.visitId
+    || proof.data.userId !== scope.data.userId || proof.data.bookingId !== scope.data.bookingId
+    || proof.data.agreementId !== scope.data.agreementId || proof.data.approvalRevision !== scope.data.approvalRevision
+    || proof.data.rateVersion !== scope.data.rateVersion) return null;
+  return { sessionId: proof.data.sessionId };
 }
 
 function matchingSession(value: unknown, plan: Plan, expectedId?: string) {

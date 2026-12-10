@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { preparePreBookingTestCard, verifyPreBookingTestCard } from '@/lib/operational-booking-card-gate';
+import { operationalBookedStripeTestCardKey, readOperationalBookedStripeTestCard } from '@/lib/operational-pre-booking-stripe-test';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { readOperationalBookingAlternate, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 import { visitMeteredRates } from '@/lib/visit-pricing';
@@ -255,6 +256,7 @@ describe('ordinary visit booking', () => {
     expect((await post(book)).status).toBe(200);
     expect(write.mock.calls[2][0]).toHaveProperty('visit_scheduled_start');
     expect(write.mock.calls[2][0].intake_context).not.toHaveProperty('operationalPreBookingCard');
+    expect(write.mock.calls[2][0].intake_context).not.toHaveProperty(operationalBookedStripeTestCardKey);
 
     vi.stubEnv('VERCEL_ENV', 'production');
     expect((await post(setup)).status).toBe(404);
@@ -342,17 +344,44 @@ describe('ordinary visit booking', () => {
     expect(await (await post(verify)).json()).toEqual({ outcome: 'card_setup_verified', cardSetup: { status: 'test_verified' } });
     expect(sdk.readSetup).toHaveBeenCalledExactlyOnceWith(setupIntent);
     const proof = write.mock.calls.at(-1)![0];
-    expect(proof.intake_context.operationalPreBookingStripeCard).toMatchObject({ state: 'verified' });
-    expect(JSON.stringify(proof.intake_context.operationalPreBookingStripeCard)).not.toMatch(/cs_test_|cus_|seti_|pm_/);
+    expect(proof.intake_context.operationalPreBookingStripeCard).toMatchObject({ state: 'verified', sessionId });
+    expect(JSON.stringify(proof.intake_context.operationalPreBookingStripeCard)).not.toMatch(/cus_|seti_|pm_/);
     expect(proof).not.toHaveProperty('visit_scheduled_start');
     selectRow.mockResolvedValue({ data: { ...row(), intake_context: proof.intake_context } });
     const verifiedQuote = await (await read()).json();
     expect(verifiedQuote).toMatchObject({ cardSetup: 'test_verified', stripeTestCardSetup: true });
     expect(verifiedQuote).not.toHaveProperty('stripeTestCardStarted');
-    expect((await post(book)).status).toBe(200);
+    expect(JSON.stringify(verifiedQuote)).not.toContain(sessionId);
+    const { sessionId: _oldSessionId, ...legacyVerified } = proof.intake_context.operationalPreBookingStripeCard;
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: { ...proof.intake_context,
+      operationalPreBookingStripeCard: legacyVerified } } });
+    expect((await post(book)).status).toBe(428);
+    expect(await (await read()).json()).toMatchObject({ cardSetup: 'required' });
+
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: proof.intake_context } });
+    const acceptedResponse = await post(book);
+    expect(acceptedResponse.status).toBe(200);
+    expect(await acceptedResponse.json()).toEqual({ booked: true, revision: 2, charge: 'disabled' });
     const reservation = write.mock.calls.at(-1)![0];
     expect(reservation).toHaveProperty('visit_scheduled_start');
     expect(reservation.intake_context).not.toHaveProperty('operationalPreBookingStripeCard');
+    const association = reservation.intake_context[operationalBookedStripeTestCardKey];
+    const agreement = reservation.intake_context.meteredBillingConsentHistory[0];
+    const binding = { visitId: reference, userId: customer, bookingId: suggestionId, agreementId: agreement.agreementId,
+      approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version };
+    expect(association).toEqual({ ...binding, kind: 'booked_stripe_test_setup_v1', sessionId,
+      fixtureDigest: proof.intake_context.operationalPreBookingStripeCard.fixtureDigest });
+    expect(readOperationalBookedStripeTestCard(binding, association)).toEqual({ sessionId });
+    for (const changes of [{ visitId: owner }, { userId: owner }, { bookingId: owner }, { agreementId: owner },
+      { approvalRevision: agreement.approvalRevision + 1 }, { rateVersion: 'wrong-version' }]) {
+      expect(readOperationalBookedStripeTestCard({ ...binding, ...changes }, association)).toBeNull();
+    }
+    expect(readOperationalBookedStripeTestCard(binding, { ...association, sessionId: 'cs_live_Fictional' })).toBeNull();
+    vi.stubEnv('CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID', 'cus_Changed');
+    expect(readOperationalBookedStripeTestCard(binding, association)).toBeNull();
+    vi.stubEnv('CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID', stripeCustomer);
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+    expect(readOperationalBookedStripeTestCard(binding, association)).toBeNull();
     expect(sdk.pay).not.toHaveBeenCalled();
   });
 

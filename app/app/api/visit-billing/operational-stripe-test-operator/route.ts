@@ -4,14 +4,16 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalStripeTestOperatorRegistration, operationalStripeTestOperatorSettings } from '@/lib/operational-stripe-test-operator-settings';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
-import { receiptRow } from '@/lib/operational-visit-receipt';
+import { localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
+import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
+import { readOperationalReceipt, receiptRow } from '@/lib/operational-visit-receipt';
 import { readRecordedOperationalVisitStripeTestResult, recordVerifiedOperationalVisitStripeTestLink } from '@/lib/operational-visit-stripe-test-ledger';
 import { readStagedOperationalVisitCheckoutScope } from '@/lib/operational-visit-test-settlement';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-const operation = z.enum(['register', 'verify']);
+const operation = z.enum(['register', 'verify', 'inspect_booked_checkout']);
 
 const respond = (body: object, status = 200) => NextResponse.json(body, { status, headers: {
   'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow',
@@ -33,6 +35,11 @@ export async function POST(request: Request) {
       return respond({ error: 'Use a test operation with an empty body.' }, 400);
     }
 
+    if (action.data === 'inspect_booked_checkout') {
+      const booking = localStripeTestPreBookingCardSettings();
+      if (!booking || booking.visitId !== visitId || booking.userId !== userId || booking.ownerId !== ownerId) return unavailable();
+    }
+
     // No runtime value from the browser can choose the customer or provider ID.
     const preset = action.data === 'register' ? operationalStripeTestOperatorRegistration() : null;
     if (action.data === 'register' && !preset) return unavailable();
@@ -46,7 +53,19 @@ export async function POST(request: Request) {
     const row = receiptRow.safeParse(query.data);
     if (!row.success || row.data.id !== visitId || row.data.user_id !== userId) return unavailable();
 
-    const scope = readStagedOperationalVisitCheckoutScope(row.data, ownerId, Date.now());
+    const now = Date.now();
+    if (action.data === 'inspect_booked_checkout') {
+      const receipt = readOperationalReceipt(row.data, ownerId, now);
+      if (!receipt) return respond({ result: 'unverified', payment: 'not_collected' }, 409);
+      if (receipt.outcome === 'no_answer') return respond({ result: 'no_answer', payment: 'not_collected' });
+      if (receipt.totalCents === 0) return respond({ result: 'nothing_due', payment: 'not_collected' });
+      const prepared = prepareOperationalBookedStripeTestCheckout(row.data, ownerId, now);
+      return prepared
+        ? respond({ result: 'checkout_amount_verified', totalCents: prepared.scope.totalCents, payment: 'not_collected' })
+        : respond({ result: 'setup_unverified', payment: 'not_collected' }, 409);
+    }
+
+    const scope = readStagedOperationalVisitCheckoutScope(row.data, ownerId, now);
     if (!scope) return respond({ result: 'unverified', payment: 'not_collected' }, 409);
     const result = preset
       ? await recordVerifiedOperationalVisitStripeTestLink(scope, { scope, ...preset })

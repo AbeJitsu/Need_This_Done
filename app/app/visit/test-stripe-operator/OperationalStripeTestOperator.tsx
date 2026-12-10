@@ -3,18 +3,21 @@
 import { useRef, useState } from 'react';
 
 const endpoint = '/api/visit-billing/operational-stripe-test-operator';
-type Operation = 'register' | 'verify';
-type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified';
+type Operation = 'register' | 'verify' | 'inspect_booked_checkout';
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified';
 
-export default function OperationalStripeTestOperator({ canRegister }: { canRegister: boolean }) {
+export default function OperationalStripeTestOperator({ canRegister, canInspect = false }: { canRegister: boolean; canInspect?: boolean }) {
   const [status, setStatus] = useState<Status>('idle');
+  const [total, setTotal] = useState<number | null>(null);
   const active = useRef(false);
-  const busy = status === 'registering' || status === 'verifying';
+  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting';
 
   async function run(operation: Operation) {
-    if (active.current || (operation === 'register' && !canRegister)) return;
+    if (active.current || (operation === 'register' && !canRegister) || (operation === 'inspect_booked_checkout' && !canInspect)) return;
     active.current = true;
-    setStatus(operation === 'register' ? 'registering' : 'verifying');
+    setTotal(null);
+    setStatus(operation === 'register' ? 'registering' : operation === 'verify' ? 'verifying' : 'inspecting');
     try {
       const response = await fetch(endpoint, {
         method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
@@ -22,6 +25,34 @@ export default function OperationalStripeTestOperator({ canRegister }: { canRegi
         headers: { 'x-calmer-stripe-test-operation': operation },
       });
       const result: unknown = await response.json();
+      if (operation === 'inspect_booked_checkout') {
+        if (result && typeof result === 'object' && 'result' in result && 'payment' in result
+          && result.payment === 'not_collected') {
+          if (response.status === 200 && result.result === 'checkout_amount_verified'
+            && Object.keys(result).length === 3 && 'totalCents' in result && typeof result.totalCents === 'number'
+            && Number.isSafeInteger(result.totalCents) && result.totalCents > 0) {
+            setTotal(result.totalCents);
+            setStatus('inspected');
+            return;
+          }
+          if (Object.keys(result).length === 2) {
+            if (response.status === 200 && (result.result === 'nothing_due' || result.result === 'no_answer')) {
+              setStatus(result.result);
+              return;
+            }
+            if (response.status === 409 && result.result === 'setup_unverified') {
+              setStatus('setup_unverified');
+              return;
+            }
+            if (response.status === 404 && result.result === 'unavailable') {
+              setStatus('unavailable');
+              return;
+            }
+          }
+        }
+        setStatus('unverified');
+        return;
+      }
       const expected = operation === 'register' ? 'recorded' : 'verified_test_result';
       if (!result || typeof result !== 'object' || Object.keys(result).length !== 2
         || !('result' in result) || !('payment' in result) || result.payment !== 'not_collected') {
@@ -40,11 +71,18 @@ export default function OperationalStripeTestOperator({ canRegister }: { canRegi
 
   return <section aria-label="Test payment controls">
     <p>Use these controls to check an existing test payment. They never collect a payment.</p>
+    {canInspect && <><button type="button" className="pf-button" disabled={busy}
+      onClick={() => void run('inspect_booked_checkout')}>Check visit checkout amount</button>{' '}</>}
     {canRegister && <button type="button" className="pf-button" disabled={busy}
       onClick={() => void run('register')}>Register existing test payment</button>}
     {' '}
     <button type="button" className="pf-button" disabled={busy}
       onClick={() => void run('verify')}>Verify saved test payment</button>
+    {status === 'inspecting' && <p role="status">Checking the saved visit total…</p>}
+    {status === 'inspected' && total !== null && <p role="status">Saved test checkout amount: {usd.format(total / 100)}. No payment was collected.</p>}
+    {status === 'nothing_due' && <p role="status">Nothing due. No payment was collected.</p>}
+    {status === 'no_answer' && <p role="status">Visit marked no answer. No payment was collected.</p>}
+    {status === 'setup_unverified' && <p role="alert">The saved booking’s test card could not be verified. No payment was collected.</p>}
     {status === 'registering' && <p role="status">Registering the existing test payment…</p>}
     {status === 'verifying' && <p role="status">Checking the saved test payment…</p>}
     {status === 'recorded' && <p role="status">Test payment link saved. No payment was collected.</p>}

@@ -55,3 +55,28 @@ it.each([
   expect(screen.queryByText(/pi_private/)).toBeNull();
   expect(request).toHaveBeenCalledOnce();
 });
+
+it('shows the checkout total only after an explicit read and never marks it paid', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_amount_verified', 200, { totalCents: 2250 }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canInspect />);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  await screen.findByText('Saved test checkout amount: $22.50. No payment was collected.');
+  expect(request).toHaveBeenCalledExactlyOnceWith(endpoint, expect.objectContaining({
+    method: 'POST', headers: { 'x-calmer-stripe-test-operation': 'inspect_booked_checkout' },
+  }));
+  expect(request.mock.calls[0][1]).not.toHaveProperty('body');
+});
+
+it.each([
+  ['no_answer', 200, 'Visit marked no answer. No payment was collected.'],
+  ['nothing_due', 200, 'Nothing due. No payment was collected.'],
+  ['setup_unverified', 409, 'The saved booking’s test card could not be verified. No payment was collected.'],
+] as const)('separates the %s checkout outcome from payment', async (result, status, message) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(reply(result, status)));
+  render(<OperationalStripeTestOperator canRegister={false} canInspect />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  await screen.findByText(message);
+  expect(screen.queryByText(/saved test checkout amount/i)).toBeNull();
+});

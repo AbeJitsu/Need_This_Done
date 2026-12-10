@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { verifyAdmin } from '@/lib/api-auth';
 import { operationalStripeTestOperatorRegistration, operationalStripeTestOperatorSettings } from '@/lib/operational-stripe-test-operator-settings';
+import { localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
 import OperationalStripeTestOperator from './OperationalStripeTestOperator';
 
 export const dynamic = 'force-dynamic';
@@ -17,9 +18,12 @@ export default async function OperationalStripeTestOperatorPage() {
   const auth = await verifyAdmin();
   if (auth.error || auth.user.id !== settings.ownerId) notFound();
 
+  const bookedCheckout = localStripeTestPreBookingCardSettings();
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>Stripe test payment verification</h1>
-    <p>Owner-only local test. These controls can check an existing test payment, not create or collect one.</p>
-    <OperationalStripeTestOperator canRegister={operationalStripeTestOperatorRegistration() !== null} />
+    <p>Owner-only local test. These controls can check a closed visit’s amount or an existing test payment. They cannot collect a payment.</p>
+    <OperationalStripeTestOperator canRegister={operationalStripeTestOperatorRegistration() !== null}
+      canInspect={bookedCheckout?.ownerId === settings.ownerId && bookedCheckout.visitId === settings.visitId
+        && bookedCheckout.userId === settings.userId} />
   </main>;
 }
