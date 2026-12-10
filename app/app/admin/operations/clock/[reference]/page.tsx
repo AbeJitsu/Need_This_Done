@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import OperationalGuestArrivalRehearsal from '@/components/dashboard/OperationalGuestArrivalRehearsal';
+import OperationalOwnerTestPayment from '@/components/dashboard/OperationalOwnerTestPayment';
 import OperationalOwnerVisitClock from '@/components/dashboard/OperationalOwnerVisitClock';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { requireOperator } from '@/lib/operator-access';
@@ -63,6 +64,11 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
       : <p>These controls record time only. They don’t charge a card or send a message.</p>}
     {clock ? <OperationalOwnerVisitClock key={clock.revision} reference={reference.data} sample={clock} />
       : <p role="status">No timer actions are available. The visit may be closed or its saved agreement is not ready.</p>}
+    {hosted && clock?.stage === 'checked_out'
+      && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'
+      && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true'
+      && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_PAYMENT_STATUS_ENABLED === 'true'
+      && <OperationalOwnerTestPayment key={'test-payment-' + clock.revision} reference={reference.data} />}
     {guestArrivalRehearsal && <OperationalGuestArrivalRehearsal reference={reference.data} />}
     {!local && !hosted && <OperationalLifecycleEmailPanel reference={reference.data} owner={operator.id} section="clock" />}
   </main>;

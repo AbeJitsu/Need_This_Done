@@ -56,6 +56,7 @@ jobs:
           __tests__/api/operational-visit-booking.test.ts
           __tests__/api/operational-visit-clock.test.ts
           __tests__/api/operational-visit-receipt.test.ts
+          __tests__/api/operational-owner-preview-test-payment.test.ts
       - name: Report setup failure before test
         if: ${{ failure() && steps.journey.outcome == 'skipped' }}
         run: echo 'Integration checkpoints not reached. Check the first failed setup step above.' >> "$GITHUB_STEP_SUMMARY"

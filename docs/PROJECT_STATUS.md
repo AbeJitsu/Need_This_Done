@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Protected owner test-payment status
+After a test visit is checked out, the pinned owner can explicitly check its payment result from the private timer. The read-only check shares the saved checkout verifier and rate limit with the customer receipt. It shows no provider identifiers, initiates no payment or email, and makes no schema or hosted change. Rollback: leave the owner-payment-status switch off or use a reviewed forward revert.
+
 ### 2026-12-10 · Protected preview owner timer
 The private Operations page points the pinned operator to the same accepted, marked test booking. The timer uses the existing clock and exact saved booking/card association. Checkout records the end time for the customer’s read-only test receipt. No payment, lifecycle message, schema, or hosted setting changed. The test-preview flag is disabled by default. Rollback: leave the flag off or use a reviewed forward revert.
 

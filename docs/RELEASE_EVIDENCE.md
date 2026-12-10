@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Protected owner test-payment status
+The preceding owner timer passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48661184265) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48661184219). The owner payment status is code-only with mocked provider responses. The real hosted test fixture and provider, live settlement and launch remain unverified and disabled.
+
 ### 2026-12-10 · Protected preview owner timer
 The [preceding payment-to-receipt commit passed GitHub build verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48651653104) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48651652989). The owner timer uses the existing saved record and no-payment meter. Hosted database write/readback, actual customer/provider test evidence, and launch approval remain separate. No mutation was performed against a hosted project.
 

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/admin/operations/clock/[reference]/page';
 
@@ -133,6 +133,40 @@ it('opens only the exact hosted preview clock for its pinned operator and never 
   expect(query.eq).toHaveBeenCalledWith('intake_context->>operationalHostedCardTestFixture', 'true');
   expect(mocks.hostedProject).toHaveBeenCalledWith(row, settings, expect.any(Number));
   expect(mocks.project).not.toHaveBeenCalled();
+  cleanup();
+
+  const checkButton = () => screen.queryByRole('button', { name: 'Check test payment status' });
+  for (const key of ['CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED',
+    'CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_PAYMENT_STATUS_ENABLED']) vi.stubEnv(key, 'true');
+  for (const stage of ['ready', 'no_answer']) {
+    mocks.hostedProject.mockReturnValue({ revision: 7, stage });
+    render(await Page(props()));
+    expect(checkButton()).toBeNull();
+    cleanup();
+  }
+  mocks.hostedProject.mockReturnValue({ revision: 7, stage: 'checked_out' });
+  vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_PAYMENT_STATUS_ENABLED', 'false');
+  render(await Page(props()));
+  expect(checkButton()).toBeNull();
+  cleanup();
+  vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_PAYMENT_STATUS_ENABLED', 'true');
+  const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ status: 'verified' }))
+    .mockResolvedValueOnce(Response.json({ status: 'unverified' }))
+    .mockResolvedValueOnce(Response.json({ status: 'verified' }, { status: 503 }));
+  try {
+    render(await Page(props()));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fireEvent.click(checkButton()!);
+    expect(await screen.findByText(/matches this visit and its saved total/)).toBeVisible();
+    expect(fetchSpy).toHaveBeenLastCalledWith('/api/visit-requests/owner/clock/' + visitId + '/test-payment',
+      expect.objectContaining({ method: 'GET', cache: 'no-store', credentials: 'same-origin' }));
+    fireEvent.click(checkButton()!);
+    expect(await screen.findByText(/matching test payment could not be verified/)).toBeVisible();
+    expect(screen.queryByText(/matches this visit and its saved total/)).toBeNull();
+    fireEvent.click(checkButton()!);
+    expect(await screen.findByText(/Test payment status is unavailable/)).toBeVisible();
+  } finally { fetchSpy.mockRestore(); }
   cleanup();
 
   // Marked preview fixtures must never be acted on in the ordinary lane.

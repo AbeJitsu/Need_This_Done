@@ -9,6 +9,7 @@ import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 const testCheckoutSessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
+export const hostedBookedStripeTestCheckoutRow = receiptRow.omit({ email: true });
 
 /**
  * Read only the closed visit and exact saved booking/test-card association.
@@ -17,7 +18,7 @@ const testCheckoutSessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
  * This does not access Stripe, collect payment, or update the visit.
  */
 export function prepareOperationalBookedStripeTestCheckout(savedRow: unknown, ownerId: string, now: number, lane: 'local' | 'hosted-preview' = 'local') {
-  const saved = receiptRow.safeParse(savedRow);
+  const saved = (lane === 'hosted-preview' ? hostedBookedStripeTestCheckoutRow : receiptRow).safeParse(savedRow);
   if (!saved.success || !z.uuid().safeParse(ownerId).success || !Number.isSafeInteger(now)
     || saved.data.user_id === ownerId) return null;
   const row = saved.data;
