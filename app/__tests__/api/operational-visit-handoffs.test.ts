@@ -86,7 +86,12 @@ it('follows one fictional record through handoffs including a simulated account 
           visit_claim_digest: null, visit_claim_expires_at: null, ...structuredClone(value) };
         return q;
       },
-      limit: async () => ({ data: [{ id: row.id, email: row.email, service_zip: '34442' }] }),
+      limit: async () => ({ data: [Object.fromEntries(projection.split(',').map(field => {
+        const [alias, source = alias] = field.split(':');
+        const segments = source.split(/->>?/);
+        const value = segments.reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], row);
+        return [alias, structuredClone(value)];
+      }))] }),
       single: async () => ({ data: { id: row.id } }),
       update: (value: Record<string, unknown>) => { patch = value; return q; },
       maybeSingle: async () => {
@@ -161,6 +166,7 @@ it('follows one fictional record through handoffs including a simulated account 
     expect(row!.user_id).toBe(customer);
     expect(row!.visit_claim_digest).toBeNull();
   });
+  const linkedFixture = structuredClone(row!);
   // Keep the provider disabled from start to finish.
   await checkpoint('04 Quote accepted and booking recorded', async () => {
     const proposed = await expectStatus(await book(post(bookingPath, proposal), params), 200);
@@ -360,6 +366,23 @@ it('follows one fictional record through handoffs including a simulated account 
       row = completedFixture;
       for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
     }
+  });
+  await checkpoint('11 Alternate-time request reaches the owner inbox without exposing the proposed time', async () => {
+    row = structuredClone(linkedFixture);
+    vi.setSystemTime(new Date('2026-12-09T13:00:00Z'));
+    const first = await expectStatus(await book(post(bookingPath, proposal), params), 200);
+    const ownerQueue = async () => (await expectStatus(await inbox(get('operational/owner')), 200)).visits[0];
+    expect(await ownerQueue()).not.toHaveProperty('alternateTimeRequested');
+    const alternate = { date: '2026-12-11', time: '11:45' };
+    expect(await expectStatus(await book(post(bookingPath, {
+      action: 'decline', revision: 1, suggestionId: first.suggestionId, alternate,
+    }), params), 200)).toMatchObject({ alternateRequested: true, revision: 2 });
+    const entry = await ownerQueue();
+    expect(entry).toMatchObject({ reference, alternateTimeRequested: true });
+    expect(JSON.stringify(entry)).not.toContain(alternate.date);
+    expect(JSON.stringify(entry)).not.toContain(alternate.time);
+    await expectStatus(await book(post(bookingPath, { ...proposal, revision: 2, ...alternate }), params), 200);
+    expect(await ownerQueue()).not.toHaveProperty('alternateTimeRequested');
   });
   // The browser walkthrough also covers launching a blank repeat request.
 });

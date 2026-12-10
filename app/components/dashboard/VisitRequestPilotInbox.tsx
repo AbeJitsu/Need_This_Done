@@ -10,6 +10,7 @@ type PilotRequest = {
   reference: string; name: string; replyEmail: string; goals: string;
   estimatedMinutes?: number; preferredDate: string | null; preferredBlock: string; serviceZip: string;
   manualFollowUpAt: string | null;
+  alternateTimeRequested?: true;
   accountLink?: 'linked' | 'review' | 'ready' | 'unavailable';
   serviceArea?: 'eligible' | 'outside' | 'manual_review' | 'unavailable';
 };
@@ -132,6 +133,8 @@ export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnable
       <p>Reference: {visit.reference}</p>
       {readOnly && invitationsEnabled && <OperationalInvitationControl key={refreshVersion} reference={visit.reference}
         replyEmail={visit.replyEmail} accountLink={visit.accountLink} />}
+      {readOnly && visit.accountLink === 'linked' && visit.alternateTimeRequested === true
+        && <p>Customer requested another time</p>}
       {readOnly && proposalsEnabled && <Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(visit.reference)}`}>Review and propose a time</Link>}
       {!readOnly && <><ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
       {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>

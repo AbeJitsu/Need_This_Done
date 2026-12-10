@@ -48,7 +48,12 @@ const savedAlternate = alternateTime.extend({ suggestionId: z.uuid(), revision }
 
 // A customer preference is private and is not a reservation. Ignore any
 // stale value once its proposal has been replaced or its revision has moved.
-export function readOperationalBookingAlternate(context: BookingContext): { date: string; time: string } | null {
+export function readOperationalBookingAlternate(context: {
+  workflow: { state: unknown; revision: unknown };
+  operationalBookingOffer?: unknown;
+  operationalBookingAlternate?: unknown;
+  timeSuggestion?: unknown;
+}): { date: string; time: string } | null {
   if (context.workflow.state !== 'under_review' || context.operationalBookingOffer !== null) return null;
   const alternate = savedAlternate.safeParse(context.operationalBookingAlternate);
   const suggestion = readTimeSuggestion(context.timeSuggestion);

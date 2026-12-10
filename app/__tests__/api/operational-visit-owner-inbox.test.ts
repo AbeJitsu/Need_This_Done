@@ -91,6 +91,35 @@ describe('private ordinary visit request inbox', () => {
     expect(JSON.stringify(result)).not.toMatch(/visit_claim|user_id|never-returned|linked-owner-id-not-exposed|20:15:00/);
   });
 
+  it('projects only a boolean for a linked request with the current alternate decision', async () => {
+    const suggestionId = 'c2ae508d-327d-47e8-8f0f-42bd6d923a25';
+    const marker = { date: '2026-12-14', time: '14:15', revision: 2, suggestionId };
+    const current = {
+      ...row, user_id: 'eba53737-90a9-43ee-8236-85265112e303', workflow_state: 'under_review',
+      workflow_revision: 2, booking_offer: null, booking_alternate: marker,
+      booking_suggestion: { id: suggestionId, date: '2026-12-10', time: '10:30',
+        start: '2026-12-10T15:30:00.000Z', end: '2026-12-10T16:30:00.000Z', reply: 'different' },
+    };
+    mocks.limit.mockResolvedValueOnce({ data: [current,
+      { ...current, workflow_revision: 3 },
+      { ...current, booking_offer: undefined },
+      { ...current, booking_suggestion: { ...current.booking_suggestion, reply: 'works' } },
+      { ...current, user_id: null },
+    ] });
+    const response = await send();
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.visits[0].alternateTimeRequested).toBe(true);
+    for (const visit of result.visits.slice(1)) expect(visit).not.toHaveProperty('alternateTimeRequested');
+    expect(JSON.stringify(result)).not.toMatch(/booking_|14:15|2026-12-14|c2ae508d|eba53737/);
+    expect(mocks.from).toHaveBeenCalledOnce();
+
+    mocks.limit.mockResolvedValueOnce({ data: [current] });
+    const pilot = await (await getPilot(new Request(site + '/api/visit-requests/pilot/owner'))).json();
+    expect(pilot.visits[0]).not.toHaveProperty('alternateTimeRequested');
+    expect(mocks.select.mock.calls.at(-1)?.[0]).not.toContain('booking_alternate');
+  });
+
   it('validates cursor before querying and keeps pilot reads isolated', async () => {
     expect((await send('?before=bad&id=' + id)).status).toBe(400);
     expect(mocks.from).not.toHaveBeenCalled();

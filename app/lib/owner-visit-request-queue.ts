@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { readOperationalBookingAlternate } from '@/lib/operational-visit-booking';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { readManualVisitFollowUp, requestOnlyPilotMode } from '@/lib/visit-request';
 import { pilotServiceAreaDecision, visitRequestPilotSettings } from '@/lib/visit-request-pilot';
@@ -21,6 +22,8 @@ const queueRows = z.array(z.object({
   message: z.string().nullish(), estimated_minutes: z.number().nullish(), preferred_date: z.string().nullish(),
   preferred_block: z.string().nullish(), service_zip: z.string().nullish(), manual_follow_up_at: z.string().nullish(),
   user_id: z.string().nullish(), visit_claim_expires_at: z.string().nullish(), workflow_state: z.string().nullish(),
+  workflow_revision: z.unknown().optional(), booking_offer: z.unknown().optional(),
+  booking_alternate: z.unknown().optional(), booking_suggestion: z.unknown().optional(),
 }));
 
 export async function readOwnerVisitRequestQueue(
@@ -32,8 +35,9 @@ export async function readOwnerVisitRequestQueue(
   if (cursor && (!cursor.success || params.size !== 2)) return respond({ error: 'Invalid request page.' }, 400);
   const operational = mode === operationalVisitMode;
   const fields = 'id,created_at,name,email,message,estimated_minutes:intake_context->estimatedMinutes,preferred_date:intake_context->>preferredDate,preferred_block:intake_context->>preferredBlock,service_zip:intake_context->>serviceZip,manual_follow_up_at:intake_context->>manualFollowUpAt';
+  const operationalFields = `${fields},user_id,visit_claim_expires_at,workflow_state:intake_context->workflow->>state,workflow_revision:intake_context->workflow->revision,booking_offer:intake_context->operationalBookingOffer,booking_alternate:intake_context->operationalBookingAlternate,booking_suggestion:intake_context->timeSuggestion` as const;
   let query = getSupabaseAdmin().from('projects')
-    .select(operational ? `${fields},user_id,visit_claim_expires_at,workflow_state:intake_context->workflow->>state` as const : fields)
+    .select(operational ? operationalFields : fields)
     .eq('service', 'visit-request').eq('intake_context->>requestMode', mode).eq('status', 'submitted');
   if (mode === requestOnlyPilotMode) query = query.is('user_id', null);
   else query = query.in('intake_context->workflow->>state', ['received', 'under_review']);
@@ -54,11 +58,18 @@ export async function readOwnerVisitRequestQueue(
     const area = pilotServiceAreaDecision(row.service_zip ?? '');
     const accountLink = row.user_id ? 'linked' : row.visit_claim_expires_at ? 'review'
       : row.user_id === null && row.visit_claim_expires_at === null && row.workflow_state === 'received' ? 'ready' : 'unavailable';
+    const alternateTimeRequested = operational && z.uuid().safeParse(row.user_id).success && readOperationalBookingAlternate({
+      workflow: { state: row.workflow_state, revision: row.workflow_revision },
+      operationalBookingOffer: row.booking_offer,
+      operationalBookingAlternate: row.booking_alternate,
+      timeSuggestion: row.booking_suggestion,
+    });
     return {
       reference: row.id, name: row.name, replyEmail: row.email, goals: row.message, estimatedMinutes: row.estimated_minutes,
       preferredDate: row.preferred_date, preferredBlock: row.preferred_block, serviceZip: row.service_zip,
       serviceArea: mode === operationalVisitMode && area === 'outside' ? 'manual_review' : area,
       ...(operational ? { accountLink } : {}),
+      ...(alternateTimeRequested ? { alternateTimeRequested: true } : {}),
       manualFollowUpAt: mode === requestOnlyPilotMode ? readManualVisitFollowUp(row.manual_follow_up_at) : null,
     };
   }) });
