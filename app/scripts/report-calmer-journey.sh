@@ -4,11 +4,12 @@ set -euo pipefail
 
 case "${1:-}" in
   integration) lane=integration; label='Booking integration'; command=(./node_modules/.bin/vitest run --config vitest.unit.config.ts __tests__/api/operational-visit-handoffs.test.ts) ;;
+  guest-links) lane=guest-links; label='Guest arrival link integration'; command=(./node_modules/.bin/vitest run --config vitest.unit.config.ts __tests__/api/operational-visit-arrival-issuance.test.ts --testNamePattern 'opens the exact issued fake arrival fragment') ;;
   browser) lane=browser; label='Fictional browser journey'; command=(node demo/check-calmer-browser-journey.mjs) ;;
-  *) printf 'Usage: %s {integration|browser}\n' "${0##*/}" >&2; exit 64 ;;
+  *) printf 'Usage: %s {integration|guest-links|browser}\n' "${0##*/}" >&2; exit 64 ;;
 esac
 if (( $# != 1 )); then
-  printf 'Usage: %s {integration|browser}\n' "${0##*/}" >&2
+  printf 'Usage: %s {integration|guest-links|browser}\n' "${0##*/}" >&2
   exit 64
 fi
 

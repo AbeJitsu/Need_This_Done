@@ -49,7 +49,7 @@ The pinned local owner’s **On my way**, **Arrived**, **Checkout**, and **No an
 
 The fictional notice links now preserve the exact appointment or receipt through sign-in, requiring the pinned confirmed customer and matching saved record. The appointment shows the saved timer state; checkout opens a private read-only itemized receipt with no payment collected and no payment, tip or feedback controls. No-answer links open appointment status, not payment. This is separate from the existing guest tracking link and is not hosted email or hosted Supabase proof.
 
-**Separate guest arrival rehearsal:** The pinned owner timer now offers a manual fake guest arrival email only after a saved arrival. The generated arrival-only link opens without sign-in on the local fictional fixture and returns just the saved milestone and whole elapsed minutes. The general status link still has no timer. The route rehearsal follows the exact rendered link and verifies expiry and owner-clock binding. Guest issuance, delivery and tracking on the hosted app are not verified; no real mail, providers or hosted database changes.
+**Separate guest arrival rehearsal:** The pinned owner timer now offers a manual fake guest arrival email only after a saved arrival. The generated arrival-only link opens without sign-in on the local fictional fixture and returns just the saved milestone and whole elapsed minutes. The general status link still has no timer. The GitHub integration job now runs the exact fake link handoff with named checkpoints for issuance, timer, scope and expiry. Guest issuance, delivery and tracking on the hosted app are not verified; no real mail, providers or hosted database changes.
 
 ### 2026-12-09 · Protected quote and checkout emails
 

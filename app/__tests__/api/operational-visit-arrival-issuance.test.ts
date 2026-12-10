@@ -51,6 +51,11 @@ function snapshot() {
 }
 const input = (saved: unknown = snapshot()) => ({ reference, verifiedAccountEmail: email, siteUrl, now, saved });
 
+async function guestCheckpoint<T>(name: string, run: () => T | Promise<T>): Promise<T> {
+  try { return await run(); }
+  catch (cause) { throw new Error('CALMER first failed checkpoint: ' + name, { cause }); }
+}
+
 describe('ordinary arrival link simulation', () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.clearAllMocks(); });
   it('keeps the route closed if switched off, non-loopback, or no fake transport', async () => {
@@ -98,45 +103,54 @@ describe('ordinary arrival link simulation', () => {
     mocks.getSupabaseAdmin.mockReturnValue({ from: () => query, auth: { admin: { getUserById } } });
     mocks.send.mockImplementation(async (message: DurableTransactionalEmail) => 'fake-resend-' + message.operationKey);
 
-    const issue = await POST(new Request(siteUrl + '/api/visit-requests/owner/arrival-link/' + reference + '/simulate', {
-      method: 'POST', headers: { origin: siteUrl, 'sec-fetch-site': 'same-origin' },
-    }), { params: Promise.resolve({ reference }) });
-    expect(issue.status).toBe(200);
-    expect(await issue.json()).toEqual({ outcome: 'simulated', delivery: 'simulated_only' });
-    expect(mocks.send).toHaveBeenCalledTimes(1);
-    const fragment = (mocks.send.mock.calls[0][0] as DurableTransactionalEmail).text.match(/\/visit#([^\s]+)/)?.[1] ?? '';
-    const [issuedReference, arrivalToken] = fragment.split('.');
-    expect(issuedReference).toBe(reference);
-    expect(arrivalToken).toHaveLength(43);
-    expect(JSON.stringify(row)).not.toContain(arrivalToken);
+    const [issuedReference, arrivalToken] = await guestCheckpoint('01 Saved arrival issues one private fake link', async () => {
+      const issue = await POST(new Request(siteUrl + '/api/visit-requests/owner/arrival-link/' + reference + '/simulate', {
+        method: 'POST', headers: { origin: siteUrl, 'sec-fetch-site': 'same-origin' },
+      }), { params: Promise.resolve({ reference }) });
+      expect(issue.status).toBe(200);
+      expect(await issue.json()).toEqual({ outcome: 'simulated', delivery: 'simulated_only' });
+      expect(mocks.send).toHaveBeenCalledTimes(1);
+      const fragment = (mocks.send.mock.calls[0][0] as DurableTransactionalEmail).text.match(/\/visit#([^\s]+)/)?.[1] ?? '';
+      const [issuedReference, arrivalToken] = fragment.split('.');
+      expect(issuedReference).toBe(reference);
+      expect(arrivalToken).toHaveLength(43);
+      expect(JSON.stringify(row)).not.toContain(arrivalToken);
+      return [issuedReference, arrivalToken];
+    });
 
     const lookup = (token: string, origin = siteUrl) => readStatus(new NextRequest(siteUrl + '/api/visit-status', {
       method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
       body: JSON.stringify({ reference: issuedReference, token }),
     }));
-    const arrival = await lookup(arrivalToken);
-    expect(arrival.status).toBe(200);
-    expect(await arrival.json()).toEqual({ status: 'arrived', elapsedMinutes: 2, testMode: true });
-    const general = await lookup(status.token);
-    expect(general.status).toBe(200);
-    expect(await general.json()).toEqual({ status: 'in_progress', testMode: true });
-    expect((await lookup(arrivalToken, 'http://localhost:3000')).status).toBe(404);
-    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'false');
-    expect((await lookup(arrivalToken)).status).toBe(404);
-    expect(await (await lookup(status.token)).json()).toEqual({ status: 'in_progress', testMode: true });
-    vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'true');
+    await guestCheckpoint('02 Issued guest link reads the saved timer', async () => {
+      const arrival = await lookup(arrivalToken);
+      expect(arrival.status).toBe(200);
+      expect(await arrival.json()).toEqual({ status: 'arrived', elapsedMinutes: 2, testMode: true });
+    });
+    await guestCheckpoint('03 General link and wrong owner stay outside the timer', async () => {
+      const general = await lookup(status.token);
+      expect(general.status).toBe(200);
+      expect(await general.json()).toEqual({ status: 'in_progress', testMode: true });
+      expect((await lookup(arrivalToken, 'http://localhost:3000')).status).toBe(404);
+      vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'false');
+      expect((await lookup(arrivalToken)).status).toBe(404);
+      expect(await (await lookup(status.token)).json()).toEqual({ status: 'in_progress', testMode: true });
+      vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED', 'true');
 
-    const scopedContext = row.intake_context;
-    const savedClock = snapshot().intake_context.operationalVisitClock;
-    row.intake_context = { ...scopedContext, operationalVisitClock: { ...savedClock,
-      events: savedClock.events.map(event => ({ ...event, actorId: userId })),
-    } };
-    expect((await lookup(arrivalToken)).status).toBe(404);
-    row.intake_context = scopedContext;
-    clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
-    const expired = await lookup(arrivalToken);
-    expect(expired.status).toBe(404);
-    expect(await expired.json()).toEqual({ error: 'This tracking link is unavailable.' });
+      const scopedContext = row.intake_context;
+      const savedClock = snapshot().intake_context.operationalVisitClock;
+      row.intake_context = { ...scopedContext, operationalVisitClock: { ...savedClock,
+        events: savedClock.events.map(event => ({ ...event, actorId: userId })),
+      } };
+      expect((await lookup(arrivalToken)).status).toBe(404);
+      row.intake_context = scopedContext;
+    });
+    await guestCheckpoint('04 Expired guest link stops working', async () => {
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      const expired = await lookup(arrivalToken);
+      expect(expired.status).toBe(404);
+      expect(await expired.json()).toEqual({ error: 'This tracking link is unavailable.' });
+    });
   });
 
   it('requires available custody, matching recipient and an actual arrival', async () => {
