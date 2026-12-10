@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalCustomerIntakeNoticeSettings } from '@/lib/operational-customer-intake-notice-settings';
+import { customerIntakeNoticeRecoveryGraceElapsed, operationalCustomerIntakeNoticeRecoverySettings, operationalCustomerIntakeNoticeSettings } from '@/lib/operational-customer-intake-notice-settings';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -16,8 +16,9 @@ const evidence = z.object({ domain_reference: z.string(), recipient_hash: z.stri
 const contextRecord = z.record(z.string(), z.unknown());
 const confirmationMailLimit = { maxAttempts: 3, windowSeconds: 86_400 };
 
-export async function dispatchOperationalCustomerIntakeNotice(reference: string) {
-  const settings = operationalCustomerIntakeNoticeSettings();
+export async function dispatchOperationalCustomerIntakeNotice(reference: string, source: 'new_intake' | 'owner_recovery' = 'new_intake') {
+  const readSettings = source === 'owner_recovery' ? operationalCustomerIntakeNoticeRecoverySettings : operationalCustomerIntakeNoticeSettings;
+  const settings = readSettings();
   if (!settings || !z.uuid().safeParse(reference).success) return 'disabled';
   try {
     const db = getSupabaseAdmin();
@@ -41,6 +42,11 @@ export async function dispatchOperationalCustomerIntakeNotice(reference: string)
 
     const prior = await readOperationalLifecycleLedger(db, key);
     if (prior.length) return prior.length === 1 && matches(prior[0]) ? 'already_accepted' : 'needs_review';
+    // A saved digest (even expired or invalid), or any existing ledger row,
+    // means issuance was attempted. Recovery cannot rotate or resend it.
+    const context = contextRecord.safeParse(row.intake_context);
+    if (!context.success || context.data.tracking !== undefined || context.data.arrivalTracking !== undefined) return 'needs_review';
+    if (source === 'owner_recovery' && !customerIntakeNoticeRecoveryGraceElapsed(context.data)) return 'needs_review';
     // Public intake has its own shared quota. This additional mailbox quota
     // prevents repeated fresh request IDs targeting the same recipient.
     const quota = await checkRateLimit('operational-customer-intake-notice:' + recipientHash,
@@ -49,6 +55,11 @@ export async function dispatchOperationalCustomerIntakeNotice(reference: string)
 
     const plan = await commitPreparedRequestStatus({ reference, savedContext: row.intake_context, rowVersion: version },
       settings.origin, async change => {
+        // Both the post-intake callback and operator recovery use this CAS.
+        // If either saved the digest or the request changed, the other cannot
+        // persist its token, and only a verified readback permits dispatch.
+        const current = readSettings();
+        if (current?.origin !== settings.origin || current.ownerId !== settings.ownerId) return null;
         const context = contextRecord.safeParse(change.expectedContext);
         if (!context.success) return null;
         const result = await withTimeout(Promise.resolve(db.from('projects')
@@ -62,6 +73,8 @@ export async function dispatchOperationalCustomerIntakeNotice(reference: string)
     if (!plan || plan.operationKey !== key) return 'needs_review';
 
     const message = await renderVisitEmail(plan.template, plan.links, false);
+    const current = readSettings();
+    if (current?.origin !== settings.origin || current.ownerId !== settings.ownerId) return 'needs_review';
     const accepted = await sendDurableTransactionalEmail({ ...message, to: email.data, projectId: reference,
       operationKey: key, domainReference: key, redactProviderFailure: true });
     if (!accepted) return 'needs_review';

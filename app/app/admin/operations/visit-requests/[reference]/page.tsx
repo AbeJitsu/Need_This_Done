@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import OperationalCustomerIntakeNoticeStatus from '@/components/dashboard/OperationalCustomerIntakeNoticeStatus';
 import OperationalOwnerIntakeAlertStatus from '@/components/dashboard/OperationalOwnerIntakeAlertStatus';
 import OperationalLifecycleEmailPanel from '@/components/dashboard/OperationalLifecycleEmailPanel';
 import { notFound } from 'next/navigation';
@@ -62,6 +63,8 @@ export default async function OperationalVisitProposalPage({ params }: { params:
       pending={change.pending ? { id: change.pending.id, kind: change.pending.kind } : null}
       replacementStartsAt={replacement?.suggestion.start} />}
     <OperationalOwnerIntakeAlertStatus ownerId={owner.id} reference={ref.data} savedContext={data.intake_context} />
+    <OperationalCustomerIntakeNoticeStatus ownerId={owner.id} reference={ref.data} email={data.email}
+      savedContext={data.intake_context} isUnlinked={data.user_id === null} />
     <OperationalLifecycleEmailPanel reference={ref.data} owner={owner.id} section="booking" />
   </main>;
 }

@@ -1,5 +1,8 @@
 import 'server-only';
 
+import OperationalIntakeNoticeRecoveryControl from '@/components/dashboard/OperationalIntakeNoticeRecoveryControl';
+import { intakeNoticeRecoveryVisible } from '@/lib/operational-intake-notice-recovery-visibility';
+import { operationalOwnerIntakeAlertSettings } from '@/lib/operational-owner-intake-alert-settings';
 import { reviewOwnerIntakeAlert } from '@/lib/operational-owner-intake-alert-review';
 
 const labels = {
@@ -14,5 +17,8 @@ export default async function OperationalOwnerIntakeAlertStatus(props: Parameter
   return <section aria-label="New request email alert" className="space-y-2">
     <h2>New request email alert</h2>
     <p role="status">{labels[status]}</p>
+    {status === 'not_sent' && process.env.CALMER_OPERATIONAL_INTAKE_NOTICE_RECOVERY_ENABLED === 'true'
+      && operationalOwnerIntakeAlertSettings()?.ownerId === props.ownerId && intakeNoticeRecoveryVisible(props.savedContext)
+      && <OperationalIntakeNoticeRecoveryControl reference={props.reference} audience="owner" />}
   </section>;
 }

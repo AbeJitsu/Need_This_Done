@@ -9,12 +9,16 @@ import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/opera
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendDurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { prepareOperationalOwnerRequestAlert } from '@/lib/visit-notifications';
+import { workflowSchema } from '@/lib/visit-workflow';
 
 const evidence = z.object({ domain_reference: z.string(), recipient_hash: z.string(), subject: z.string() });
 
-export async function dispatchOperationalOwnerIntakeAlert(reference: string) {
+const recoveryGraceMs = 2 * 60_000;
+
+export async function dispatchOperationalOwnerIntakeAlert(reference: string, options?: { recovery: true }) {
   const settings = operationalOwnerIntakeAlertSettings();
-  if (!settings || !z.uuid().safeParse(reference).success) return 'disabled';
+  if (!settings || !z.uuid().safeParse(reference).success
+    || (options?.recovery && process.env.CALMER_OPERATIONAL_INTAKE_NOTICE_RECOVERY_ENABLED !== 'true')) return 'disabled';
   try {
     const db = getSupabaseAdmin();
     const saved = await withTimeout(Promise.resolve(db.from('projects').select('id,intake_context')
@@ -39,6 +43,25 @@ export async function dispatchOperationalOwnerIntakeAlert(reference: string) {
     };
     const prior = await readOperationalLifecycleLedger(db, envelope.operationKey);
     if (prior.length) return prior.length === 1 && matches(prior[0]) ? 'already_accepted' : 'needs_review';
+    if (options?.recovery) {
+      const workflow = workflowSchema.safeParse(saved.data.intake_context?.workflow);
+      const createdAt = workflow.success ? Date.parse(workflow.data.events[0]?.at ?? '') : NaN;
+      if (!Number.isFinite(createdAt) || Date.now() - createdAt < recoveryGraceMs) return 'needs_review';
+    }
+
+    // Auto dispatch and explicit recovery race through the same UNIQUE
+    // (provider, idempotency_key) constraint. Only the insert winner may
+    // enter the existing email service; a lost/uncertain insert is never
+    // retried. The provider also receives this exact same idempotency key.
+    const claim = await withTimeout(Promise.resolve(db.from('provider_operations').insert({
+      provider: 'resend_transactional', operation_type: 'send_email',
+      idempotency_key: envelope.operationKey, status: 'pending', attempted_at: new Date().toISOString(),
+      request_metadata: {
+        domain_reference: envelope.operationKey, subject: envelope.subject,
+        recipient_hash: createHash('sha256').update(envelope.to).digest('hex'),
+      },
+    }).select('id').single()), TIMEOUT_LIMITS.DATABASE, 'Claim first owner alert send');
+    if (claim.error || !claim.data?.id) return 'needs_review';
     const accepted = await sendDurableTransactionalEmail({ ...envelope, redactProviderFailure: true });
     if (!accepted) return 'needs_review';
     const recorded = await readOperationalLifecycleLedger(db, envelope.operationKey, accepted);

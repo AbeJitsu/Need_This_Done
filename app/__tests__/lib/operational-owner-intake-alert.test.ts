@@ -27,11 +27,13 @@ const row = { idempotency_key: operationKey, status: 'succeeded',
   request_metadata: { domain_reference: operationKey, subject: 'A visit request needs review',
     recipient_hash: createHash('sha256').update(mailbox).digest('hex') } };
 const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+const claim = { insert: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), single: vi.fn() };
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.settings.mockReset().mockReturnValue({ ownerId, origin, mailbox });
-  mocks.from.mockReturnValue(query);
+  mocks.from.mockImplementation(table => table === 'provider_operations' ? claim : query);
+  claim.single.mockReset().mockResolvedValue({ data: { id: receipt } });
   query.maybeSingle.mockReset().mockResolvedValue({ data: saved });
   mocks.getUserById.mockReset().mockResolvedValue({ data: { user: { id: ownerId, email: mailbox, email_confirmed_at: 'verified' } } });
   mocks.readLedger.mockReset().mockResolvedValue([]);
@@ -43,6 +45,9 @@ it('dispatches only the saved request alert and verifies the exact recorded acce
   expect(await dispatchOperationalOwnerIntakeAlert(reference)).toBe('provider_accepted');
   expect(query.eq).toHaveBeenCalledWith('intake_context->>requestMode', 'operational_visit_v1');
   expect(mocks.getUserById).toHaveBeenCalledWith(ownerId);
+  expect(claim.insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    provider: 'resend_transactional', operation_type: 'send_email', idempotency_key: operationKey, status: 'pending',
+  }));
   expect(mocks.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ to: mailbox, operationKey, redactProviderFailure: true }));
   expect(mocks.send.mock.calls[0][0].text).not.toContain('PRIVATE CUSTOMER DETAILS');
   expect(mocks.readLedger.mock.lastCall?.slice(1)).toEqual([operationKey, receipt]);
@@ -59,5 +64,11 @@ it('never sends when disabled, unsaved, mismatched, pending or already accepted'
   mocks.readLedger.mockResolvedValueOnce([{ ...row, status: 'pending' }]).mockResolvedValueOnce([row]);
   expect(await dispatchOperationalOwnerIntakeAlert(reference)).toBe('needs_review');
   expect(await dispatchOperationalOwnerIntakeAlert(reference)).toBe('already_accepted');
+  expect(mocks.send).not.toHaveBeenCalled();
+});
+
+it('does not send when another attempt already claimed the operation', async () => {
+  claim.single.mockResolvedValueOnce({ data: null, error: { code: '23505' } });
+  expect(await dispatchOperationalOwnerIntakeAlert(reference)).toBe('needs_review');
   expect(mocks.send).not.toHaveBeenCalled();
 });
