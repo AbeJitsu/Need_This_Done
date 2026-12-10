@@ -12,13 +12,22 @@ export function visitReceiptPath(value: unknown): `/my-visits?receipt=${string}`
   return reference ? `/my-visits?receipt=${reference}` : null;
 }
 
-export type VisitLoginDestination = '/dashboard' | '/my-visits' | NonNullable<ReturnType<typeof visitReceiptPath>>;
+export function visitStatusPath(value: unknown): `/my-visits?visit=${string}` | null {
+  const reference = parseVisitReceiptReference(value);
+  return reference ? `/my-visits?visit=${reference}` : null;
+}
+
+export type VisitLoginDestination = '/dashboard' | '/my-visits'
+  | NonNullable<ReturnType<typeof visitReceiptPath>> | NonNullable<ReturnType<typeof visitStatusPath>>;
 
 export function visitLoginDestination(value: unknown): VisitLoginDestination {
   if (value === '/my-visits') return value;
-  const prefix = '/my-visits?receipt=';
-  if (typeof value !== 'string' || !value.startsWith(prefix)) return '/dashboard';
-  return visitReceiptPath(value.slice(prefix.length)) ?? '/dashboard';
+  if (typeof value !== 'string') return '/dashboard';
+  const receiptPrefix = '/my-visits?receipt=';
+  const visitPrefix = '/my-visits?visit=';
+  if (value.startsWith(receiptPrefix)) return visitReceiptPath(value.slice(receiptPrefix.length)) ?? '/dashboard';
+  if (value.startsWith(visitPrefix)) return visitStatusPath(value.slice(visitPrefix.length)) ?? '/dashboard';
+  return '/dashboard';
 }
 
 export function customerVisitLoginPath(next: Exclude<VisitLoginDestination, '/dashboard'>): string {

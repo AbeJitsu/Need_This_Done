@@ -6,6 +6,7 @@ import { protectedVisitNoticeAtRevision, summarizeProtectedVisitNotices } from '
 import { describeVisitEmail, renderVisitEmail, testVisitEmailLinks } from '@/lib/visit-email-content';
 import { visitTestCanSimulateEmail } from '@/lib/visit-notifications';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
+import { visitStatusPath } from '@/lib/visit-receipt-link';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 
 const inputSchema = z.object({
@@ -27,6 +28,7 @@ export async function simulateOperationalVisitLifecycleNotice(input: {
   savedEmail: string;
   accountEmail: string;
   siteUrl: string | undefined;
+  clockMilestone?: 'depart' | 'arrive' | 'checkout' | 'no_answer';
 }, ports: {
   readLedger: (key: string) => Promise<readonly unknown[]>;
   sendFake: (email: DurableTransactionalEmail) => Promise<string | null>;
@@ -41,7 +43,12 @@ export async function simulateOperationalVisitLifecycleNotice(input: {
   if (!notice) return 'needs_review';
   const links = testVisitEmailLinks(input.siteUrl, undefined, undefined, input.reference);
   if (!links.suggestion || !links.help) return 'disabled';
-  const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help, receipt: links.receipt };
+  if (input.clockMilestone !== undefined && notice.event !== input.clockMilestone) return 'needs_review';
+  const statusPath = input.clockMilestone && input.clockMilestone !== 'checkout' ? visitStatusPath(input.reference) : null;
+  if (input.clockMilestone && input.clockMilestone !== 'checkout' && !statusPath) return 'disabled';
+  // Use the already verified loopback origin; keep manual simulations and
+  // checkout receipt destinations unchanged.
+  const destinations = { portal: statusPath ? new URL(statusPath, links.suggestion).href : links.suggestion, suggestion: links.suggestion, help: links.help, receipt: links.receipt };
   const key = 'visit-v2-ordinary-offline:' + input.reference + ':' + revision + ':' + notice.event + ':customer';
   const providerRef = 'fake-resend-' + key;
   const expectedSubject = '[Test] ' + describeVisitEmail(notice.template, destinations, true).title;

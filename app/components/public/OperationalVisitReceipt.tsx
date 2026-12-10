@@ -8,14 +8,15 @@ import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitRev
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const receiptSchema = z.object({
+const receiptFields = z.object({
   revision: amount, outcome: z.enum(['completed', 'no_answer']),
   travelMinutes: amount, onSiteMinutes: amount, travelCents: amount, onSiteCents: amount, totalCents: amount,
   payment: z.literal('not_collected'), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
   testPaymentStatus: z.literal('verified').optional(),
   testPaymentApproval: z.enum(['required', 'approved']).optional(),
   rebookingDismissed: z.boolean().default(false),
-}).strict().refine(receipt => (
+}).strict();
+const receiptSchema = receiptFields.refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
   && (!receipt.testPaymentApproval || (receipt.outcome === 'completed' && receipt.totalCents > 0))
   && (!receipt.testPaymentStatus || receipt.testPaymentApproval === 'approved')
@@ -24,11 +25,15 @@ const receiptSchema = z.object({
   && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && receipt.tip !== null))
   && (!receipt.tip || (receipt.tipAllowed && receipt.tip.cents === previewVisitTip(receipt.onSiteCents, receipt.tip.percent)))
 ));
+const readOnlyReceiptSchema = receiptFields.refine(receipt =>
+  receipt.totalCents === receipt.travelCents + receipt.onSiteCents && !receipt.tipAllowed
+  && receipt.tip === null && receipt.rating === null && receipt.review === null && !receipt.rebookingDismissed
+  && !receipt.testPaymentStatus && !receipt.testPaymentApproval);
 type Receipt = z.infer<typeof receiptSchema>;
 type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
-export default function OperationalVisitReceipt({ reference }: { reference: string }) {
+export default function OperationalVisitReceipt({ reference, readOnly = false }: { reference: string; readOnly?: boolean }) {
   const endpoint = '/api/visit-requests/operational/receipt/' + encodeURIComponent(reference);
   const [receipt, setReceipt] = useState<Receipt>();
   const [loading, setLoading] = useState(true);
@@ -50,7 +55,7 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
       try {
         const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('Receipt unavailable');
-        const parsed = receiptSchema.safeParse(await response.json());
+        const parsed = (readOnly ? readOnlyReceiptSchema : receiptSchema).safeParse(await response.json());
         if (!parsed.success) throw new Error('Unverified receipt');
         if (!controller.signal.aborted) setReceipt(parsed.data);
       } catch {
@@ -61,10 +66,10 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
     }
     void read();
     return () => controller.abort();
-  }, [endpoint, recheck]);
+  }, [endpoint, readOnly, recheck]);
 
   async function save(choice: Feedback) {
-    if (!receipt || active.current || message) return;
+    if (readOnly || !receipt || active.current || message) return;
     active.current = true;
     setBusy(true);
     try {
@@ -106,7 +111,7 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
         <div className="flex justify-between gap-2"><dt>Visit total</dt><dd>{formatVisitPrice(receipt.totalCents)}</dd></div>
       </dl>
       {!receipt.testPaymentStatus && <p>No payment was collected.</p>}
-      {receipt.testPaymentStatus === 'verified' && <p role="status">Test payment verified. No real money was collected.</p>}
+      {!readOnly && <>{receipt.testPaymentStatus === 'verified' && <p role="status">Test payment verified. No real money was collected.</p>}
       {receipt.testPaymentApproval === 'required' && <div className="space-y-2">
         <p>This is a test. Approving this exact amount won’t charge your card.</p>
         <button className="pf-button" type="button" disabled={busy || !!message}
@@ -183,7 +188,7 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
             onClick={() => { void save({ action: 'dismiss_rebooking' }); }}>Not for now</button>
         </div>
       </div>}
-      {receipt.rebookingDismissed && <p role="status">No new visit was requested.</p>}
+      {receipt.rebookingDismissed && <p role="status">No new visit was requested.</p>}</>}
     </>}
   </section>;
 }

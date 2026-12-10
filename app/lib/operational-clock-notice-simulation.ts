@@ -59,6 +59,7 @@ export async function simulateSavedOperationalClockNotice(input: z.infer<typeof 
       savedEmail: current.email,
       accountEmail: current.email,
       siteUrl: settings.origin,
+      clockMilestone: input.event,
     }, {
       readLedger: async key => {
         const ledger = await withTimeout(Promise.resolve(db.from('provider_operations')

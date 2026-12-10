@@ -165,6 +165,69 @@ describe('ordinary no-charge visit receipt', () => {
   const testSession = 'cs_test_FictionalCheckout';
   const localTestUrl = url.replace(origin, localTestOrigin);
 
+  function enableLocalClockReceipt() {
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SITE_URL: localTestOrigin,
+      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', VISIT_REQUEST_TEST_MODE: 'true',
+      CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: id, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: userId,
+      OFFLINE_ASSEMBLY_PROOF: 'true', STRIPE_INVOICE_PROVIDER: 'disabled',
+      TRANSACTIONAL_RESEND_PROVIDER: 'fake', SKIP_EMAILS: 'true',
+    })) vi.stubEnv(key, value);
+  }
+
+  it('reads only the pinned fictional receipt and never allows receipt writes in this lane', async () => {
+    enableLocalClockReceipt();
+    const inbox = 'customer@example.invalid';
+    const db = mockDb({ ...fixture(), email: inbox });
+    const auth = { id: userId, email: inbox, email_confirmed_at: stamp(-10) };
+    mocks.auth.mockResolvedValue({ user: auth });
+    const getLocal = (target = localTestUrl, ref = id, site = 'same-origin') =>
+      GET(new Request(target, { headers: { 'sec-fetch-site': site } }), { params: Promise.resolve({ reference: ref }) });
+    expect((await getLocal(localTestUrl, bookingId)).status).toBe(404);
+    expect((await getLocal(url)).status).toBe(404);
+    expect((await getLocal(localTestUrl + '?extra=1')).status).toBe(404);
+    expect((await getLocal(localTestUrl, id, 'cross-site')).status).toBe(404);
+    for (const user of [{ ...auth, id: bookingId }, { ...auth, id: ownerId }, { ...auth, email_confirmed_at: undefined },
+      { ...auth, email: 'customer@example.org' }, { ...auth, is_anonymous: true }]) {
+      mocks.auth.mockResolvedValueOnce({ user });
+      expect((await getLocal()).status).toBe(404);
+    }
+    expect(mocks.from).not.toHaveBeenCalled();
+    const result = await getLocal();
+    expect(result.headers.get('cache-control')).toBe('private, no-store');
+    expect(result.headers.get('referrer-policy')).toBe('no-referrer');
+    const receipt = await result.json();
+    expect(receipt).toMatchObject({ outcome: 'completed', payment: 'not_collected', totalCents: 2000, tipAllowed: false });
+    expect(receipt).not.toHaveProperty('testPaymentApproval');
+    expect(db.read.eq).toHaveBeenCalledWith('id', id);
+    expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
+    expect(db.read.eq).toHaveBeenCalledWith('email', inbox);
+    const post = await POST(new Request(localTestUrl, { method: 'POST',
+      headers: { origin: localTestOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'rating', revision: 7, rating: 'happy' }),
+    }), params);
+    expect(post.status).toBe(404);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('never expands the fictional receipt lane to hosted or real email settings', async () => {
+    enableLocalClockReceipt();
+    mocks.auth.mockResolvedValue({ user: { id: userId, email: 'customer@example.invalid', email_confirmed_at: stamp(-10) } });
+    const db = mockDb({ ...fixture(true), email: 'customer@example.invalid' });
+    expect(await (await GET(new Request(localTestUrl), params)).json()).toMatchObject({
+      outcome: 'no_answer', payment: 'not_collected', tip: null, tipAllowed: false,
+    });
+    db.read.maybeSingle.mockClear();
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect((await GET(new Request(localTestUrl), params)).status).toBe(404);
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    expect((await GET(new Request(localTestUrl), params)).status).toBe(404);
+    expect(db.read.maybeSingle).not.toHaveBeenCalled();
+  });
+
   function enableLocalTestPayment() {
     for (const [key, value] of Object.entries({
       ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SITE_URL: localTestOrigin,

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { simulateOperationalVisitLifecycleNotice } from '@/lib/operational-visit-lifecycle-simulation';
 const { verifyAdmin, db, send } = vi.hoisted(() => ({ verifyAdmin: vi.fn(), db: vi.fn(), send: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
@@ -106,5 +107,32 @@ describe('ordinary lifecycle simulation', () => {
     q.maybeSingle.mockResolvedValueOnce({ data: { ...row, intake_context: { ...context, workflow: { revision: 2 } } } });
     expect((await POST(req(), params)).status).toBe(409);
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('automatic clock notice destinations', () => {
+  beforeEach(() => {
+    for (const [name, value] of Object.entries({
+      ENV_TARGET: 'local', VISIT_REQUEST_TEST_MODE: 'true', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      OFFLINE_ASSEMBLY_PROOF: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'fake',
+    })) vi.stubEnv(name, value);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ['depart', 'customer_on_the_way', '/my-visits?visit='],
+    ['arrive', 'customer_arrival_account', '/my-visits?visit='],
+    ['no_answer', 'customer_no_answer', '/my-visits?visit='],
+    ['checkout', 'customer_feedback_ready', '/my-visits?receipt='],
+  ] as const)('routes %s through its exact account destination', async (event, template, path) => {
+    const sendFake = vi.fn().mockResolvedValue(null);
+    const outcome = await simulateOperationalVisitLifecycleNotice({
+      reference, siteUrl: origin, savedEmail: to, accountEmail: to, clockMilestone: event,
+      context: { ...context, protectedNoticeIntents: [{ revision: 1, event, template, delivery: 'disabled' }] },
+    }, { readLedger: async () => [], sendFake });
+    expect(outcome).toBe('needs_review'); // fake acceptance intentionally unconfirmed
+    const sent = sendFake.mock.calls[0][0];
+    expect(sent.text).toContain(origin + path + reference);
+    expect(sent.html).not.toMatch(/\/visit(?:\/claim)?#|\/my-visits#visit-/);
   });
 });

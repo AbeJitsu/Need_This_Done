@@ -104,3 +104,28 @@ it('distinguishes a verified test receipt from a real payment or a pending appro
   expect(screen.queryByRole('button', { name: /in test mode/ })).toBeNull();
   expect(request).toHaveBeenCalledOnce();
 });
+
+
+describe('Read-only fictional summary', () => {
+  it.each([
+    ['completed', 'Your visit is complete'], ['no_answer', 'Visit ended without contact'],
+  ])('loads %s once without rendering any write controls', async (outcome, heading) => {
+    const request = vi.fn().mockResolvedValue(json({ ...initial, outcome, tipAllowed: false }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" readOnly />);
+    expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+    expect(screen.getByText('$45')).toBeVisible();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText('Optional tip')).toBeNull();
+    expect(request).toHaveBeenCalledExactlyOnceWith(endpoint, { cache: 'no-store', signal: expect.any(AbortSignal) });
+  });
+
+  it('fails closed when a live-feedback or payment approval payload appears', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...initial, testPaymentApproval: 'required' })));
+    render(<OperationalVisitReceipt reference="receipt-ref" readOnly />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify your visit summary.');
+    expect(screen.queryByText('$45')).toBeNull();
+    expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
+  });
+});

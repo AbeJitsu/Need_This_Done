@@ -2,19 +2,21 @@ import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  admin: vi.fn(), from: vi.fn(), getUserById: vi.fn(), send: vi.fn(), after: vi.fn(),
+  admin: vi.fn(), auth: vi.fn(), from: vi.fn(), getUserById: vi.fn(), send: vi.fn(), after: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/server', async importOriginal => ({
   ...await importOriginal<typeof import('next/server')>(), after: mocks.after,
 }));
-vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.admin }));
+vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.admin, verifyAuth: mocks.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({
   from: mocks.from, auth: { admin: { getUserById: mocks.getUserById } },
 }) }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: mocks.send }));
 
 import { POST } from '@/app/api/visit-requests/owner/clock/[reference]/route';
+import { GET as getReceipt } from '@/app/api/visit-requests/operational/receipt/[reference]/route';
+import { customerVisitLoginPath, visitLoginDestination, visitReceiptPath } from '@/lib/visit-receipt-link';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 
@@ -31,7 +33,7 @@ it('hands a committed clock milestone to the fake inbox with only its private ap
     NEXT_PUBLIC_SITE_URL: origin, OFFLINE_ASSEMBLY_PROOF: 'true', VISIT_REQUEST_TEST_MODE: 'true',
     SKIP_EMAILS: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'fake', STRIPE_INVOICE_PROVIDER: 'disabled',
     CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true',
-    CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true',
+    CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true',
     CALMER_REQUEST_PILOT_OWNER_ID: owner, CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference,
     CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
   })) vi.stubEnv(key, value);
@@ -51,7 +53,7 @@ it('hands a committed clock milestone to the fake inbox with only its private ap
     id: reference, user_id: customer, email, updated_at: start, visit_change_request: null,
     visit_scheduled_start: start, visit_scheduled_end: end,
     intake_context: {
-      kind: 'visit_request', requestMode: 'operational_visit_v1', goals,
+      kind: 'visit_request', requestMode: 'operational_visit_v1', operationalBookingPaymentMode: 'no_charge', goals,
       workflow: { ...initialVisitWorkflow(start), state: 'accepted', revision: 3 },
       timeSuggestion: { id: booking, start, end, date: '2026-12-09', time: '09:50', reply: 'works' },
       customerBookedSuggestionId: booking, billingApprovalRevision: 2,
@@ -83,9 +85,9 @@ it('hands a committed clock milestone to the fake inbox with only its private ap
     } });
     return providerRef;
   });
-  const runClock = (revision: number, step: 'depart' | 'arrive' | 'with_customer') => POST(
+  const runClock = (revision: number, step: 'depart' | 'arrive' | 'with_customer' | 'checkout') => POST(
     new Request(origin + '/api/visit-requests/owner/clock/' + reference, {
-      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ revision, step }),
+      method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ revision, step, ...(step === 'checkout' ? { confirmCheckout: true } : {}) }),
     }), { params: Promise.resolve({ reference }) },
   );
 
@@ -99,7 +101,7 @@ it('hands a committed clock milestone to the fake inbox with only its private ap
   expect(message).toMatchObject({
     to: email, operationKey: 'visit-v2-ordinary-offline:' + reference + ':4:depart:customer',
   });
-  expect(message.text).toContain(origin + '/my-visits#');
+  expect(message.text).toContain(origin + '/my-visits?visit=' + reference);
   expect(message.text).not.toContain('/track/');
   expect(message.text).not.toContain('/admin/');
 
@@ -111,4 +113,31 @@ it('hands a committed clock milestone to the fake inbox with only its private ap
   expect(callbacks).toHaveLength(2);
   await callbacks[1](); // Arrival is stale; the callback must not mail an old state.
   expect(mocks.send).toHaveBeenCalledOnce();
+
+  vi.setSystemTime(now + 20 * 60_000);
+  expect((await runClock(6, 'checkout')).status).toBe(200);
+  expect(callbacks).toHaveLength(3);
+  await callbacks[2]();
+  const checkoutMessage = mocks.send.mock.calls[1][0];
+  const receiptPath = visitReceiptPath(reference);
+  if (!receiptPath) throw new Error('Missing receipt destination');
+  expect(checkoutMessage).toMatchObject({
+    to: email, operationKey: 'visit-v2-ordinary-offline:' + reference + ':7:checkout:customer',
+  });
+  const emailedLink = checkoutMessage.text.split(/\s+/).find((piece: string) => piece === origin + receiptPath);
+  expect(emailedLink).toBe(origin + receiptPath);
+  const destination = new URL(emailedLink!);
+  const requestedPath = destination.pathname + destination.search;
+  const loginUrl = new URL(customerVisitLoginPath(receiptPath), origin);
+  expect(visitLoginDestination(loginUrl.searchParams.get('next'))).toBe(requestedPath);
+  const receiptReference = destination.searchParams.get('receipt') ?? '';
+  const openReceipt = () => getReceipt(new Request(origin + '/api/visit-requests/operational/receipt/' + receiptReference),
+    { params: Promise.resolve({ reference: receiptReference }) });
+  mocks.auth.mockResolvedValueOnce({ user: { id: id(6), email, email_confirmed_at: start } });
+  expect((await openReceipt()).status).toBe(404);
+  mocks.auth.mockResolvedValueOnce({ user: { id: customer, email, email_confirmed_at: start } });
+  const linked = await openReceipt();
+  expect(linked.status).toBe(200);
+  expect(await linked.json()).toMatchObject({ outcome: 'completed', revision: 7, travelMinutes: 8, onSiteMinutes: 12,
+    totalCents: 2000, payment: 'not_collected', tipAllowed: false });
 });

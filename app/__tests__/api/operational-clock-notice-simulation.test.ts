@@ -61,7 +61,7 @@ describe('saved local clock notice', () => {
 
   it('reads a bounded provider ledger and hands off only the revalidated saved notice', async () => {
     expect(await simulateSavedOperationalClockNotice(input)).toBe('simulated');
-    expect(mocks.fake.mock.calls[0][0]).toEqual({ reference, context, savedEmail: email, accountEmail: email, siteUrl: origin });
+    expect(mocks.fake.mock.calls[0][0]).toEqual({ reference, context, savedEmail: email, accountEmail: email, siteUrl: origin, clockMilestone: input.event });
     expect(mocks.ledger).toHaveBeenCalledExactlyOnceWith(2);
     expect(mocks.row).toHaveBeenCalledTimes(2);
     expect(mocks.getUser).toHaveBeenCalledTimes(2);

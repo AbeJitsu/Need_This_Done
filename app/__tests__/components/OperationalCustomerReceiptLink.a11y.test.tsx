@@ -1,19 +1,24 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import MyVisitsPage from '@/app/my-visits/page';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
 
 const stub = vi.hoisted(() => {
   const limit = vi.fn();
   const eq = vi.fn(() => ({ eq, limit }));
   return { auth: vi.fn(), from: vi.fn(() => ({ select: () => ({ eq }) })), eq, limit,
-    redirect: vi.fn((path: string) => { throw new Error(path); }) };
+    local: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('next/navigation', () => ({ redirect: stub.redirect }));
+vi.mock('@/lib/operational-visit-clock', () => ({ localOperationalClockNoticeSettings: stub.local }));
+vi.mock('@/lib/operational-signed-in-visit-clock', () => ({ projectOperationalSignedInVisitClock: stub.clock }));
+vi.mock('@/components/public/OperationalVisitClockStatus', () => ({ default: ({ status, elapsedMinutes }: { status: string; elapsedMinutes: number }) =>
+  <p>{status}: {elapsedMinutes} minutes</p> }));
 vi.mock('@/lib/api-auth', () => ({ verifyAuth: stub.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: stub.from }) }));
-vi.mock('@/components/public/OperationalVisitReceipt', () => ({ default: ({ reference }: { reference: string }) =>
-  <p>Summary reference: {reference}</p> }));
+vi.mock('@/components/public/OperationalVisitReceipt', () => ({ default: ({ reference, readOnly }: { reference: string; readOnly?: boolean }) =>
+  <p>{readOnly ? 'Read-only summary reference: ' : 'Summary reference: '}{reference}</p> }));
 
 const reference = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
@@ -25,7 +30,10 @@ const row = { id: reference, user_id: customer.id, email: customer.email,
     workflow: { state: 'completed', revision: 8, events: [] } } };
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  stub.redirect.mockImplementation((path: string) => { throw new Error(path); });
+  stub.from.mockImplementation(() => ({ select: () => ({ eq: stub.eq }) }));
+  stub.eq.mockImplementation(() => ({ eq: stub.eq, limit: stub.limit }));
   vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
   stub.auth.mockResolvedValue({ user: customer });
 });
@@ -75,4 +83,75 @@ it('shows the saved fictional reservation after a reload, scoped to the pinned v
   expect(screen.getByText(/Reserved:/)).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Request another visit' })).toBeNull();
   expect(stub.eq).toHaveBeenCalledWith('id', reference);
+});
+
+
+const fictionalCustomer = { ...customer, email: 'customer@example.invalid' };
+const fictionalRow = { ...row, email: fictionalCustomer.email };
+const noticeFixture = { reference, userId: customer.id, view: 'visit' as const };
+
+it('preserves the exact pinned status URL after sign-in', async () => {
+  stub.auth.mockResolvedValue({ error: 'Not signed in' });
+  await expect(OperationalCustomerVisits({ ownerId: owner, noticeFixture }))
+    .rejects.toThrow('/login?next=%2Fmy-visits%3Fvisit%3D' + reference);
+  expect(stub.from).not.toHaveBeenCalled();
+});
+
+it('accepts just one exact canonical query and never falls through with wrong or duplicate values', async () => {
+  stub.local.mockReturnValue({ ownerId: owner, userId: customer.id, visitId: reference });
+  for (const query of [{ visit: other }, { visit: [reference, reference] }, { visit: reference, receipt: reference },
+    { visit: reference, another: '1' }, { receipt: other }]) {
+    render(await MyVisitsPage({ searchParams: Promise.resolve(query) }));
+    expect(screen.getByText('This fictional visit link isn’t available.')).toBeVisible();
+    cleanup();
+  }
+  for (const view of ['visit', 'receipt'] as const) {
+    const page = await MyVisitsPage({ searchParams: Promise.resolve({ [view]: reference }) });
+    expect(page.type).toBe(OperationalCustomerVisits);
+    expect(page.props.noticeFixture).toEqual({ reference, userId: customer.id, view });
+  }
+  expect(stub.from).not.toHaveBeenCalled();
+});
+
+it('projects only the exact linked fictional visit and presents receipt without write controls', async () => {
+  stub.auth.mockResolvedValue({ user: fictionalCustomer });
+  stub.limit.mockResolvedValue({ data: [fictionalRow, { ...fictionalRow, id: other }] });
+  stub.clock.mockReturnValue({ status: 'no_answer', elapsedMinutes: 8 });
+  render(await OperationalCustomerVisits({ ownerId: owner, noticeFixture: { ...noticeFixture, view: 'receipt' } }));
+  expect(stub.eq).toHaveBeenCalledWith('email', fictionalCustomer.email);
+  expect(stub.eq).toHaveBeenCalledWith('id', reference);
+  expect(screen.getByText('no_answer: 8 minutes')).toBeVisible();
+  expect(screen.getByText('Read-only summary reference: ' + reference)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Request another visit' })).toBeNull();
+  expect(stub.clock).toHaveBeenCalledTimes(1);
+});
+
+it('rejects an unverified, non-fictional or differently linked account before querying', async () => {
+  for (const user of [customer, { ...fictionalCustomer, id: other }, { ...fictionalCustomer, email_confirmed_at: undefined }]) {
+    stub.auth.mockResolvedValue({ user });
+    render(await OperationalCustomerVisits({ ownerId: owner, noticeFixture }));
+    expect(screen.getByText('This fictional visit link isn’t available.')).toBeVisible();
+    cleanup();
+  }
+  expect(stub.from).not.toHaveBeenCalled();
+});
+
+it('does not open or fall back to the regular appointment list when the notice profile is off', async () => {
+  const page = await MyVisitsPage({ searchParams: Promise.resolve({ visit: reference }) });
+  render(page);
+  expect(screen.getByText('This fictional visit link isn’t available.')).toBeVisible();
+  expect(stub.auth).not.toHaveBeenCalled();
+  expect(stub.from).not.toHaveBeenCalled();
+});
+
+it('shows the verified fictional arrival on the linked page, without booking or receipt controls', async () => {
+  stub.auth.mockResolvedValue({ user: fictionalCustomer });
+  stub.limit.mockResolvedValue({ data: [{
+    ...fictionalRow, intake_context: { ...fictionalRow.intake_context, workflow: { state: 'in_progress', revision: 6, events: [] } },
+  }] });
+  stub.clock.mockReturnValue({ status: 'arrived', elapsedMinutes: 8 });
+  render(await OperationalCustomerVisits({ ownerId: owner, noticeFixture }));
+  expect(screen.getByText('arrived: 8 minutes')).toBeVisible();
+  expect(screen.queryByText(/summary reference/i)).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
 });

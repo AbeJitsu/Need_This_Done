@@ -1,3 +1,4 @@
+import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
 import { localOperationalVisitTestPaymentConsentSettings } from '@/lib/operational-visit-test-payment-consent';
 import { localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
 import { localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
@@ -39,8 +40,25 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'My appointments', robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-export default async function MyVisitsPage({ searchParams }: { searchParams: Promise<{ receipt?: string | string[] }> }) {
-  const { receipt } = await searchParams;
+type Query = Record<string, string | string[] | undefined>;
+
+export default async function MyVisitsPage({ searchParams }: { searchParams: Promise<Query> }) {
+  const query = await searchParams;
+  const { receipt, visit } = query;
+  const localNotice = localOperationalClockNoticeSettings();
+  if (visit !== undefined || (localNotice && receipt !== undefined)) {
+    const view = receipt === undefined ? 'visit' : 'receipt';
+    const reference = parseVisitReceiptReference(query[view]);
+    if (localNotice && Object.keys(query).length === 1 && reference === localNotice.visitId
+      && (view !== 'receipt' || process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true')) {
+      return <OperationalCustomerVisits ownerId={localNotice.ownerId}
+        noticeFixture={{ reference, userId: localNotice.userId, view }} />;
+    }
+    return <main id="main-content" className="pf-wrap pf-feature-section">
+      <h1>{view === 'receipt' ? 'Visit summary' : 'Visit status'}</h1>
+      <p>This fictional visit link isn’t available.</p>
+    </main>;
+  }
   if (receipt !== undefined) {
     const reference = parseVisitReceiptReference(receipt);
     const booking = operationalVisitBookingSettings();

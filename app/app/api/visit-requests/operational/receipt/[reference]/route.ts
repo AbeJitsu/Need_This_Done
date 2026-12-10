@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
 import { planOperationalBookedStripeTestConfirmation } from '@/lib/operational-visit-booked-stripe-test-attempt';
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import {
@@ -15,6 +16,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
+import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 
 export const dynamic = 'force-dynamic';
 type Params = { params: Promise<{ reference: string }> };
@@ -26,6 +28,7 @@ const unavailable = () => reply({ error: 'Visit receipt unavailable.' }, 404);
 const conflict = () => reply({ error: 'The visit changed. Refresh to verify your saved choices.' }, 409);
 const failed = () => reply({ error: 'Could not verify the visit receipt.' }, 503);
 type TestPaymentPin = NonNullable<ReturnType<typeof localOperationalVisitTestPaymentConsentSettings>>;
+type OwnershipPin = Pick<TestPaymentPin, 'visitId' | 'userId'>;
 const testPaymentInput = z.object({
   action: z.literal('approve_test_payment'),
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
@@ -54,13 +57,13 @@ function readableReceipt(row: ReceiptRow, ownerId: string, now: number, pin: Tes
     ...(verified ? { testPaymentStatus: 'verified' } : {}) };
 }
 
-async function readOwned(params: Params, ownerId: string, pin: TestPaymentPin | null) {
+async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | null, fictional = false) {
   const reference = z.uuid().safeParse((await params.params).reference);
   if (!reference.success || (pin && reference.data !== pin.visitId)) return null;
   const auth = await verifyAuth();
   if (auth.error || auth.user.id === ownerId || (pin && auth.user.id !== pin.userId)) return null;
-  const email = verifiedOperationalVisitEmail(auth.user);
-  if (!email) return null;
+  const email = fictional && pin ? verifiedVisitTrackingEmail(auth.user) : verifiedOperationalVisitEmail(auth.user);
+  if (!email || !z.email().safeParse(email).success) return null;
   const db = getSupabaseAdmin();
   const scope = () => db.from('projects');
   const result = await withTimeout(Promise.resolve(scope().select(fields)
@@ -73,11 +76,22 @@ async function readOwned(params: Params, ownerId: string, pin: TestPaymentPin | 
 }
 
 export async function GET(request: Request, params: Params) {
-  const config = settings();
+  if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return unavailable();
+  const fictional = localOperationalClockNoticeSettings();
+  const config = fictional ?? settings();
   if (!config) return unavailable();
   try {
     const url = new URL(request.url);
     if (url.origin !== config.origin || url.search || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))) return unavailable();
+    if (fictional) {
+      const saved = await readOwned(params, fictional.ownerId, fictional, true);
+      const receipt = saved && readOperationalReceipt(saved.row, fictional.ownerId, Date.now());
+      // The fake notice opens a summary, not a payment or feedback lane.
+      return receipt ? reply({
+        ...receipt, tipAllowed: false, rating: null, review: null, tip: null, rebookingDismissed: false,
+      }) : unavailable();
+    }
+    if (!('testPayment' in config)) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     const receipt = saved && readableReceipt(saved.row, config.ownerId, Date.now(), config.testPayment);
     return receipt ? reply(receipt) : unavailable();
@@ -85,6 +99,7 @@ export async function GET(request: Request, params: Params) {
 }
 
 export async function POST(request: Request, params: Params) {
+  if (localOperationalClockNoticeSettings()) return unavailable();
   const config = settings();
   if (!config || !matchesVisitRequestPilotOrigin(request, config.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);
