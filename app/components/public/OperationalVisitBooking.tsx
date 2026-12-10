@@ -14,8 +14,12 @@ const quoteSchema = z.object({
   rates: z.object({ version: z.literal(visitMeteredRateVersion),
     travelRateCentsPerMinute: z.number().int().nonnegative(), workRateCentsPerMinute: z.number().int().nonnegative() }).strict(),
   charge: z.literal('disabled'), cardSetup: z.enum(['required', 'test_verified']).optional(),
+  simulateCardSetup: z.boolean().optional(),
 }).strict().refine(q => Date.parse(q.start) < Date.parse(q.end) && q.estimateMinutes.travel <= q.capMinutes.travel
   && q.estimateMinutes.work <= q.capMinutes.work);
+const simulatedCardResponse = z.object({
+  cardSetup: z.literal('test_verified'), revision: z.number().int().positive(), charge: z.literal('disabled'),
+}).strict();
 type Quote = z.infer<typeof quoteSchema>;
 type Alternate = { date: string; time: string };
 
@@ -48,6 +52,30 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
     return () => controller.abort();
   }, [endpoint]);
 
+  async function verifyFictionalCard() {
+    if (!quote || quote.cardSetup !== 'required' || quote.simulateCardSetup !== true || active.current) return;
+    active.current = true;
+    setBusy(true);
+    setAccepted(false);
+    setMessage(undefined);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'simulate_card_setup', revision: quote.revision, suggestionId: quote.suggestionId }),
+      });
+      const result = simulatedCardResponse.safeParse(await response.json());
+      if (response.status !== 200 || !result.success || result.data.revision !== quote.revision) throw new Error('Setup unverified');
+      setQuote({ ...quote, cardSetup: 'test_verified', simulateCardSetup: false });
+      setMessage({ text: 'Fictional card verified. This time has not been reserved.', error: false });
+    } catch {
+      setQuote({ ...quote, simulateCardSetup: false });
+      setMessage({ text: 'Could not verify the fictional card. Refresh to check the saved result. This time has not been reserved.', error: true });
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
+
   async function decide(action: 'accept' | 'decline', requestedTime?: Alternate) {
     if (!quote || active.current || (action === 'accept' && (!accepted || quote.cardSetup === 'required'))
       || (requestedTime && (!requestedTime.date || !requestedTime.time))) return;
@@ -63,7 +91,7 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
           ...(requestedTime ? { alternate: requestedTime } : {}) }),
       });
       if (action === 'accept' && response.status === 428) {
-        setQuote({ ...quote, cardSetup: 'required' });
+        setQuote({ ...quote, cardSetup: 'required', simulateCardSetup: false });
         keepQuote = true;
         setMessage({ text: 'A verified card is required. This time has not been reserved.', error: true });
         return;
@@ -101,8 +129,12 @@ export default function OperationalVisitBooking({ reference }: { reference: stri
       <p>Travel estimate: {quote.estimateMinutes.travel} min, {formatVisitPrice(result.travelCents)}. Work estimate: {quote.estimateMinutes.work} min, {formatVisitPrice(result.workCents)}.</p>
       <p>Estimated total {formatVisitPrice(result.totalCents)}. Agreed limit {formatVisitPrice(cap.totalCents)} ({quote.capMinutes.travel} min travel and {quote.capMinutes.work} min work). This booking does not authorize a charge.</p>
       <p className="whitespace-pre-wrap break-words">Visit scope: {quote.scope}</p>
-      <label className="block"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I agree to this time and quote without payment authorization.</label>
+      <label className="block"><input type="checkbox" disabled={quote.cardSetup === 'required'} checked={accepted} onChange={event => setAccepted(event.target.checked)} /> I agree to this time and quote without payment authorization.</label>
       {quote.cardSetup === 'required' && <p>A verified card is required before booking. This time is not reserved.</p>}
+      {quote.cardSetup === 'required' && quote.simulateCardSetup === true && <>
+        <p>This is a test only. No card details are needed and this will not reserve the time.</p>
+        <button className="pf-button" type="button" onClick={() => { void verifyFictionalCard(); }}>Verify fictional card</button>
+      </>}
       {quote.cardSetup === 'test_verified' && <p>Test card setup verified. You won’t be charged.</p>}
       <button className="pf-button" type="button" disabled={!accepted || quote.cardSetup === 'required'} onClick={() => { void decide('accept'); }}>Reserve this time</button>{' '}
       <button className="pf-button" type="button" onClick={() => { void decide('decline'); }}>Decline this time</button>{' '}

@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
+import { operationalTestCardBrowserSettings, operationalTestCardFixture, operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
 import { prepareLoopbackCardSetup, verifiedTestSetupMethod } from '@/lib/visit-card-setup';
 
 const bindingSchema = z.object({
@@ -53,4 +53,24 @@ export function hasOfflinePreBookingCard(binding: BookingCardBinding, saved: unk
   const proof = witnessSchema.safeParse(saved);
   return proof.success && proof.data.visitId === binding.visitId && proof.data.userId === binding.userId
     && proof.data.suggestionId === binding.suggestionId && proof.data.revision === binding.revision;
+}
+
+// This deliberately reuses the one existing local fixture and environment pin.
+// It cannot run against hosted Supabase or a production deployment.
+export function localPreBookingCardSettings(env = process.env) {
+  if (!bookingCardSetupRequired(env) || env.CALMER_LOCAL_PRE_BOOKING_CARD_ENABLED !== 'true'
+    || env.CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED !== 'true') return null;
+  return operationalTestCardBrowserSettings(env);
+}
+
+export function createFictionalPreBookingWitness(binding: BookingCardBinding, siteUrl: string, env = process.env) {
+  const local = localPreBookingCardSettings(env);
+  if (!local || local.origin !== siteUrl || local.visitId !== binding.visitId || local.userId !== binding.userId) return null;
+  const { customerId, setupIntentId, paymentMethodId } = operationalTestCardFixture;
+  const plan = preparePreBookingTestCard(binding, customerId, siteUrl);
+  if (!plan) return null;
+  return verifyPreBookingTestCard(binding, { customerId, expectedIntent: setupIntentId }, {
+    id: setupIntentId, object: 'setup_intent', livemode: false, status: 'succeeded',
+    customer: customerId, payment_method: paymentMethodId, usage: 'off_session', metadata: plan.parameters.metadata,
+  });
 }

@@ -53,6 +53,47 @@ describe('ordinary no-charge booking controls', () => {
     fireEvent.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('This time has not been reserved');
     expect(button).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Verify fictional card' })).toBeNull();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('verifies the local fictional card before a separate reservation decision', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...quote, cardSetup: 'required', simulateCardSetup: true }))
+      .mockResolvedValueOnce(json({ cardSetup: 'test_verified', revision: 2, charge: 'disabled' }))
+      .mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    const setup = await screen.findByRole('button', { name: 'Verify fictional card' });
+    const reserve = screen.getByRole('button', { name: 'Reserve this time' });
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(reserve).toBeDisabled();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(setup);
+    await screen.findByText('Fictional card verified. This time has not been reserved.');
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ action: 'simulate_card_setup', revision: 2, suggestionId });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(reserve).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(reserve).toBeEnabled();
+    fireEvent.click(reserve);
+    await screen.findByText('Visit reserved. No payment was taken.');
+    expect(JSON.parse(fetcher.mock.calls[2][1].body)).toMatchObject({ action: 'accept', revision: 2, suggestionId });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { cardSetup: 'test_verified', revision: 3, charge: 'disabled' },
+    { cardSetup: 'test_verified', revision: 2, charge: 'disabled', booked: true },
+  ])('keeps reservation blocked when fictional setup returns mismatched evidence (%j)', async response => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...quote, cardSetup: 'required', simulateCardSetup: true }))
+      .mockResolvedValueOnce(json(response));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify fictional card' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify the fictional card.');
+    expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Verify fictional card' })).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
   });
 

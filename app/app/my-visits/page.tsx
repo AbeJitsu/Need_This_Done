@@ -1,3 +1,4 @@
+import { localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
 import TestMeteredSummary from '@/components/public/TestMeteredSummary';
@@ -47,6 +48,13 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
     return <main id="main-content" className="pf-wrap pf-feature-section">
       <h1>Visit summary</h1><p>This visit summary isn’t available.</p><Link href="/my-visits">See all appointments</Link>
     </main>;
+  }
+  const localCard = localPreBookingCardSettings();
+  if (localCard) {
+    const auth = await verifyAuth();
+    if (auth.error) redirect('/login?next=/my-visits');
+    if (auth.user.id === localCard.userId) return <OperationalCustomerVisits ownerId={localCard.ownerId}
+      fixture={{ reference: localCard.visitId, userId: localCard.userId }} />;
   }
   if (process.env.CALMER_EXISTING_REHEARSAL_READ_ENABLED === 'true'
     && existingVisitRehearsalConfigIssues(process.env).length === 0) {

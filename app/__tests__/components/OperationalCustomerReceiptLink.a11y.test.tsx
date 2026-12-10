@@ -63,3 +63,16 @@ it('does not present a receipt for a visit that has not ended', async () => {
   expect(screen.getByText('This visit summary isn’t available.')).toBeVisible();
   expect(screen.queryByText('Summary reference: ' + reference)).toBeNull();
 });
+
+it('shows the saved fictional reservation after a reload, scoped to the pinned visit', async () => {
+  stub.limit.mockResolvedValue({ data: [{ ...row,
+    visit_scheduled_start: '2026-12-11T14:00:00Z',
+    visit_scheduled_end: '2026-12-11T15:00:00Z',
+    intake_context: { ...row.intake_context, workflow: { state: 'accepted', revision: 2, events: [] } },
+  }] });
+  render(await OperationalCustomerVisits({ ownerId: owner, fixture: { reference, userId: customer.id } }));
+  expect(screen.getByRole('heading', { name: 'Fictional booking rehearsal' })).toBeVisible();
+  expect(screen.getByText(/Reserved:/)).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Request another visit' })).toBeNull();
+  expect(stub.eq).toHaveBeenCalledWith('id', reference);
+});

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
@@ -6,7 +7,7 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, operationalBookingInput, operationalVisitBookingSettings, planOperationalProposal, readOperationalBookingContext,
   readOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
-import { bookingCardSetupRequired, hasOfflinePreBookingCard } from '@/lib/operational-booking-card-gate';
+import { bookingCardSetupRequired, createFictionalPreBookingWitness, hasOfflinePreBookingCard, localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -40,15 +41,16 @@ async function readScopedBooking(reference: string, customerId?: string) {
 }
 
 export async function GET(request: Request, { params }: Params) {
-  const settings = operationalVisitBookingSettings();
+  const local = localPreBookingCardSettings();
+  const settings = local ?? operationalVisitBookingSettings();
   if (!settings) return unavailable();
   try {
     const url = new URL(request.url);
     if (url.origin !== settings.origin || url.search || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))) return unavailable();
     const reference = z.uuid().safeParse((await params).reference);
-    if (!reference.success) return unavailable();
+    if (!reference.success || (local && reference.data !== local.visitId)) return unavailable();
     const auth = await verifyAuth();
-    if (auth.error || auth.user.id === settings.ownerId) return unavailable();
+    if (auth.error || auth.user.id === settings.ownerId || (local && auth.user.id !== local.userId)) return unavailable();
     const email = verifiedOperationalVisitEmail(auth.user);
     if (!email) return unavailable();
     const saved = await readScopedBooking(reference.data, auth.user.id);
@@ -60,32 +62,59 @@ export async function GET(request: Request, { params }: Params) {
       estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes, rates: offer.rates, scope: offer.scope, charge: 'disabled',
       ...(bookingCardSetupRequired() ? { cardSetup: hasOfflinePreBookingCard({
         visitId: reference.data, userId: auth.user.id, suggestionId: suggestion.id, revision: offer.approvalRevision,
-      }, saved.context.operationalPreBookingCard) ? 'test_verified' : 'required' } : {}) });
+      }, saved.context.operationalPreBookingCard) ? 'test_verified' : 'required' } : {}),
+      ...(local ? { simulateCardSetup: true } : {}) });
   } catch { return failed(); }
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const settings = operationalVisitBookingSettings();
+  const local = localPreBookingCardSettings();
+  const settings = local ?? operationalVisitBookingSettings();
   if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond({ error: 'JSON is required.' }, 415);
   try {
     const reference = z.uuid().safeParse((await params).reference);
-    if (!reference.success) return unavailable();
+    if (!reference.success || (local && reference.data !== local.visitId)) return unavailable();
     const json = await readBoundedVisitJson(request, 1024);
     if (!json.ok) return respond({ error: json.error }, json.status);
     const parsed = operationalBookingInput.safeParse(json.data);
     if (!parsed.success) return respond({ error: 'Invalid booking action.' }, 400);
     const input = parsed.data;
+    if (input.action === 'simulate_card_setup' && !local) return unavailable();
     const isOwner = input.action === 'propose';
     const auth = isOwner ? await verifyAdmin() : await verifyAuth();
-    if (auth.error || (isOwner ? auth.user.id !== settings.ownerId : auth.user.id === settings.ownerId)) return unavailable();
+    if (auth.error || (isOwner ? auth.user.id !== settings.ownerId : auth.user.id === settings.ownerId)
+      || (local && !isOwner && auth.user.id !== local.userId)) return unavailable();
     const customerEmail = isOwner ? null : verifiedOperationalVisitEmail(auth.user);
     if (!isOwner && !customerEmail) return unavailable();
     const saved = await readScopedBooking(reference.data, isOwner ? undefined : auth.user.id);
-    if (!saved || (!isOwner && customerEmail !== saved.row.email) || saved.row.user_id === settings.ownerId) return unavailable();
+    if (!saved || (!isOwner && customerEmail !== saved.row.email) || saved.row.user_id === settings.ownerId || (local && saved.row.user_id !== local.userId)) return unavailable();
     const { db, row, context } = saved;
     if (context.workflow.revision !== input.revision) return conflict();
     const now = Date.now();
+    if (input.action === 'simulate_card_setup') {
+      if (!local) return unavailable();
+      const proposal = readOperationalProposal(context, now);
+      if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
+      const binding = { visitId: reference.data, userId: auth.user.id,
+        suggestionId: proposal.suggestion.id, revision: proposal.offer.approvalRevision };
+      const witness = createFictionalPreBookingWitness(binding, local.origin);
+      if (!witness) return unavailable();
+      const result = { cardSetup: 'test_verified', revision: input.revision, charge: 'disabled' };
+      if (isDeepStrictEqual(context.operationalPreBookingCard, witness)) return respond(result);
+      if (context.operationalPreBookingCard !== undefined) return conflict();
+      const next = { ...context, operationalPreBookingCard: witness };
+      const updated = await withTimeout(Promise.resolve(db.from('projects')
+        .update({ intake_context: next, updated_at: new Date(now).toISOString() })
+        .eq('id', reference.data).eq('service', 'visit-request').eq('status', 'submitted')
+        .eq('user_id', auth.user.id).eq('email', row.email).eq('updated_at', row.updated_at)
+        .eq('intake_context', JSON.stringify(row.intake_context)).eq('intake_context->>requestMode', operationalVisitMode)
+        .is('visit_scheduled_start', null).is('visit_scheduled_end', null).is('visit_change_request', null)
+        .select('id,intake_context').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save fictional pre-booking verification');
+      if (updated.error) return failed();
+      return updated.data?.id === reference.data && isDeepStrictEqual(updated.data.intake_context, next)
+        ? respond(result) : conflict();
+    }
     let patch: Record<string, unknown>;
     let result: Record<string, unknown>;
     if (input.action === 'propose') {

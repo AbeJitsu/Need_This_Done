@@ -55,7 +55,7 @@ beforeEach(() => {
     let writing = false;
     const query = { select: () => query, eq: (k: string, v: unknown) => { if (writing) equalities(k, v); return query; },
       is: () => query, update: (patch: unknown) => { writing = true; write(patch); return query; },
-      maybeSingle: () => writing ? Promise.resolve({ data: { id: reference } }) : selectRow() };
+      maybeSingle: () => writing ? Promise.resolve({ data: { id: reference, intake_context: write.mock.calls.at(-1)?.[0]?.intake_context } }) : selectRow() };
     return query;
   } }));
 });
@@ -191,6 +191,57 @@ describe('ordinary visit booking', () => {
     expect(await response.json()).toMatchObject({ booked: true, charge: 'disabled' });
     expect(write).toHaveBeenCalledTimes(2);
     expect(write.mock.calls[1][0].intake_context).not.toHaveProperty('operationalPreBookingCard');
+  });
+
+  it('saves, reloads, and uses fictional verification for one pinned local quote without reserving at setup', async () => {
+    const site = 'http://127.0.0.1:3000';
+    const localUrl = url.replace(origin, site);
+    for (const [key, value] of Object.entries({
+      CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true', CALMER_LOCAL_PRE_BOOKING_CARD_ENABLED: 'true',
+      CALMER_LOCAL_TEST_CARD_BROWSER_ENABLED: 'true', ENV_TARGET: 'local', VERCEL_ENV: 'preview',
+      NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', OFFLINE_ASSEMBLY_PROOF: 'true',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
+      CALMER_REQUEST_PILOT_OWNER_ID: owner,
+    })) vi.stubEnv(key, value);
+    const post = (body: object, requestOrigin = site) => POST(new Request(localUrl, {
+      method: 'POST', headers: { origin: requestOrigin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }), params);
+    const read = () => GET(new Request(localUrl), params);
+
+    expect((await post(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    const suggestionId = proposal.timeSuggestion.id;
+    const setup = { action: 'simulate_card_setup', revision: 1, suggestionId };
+    const book = accepted(suggestionId);
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: proposal } });
+    expect(await (await read()).json()).toMatchObject({ cardSetup: 'required', simulateCardSetup: true });
+    expect((await post(book)).status).toBe(428);
+    expect((await post(setup, 'http://outside.invalid')).status).toBe(404);
+    expect((await post({ ...setup, intentId: 'seti_Browser' })).status).toBe(400);
+    verifyAuth.mockResolvedValueOnce({ user: { id: owner, email, email_confirmed_at: '2025-12-01' } });
+    expect((await post(setup)).status).toBe(404);
+    expect((await post({ ...setup, revision: 0 })).status).toBe(409);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(await (await post(setup)).json()).toEqual({ cardSetup: 'test_verified', revision: 1, charge: 'disabled' });
+    const setupWrite = write.mock.calls[1][0];
+    expect(setupWrite).not.toHaveProperty('visit_scheduled_start');
+    expect(setupWrite).not.toHaveProperty('visit_scheduled_end');
+    expect(setupWrite.intake_context.workflow).toEqual(proposal.workflow);
+    expect(setupWrite.intake_context.operationalPreBookingCard).toEqual({
+      kind: 'booking_card_test_v1', visitId: reference, userId: customer, suggestionId, revision: 1,
+    });
+    expect(equalities).toHaveBeenCalledWith('intake_context', JSON.stringify(proposal));
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: setupWrite.intake_context } });
+    expect(await (await read()).json()).toMatchObject({ cardSetup: 'test_verified' });
+    expect(await (await post(setup)).json()).toMatchObject({ cardSetup: 'test_verified' });
+    expect(write).toHaveBeenCalledTimes(2);
+    expect((await post(book)).status).toBe(200);
+    expect(write.mock.calls[2][0]).toHaveProperty('visit_scheduled_start');
+    expect(write.mock.calls[2][0].intake_context).not.toHaveProperty('operationalPreBookingCard');
+
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect((await post(setup)).status).toBe(404);
+    expect(write).toHaveBeenCalledTimes(3);
   });
 
   it('never reuses a drive estimate after the other reservation changes', async () => {
