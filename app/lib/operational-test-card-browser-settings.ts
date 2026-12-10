@@ -15,6 +15,15 @@ export const operationalTestCardFixture = {
 
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+export function operationalTestCheckoutLoopbackOrigin(value: string | undefined) {
+  try {
+    const site = new URL(value ?? '');
+    if (!loopbackHosts.has(site.hostname) || !['http:', 'https:'].includes(site.protocol)
+      || site.pathname !== '/' || site.username || site.password || site.search || site.hash) return null;
+    return site.origin;
+  } catch { return null; }
+}
+
 export function operationalTestCardBrowserSettings(env = process.env) {
   if (env.CALMER_LOCAL_TEST_CARD_BROWSER_ENABLED !== 'true' || env.ENV_TARGET !== 'local'
     || env.VERCEL_ENV === 'production' || env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321'
@@ -25,12 +34,6 @@ export function operationalTestCardBrowserSettings(env = process.env) {
     ownerId: env.CALMER_REQUEST_PILOT_OWNER_ID,
   });
   if (!ids.success || ids.data.userId === ids.data.ownerId) return null;
-  try {
-    const site = new URL(env.NEXT_PUBLIC_SITE_URL ?? '');
-    if (!loopbackHosts.has(site.hostname) || !['http:', 'https:'].includes(site.protocol)
-      || site.pathname !== '/' || site.username || site.password || site.search || site.hash) return null;
-    return { origin: site.origin, ...ids.data };
-  } catch {
-    return null;
-  }
+  const origin = operationalTestCheckoutLoopbackOrigin(env.NEXT_PUBLIC_SITE_URL);
+  return origin ? { origin, ...ids.data } : null;
 }

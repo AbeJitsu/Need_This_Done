@@ -33,6 +33,14 @@ export function operationalVisitCheckoutMetadata(scope: z.infer<typeof operation
   };
 }
 
+export function readMatchingOperationalVisitCheckoutAttempt(scope: unknown, savedAttempt: unknown) {
+  const checkout = operationalVisitCheckoutScope.safeParse(scope);
+  const attempt = savedTestAttempt.safeParse(savedAttempt);
+  if (!checkout.success || !attempt.success || !isDeepStrictEqual(checkout.data, attempt.data.scope)) return null;
+  const { travelCents, onSiteCents, totalCents } = checkout.data;
+  return travelCents + onSiteCents === totalCents ? attempt.data : null;
+}
+
 /**
  * Compare the frozen visit checkout with an independently loaded server-side
  * attempt and a trusted test payment response. Payload shape does not prove
@@ -40,14 +48,11 @@ export function operationalVisitCheckoutMetadata(scope: z.infer<typeof operation
  * No provider calls, persistence, retry permission, or receipt side effects.
  */
 export function verifyOperationalVisitCheckoutResult(scope: unknown, savedAttempt: unknown, evidence: unknown): boolean {
-  const checkout = operationalVisitCheckoutScope.safeParse(scope);
-  const attempt = savedTestAttempt.safeParse(savedAttempt);
-  if (!checkout.success || !attempt.success || !isDeepStrictEqual(checkout.data, attempt.data.scope)) return false;
-  const { travelCents, onSiteCents, totalCents } = checkout.data;
-  if (travelCents + onSiteCents !== totalCents) return false;
-  const { intentId, customerId, paymentMethodId } = attempt.data;
+  const attempt = readMatchingOperationalVisitCheckoutAttempt(scope, savedAttempt);
+  if (!attempt) return false;
+  const { intentId, customerId, paymentMethodId } = attempt;
   return verifyTestVisitPaymentIntent({
-    intentId, customerId, paymentMethodId, amountCents: totalCents,
-    metadata: operationalVisitCheckoutMetadata(checkout.data),
+    intentId, customerId, paymentMethodId, amountCents: attempt.scope.totalCents,
+    metadata: operationalVisitCheckoutMetadata(attempt.scope),
   }, evidence);
 }
