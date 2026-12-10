@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { operationalReschedulePreferenceKey } from '@/lib/operational-visit-change';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { operationalBookingAgreement, planOperationalProposal, readOperationalBookingContext } from '@/lib/operational-visit-booking';
@@ -112,6 +113,53 @@ describe('ordinary appointment changes', () => {
       protectedNoticeIntents: [{ event: 'replacement_offered', delivery: 'disabled' }, { event: 'rescheduled', delivery: 'disabled' }] });
     expect(row.intake_context.meteredBillingConsentHistory).toHaveLength(2);
     expect(mocks.cas).toHaveBeenCalledWith('visit_scheduled_start', start);
+  });
+
+  it('saves and reloads a reschedule preference without releasing or checking the current slot', async () => {
+    const start = row.visit_scheduled_start;
+    const end = row.visit_scheduled_end;
+    const preferred = { date: '2026-01-09', time: '12:45' };
+    const result = await post({ action: 'request', revision: 2, kind: 'reschedule', preferred });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ outcome: 'requested', revision: 3, charge: 'disabled' });
+    const { id } = pending();
+    expect(row.visit_change_request).toEqual({ id, kind: 'reschedule', requestedAt: now });
+    expect(row.intake_context).toHaveProperty(operationalReschedulePreferenceKey, { changeId: id, ...preferred });
+    expect(row.intake_context).not.toHaveProperty('protectedNoticeIntents');
+    expect(row.visit_scheduled_start).toBe(start);
+    expect(row.visit_scheduled_end).toBe(end);
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(mocks.write.mock.calls[0][0]).not.toHaveProperty('visit_scheduled_start');
+    expect(await (await get()).json()).toMatchObject({ startsAt: start, pending: { id, kind: 'reschedule', preferred } });
+
+    expect((await suggest(id)).status).toBe(200);
+    expect(await (await get()).json()).toMatchObject({ pending: { preferred } });
+    expect((await post({ action: 'dismiss', revision: 4, changeId: id })).status).toBe(200);
+    expect(row.visit_change_request).toBeNull();
+    expect(row.intake_context).not.toHaveProperty(operationalReschedulePreferenceKey);
+    expect(row.visit_scheduled_start).toBe(start);
+  });
+
+  it.each([
+    ['cancel with a preference', 'cancel', { date: '2026-01-09', time: '12:45' }],
+    ['invalid calendar date', 'reschedule', { date: '2026-02-30', time: '12:45' }],
+    ['past time', 'reschedule', { date: '2025-12-30', time: '12:45' }],
+    ['unchanged original time', 'reschedule', { date: proposalInput.date, time: proposalInput.time }],
+    ['unexpected fields', 'reschedule', { date: '2026-01-09', time: '12:45', approved: true }],
+  ])('rejects %s without writing', async (_reason, kind, preferred) => {
+    expect((await post({ action: 'request', revision: 2, kind, preferred })).status).toBe(400);
+    expect(mocks.write).not.toHaveBeenCalled();
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(row.visit_change_request).toBeNull();
+  });
+
+  it('omits an unrelated saved preference from customer readback', async () => {
+    expect((await requestChange('reschedule')).status).toBe(200);
+    const { id } = pending();
+    Object.assign(row.intake_context, {
+      [operationalReschedulePreferenceKey]: { changeId: original, date: '2026-01-09', time: '12:45' },
+    });
+    expect((await (await get()).json()).pending).toEqual({ id, kind: 'reschedule' });
   });
 
   it('requires the pinned owner and exact pending request to release a canceled reservation', async () => {

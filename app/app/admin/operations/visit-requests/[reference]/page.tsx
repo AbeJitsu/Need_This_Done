@@ -15,7 +15,7 @@ import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-int
 import { visitPreferredClockTime } from '@/lib/visit-request';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { formatVisitStart } from '@/lib/visit-scheduling';
-import { operationalChangeRow, operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement } from '@/lib/operational-visit-change';
+import { operationalChangeRow, operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement, readOperationalReschedulePreference } from '@/lib/operational-visit-change';
 import OperationalVisitOwnerChange from '@/components/dashboard/OperationalVisitOwnerChange';
 import OperationalVisitProposal from '@/components/dashboard/OperationalVisitProposal';
 
@@ -85,6 +85,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
       reference={ref.data} revision={change.workflow.revision} startsAt={change.current.start}
       estimatedWork={change.context.estimatedMinutes}
       pending={change.pending ? { id: change.pending.id, kind: change.pending.kind } : null}
+      preferred={readOperationalReschedulePreference(change) ?? undefined}
       replacementStartsAt={replacement?.suggestion.start} />}
     <OperationalOwnerIntakeAlertStatus ownerId={owner.id} reference={ref.data} savedContext={data.intake_context} />
     <OperationalCustomerIntakeNoticeStatus ownerId={owner.id} reference={ref.data} email={data.email}

@@ -4,6 +4,8 @@ import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/oper
 import { matchingTestMeteredConsent, readTestMeteredOffer, testMeteredConsentHistory } from '@/lib/visit-billing-consent';
 import { operationalBookingInput, readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { readPendingVisitChange, canRequestVisitChange, visitChangeKinds } from '@/lib/visit-change-request';
+import { visitPreferredClockTime } from '@/lib/visit-request';
+import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
 
@@ -15,8 +17,11 @@ export function operationalVisitChangeSettings(env = process.env) {
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
 const proposal = operationalBookingInput.options[0];
 const accepted = operationalBookingInput.options[1];
+const reschedulePreference = z.object({ date: z.iso.date(), time: visitPreferredClockTime }).strict();
+export const operationalReschedulePreferenceKey = 'operationalVisitReschedulePreference';
 export const operationalChangeInput = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('request'), revision, kind: z.enum(visitChangeKinds) }).strict(),
+  z.object({ action: z.literal('request'), revision, kind: z.enum(visitChangeKinds), preferred: reschedulePreference.optional() })
+    .strict().refine(input => input.kind === 'reschedule' || input.preferred === undefined, { path: ['preferred'] }),
   proposal.extend({ action: z.literal('suggest'), changeId: z.uuid() }).strict(),
   accepted.extend({ action: z.literal('replace'), changeId: z.uuid() }).strict(),
   z.object({ action: z.literal('cancel'), revision, changeId: z.uuid() }).strict(),
@@ -55,6 +60,23 @@ export function readOperationalChange(row: z.infer<typeof operationalChangeRow>,
 }
 
 type Change = NonNullable<ReturnType<typeof readOperationalChange>>;
+const savedReschedulePreference = reschedulePreference.extend({ changeId: z.uuid() }).strict();
+
+// This is a customer's preferred Eastern time, not a promise of availability.
+export function validOperationalReschedulePreference(value: z.infer<typeof reschedulePreference>, currentStart: string, now: number) {
+  const slot = buildVisitWindow(value.date, value.time, MIN_VISIT_RESERVATION_MINUTES, now);
+  return slot !== null && Date.parse(slot.start) !== Date.parse(currentStart);
+}
+
+export function readOperationalReschedulePreference(saved: Change): { date: string; time: string } | null {
+  if (saved.pending?.kind !== 'reschedule') return null;
+  const parsed = savedReschedulePreference.safeParse(saved.context[operationalReschedulePreferenceKey]);
+  if (!parsed.success || parsed.data.changeId !== saved.pending.id
+    || !validOperationalReschedulePreference(parsed.data, saved.current.start, Date.parse(saved.pending.requestedAt))) return null;
+  const { date, time } = parsed.data;
+  return { date, time };
+}
+
 // Reuse first-booking validations without altering the live reservation or its agreement.
 export function operationalReplacementDraft(saved: Change) {
   return readOperationalBookingContext({ kind: saved.context.kind, requestMode: saved.context.requestMode,

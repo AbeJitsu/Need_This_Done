@@ -57,3 +57,44 @@ it('locks out stale controls when keeping a time cannot be verified', async () =
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
   expect(screen.queryByRole('button', { name: 'Accept new time' })).not.toBeInTheDocument();
 });
+
+it.each([true, false])('allows a complete Eastern reschedule preference or neither field (%s)', async (hasPreference) => {
+  const preferred = { date: '2026-12-11', time: '11:30' };
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(base))
+    .mockResolvedValueOnce(Response.json({ outcome: 'requested', revision: 3, charge: 'disabled' }))
+    .mockResolvedValueOnce(Response.json({ ...base, revision: 3,
+      pending: { id, kind: 'reschedule', ...(hasPreference ? { preferred } : {}) } }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitChange reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Request a different time' }));
+  const submit = screen.getByRole('button', { name: 'Send reschedule request' });
+  expect(submit).toBeEnabled();
+  if (hasPreference) {
+    fireEvent.change(screen.getByLabelText('Preferred date (Eastern, optional)'), { target: { value: preferred.date } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Preferred time (Eastern, optional)'), { target: { value: preferred.time } });
+    expect(submit).toBeEnabled();
+  }
+  fireEvent.click(submit);
+  await screen.findByText(/reschedule requested.*original time remains reserved/i);
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+    action: 'request', kind: 'reschedule', revision: 2, ...(hasPreference ? { preferred } : {}),
+  });
+  if (hasPreference) expect(screen.getByText(/Your preferred time: 2026-12-11 at 11:30 \(Eastern\). Not reserved./)).toBeInTheDocument();
+  else expect(screen.queryByText(/Your preferred time:/)).toBeNull();
+});
+
+it('keeps the proposed date and time editable when the server rejects the preference', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(base))
+    .mockResolvedValueOnce(Response.json({}, { status: 400 })));
+  render(<OperationalVisitChange reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Request a different time' }));
+  const date = screen.getByLabelText('Preferred date (Eastern, optional)');
+  const time = screen.getByLabelText('Preferred time (Eastern, optional)');
+  fireEvent.change(date, { target: { value: '2026-12-10' } });
+  fireEvent.change(time, { target: { value: '10:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send reschedule request' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Choose a different future date and time');
+  expect(date).toHaveValue('2026-12-10');
+  expect(time).toHaveValue('10:00');
+});

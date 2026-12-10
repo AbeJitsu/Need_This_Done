@@ -51,4 +51,16 @@ describe('owner appointment change controls', () => {
     });
     expect(refresh).toHaveBeenCalledOnce();
   });
+
+  it('prefills the requested Eastern time without reserving it', () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitOwnerChange {...props} pending={{ id: changeId, kind: 'reschedule' }}
+      preferred={{ date: '2026-12-12', time: '11:30' }} />);
+    expect(screen.getByText(/Customer preference: 2026-12-12 at 11:30.*Not reserved/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-12-12');
+    expect(screen.getByLabelText('Start time (Eastern)')).toHaveValue('11:30');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
 });

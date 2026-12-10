@@ -23,6 +23,8 @@ import { POST as create } from '@/app/api/visit-requests/operational/route';
 import { GET as inbox } from '@/app/api/visit-requests/operational/owner/route';
 import { POST as invite } from '@/app/api/visit-requests/owner/access-invitation/[reference]/route';
 import { GET as quote, POST as book } from '@/app/api/visit-requests/operational/booking/[reference]/route';
+import { GET as readChange, POST as change } from '@/app/api/visit-requests/operational/change/[reference]/route';
+import { operationalChangeRow, readOperationalChange, readOperationalReschedulePreference } from '@/lib/operational-visit-change';
 import { POST as clock } from '@/app/api/visit-requests/owner/clock/[reference]/route';
 import { GET as receipt, POST as feedback } from '@/app/api/visit-requests/operational/receipt/[reference]/route';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
@@ -70,6 +72,7 @@ it('follows one fictional record through handoffs including a simulated account 
     CALMER_OPERATIONAL_VISIT_CONTACT_ENABLED: 'true', OFFLINE_ASSEMBLY_PROOF: 'true',
     CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_INVITATION_ENABLED: 'true',
     CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true',
+    CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED: 'true',
     CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true', CALMER_REQUEST_PILOT_OWNER_ID: owner,
     ENV_TARGET: 'cloud', VERCEL_ENV: 'production', NEXT_PUBLIC_SITE_URL: origin, SKIP_CACHE: 'false',
     NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL, REDIS_URL: 'redis://example.org',
@@ -88,7 +91,7 @@ it('follows one fictional record through handoffs including a simulated account 
     let patch: Record<string, unknown> | undefined;
     const q = {
       select: (fields: string) => { projection = fields; return q; },
-      eq: () => q, is: () => q, in: () => q, order: () => q,
+      eq: () => q, is: () => q, in: () => q, gt: () => q, order: () => q,
       insert: (value: Record<string, unknown>) => {
         row = { updated_at: new Date().toISOString(), visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null,
           visit_claim_digest: null, visit_claim_expires_at: null, ...structuredClone(value) };
@@ -511,6 +514,33 @@ it('follows one fictional record through handoffs including a simulated account 
     expect(JSON.stringify(entry)).not.toContain(alternate.time);
     await expectStatus(await book(post(bookingPath, { ...proposal, revision: 2, ...alternate }), params), 200);
     expect(await ownerQueue()).not.toHaveProperty('alternateTimeRequested');
+  });
+  await checkpoint('12 Reschedule preference keeps the original reservation until acceptance', async () => {
+    row = structuredClone(acceptedFixture);
+    vi.setSystemTime(new Date('2026-12-09T13:00:00Z'));
+    const changePath = 'operational/change/' + reference;
+    const preferred = { date: '2026-12-11', time: '11:45' };
+    const initialStart = row.visit_scheduled_start;
+    const initialEnd = row.visit_scheduled_end;
+    expect(await expectStatus(await change(post(changePath, { action: 'request', kind: 'reschedule',
+      revision: 2, preferred }), params), 200)).toMatchObject({ outcome: 'requested', revision: 3, charge: 'disabled' });
+    expect(row.visit_scheduled_start).toBe(initialStart);
+    expect(row.visit_scheduled_end).toBe(initialEnd);
+    const customerView = await expectStatus(await readChange(get(changePath), params), 200);
+    expect(customerView.pending).toMatchObject({ kind: 'reschedule', preferred });
+    const ownerView = readOperationalChange(operationalChangeRow.parse(row), Date.now());
+    expect(ownerView && readOperationalReschedulePreference(ownerView)).toEqual(preferred);
+    expect(await expectStatus(await change(post(changePath, { ...proposal, action: 'suggest', ...preferred,
+      revision: 3, changeId: customerView.pending.id }), params), 200)).toMatchObject({ outcome: 'replacement_offered' });
+    expect(row.visit_scheduled_start).toBe(initialStart);
+    const offered = await expectStatus(await readChange(get(changePath), params), 200);
+    expect(await expectStatus(await change(post(changePath, { action: 'replace', revision: 4,
+      changeId: offered.pending.id, suggestionId: offered.replacement.id,
+      termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true }), params), 200))
+      .toMatchObject({ outcome: 'rescheduled', revision: 5, charge: 'disabled' });
+    expect(row.visit_scheduled_start).toBe(offered.replacement.startsAt);
+    const updated = await expectStatus(await readChange(get(changePath), params), 200);
+    expect(updated.pending).toBeNull();
   });
   // The browser walkthrough also covers launching a blank repeat request.
 });

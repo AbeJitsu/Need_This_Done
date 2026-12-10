@@ -9,10 +9,11 @@ export type OperationalVisitOwnerChangeProps = {
   reference: string; revision: number; startsAt: string; estimatedWork: number;
   pending: { id: string; kind: 'cancel' | 'reschedule' } | null;
   replacementStartsAt?: string;
+  preferred?: { date: string; time: string };
 };
 
 export default function OperationalVisitOwnerChange({
-  reference, revision, startsAt, estimatedWork, pending, replacementStartsAt,
+  reference, revision, startsAt, estimatedWork, pending, replacementStartsAt, preferred,
 }: OperationalVisitOwnerChangeProps) {
   const router = useRouter();
   const active = useRef(false);
@@ -50,8 +51,10 @@ export default function OperationalVisitOwnerChange({
     {!pending && <p>No change requested.</p>}
     {pending?.kind === 'reschedule' && <>
       <p>The customer requested a new time.</p>
+      {preferred && <p>Customer preference: {preferred.date} at {preferred.time} (Eastern). Not reserved.</p>}
       {replacementStartsAt && <p>Replacement offered: {formatVisitStart(replacementStartsAt)} (Eastern). Not reserved.</p>}
-      <OperationalVisitProposal reference={reference} revision={revision} estimatedWork={estimatedWork} changeId={pending.id} />
+      <OperationalVisitProposal reference={reference} revision={revision} estimatedWork={estimatedWork} changeId={pending.id}
+        preferredDate={preferred?.date} preferredTime={preferred?.time} />
     </>}
     {pending?.kind === 'cancel' && <>
       <p>The customer requested cancellation. The original time stays reserved until you confirm.</p>

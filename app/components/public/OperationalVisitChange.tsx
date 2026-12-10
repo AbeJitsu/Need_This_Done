@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { visitChangeKinds, type VisitChangeKind } from '@/lib/visit-change-request';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRateVersion } from '@/lib/visit-pricing';
 import { formatVisitStart } from '@/lib/visit-scheduling';
+import { visitPreferredClockTime } from '@/lib/visit-request';
 
 const minutes = z.object({ travel: z.number().int().nonnegative(), work: z.number().int().positive() }).strict();
 const time = z.iso.datetime({ offset: true });
@@ -15,14 +16,17 @@ const replacement = z.object({
     travelRateCentsPerMinute: z.number().int().nonnegative(), workRateCentsPerMinute: z.number().int().nonnegative() }).strict(),
 }).strict().refine(q => Date.parse(q.startsAt) < Date.parse(q.endsAt)
   && q.estimateMinutes.travel <= q.capMinutes.travel && q.estimateMinutes.work <= q.capMinutes.work);
+const preference = z.object({ date: z.iso.date(), time: visitPreferredClockTime }).strict();
+type Preference = z.infer<typeof preference>;
 const snapshot = z.object({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1), startsAt: time, endsAt: time,
-  pending: z.object({ id: z.uuid(), kind: z.enum(visitChangeKinds) }).strict().nullable(),
+  pending: z.object({ id: z.uuid(), kind: z.enum(visitChangeKinds), preferred: preference.optional() }).strict()
+    .refine(pending => pending.kind === 'reschedule' || pending.preferred === undefined).nullable(),
   replacement: replacement.nullable(), charge: z.literal('disabled'),
 }).strict().refine(s => Date.parse(s.startsAt) < Date.parse(s.endsAt)
   && (!s.replacement || (s.pending?.kind === 'reschedule' && Date.parse(s.startsAt) !== Date.parse(s.replacement.startsAt))));
 type Snapshot = z.infer<typeof snapshot>;
-type Action = { action: 'request'; kind: VisitChangeKind } | { action: 'replace' | 'keep_original' };
+type Action = { action: 'request'; kind: 'cancel' } | { action: 'request'; kind: 'reschedule'; preferred?: Preference } | { action: 'replace' | 'keep_original' };
 
 export default function OperationalVisitChange({ reference }: { reference: string }) {
   const router = useRouter();
@@ -32,6 +36,7 @@ export default function OperationalVisitChange({ reference }: { reference: strin
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
+  const [preferred, setPreferred] = useState<Preference>({ date: '', time: '' });
   const [kind, setKind] = useState<VisitChangeKind>();
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
   const active = useRef(false);
@@ -59,6 +64,7 @@ export default function OperationalVisitChange({ reference }: { reference: strin
     setSaved(undefined);
     setConfirmed(false);
     setKind(undefined);
+    setPreferred({ date: '', time: '' });
     setLoading(true);
     setReload(value => value + 1);
   }
@@ -77,6 +83,10 @@ export default function OperationalVisitChange({ reference }: { reference: strin
     setMessage(undefined);
     try {
       const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (response.status === 400 && input.action === 'request' && input.kind === 'reschedule' && input.preferred) {
+        setMessage({ error: true, text: 'Choose a different future date and time (Eastern), or leave both blank.' });
+        return;
+      }
       const result = await response.json();
       if (!response.ok || result?.outcome !== outcome || result?.revision !== saved.revision + 1 || result?.charge !== 'disabled') {
         throw new Error('Change not verified');
@@ -99,6 +109,8 @@ export default function OperationalVisitChange({ reference }: { reference: strin
   if (loading) return <p role="status">Checking appointment changes…</p>;
   if (!saved && !message) return null;
   const offer = saved?.replacement;
+  const hasPreference = Boolean(preferred.date || preferred.time);
+  const validPreference = preference.safeParse(preferred);
   const estimate = offer && estimateMeteredVisit(offer.rates, offer.estimateMinutes);
   const cap = offer && estimateMeteredVisit(offer.rates, offer.capMinutes);
   return <div className="space-y-3">
@@ -113,12 +125,31 @@ export default function OperationalVisitChange({ reference }: { reference: strin
       {saved && !saved.pending && kind && <>
         <p>{kind === 'cancel' ? 'Your appointment stays reserved until Abe confirms the cancellation.'
           : 'Your current time stays reserved unless you accept a replacement.'}</p>
-        <button className="pf-button" type="button" onClick={() => { void submit({ action: 'request', kind }); }}>
+        {kind === 'reschedule' && <>
+          <p>Share a preferred time if you have one. This does not reserve a new time.</p>
+          <label className="block">Preferred date (Eastern, optional)
+            <input type="date" value={preferred.date} onChange={event => setPreferred({ ...preferred, date: event.target.value })} />
+          </label>
+          <label className="block">Preferred time (Eastern, optional)
+            <input type="time" value={preferred.time} onChange={event => setPreferred({ ...preferred, time: event.target.value })} />
+          </label>
+          {hasPreference && !validPreference.success && <p role="status">Enter both a date and a time, or leave both blank.</p>}
+        </>}
+        <button className="pf-button" type="button" disabled={kind === 'reschedule' && hasPreference && !validPreference.success}
+          onClick={() => {
+            if (kind === 'cancel') { void submit({ action: 'request', kind }); }
+            else if (!hasPreference || validPreference.success) {
+              void submit({ action: 'request', kind, ...(validPreference.success ? { preferred: validPreference.data } : {}) });
+            }
+          }}>
           {kind === 'cancel' ? 'Send cancellation request' : 'Send reschedule request'}
         </button>{' '}
-        <button className="pf-button" type="button" onClick={() => setKind(undefined)}>Go back</button>
+        <button className="pf-button" type="button" onClick={() => { setKind(undefined); setPreferred({ date: '', time: '' }); }}>Go back</button>
       </>}
       {saved?.pending && !offer && <p>{saved.pending.kind === 'cancel' ? 'Cancellation requested.' : 'Reschedule requested.'} Your original time remains reserved while Abe reviews it.</p>}
+      {saved?.pending?.preferred && <p>
+        Your preferred time: {saved.pending.preferred.date} at {saved.pending.preferred.time} (Eastern). Not reserved.
+      </p>}
       {offer && estimate && cap && <>
         <p><strong>Proposed replacement:</strong> {formatVisitStart(offer.startsAt)} to {formatVisitStart(offer.endsAt)} (Eastern).</p>
         <p>Travel: {offer.estimateMinutes.travel} min, {formatVisitPrice(estimate.travelCents)}. Work: {offer.estimateMinutes.work} min, {formatVisitPrice(estimate.workCents)}.</p>

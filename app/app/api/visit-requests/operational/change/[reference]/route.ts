@@ -7,7 +7,8 @@ import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, planOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
 import { operationalChangeFields, operationalChangeInput, operationalChangeRow, operationalReplacementDraft,
-  operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement } from '@/lib/operational-visit-change';
+  operationalReschedulePreferenceKey, operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement,
+  readOperationalReschedulePreference, validOperationalReschedulePreference } from '@/lib/operational-visit-change';
 import { testMeteredConsentHistory } from '@/lib/visit-billing-consent';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
@@ -55,8 +56,9 @@ export async function GET(request: Request, { params }: Params) {
     const saved = readOperationalChange(loaded.row, now);
     if (!saved) return unavailable();
     const replacement = readOperationalReplacement(saved, now);
+    const preferred = readOperationalReschedulePreference(saved);
     return respond({ revision: saved.workflow.revision, startsAt: saved.current.start, endsAt: saved.current.end,
-      pending: saved.pending && { id: saved.pending.id, kind: saved.pending.kind },
+      pending: saved.pending && { id: saved.pending.id, kind: saved.pending.kind, ...(preferred ? { preferred } : {}) },
       replacement: replacement && { id: replacement.suggestion.id, startsAt: replacement.offer.startsAt,
         endsAt: replacement.offer.endsAt, rates: replacement.offer.rates, estimateMinutes: replacement.offer.estimateMinutes,
         capMinutes: replacement.offer.capMinutes }, charge: 'disabled' });
@@ -94,7 +96,12 @@ export async function POST(request: Request, { params }: Params) {
     let outcome: string;
     if (input.action === 'request') {
       if (pending) return conflict();
+      if (input.preferred && !validOperationalReschedulePreference(input.preferred, saved.current.start, now)) {
+        return respond({ error: 'Choose a different future date and time (Eastern).' }, 400);
+      }
       pending = { id: randomUUID(), kind: input.kind, requestedAt: at };
+      delete context[operationalReschedulePreferenceKey];
+      if (input.preferred) context[operationalReschedulePreferenceKey] = { changeId: pending.id, ...input.preferred };
       outcome = 'requested';
     } else {
       if (!pending || input.changeId !== pending.id) return conflict();
@@ -145,6 +152,7 @@ export async function POST(request: Request, { params }: Params) {
         outcome = 'original_unchanged';
       }
     }
+    if (!pending) delete context[operationalReschedulePreferenceKey];
     let update = db.from('projects').update({ ...patch, intake_context: context, visit_change_request: pending, updated_at: at })
       .eq('id', row.id).eq('service', 'visit-request').eq('status', 'submitted').eq('user_id', row.user_id).eq('email', row.email)
       .eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
