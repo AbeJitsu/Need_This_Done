@@ -1,0 +1,62 @@
+import 'server-only';
+
+import { z } from 'zod';
+import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
+import { readOperationalReceipt } from '@/lib/operational-visit-receipt';
+
+type SavedCheckout = {
+  user_id: unknown;
+  visit_scheduled_start: string;
+  visit_scheduled_end: string;
+  visit_change_request: unknown;
+  request_mode: unknown;
+  kind: unknown;
+  goals: unknown;
+  approval_revision: unknown;
+  offer: unknown;
+  booking_id: unknown;
+  suggestion: unknown;
+  consent_history: unknown;
+  workflow: unknown;
+  workflow_state: unknown;
+  operational_clock: unknown;
+  payment_mode: unknown;
+};
+
+export function operationalOwnerCheckoutSettings(env = process.env) {
+  return env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'
+    && env.STRIPE_INVOICE_PROVIDER === 'disabled'
+    ? operationalVisitAccessSettings(env) : null;
+}
+
+/** Uses the same calculation as the linked customer's receipt, but only
+ * returns totals/counters. No checkout here represents collected revenue. */
+export function summarizeOwnerOperationalCheckouts(rows: readonly SavedCheckout[], ownerId: string, now: number) {
+  const summary = { completed: 0, noAnswer: 0, needsReview: 0, travelCents: 0, onSiteCents: 0, totalCents: 0 };
+  for (const row of rows) {
+    if (row.request_mode !== operationalVisitMode || row.workflow_state !== 'completed') continue;
+    const customer = z.uuid().safeParse(row.user_id);
+    const receipt = row.visit_change_request === null && customer.success && customer.data !== ownerId
+      ? readOperationalReceipt({
+        user_id: customer.data,
+        visit_scheduled_start: row.visit_scheduled_start,
+        visit_scheduled_end: row.visit_scheduled_end,
+        intake_context: {
+          kind: row.kind, requestMode: row.request_mode, goals: row.goals,
+          billingApprovalRevision: row.approval_revision, meteredBillingOffer: row.offer,
+          customerBookedSuggestionId: row.booking_id, timeSuggestion: row.suggestion,
+          meteredBillingConsentHistory: row.consent_history, workflow: row.workflow,
+          operationalVisitClock: row.operational_clock, operationalBookingPaymentMode: row.payment_mode,
+        },
+      }, ownerId, now) : null;
+    if (!receipt) summary.needsReview++;
+    else if (receipt.outcome === 'no_answer') summary.noAnswer++;
+    else {
+      summary.completed++;
+      summary.travelCents += receipt.travelCents;
+      summary.onSiteCents += receipt.onSiteCents;
+      summary.totalCents += receipt.totalCents;
+    }
+  }
+  return summary;
+}

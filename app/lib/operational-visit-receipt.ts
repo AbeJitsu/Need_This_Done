@@ -30,7 +30,9 @@ export const receiptRow = z.object({
 
 export type ReceiptRow = z.infer<typeof receiptRow>;
 
-export function readOperationalReceipt(row: ReceiptRow, ownerId: string, now: number) {
+type ReceiptCalculationInput = Pick<ReceiptRow, 'user_id' | 'intake_context' | 'visit_scheduled_start' | 'visit_scheduled_end'>;
+
+export function readOperationalReceipt(row: ReceiptCalculationInput, ownerId: string, now: number) {
   const context = row.intake_context;
   const workflow = workflowSchema.safeParse(context.workflow);
   if (context.kind !== 'visit_request' || context.requestMode !== operationalVisitMode
