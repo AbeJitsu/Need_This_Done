@@ -3,6 +3,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { verifyAdmin } from '@/lib/api-auth';
 import { handleApiError } from '@/lib/api-errors';
 import { cache, CACHE_KEYS, CACHE_TTL } from '@/lib/cache';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +43,9 @@ export async function GET(request: NextRequest) {
     let query = supabaseAdmin
       .from('projects')
       .select('*')
+      // Ordinary visits have a separately pinned owner inbox; never include
+      // their detailed records in the generic admin list or its cache.
+      .or(`intake_context->>requestMode.is.null,intake_context->>requestMode.neq.${operationalVisitMode}`)
       .order('created_at', { ascending: false });
 
     if (status) {
@@ -67,7 +71,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Status-only queries use cache
-    const cacheKey = CACHE_KEYS.adminProjects(status || undefined);
+    const cacheKey = CACHE_KEYS.adminProjects(status || undefined) + ':without-operational-visits';
     const result = await cache.wrap(
       cacheKey,
       async () => {

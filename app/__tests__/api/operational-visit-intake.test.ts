@@ -33,6 +33,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   for (const [key, value] of Object.entries({
     CALMER_OPERATIONAL_VISIT_OWNER_ALERT_ENABLED: 'false',
+    CALMER_OPERATIONAL_VISIT_CONTACT_ENABLED: 'false',
     CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED: 'true', CALMER_REQUEST_PILOT_ENABLED: 'false',
     CALMER_REQUEST_PILOT_OWNER_ID: ownerId,
     ENV_TARGET: 'cloud', VERCEL_ENV: 'production', NEXT_PUBLIC_SITE_URL: origin,
@@ -95,6 +96,35 @@ describe('ordinary visit intake', () => {
     expect(row).not.toHaveProperty('visit_scheduled_start');
     expect(row.intake_context).not.toHaveProperty('tracking');
     expect(row.intake_context).not.toHaveProperty('arrivalTracking');
+  });
+
+  it('accepts private contact data only on the gated operational path', async () => {
+    const serviceAddress = '123 Example Lane';
+    const phone = '+1 (202) 555-0100';
+    const contact = { ...fixture, serviceAddress, phone, smsConsent: true };
+    expect((await send(contact)).status).toBe(400);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CONTACT_ENABLED', 'TRUE');
+    expect((await send(contact)).status).toBe(400);
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CONTACT_ENABLED', 'true');
+    expect((await send()).status).toBe(400);
+    expect((await send({ ...contact, serviceAddress: '  ' })).status).toBe(400);
+    expect((await send({ ...contact, phone: '' })).status).toBe(400);
+    expect((await send({ ...contact, phone: '123' })).status).toBe(400);
+    expect((await send({ ...contact, smsConsentVersion: 'client-supplied' })).status).toBe(400);
+    expect(mocks.insert).not.toHaveBeenCalled();
+
+    const response = await send(contact);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ reference, status: 'received', appointmentConfirmed: false });
+    expect(mocks.insert.mock.calls[0][0].intake_context).toMatchObject({
+      serviceAddress, phone, smsConsent: true, smsConsentVersion: 'operational-visit-text-v1',
+    });
+    expect(mocks.after).not.toHaveBeenCalled();
+
+    expect((await send({ ...fixture, serviceAddress })).status).toBe(201);
+    expect(mocks.insert.mock.calls[1][0].intake_context).toMatchObject({
+      serviceAddress, phone: null, smsConsent: false, smsConsentVersion: null,
+    });
   });
 
   it('hands a saved out-of-area request to the pinned owner for review without confirming a visit', async () => {

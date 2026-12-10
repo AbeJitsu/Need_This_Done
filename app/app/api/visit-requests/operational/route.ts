@@ -1,7 +1,8 @@
 import { NextResponse, after } from 'next/server';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
-import { operationalVisitRequestSchema } from '@/lib/visit-request';
+import { operationalVisitContactRequestSchema, operationalVisitRequestSchema } from '@/lib/visit-request';
+import { isOperationalVisitContactEnabled } from '@/lib/operational-visit-contact-settings';
 import { operationalCustomerIntakeNoticeSettings } from '@/lib/operational-customer-intake-notice-settings';
 import { operationalOwnerIntakeAlertSettings } from '@/lib/operational-owner-intake-alert-settings';
 import { saveOperationalVisitRequest } from '@/lib/visit-request-persistence';
@@ -27,7 +28,8 @@ export async function POST(request: Request) {
     if (!quota.allowed) return respond({ error: 'Too many requests. Try again shortly.' }, 429);
     const body = await readBoundedVisitJson(request, 8192);
     if (!body.ok) return respond({ error: body.error }, body.status);
-    const parsed = operationalVisitRequestSchema.safeParse(body.data);
+    const schema = isOperationalVisitContactEnabled() ? operationalVisitContactRequestSchema : operationalVisitRequestSchema;
+    const parsed = schema.safeParse(body.data);
     if (!parsed.success) return respond({ error: 'Check your request details and try again.' }, 400);
     const area = pilotServiceAreaDecision(parsed.data.zip);
     if (area === 'unavailable') return respond({ error: 'Requests are temporarily unavailable. Retry the same draft shortly.' }, 503);

@@ -1,3 +1,4 @@
+import { isOperationalVisitContactEnabled } from '@/lib/operational-visit-contact-settings';
 import { operationalVisitIntakeSettings, visitRequestPilotOpen } from '@/lib/visit-request-pilot';
 import HomePageClient from '@/components/home/HomePageClient';
 import { calmerShareImage } from '@/lib/seo-config';
@@ -49,5 +50,5 @@ export default function HomePage() {
   const rehearsal = visitRequestOnlyRehearsalEnabled();
   const operationalIntakeOpen = Boolean(operationalVisitIntakeSettings());
   return <HomePageClient testSubmissionEnabled={visitRequestTestEnabled() && (!visitRequestOnlyRehearsalRequested() || rehearsal)}
-    meteredTestSubmission={rehearsal || visitMeteredConsentTestEnabled()} requestOnlyRehearsal={rehearsal} requestPilotOpen={!operationalIntakeOpen && visitRequestPilotOpen()} operationalIntakeOpen={operationalIntakeOpen} />;
+    meteredTestSubmission={rehearsal || visitMeteredConsentTestEnabled()} requestOnlyRehearsal={rehearsal} requestPilotOpen={!operationalIntakeOpen && visitRequestPilotOpen()} operationalIntakeOpen={operationalIntakeOpen} operationalContactEnabled={operationalIntakeOpen && isOperationalVisitContactEnabled()} />;
 }

@@ -10,8 +10,9 @@ const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
-export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false, operationalIntakeOpen = false, repeatVisit = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean; operationalIntakeOpen?: boolean; repeatVisit?: boolean }) {
+export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false, operationalIntakeOpen = false, operationalContactEnabled = false, repeatVisit = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean; operationalIntakeOpen?: boolean; operationalContactEnabled?: boolean; repeatVisit?: boolean }) {
   const realIntakeOpen = operationalIntakeOpen || requestPilotOpen;
+  const collectOperationalContact = operationalIntakeOpen && operationalContactEnabled;
   const legacyTest = !realIntakeOpen && testSubmissionEnabled && !meteredTestSubmission;
   const previewDraft = { ...initial, minutes: legacyTest ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
   const [draft, setDraft] = useState<Draft>(previewDraft);
@@ -38,6 +39,16 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
   }
   function showReview() {
     if (busy || receipt || !draft.goals.trim() || estimate === null) return;
+    if (collectOperationalContact) {
+      const phone = draft.phone.trim();
+      if (draft.serviceAddress.trim().length < 3) { setError("Enter the street address for the visit."); return; }
+      const phoneDigits = phone.replace(/\D/g, "").length;
+      if ((phone && (!/^[0-9+() .-]+$/.test(phone) || phoneDigits < 10 || phoneDigits > 15)) || (draft.smsConsent && !phone)) {
+        setError("Enter a valid phone number, or leave the number and texting permission blank.");
+        return;
+      }
+    }
+    setError("");
     setReview(true);
   }
 
@@ -52,7 +63,10 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
       const { preferredTime, ...legacyDraft } = draft;
       const payload = requestOnlyRehearsal || realIntakeOpen
         ? { requestId: requestKey.current, categories, goals, minutes, date, block, participation, zip, name, email,
-            ...(operationalIntakeOpen && date && preferredTime ? { preferredTime } : {}) }
+            ...(operationalIntakeOpen && date && preferredTime ? { preferredTime } : {}),
+            ...(collectOperationalContact ? {
+              serviceAddress: draft.serviceAddress.trim(), phone: draft.phone.trim(), smsConsent: draft.smsConsent,
+            } : {}) }
         : { ...legacyDraft, requestId: requestKey.current };
       const endpoint = operationalIntakeOpen ? '/api/visit-requests/operational'
         : requestPilotOpen ? '/api/visit-requests/pilot' : '/api/visit-requests';
@@ -127,18 +141,33 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
             </div>}
             <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
           </div>
+          {collectOperationalContact && <div>
+            <label htmlFor="quote-service-address">Street address for the visit</label>
+            <input id="quote-service-address" autoComplete="address-line1" required minLength={3} maxLength={200} value={draft.serviceAddress}
+              onChange={event => change("serviceAddress", event.target.value)} />
+          </div>}
           {testSubmissionEnabled && !requestOnlyRehearsal && !realIntakeOpen && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
           <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
         </fieldset>
         <fieldset disabled={busy || receipt !== null}>
           <legend>4. {realIntakeOpen ? "Contact details" : "Example contact details"}</legend>
-          <p>{realIntakeOpen ? "Enter the email where Abe should reply. Don’t include a street address, phone number, or payment details."
+          <p>{collectOperationalContact ? "Use an email you check regularly for updates about this visit. Don’t enter payment details."
+            : realIntakeOpen ? "Enter the email where Abe should reply. Don’t include a street address, phone number, or payment details."
             : requestOnlyRehearsal ? "A name, email and ZIP are enough to ask about a visit. Use fictional details here. Don’t include your street address or phone number." : "Use sample contact details for this estimate. Please don’t enter personal or payment information."}</p>
           <div className="calmer-choice-grid">
             <div><label htmlFor="quote-name">Name</label><input id="quote-name" required maxLength={100} value={draft.name} onChange={event => change("name", event.target.value)} placeholder="Example Customer" /></div>
             <div><label htmlFor="quote-email">Email</label><input id="quote-email" type="email" required maxLength={254} value={draft.email} onChange={event => change("email", event.target.value)} placeholder={testSubmissionEnabled && !realIntakeOpen ? "example@example.invalid" : "example@example.com"} /></div>
           </div>
+          {collectOperationalContact && <>
+            <div><label htmlFor="quote-phone">Phone number (optional)</label><input id="quote-phone" type="tel" autoComplete="tel"
+              required={draft.smsConsent} maxLength={30} value={draft.phone} onChange={event => change("phone", event.target.value)} /></div>
+            <label><input type="checkbox" checked={draft.smsConsent} onChange={event => change("smsConsent", event.target.checked)} />
+              <span> It’s OK to text this number about this visit (optional).</span>
+            </label>
+            <p>Visit updates are sent by email.</p>
+          </>}
         </fieldset>
+        {!review && error && <p role="alert">{error}</p>}
         <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
         <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(previewDraft); setTravel(visitEstimateSettings.defaultTravelMinutes); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
       </form>
@@ -154,6 +183,8 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
             <dt>{meteredTestSubmission || realIntakeOpen ? "Example total" : "Estimated total"}</dt><dd>{money(metered.totalCents)}</dd>
           </> : <><dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd></>}
           <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {operationalIntakeOpen && draft.date && draft.preferredTime ? draft.preferredTime + " Eastern" : draft.block} · ZIP {draft.zip}</dd>
+          {collectOperationalContact && <><dt>Visit address</dt><dd className="break-words">{draft.serviceAddress.trim()}</dd>
+            <dt>Texting permission</dt><dd>{draft.smsConsent ? "Yes, for this visit only" : "No"}</dd></>}
           <dt>{realIntakeOpen ? "Contact" : "Example contact"}</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
         </dl>
         {realIntakeOpen ? <>

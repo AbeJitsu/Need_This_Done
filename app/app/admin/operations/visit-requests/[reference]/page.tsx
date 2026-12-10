@@ -9,6 +9,7 @@ import { requireOperator } from '@/lib/operator-access';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { isOperationalVisitContactEnabled, operationalVisitTextConsentVersion } from '@/lib/operational-visit-contact-settings';
 import { operationalVisitBookingSettings, readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { visitPreferredClockTime } from '@/lib/visit-request';
@@ -20,6 +21,13 @@ import OperationalVisitProposal from '@/components/dashboard/OperationalVisitPro
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Private visit proposal', robots: { index: false, follow: false }, referrer: 'no-referrer' };
+
+const savedOwnerContact = z.object({
+  serviceAddress: z.string().trim().min(3).max(200),
+  phone: z.string().trim().max(30).regex(/^[0-9+() .-]*$/).nullish(),
+  smsConsent: z.boolean().optional(),
+  smsConsentVersion: z.string().nullish(),
+});
 
 export default async function OperationalVisitProposalPage({ params }: { params: Promise<{ reference: string }> }) {
   const bookingSettings = operationalVisitBookingSettings();
@@ -39,6 +47,10 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   if (!row.data || row.data.id !== ref.data) notFound();
   const data = row.data;
   const context = readOperationalBookingContext(data.intake_context);
+  const parsedContact = isOperationalVisitContactEnabled() ? savedOwnerContact.safeParse(data.intake_context) : null;
+  const contact = parsedContact?.success ? parsedContact.data : null;
+  const allowedToText = contact?.smsConsent === true && contact.smsConsentVersion === operationalVisitTextConsentVersion
+    && (contact.phone?.replace(/\D/g, '').length ?? 0) >= 10;
   const workflow = workflowSchema.safeParse(data.intake_context?.workflow);
   const canceled = workflow.success && workflow.data.state === 'canceled'
     && protectedVisitNoticeAtRevision(data.intake_context, workflow.data.revision)?.event === 'canceled';
@@ -52,6 +64,14 @@ export default async function OperationalVisitProposalPage({ params }: { params:
     <Link className="pf-text-link" href="/admin/operations/visit-requests?queue=operational">Back to online requests</Link>
     <h1>{canceled ? "Visit canceled" : change ? "Manage visit" : "Visit proposal"}</h1>
     {context && <p className="whitespace-pre-wrap break-words">{context.goals}</p>}
+    {contact && <section aria-label="Private visit contact">
+      <h2>Visit contact</h2>
+      <dl>
+        <dt>Service address</dt><dd className="whitespace-pre-wrap break-words">{contact.serviceAddress}</dd>
+        {contact.phone && <><dt>Phone</dt><dd>{contact.phone}</dd>
+          <dt>Permission to text</dt><dd>{allowedToText ? 'Yes' : 'Not given'}. The app does not send texts.</dd></>}
+      </dl>
+    </section>}
     {proposal && <p>Current proposal: {formatVisitStart(proposal.offer.startsAt)}. Not reserved.</p>}
     {canceled && <p>The reserved time was released. Canceling did not send an email or collect payment.</p>}
     {!canceled && bookingSettings && context && linked && data.visit_scheduled_start === null && data.visit_scheduled_end === null && data.visit_change_request === null

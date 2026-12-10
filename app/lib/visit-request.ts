@@ -28,7 +28,7 @@ const visitRequestFields = z.object({
 
 export const meteredVisitRequestSchema = visitRequestFields.strict().refine(value => !value.smsConsent || value.phone.replace(/\D/g, '').length >= 10, { path: ['phone'], message: 'A mobile number is needed for text updates.' });
 
-// The first contact requires an email and ZIP, never an address or number.
+// Request-only lanes require an email and ZIP, never an address or number.
 const requestOnlyExcluded = { serviceAddress: true, phone: true, smsConsent: true } as const;
 const requestOnlyFields = visitRequestFields.omit(requestOnlyExcluded).strict();
 export const requestOnlyVisitRequestSchema = requestOnlyFields.transform(value => ({
@@ -36,12 +36,30 @@ export const requestOnlyVisitRequestSchema = requestOnlyFields.transform(value =
 }));
 
 export const visitPreferredClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-export const operationalVisitRequestSchema = requestOnlyFields.extend({
-  preferredTime: visitPreferredClockTime.optional(),
-}).refine(value => value.preferredTime === undefined || Boolean(value.date), {
-  path: ['preferredTime'], message: 'Choose a date with a specific time.',
-}).transform(value => ({ ...value, serviceAddress: undefined, phone: '', smsConsent: false }));
-export type OperationalVisitRequest = z.infer<typeof operationalVisitRequestSchema>;
+const optionalPreferredTime = { preferredTime: visitPreferredClockTime.optional() };
+const hasValidPreferredTime = (value: { preferredTime?: string; date: string }) =>
+  value.preferredTime === undefined || Boolean(value.date);
+const preferredTimeIssue = { path: ['preferredTime'], message: 'Choose a date with a specific time.' };
+
+export const operationalVisitRequestSchema = requestOnlyFields.extend(optionalPreferredTime)
+  .refine(hasValidPreferredTime, preferredTimeIssue)
+  .transform(value => ({ ...value, serviceAddress: undefined, phone: '', smsConsent: false }));
+
+export const operationalVisitContactRequestSchema = visitRequestFields.extend({
+  ...optionalPreferredTime,
+  serviceAddress: z.string().trim().min(3).max(200),
+  phone: visitRequestFields.shape.phone.optional().default(''),
+  smsConsent: z.boolean().optional().default(false),
+}).strict().refine(hasValidPreferredTime, preferredTimeIssue)
+  .refine(value => {
+    if (!value.phone) return !value.smsConsent;
+    const digits = value.phone.replace(/\D/g, '').length;
+    return digits >= 10 && digits <= 15;
+  }, { path: ['phone'], message: 'Enter a valid phone number if provided or requested for texting.' });
+
+export type OperationalVisitRequest = z.infer<typeof operationalVisitRequestSchema> |
+  z.infer<typeof operationalVisitContactRequestSchema>;
+export const operationalVisitTextConsentVersion = 'operational-visit-text-v1';
 
 export const visitRequestSchema = meteredVisitRequestSchema.refine(request => request.minutes >= CALMER_RATES.includedMinutes, { path: ['minutes'] });
 export type VisitRequest = z.infer<typeof meteredVisitRequestSchema>;
@@ -54,7 +72,11 @@ export function readManualVisitFollowUp(value: unknown) {
 }
 
 // No client-supplied price, status, customer identity or provider metadata.
-export function buildVisitRequestContext(request: VisitRequest, metered = false) {
+export function buildVisitRequestContext(
+  request: VisitRequest,
+  metered = false,
+  textConsentVersion: 'visit-text-test-v1' | typeof operationalVisitTextConsentVersion = 'visit-text-test-v1',
+) {
   // Travel is an example in the browser until the owner quotes the route.
   const estimate = metered ? estimateMeteredVisit(visitMeteredRates, { travel: 0, work: request.minutes })?.workCents
     : calculateCalmerLaborCents(request.minutes * 60);
@@ -74,6 +96,6 @@ export function buildVisitRequestContext(request: VisitRequest, metered = false)
     serviceAddress: request.serviceAddress || null,
     phone: request.phone || null,
     smsConsent: request.smsConsent,
-    smsConsentVersion: request.smsConsent ? 'visit-text-test-v1' : null,
+    smsConsentVersion: request.smsConsent ? textConsentVersion : null,
   } as const;
 }

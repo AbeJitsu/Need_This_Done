@@ -1,5 +1,6 @@
 import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import { readManualVisitFollowUp, requestOnlyRehearsalMode } from '@/lib/visit-request';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -24,6 +25,9 @@ import { sendVisitTestNotifications, visitTestCanSimulateEmail, type VisitTestNo
 
 export const dynamic = 'force-dynamic';
 const response = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+// Legacy local fixtures can have a missing marker. Never let this general
+// test operator list or mutate ordinary operational requests.
+const legacyVisitScope = `intake_context->>requestMode.is.null,intake_context->>requestMode.neq.${operationalVisitMode}`;
 const needsSlot = (action: string) => action === 'accept_test' || action === 'reschedule_test' || action === 'suggest_time_test';
 const actionSchema = z.object({ reference: z.string().uuid(), revision: z.number().int().nonnegative(), action: z.enum([...visitActions, 'revoke_tracking_test', 'reissue_claim_test', 'dismiss_change_test', 'suggest_time_test', 'meter_step_test', 'record_manual_follow_up_test', 'offer_booked_terms_test']), date: z.string().length(10).optional(), time: z.string().length(5).optional(), driveMinutes: z.number().int().min(0).max(MAX_DRIVE_MINUTES).optional(), changeId: z.uuid().optional(), meteredQuote: testMeteredQuoteMinutes.optional(), meterStep: z.enum(visitMeterActions).optional(), quotedTravelMinutes: proposedTravelMinutes.optional(), bookedTermsCaps: testMeteredQuoteMinutes.shape.capMinutes.optional() }).strict()
   .refine(({ action, quotedTravelMinutes }) => quotedTravelMinutes === undefined || action === 'suggest_time_test')
@@ -45,13 +49,13 @@ export async function GET() {
   const fixtureId = process.env.VISIT_STRIPE_SANDBOX_VISIT_ID;
   const requestOnly = visitRequestOnlyRehearsalEnabled();
   const query = getSupabaseAdmin().from('projects').select('id,name,email,created_at,intake_context,visit_scheduled_start,visit_scheduled_end,user_id,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('service', 'visit-request');
-  const scoped = requestOnly ? query.eq('intake_context->>requestMode', requestOnlyRehearsalMode) : query;
+  const scoped = requestOnly ? query.eq('intake_context->>requestMode', requestOnlyRehearsalMode) : query.or(legacyVisitScope);
   const rows = await scoped.order('created_at', { ascending: false }).limit(100);
   if (rows.error) return response({ error: 'Could not load test visits.' }, 503);
   return response({ visits: (rows.data || []).flatMap<Record<string, unknown>>(row => {
     const c = row.intake_context;
     const parsed = workflowSchema.safeParse(c?.workflow);
-    if (c?.kind !== 'visit_request' || !parsed.success) return [];
+    if (c?.kind !== 'visit_request' || c.requestMode === operationalVisitMode || !parsed.success) return [];
     if (c.requestMode === requestOnlyRehearsalMode) return [{
       reference: row.id, name: row.name, goals: c.goals, estimatedLaborCents: c.estimatedLaborCents,
       preferredDate: c.preferredDate, preferredBlock: c.preferredBlock, serviceZip: c.serviceZip,
@@ -100,11 +104,11 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return response({ error: 'Invalid request.' }, 400);
     const { reference, revision, action, date, time, driveMinutes, changeId, meteredQuote, meterStep, quotedTravelMinutes, bookedTermsCaps } = parsed.data;
     const db = getSupabaseAdmin();
-    const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('id', reference).eq('service', 'visit-request').maybeSingle();
+    const row = await db.from('projects').select('intake_context,email,user_id,visit_scheduled_start,visit_scheduled_end,visit_claim_digest,visit_claim_expires_at,visit_change_request').eq('id', reference).eq('service', 'visit-request').or(legacyVisitScope).maybeSingle();
     if (row.error) return response({ error: 'Could not load test visit.' }, 503);
     const context = row.data?.intake_context;
     const workflow = workflowSchema.safeParse(context?.workflow);
-    if (context?.kind !== 'visit_request' || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
+    if (context?.kind !== 'visit_request' || context.requestMode === operationalVisitMode || !workflow.success) return response({ error: 'Visit unavailable.' }, 404);
     if (action === 'record_manual_follow_up_test') {
       if (!visitRequestOnlyRehearsalEnabled() || context.requestMode !== requestOnlyRehearsalMode
         || row.data?.email?.endsWith('.invalid') !== true || workflow.data.state !== 'received') {

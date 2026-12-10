@@ -3,7 +3,11 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { buildVisitRequestContext, requestOnlyPilotMode, type OperationalVisitRequest, type VisitRequest } from '@/lib/visit-request';
+import { isOperationalVisitContactEnabled } from '@/lib/operational-visit-contact-settings';
+import {
+  buildVisitRequestContext, operationalVisitContactRequestSchema, operationalVisitTextConsentVersion,
+  requestOnlyPilotMode, type OperationalVisitRequest, type VisitRequest,
+} from '@/lib/visit-request';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
@@ -44,11 +48,18 @@ export async function savePilotVisitRequest(value: VisitRequest): Promise<SaveRe
 // A normal intake remains only a request until later owner and customer
 // actions. No account, invite, reservation or provider operation is created.
 export async function saveOperationalVisitRequest(value: OperationalVisitRequest): Promise<SaveResult> {
-  if (value.phone || value.serviceAddress || value.smsConsent) return { error: 'Contact details are not supported.', status: 409 };
-  const context = { ...buildVisitRequestContext(value, true),
+  if (isOperationalVisitContactEnabled()) {
+    // Validate again at the server-only persistence boundary in case a new
+    // caller bypasses the public route. Consent is proof, not a send action.
+    const parsed = operationalVisitContactRequestSchema.safeParse(value);
+    if (!parsed.success) return { error: 'A service address and valid contact details are required.', status: 409 };
+    value = parsed.data;
+  } else if (value.phone || value.serviceAddress || value.smsConsent) {
+    return { error: 'Contact details are not supported.', status: 409 };
+  }
+  const context = { ...buildVisitRequestContext(value, true, operationalVisitTextConsentVersion),
     ...(value.preferredTime ? { preferredTime: value.preferredTime } : {}), requestMode: operationalVisitMode };
-  return persistVisitRequest(value, context,
-    undefined, undefined, null);
+  return persistVisitRequest(value, context, undefined, undefined, null);
 }
 
 async function persistVisitRequest(
