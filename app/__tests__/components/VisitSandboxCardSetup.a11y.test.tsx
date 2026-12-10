@@ -69,6 +69,23 @@ describe('fictional visit card setup control', () => {
     expect(screen.queryByRole('heading', { name: 'Stripe card setup (sandbox only)' })).toBeNull();
   });
 
+  it('opens the Stripe test booking fixture only for the pinned customer without a provider call', async () => {
+    vi.stubEnv('VISIT_STRIPE_SANDBOX_MODE', 'disabled');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED', 'true');
+    vi.stubEnv('CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED', 'true');
+    vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID', visitId);
+    vi.stubEnv('CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID', user.id);
+    vi.stubEnv('CALMER_REQUEST_PILOT_OWNER_ID', agreementId);
+    vi.stubEnv('CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID', 'cus_BookingFixture');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const page = await MyVisitsPage({ searchParams: Promise.resolve({}) });
+    expect(page.props).toEqual({ ownerId: agreementId, fixture: { reference: visitId, userId: user.id } });
+    expect(mock.from).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('keeps card setup hidden for a no-longer-current consent', async () => {
     mock.limit.mockResolvedValueOnce({ data: [{ ...visit, intake_context: { ...visit.intake_context, billingApprovalRevision: 4 } }], error: null });
     render(await MyVisitsPage({ searchParams: Promise.resolve({}) }));

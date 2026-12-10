@@ -156,3 +156,85 @@ describe('ordinary no-charge booking controls', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('No booking, charge or email yet.');
   });
 });
+
+const stripeQuote = { ...quote, cardSetup: 'required', stripeTestCardSetup: true };
+
+it('prepares an explicitly scoped checkout link without verifying, reserving, or visiting Stripe', async () => {
+  const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_Fictional#fixture';
+  const fetcher = vi.fn().mockResolvedValueOnce(json(stripeQuote))
+    .mockResolvedValueOnce(json({ outcome: 'card_setup_started', checkoutUrl }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare Stripe test card setup' }));
+  const link = await screen.findByRole('link', { name: 'Open Stripe test checkout' });
+  expect(link).toHaveAttribute('href', checkoutUrl);
+  expect(link).toHaveAttribute('rel', 'noreferrer');
+  expect(screen.getByRole('button', { name: 'Check card setup' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls[1][0]).toBe(`/api/visit-requests/operational/booking/${reference}`);
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ action: 'start_stripe_test_card_setup', revision: 2, suggestionId });
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it.each(['http://checkout.stripe.com/c/pay/cs_test_Fictional', 'https://checkout.stripe.com.example.org/c/pay/cs_test_Fictional'])(
+  'rejects a noncanonical Stripe checkout link', async checkoutUrl => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json(stripeQuote))
+      .mockResolvedValueOnce(json({ outcome: 'card_setup_started', checkoutUrl }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare Stripe test card setup' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not prepare Stripe test setup');
+    expect(screen.queryByRole('link', { name: 'Open Stripe test checkout' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('requires saved Stripe verification on return before a separate reservation decision', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...stripeQuote, stripeTestCardStarted: true }))
+    .mockResolvedValueOnce(json({ outcome: 'card_setup_verified', cardSetup: { status: 'test_verified' } }))
+    .mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  const verify = await screen.findByRole('button', { name: 'Check card setup' });
+  const reserve = screen.getByRole('button', { name: 'Reserve this time' });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(reserve).toBeDisabled();
+  expect(screen.getByRole('checkbox')).toBeDisabled();
+  fireEvent.click(verify);
+  await screen.findByText('Stripe test card verified. This time has not been reserved.');
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ action: 'verify_stripe_test_card_setup', revision: 2, suggestionId });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(reserve).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(reserve);
+  await screen.findByText('Visit reserved. No payment was taken.');
+  expect(JSON.parse(fetcher.mock.calls[2][1].body)).toMatchObject({ action: 'accept', revision: 2, suggestionId });
+});
+
+it('accepts neither an unverified Stripe result nor an outcome that claims a booking', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...stripeQuote, stripeTestCardStarted: true }))
+    .mockResolvedValueOnce(json({ outcome: 'card_setup_verified', cardSetup: { status: 'test_verified' }, booked: true }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check card setup' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify Stripe test setup.');
+  expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('reopens a saved setup after reload without treating it as verified', async () => {
+  const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_Fictional';
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...stripeQuote, stripeTestCardStarted: true }))
+    .mockResolvedValueOnce(json({ outcome: 'card_setup_started', checkoutUrl }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reopen Stripe test checkout' }));
+  expect(await screen.findByRole('link', { name: 'Open Stripe test checkout' })).toHaveAttribute('href', checkoutUrl);
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ action: 'start_stripe_test_card_setup', revision: 2, suggestionId });
+  expect(screen.getByRole('button', { name: 'Check card setup' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+});

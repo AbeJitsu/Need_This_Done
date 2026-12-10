@@ -1,3 +1,4 @@
+import { localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
 import { localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
@@ -49,7 +50,7 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
       <h1>Visit summary</h1><p>This visit summary isn’t available.</p><Link href="/my-visits">See all appointments</Link>
     </main>;
   }
-  const localCard = localPreBookingCardSettings();
+  const localCard = localStripeTestPreBookingCardSettings() ?? localPreBookingCardSettings();
   if (localCard) {
     const auth = await verifyAuth();
     if (auth.error) redirect('/login?next=/my-visits');

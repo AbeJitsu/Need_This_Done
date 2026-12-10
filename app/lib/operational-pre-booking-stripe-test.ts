@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { z } from 'zod';
 import { bookingCardSetupRequired, preparePreBookingTestCard, verifyPreBookingTestCard } from '@/lib/operational-booking-card-gate';
@@ -23,10 +24,11 @@ const sessionSchema = z.object({
   metadata: z.record(z.string(), z.string()), url: z.string().nullable(),
 });
 
-function configuration(binding: Binding) {
+function readSettings() {
   const env = process.env;
   if (!visitRequestTestEnabled() || env.VERCEL_ENV === 'production'
-    || !bookingCardSetupRequired(env) || env.CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED !== 'true'
+    || !bookingCardSetupRequired(env) || env.CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED !== 'true'
+    || env.CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED !== 'true'
     || env.OFFLINE_ASSEMBLY_PROOF !== 'false' || env.VISIT_STRIPE_SANDBOX_MODE === 'approved-test'
     || env.STRIPE_INVOICE_PROVIDER !== 'disabled' || env.TRANSACTIONAL_RESEND_PROVIDER !== 'disabled'
     || env.SKIP_EMAILS !== 'true') return null;
@@ -36,10 +38,60 @@ function configuration(binding: Binding) {
     visitId: env.CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID, userId: env.CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID,
     ownerId: env.CALMER_REQUEST_PILOT_OWNER_ID, customerId: env.CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID,
   });
-  if (!origin || !/^rk_test_[A-Za-z0-9]+$/.test(key) || !pin.success || pin.data.ownerId === pin.data.userId
-    || pin.data.visitId !== binding.visitId || pin.data.userId !== binding.userId) return null;
-  const plan = preparePreBookingTestCard(binding, pin.data.customerId, origin);
-  return plan ? { key, plan } : null;
+  if (!origin || !/^rk_test_[A-Za-z0-9]+$/.test(key) || !pin.success || pin.data.ownerId === pin.data.userId) return null;
+  return { key, origin, pin: pin.data };
+}
+
+export function localStripeTestPreBookingCardSettings() {
+  const config = readSettings();
+  if (!config) return null;
+  const { visitId, userId, ownerId } = config.pin;
+  return { visitId, userId, ownerId };
+}
+
+function configuration(binding: Binding) {
+  const config = readSettings();
+  if (!config || config.pin.visitId !== binding.visitId || config.pin.userId !== binding.userId) return null;
+  const plan = preparePreBookingTestCard(binding, config.pin.customerId, config.origin);
+  // Keep the provider/customer mapping stable across start, verification and
+  // reservation without exposing customer IDs or the restricted key.
+  const fixtureDigest = createHash('sha256').update(config.key).update(':').update(config.pin.customerId).digest('hex');
+  return plan ? { key: config.key, plan, fixtureDigest } : null;
+}
+
+const savedCard = z.object({
+  visitId: z.uuid(), userId: z.uuid(), suggestionId: z.uuid(), revision: z.number().int().positive(),
+  fixtureDigest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+const savedStripeTestCard = z.discriminatedUnion('state', [
+  savedCard.extend({ state: z.literal('started'), sessionId }).strict(),
+  savedCard.extend({ state: z.literal('verified') }).strict(),
+]);
+
+export function readSavedOperationalPreBookingStripeTest(binding: Binding, value: unknown) {
+  const config = configuration(binding);
+  const saved = savedStripeTestCard.safeParse(value);
+  if (!config || !saved.success || saved.data.fixtureDigest !== config.fixtureDigest
+    || saved.data.visitId !== binding.visitId || saved.data.userId !== binding.userId
+    || saved.data.suggestionId !== binding.suggestionId || saved.data.revision !== binding.revision) return null;
+  return saved.data;
+}
+
+export function stagedOperationalPreBookingStripeTest(binding: Binding, startedSessionId: string) {
+  const config = configuration(binding);
+  const id = sessionId.safeParse(startedSessionId);
+  if (!config || !id.success) return null;
+  return { ...binding, fixtureDigest: config.fixtureDigest, state: 'started', sessionId: id.data } as const;
+}
+
+export function verifiedOperationalPreBookingStripeTest(
+  binding: Binding, result: Awaited<ReturnType<typeof readOperationalPreBookingStripeTest>>,
+) {
+  const config = configuration(binding);
+  if (!config || result.outcome !== 'verified' || result.witness.visitId !== binding.visitId
+    || result.witness.userId !== binding.userId || result.witness.suggestionId !== binding.suggestionId
+    || result.witness.revision !== binding.revision) return null;
+  return { ...binding, fixtureDigest: config.fixtureDigest, state: 'verified' } as const;
 }
 
 function matchingSession(value: unknown, plan: Plan, expectedId?: string) {
@@ -57,14 +109,17 @@ export function operationalPreBookingStripeTestConfigured(binding: Binding) {
 
 /** Internal test-only port. Caller must load the current quote and authenticated
  * customer scope on the server. Persist the matching session before returning
- * its temporary Checkout URL; neither card inputs nor redirect data belong here. */
-export async function startOperationalPreBookingStripeTest(binding: Binding) {
+ * its temporary Checkout URL; neither card inputs nor redirect data belong here.
+ * A repeated start may only resume the already-recorded session. */
+export async function startOperationalPreBookingStripeTest(binding: Binding, savedSessionId?: string) {
   const config = configuration(binding);
-  if (!config) return { outcome: 'unavailable' } as const;
+  const savedId = sessionId.optional().safeParse(savedSessionId);
+  if (!config || !savedId.success) return { outcome: 'unavailable' } as const;
   try {
     const stripe = new Stripe(config.key, { timeout: 8_000, maxNetworkRetries: 0 });
-    const raw = await stripe.checkout.sessions.create(config.plan.parameters, { idempotencyKey: config.plan.idempotencyKey });
-    const session = matchingSession(raw, config.plan);
+    const raw = savedId.data ? await stripe.checkout.sessions.retrieve(savedId.data)
+      : await stripe.checkout.sessions.create(config.plan.parameters, { idempotencyKey: config.plan.idempotencyKey });
+    const session = matchingSession(raw, config.plan, savedId.data);
     const checkoutUrl = session?.status === 'open' ? visitSandboxCheckoutUrl(session.url) : null;
     return session && checkoutUrl ? { outcome: 'started', sessionId: session.id, checkoutUrl } as const
       : { outcome: 'unverified' } as const;
