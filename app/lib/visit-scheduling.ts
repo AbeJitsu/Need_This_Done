@@ -1,4 +1,5 @@
 const zone = 'America/New_York';
+const visitHorizonMs = 365 * 86_400_000;
 const easternClock = new Intl.DateTimeFormat('en-US', {
   timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -36,7 +37,7 @@ export function buildVisitWindow(date: string, time: string, minutes: unknown, n
   if (candidates.length !== 1) return null;
   const start = candidates[0];
   const end = start + minutes * 60_000;
-  if (start <= now || start > now + 365 * 86_400_000 || localParts(end - 1).date !== date) return null;
+  if (start <= now || start > now + visitHorizonMs || localParts(end - 1).date !== date) return null;
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
 }
 
@@ -108,6 +109,14 @@ export function easternDayBounds(date: string) {
   return start === undefined || end === undefined ? null : {
     start: new Date(start).toISOString(), end: new Date(end).toISOString(),
   };
+}
+
+// A date preference is not an appointment. Apply the same outer planning
+// horizon while accepting the current Eastern calendar date without a slot.
+export function visitPreferenceDateAllowed(date: string, now: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(now) || !Number.isFinite(new Date(now + visitHorizonMs).getTime())) return false;
+  const day = easternDayBounds(date);
+  return day !== null && Date.parse(day.end) > now && date <= localParts(now + visitHorizonMs).date;
 }
 
 export function bookingTimeIssue(date: string, slot: { start: string; end: string }, now: number) {

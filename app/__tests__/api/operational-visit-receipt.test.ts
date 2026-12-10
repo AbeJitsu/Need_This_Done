@@ -59,11 +59,11 @@ function fixture(noAnswer = false): ReceiptRow {
   return row;
 }
 
-function mockDb(row: ReceiptRow, conflict = false) {
+function mockDb(row: ReceiptRow, conflict = false, dbSetsTimestamp = false) {
   const read = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn(async () => ({ data: row })) };
   const write = { eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
   const update = vi.fn((patch: Partial<ReceiptRow>) => {
-    if (!conflict) row = { ...row, ...patch };
+    if (!conflict) row = { ...row, ...patch, ...(dbSetsTimestamp ? { updated_at: new Date(Date.now() + 10).toISOString() } : {}) };
     write.maybeSingle.mockResolvedValueOnce({ data: conflict ? null : row });
     return write;
   });
@@ -255,7 +255,7 @@ describe('ordinary no-charge visit receipt', () => {
     }, verified, 'hosted-preview');
     if (!association) throw new Error('Missing preview setup association');
     row.intake_context[operationalBookedStripeTestCardKey] = association;
-    const db = mockDb(row);
+    const db = mockDb(row, false, true);
     const open = () => GET(new Request(previewUrl), params);
     expect((await open()).status).toBe(404); // An exact visit pin alone is not enough.
     row.intake_context.operationalHostedCardTestFixture = true;
@@ -279,10 +279,54 @@ describe('ordinary no-charge visit receipt', () => {
     db.read.maybeSingle.mockResolvedValueOnce({ data: row }).mockResolvedValueOnce({ data: { ...row, updated_at: stamp(33) } });
     expect((await open()).status).toBe(409); // Never deliver evidence after a changed readback.
 
+    expect(mocks.previewPayment).toHaveBeenCalledTimes(3);
+    mocks.previewPayment.mockClear();
+    vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_FOLLOWUP_ENABLED', 'true');
+    const followup = (body: object, source = site) => POST(new Request(previewUrl, {
+      method: 'POST', headers: { origin: source, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }), params);
+    expect((await followup({ action: 'rating', revision: 7, rating: 'okay' }, origin)).status).toBe(404);
+    vi.stubEnv('SKIP_CACHE', 'true');
+    expect((await followup({ action: 'rating', revision: 7, rating: 'okay' })).status).toBe(404);
+    vi.stubEnv('SKIP_CACHE', 'false');
+    expect((await followup({ action: 'tip', revision: 7, percent: 20 })).status).toBe(400);
+    expect((await followup({ action: 'review', revision: 7, review: { comment: 'Do not publish', permission: 'public' } })).status).toBe(400);
+    expect((await followup({ action: 'plan_rebooking', revision: 7, date: '2026-12-08' })).status).toBe(400);
+    expect((await followup({ action: 'plan_rebooking', revision: 7, date: '2028-01-01' })).status).toBe(400);
+    expect(db.update).not.toHaveBeenCalled();
+
+    const rating = await followup({ action: 'rating', revision: 7, rating: 'okay' });
+    expect(rating.status).toBe(201);
+    const receipt = await rating.json();
+    expect(receipt).toMatchObject({ revision: 8, rating: 'okay', rebookingDismissed: false, previewRebookingDate: null,
+      previewFollowupEnabled: true, tipAllowed: false, tip: null, review: null, payment: 'not_collected' });
+    expect(receipt).not.toHaveProperty('previewPaymentStatus');
+    expect(db.write.eq).toHaveBeenCalledWith('intake_context->>operationalHostedCardTestFixture', 'true');
+    expect(db.write.eq).toHaveBeenCalledWith('updated_at', row.updated_at);
+    expect((await followup({ action: 'dismiss_rebooking', revision: 7 })).status).toBe(409);
+    const dismiss = await followup({ action: 'dismiss_rebooking', revision: 8 });
+    expect(dismiss.status).toBe(201);
+    expect(await dismiss.json()).toMatchObject({ revision: 9, rebookingDismissed: true, previewRebookingDate: null });
+    const plan = await followup({ action: 'plan_rebooking', revision: 9, date: '2026-12-12' });
+    expect(plan.status).toBe(201);
+    expect(await plan.json()).toMatchObject({ revision: 10, rebookingDismissed: false, previewRebookingDate: '2026-12-12' });
+    expect(db.saved().intake_context.operationalVisitTip).toBeUndefined();
+    expect(db.saved().intake_context.operationalVisitReview).toBeUndefined();
+    expect(db.saved().intake_context[operationalBookedStripeTestCardKey]).toEqual(association);
+    expect(mocks.previewPayment).not.toHaveBeenCalled();
+    expect(await (await open()).json()).toMatchObject({ rating: 'okay', previewRebookingDate: '2026-12-12', previewPaymentStatus: 'verified' });
+
+    const noAnswer = fixture(true);
+    noAnswer.intake_context.operationalHostedCardTestFixture = true;
+    const noAnswerDb = mockDb(noAnswer);
+    expect(await (await open()).json()).not.toHaveProperty('previewFollowupEnabled');
+    expect((await followup({ action: 'rating', revision: 6, rating: 'happy' })).status).toBe(409);
+    expect(noAnswerDb.update).not.toHaveBeenCalled();
+
     vi.stubEnv('VERCEL_ENV', 'production');
     expect((await open()).status).toBe(404);
     expect((await get()).status).toBe(404);
-    expect(mocks.previewPayment).toHaveBeenCalledTimes(3);
+    expect(mocks.previewPayment).toHaveBeenCalledTimes(1);
   });
 
   function enableLocalTestPayment() {

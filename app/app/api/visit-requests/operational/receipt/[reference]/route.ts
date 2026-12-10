@@ -17,6 +17,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
+import { visitPreferenceDateAllowed } from '@/lib/visit-scheduling';
 import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 
 export const dynamic = 'force-dynamic';
@@ -62,6 +63,36 @@ function readOnlyReceipt(receipt: NonNullable<ReturnType<typeof readOperationalR
   return { ...receipt, tipAllowed: false, rating: null, review: null, tip: null, rebookingDismissed: false };
 }
 
+type Receipt = NonNullable<ReturnType<typeof readOperationalReceipt>>;
+type Hosted = NonNullable<ReturnType<typeof hostedStripeTestPreBookingCardSettings>>;
+const hostedRebooking = 'operationalHostedTestRebooking';
+const savedHostedRebooking = z.discriminatedUnion('choice', [
+  z.object({ choice: z.literal('dismissed') }).strict(),
+  z.object({ choice: z.literal('planned'), date: z.iso.date() }).strict(),
+]);
+const planRebookingInput = z.object({
+  action: z.literal('plan_rebooking'), revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
+  date: z.iso.date(),
+}).strict();
+const hostedInput = z.union([planRebookingInput, receiptInput]);
+const hostedFollowupEnabled = () => process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_FOLLOWUP_ENABLED === 'true'
+  && process.env.SKIP_CACHE !== 'true' && Boolean(process.env.REDIS_URL);
+function hostedReceiptSettings() {
+  return process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'
+    && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true'
+    ? hostedStripeTestPreBookingCardSettings() : null;
+}
+
+function privateHostedReceipt(receipt: Receipt, row: ReceiptRow) {
+  const summary = readOnlyReceipt(receipt);
+  const saved = savedHostedRebooking.safeParse(row.intake_context[hostedRebooking]);
+  return hostedFollowupEnabled() && receipt.outcome === 'completed' ? {
+    ...summary, previewFollowupEnabled: true, rating: receipt.rating,
+    rebookingDismissed: saved.success && saved.data.choice === 'dismissed',
+    previewRebookingDate: saved.success && saved.data.choice === 'planned' ? saved.data.date : null,
+  } : summary;
+}
+
 async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | null, fictional = false, hostedPreview = false) {
   const reference = z.uuid().safeParse((await params.params).reference);
   if (!reference.success || (pin && reference.data !== pin.visitId)) return null;
@@ -83,13 +114,13 @@ async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | nu
   return { row: row.data, scope };
 }
 
-async function readHostedReceipt(params: Params, hosted: NonNullable<ReturnType<typeof hostedStripeTestPreBookingCardSettings>>) {
+async function readHostedReceipt(params: Params, hosted: Hosted) {
   const saved = await readOwned(params, hosted.ownerId, hosted, false, true);
   if (!saved) return unavailable();
   const now = Date.now();
   const receipt = readOperationalReceipt(saved.row, hosted.ownerId, now);
   if (!receipt) return unavailable();
-  const readOnly = readOnlyReceipt(receipt);
+  const readOnly = privateHostedReceipt(receipt, saved.row);
   const prepared = prepareOperationalBookedStripeTestCheckout(saved.row, hosted.ownerId, now, 'hosted-preview');
   if (!prepared) return reply({ ...readOnly, previewPaymentStatus: 'unavailable' });
 
@@ -108,8 +139,7 @@ async function readHostedReceipt(params: Params, hosted: NonNullable<ReturnType<
 export async function GET(request: Request, params: Params) {
   if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return unavailable();
   const hostingPreview = process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true';
-  const hosted = hostingPreview && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true'
-    ? hostedStripeTestPreBookingCardSettings() : null;
+  const hosted = hostingPreview ? hostedReceiptSettings() : null;
   if (hostingPreview && !hosted) return unavailable();
   const fictional = hostingPreview ? null : localOperationalClockNoticeSettings();
   const config = hosted ?? fictional ?? settings();
@@ -132,8 +162,85 @@ export async function GET(request: Request, params: Params) {
   } catch { return failed(); }
 }
 
+type SavedReceipt = NonNullable<Awaited<ReturnType<typeof readOwned>>>;
+async function persistPrivateReceiptChoice(saved: SavedReceipt, next: Record<string, unknown>, now: number, hosted = false) {
+  const { row, scope } = saved;
+  const updatedAt = new Date(now).toISOString();
+  const query = scope().update({ intake_context: next, updated_at: updatedAt })
+    .eq('id', row.id).eq('user_id', row.user_id).eq('email', row.email).eq('service', 'visit-request')
+    .eq('updated_at', row.updated_at).eq('visit_scheduled_start', row.visit_scheduled_start)
+    .eq('visit_scheduled_end', row.visit_scheduled_end).is('visit_change_request', null)
+    .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(row.intake_context));
+  if (hosted) query.eq('intake_context->>operationalHostedCardTestFixture', 'true');
+  const updated = await withTimeout(Promise.resolve(query.select(fields).maybeSingle()),
+    TIMEOUT_LIMITS.DATABASE, 'Save private visit choice');
+  if (updated.error) return { outcome: 'failed' } as const;
+  if (!updated.data) return { outcome: 'conflict' } as const;
+  const committed = receiptRow.safeParse(updated.data);
+  if (!committed.success || committed.data.id !== row.id || committed.data.user_id !== row.user_id
+    || committed.data.email !== row.email || committed.data.visit_scheduled_start !== row.visit_scheduled_start
+    || committed.data.visit_scheduled_end !== row.visit_scheduled_end
+    || !isDeepStrictEqual(committed.data.intake_context, next)) return { outcome: 'failed' } as const;
+  return { outcome: 'saved', row: committed.data } as const;
+}
+
+async function saveHostedReceiptChoice(request: Request, params: Params) {
+  const hosted = hostedReceiptSettings();
+  if (!hosted || !hostedFollowupEnabled() || !matchesVisitRequestPilotOrigin(request, hosted.origin)
+    || /[?#]/.test(request.url)) return unavailable();
+  if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
+    return reply({ error: 'JSON is required.' }, 415);
+  }
+  try {
+    const json = await readBoundedVisitJson(request, 1024);
+    if (!json.ok) return reply({ error: json.error }, json.status);
+    const input = hostedInput.safeParse(json.data);
+    if (!input.success || (input.data.action !== 'rating' && input.data.action !== 'dismiss_rebooking'
+      && input.data.action !== 'plan_rebooking')) {
+      return reply({ error: 'Invalid receipt choice.' }, 400);
+    }
+    const saved = await readOwned(params, hosted.ownerId, hosted, false, true);
+    if (!saved) return unavailable();
+    const quota = await checkRateLimit('operational-visit-feedback:' + saved.row.user_id,
+      { maxAttempts: 8, windowSeconds: 60 }, 'private preview feedback', { denyWhenUnavailable: true });
+    if (quota.unavailable) return failed();
+    if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
+    const now = Date.now();
+    const receipt = readOperationalReceipt(saved.row, hosted.ownerId, now);
+    if (!receipt || receipt.outcome !== 'completed' || receipt.revision !== input.data.revision
+      || receipt.revision >= Number.MAX_SAFE_INTEGER - 1) return conflict();
+    let next: Record<string, unknown>;
+    if (input.data.action === 'rating') {
+      const plan = planOperationalReceiptFeedback(saved.row, hosted.ownerId, now, input.data);
+      if (!plan) return conflict();
+      if (plan.unchanged) return reply(privateHostedReceipt(receipt, saved.row));
+      next = plan.next;
+    } else {
+      const context = saved.row.intake_context;
+      if (input.data.action === 'plan_rebooking' && !visitPreferenceDateAllowed(input.data.date, now)) {
+        return reply({ error: 'Choose a date within the next year.' }, 400);
+      }
+      const choice = input.data.action === 'dismiss_rebooking'
+        ? { choice: 'dismissed' } : { choice: 'planned', date: input.data.date };
+      if (isDeepStrictEqual(context[hostedRebooking], choice)) return reply(privateHostedReceipt(receipt, saved.row));
+      next = {
+        ...context, [hostedRebooking]: choice,
+        workflow: { ...context.workflow as Record<string, unknown>, revision: receipt.revision + 1 },
+      };
+    }
+
+    if (!hostedFollowupEnabled() || !isDeepStrictEqual(hostedReceiptSettings(), hosted)) return unavailable();
+    const committed = await persistPrivateReceiptChoice(saved, next, now, true);
+    if (committed.outcome === 'conflict') return conflict();
+    if (committed.outcome !== 'saved') return failed();
+    const summary = readOperationalReceipt(committed.row, hosted.ownerId, now);
+    return summary ? reply(privateHostedReceipt(summary, committed.row), 201) : failed();
+  } catch { return failed(); }
+}
+
 export async function POST(request: Request, params: Params) {
-  if (process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true' || localOperationalClockNoticeSettings()) return unavailable();
+  if (process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') return saveHostedReceiptChoice(request, params);
+  if (localOperationalClockNoticeSettings()) return unavailable();
   const config = settings();
   if (!config || !matchesVisitRequestPilotOrigin(request, config.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);
@@ -145,7 +252,7 @@ export async function POST(request: Request, params: Params) {
     if (input.data.action === 'approve_test_payment' && !config.testPayment) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
-    const { row, scope } = saved;
+    const { row } = saved;
     const quota = await checkRateLimit('operational-visit-feedback:' + row.user_id, { maxAttempts: 8, windowSeconds: 60 },
       'ordinary visit feedback', { denyWhenUnavailable: true });
     if (quota.unavailable) return failed();
@@ -168,20 +275,10 @@ export async function POST(request: Request, params: Params) {
       if (plan.unchanged) return reply(readableReceipt(row, config.ownerId, now, config.testPayment) ?? plan.unchanged);
       next = plan.next;
     }
-    const updated = await withTimeout(Promise.resolve(scope().update({ intake_context: next, updated_at: new Date(now).toISOString() })
-      .eq('id', row.id).eq('user_id', row.user_id).eq('email', row.email).eq('service', 'visit-request')
-      .eq('updated_at', row.updated_at).eq('visit_scheduled_start', row.visit_scheduled_start).eq('visit_scheduled_end', row.visit_scheduled_end)
-      .is('visit_change_request', null)
-      .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(row.intake_context))
-      .select(fields).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save private visit choice');
-    if (updated.error) return failed();
-    if (!updated.data) return conflict();
-    const committed = receiptRow.safeParse(updated.data);
-    if (!committed.success || committed.data.id !== row.id || committed.data.user_id !== row.user_id
-      || committed.data.email !== row.email || committed.data.visit_scheduled_start !== row.visit_scheduled_start
-      || committed.data.visit_scheduled_end !== row.visit_scheduled_end
-      || !isDeepStrictEqual(committed.data.intake_context, next)) return failed();
-    const receipt = readableReceipt(committed.data, config.ownerId, now, config.testPayment);
+    const committed = await persistPrivateReceiptChoice(saved, next, now);
+    if (committed.outcome === 'conflict') return conflict();
+    if (committed.outcome !== 'saved') return failed();
+    const receipt = readableReceipt(committed.row, config.ownerId, now, config.testPayment);
     return receipt ? reply(receipt, 201) : failed();
   } catch { return failed(); }
 }

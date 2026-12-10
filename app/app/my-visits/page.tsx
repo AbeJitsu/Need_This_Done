@@ -49,6 +49,8 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
   if (hostedCard || process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') {
     const receiptEnabled = process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'
       && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true';
+    const receiptFollowupEnabled = receiptEnabled
+      && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_FOLLOWUP_ENABLED === 'true';
     const receiptReference = receiptEnabled && Object.keys(query).length === 1
       ? parseVisitReceiptReference(receipt) : null;
     if (!hostedCard || (Object.keys(query).length !== 0 && receiptReference !== hostedCard.visitId)) {
@@ -58,7 +60,8 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
     }
     return <OperationalCustomerVisits ownerId={hostedCard.ownerId}
       receiptReference={receiptReference ?? undefined}
-      hostedCardFixture={{ reference: hostedCard.visitId, userId: hostedCard.userId, ...(receiptEnabled ? { receiptEnabled } : {}) }} />;
+      hostedCardFixture={{ reference: hostedCard.visitId, userId: hostedCard.userId, ...(receiptEnabled ? { receiptEnabled } : {}),
+        ...(receiptFollowupEnabled ? { receiptFollowupEnabled } : {}) }} />;
   }
   const localNotice = localOperationalClockNoticeSettings();
   if (visit !== undefined || (localNotice && receipt !== undefined)) {

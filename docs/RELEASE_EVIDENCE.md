@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Private preview receipt follow-up
+The prior owner-payment status passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48666320404) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48666320563). Follow-up is code and mocked route/UI evidence only; no hosted row, provider, or production setting was changed.
+
 ### 2026-12-10 · Protected owner test-payment status
 The preceding owner timer passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48661184265) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48661184219). The owner payment status is code-only with mocked provider responses. The real hosted test fixture and provider, live settlement and launch remain unverified and disabled.
 

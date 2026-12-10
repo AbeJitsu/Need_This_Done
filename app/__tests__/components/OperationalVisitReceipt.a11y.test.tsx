@@ -164,3 +164,73 @@ it('fails closed when hosted content contains write permissions or private provi
   await screen.findByRole('alert');
   expect(screen.queryByText(/Stripe test payment verified|pi_Fixture/)).toBeNull();
 });
+
+describe('Private hosted test follow-up', () => {
+  const hosted = { ...initial, tipAllowed: false, previewFollowupEnabled: true, previewRebookingDate: null };
+  const preferredDate = '2027-01-05';
+
+  it('saves only a test rating and date, then can dismiss without booking or touching payment', async () => {
+    const rated = { ...hosted, revision: 5, rating: 'okay' };
+    const planned = { ...rated, revision: 6, previewRebookingDate: preferredDate };
+    const dismissed = { ...rated, revision: 7, rebookingDismissed: true };
+    const request = vi.fn()
+      .mockResolvedValueOnce(json({ ...hosted, previewPaymentStatus: 'verified' }))
+      .mockResolvedValueOnce(json(rated)).mockResolvedValueOnce(json(planned))
+      .mockResolvedValueOnce(json(dismissed)).mockResolvedValueOnce(json({ ...dismissed, previewPaymentStatus: 'verified' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" readOnly hostedPreview hostedFollowup />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Meh' }));
+    await screen.findByText('Thanks for your feedback: Meh.');
+    fireEvent.change(screen.getByLabelText('Preferred test date (Eastern)'), { target: { value: preferredDate } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save test date' }));
+    expect(await screen.findByText('Test preference saved. No appointment was requested or booked.')).toBeVisible();
+    expect(screen.getByText('Stripe test payment verified. No real payment was taken.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Not for now' }));
+    await screen.findByText('No new visit was requested.');
+    fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+    await screen.findByText('No new visit was requested.');
+    expect(screen.queryByText('Optional tip')).toBeNull();
+    expect(screen.queryByText('Leave a comment (optional)')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(request.mock.calls.slice(1, 4).map(([url, init]) => [url, JSON.parse(init.body)])).toEqual([
+      [endpoint, { action: 'rating', rating: 'okay', revision: 4 }],
+      [endpoint, { action: 'plan_rebooking', date: preferredDate, revision: 5 }],
+      [endpoint, { action: 'dismiss_rebooking', revision: 6 }],
+    ]);
+  });
+
+  it.each([false, true])('requires both page and response capability (%s)', async page => {
+    const request = vi.fn().mockResolvedValue(json({
+      ...(page ? { ...initial, tipAllowed: false } : hosted), previewPaymentStatus: 'unverified',
+    }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" readOnly hostedPreview hostedFollowup={page} />);
+    await screen.findByText('Stripe test payment not verified. No real payment was taken.');
+    expect(screen.queryByRole('button', { name: 'Happy' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save test date' })).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show saved success for a returned date that differs from the one requested', async () => {
+    const rated = { ...hosted, rating: 'happy' };
+    const request = vi.fn().mockResolvedValueOnce(json({ ...rated, previewPaymentStatus: 'unverified' }))
+      .mockResolvedValueOnce(json({ ...rated, revision: 5, previewRebookingDate: '2027-01-06' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" readOnly hostedPreview hostedFollowup />);
+    fireEvent.change(await screen.findByLabelText('Preferred test date (Eastern)'), { target: { value: preferredDate } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save test date' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify your choice.');
+    expect(screen.queryByText(/Test preference saved/)).toBeNull();
+  });
+  it('lets a customer skip the optional rating and still save not now', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(json({ ...hosted, previewPaymentStatus: 'unavailable' }))
+      .mockResolvedValueOnce(json({ ...hosted, revision: hosted.revision + 1, rebookingDismissed: true }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="preview-visit" hostedPreview hostedFollowup />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Not for now' }));
+    expect(await screen.findByText('No new visit was requested.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Happy' })).toBeVisible();
+  });
+
+});

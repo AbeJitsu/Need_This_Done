@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
+import { easternVisitDate } from '@/lib/visit-scheduling';
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -31,20 +32,37 @@ const safeReadOnlyReceipt = (receipt: z.infer<typeof receiptFields>) =>
   && !receipt.testPaymentStatus && !receipt.testPaymentApproval;
 const readOnlyReceiptSchema = receiptFields.refine(safeReadOnlyReceipt);
 const previewPaymentStatus = z.enum(['verified', 'unverified', 'unavailable']);
-const hostedPreviewReceiptSchema = receiptFields.extend({ previewPaymentStatus }).strict().refine(receipt =>
-  safeReadOnlyReceipt(receipt) && receipt.outcome === 'completed'
-  && (receipt.previewPaymentStatus !== 'verified' || receipt.totalCents > 0));
-type Receipt = z.infer<typeof receiptSchema> & { previewPaymentStatus?: z.infer<typeof previewPaymentStatus> };
+const hostedPreviewFields = receiptFields.extend({
+  previewFollowupEnabled: z.literal(true).optional(),
+  previewRebookingDate: z.iso.date().nullable().optional(),
+}).strict();
+const safeHostedFollowupReceipt = (receipt: z.infer<typeof hostedPreviewFields>) =>
+  receipt.outcome === 'completed' && receipt.totalCents === receipt.travelCents + receipt.onSiteCents
+  && !receipt.tipAllowed && receipt.tip === null && receipt.review === null
+  && !receipt.testPaymentStatus && !receipt.testPaymentApproval
+  && !(receipt.rebookingDismissed && receipt.previewRebookingDate)
+  && (receipt.previewFollowupEnabled === true ? receipt.previewRebookingDate !== undefined
+    : receipt.rating === null && !receipt.rebookingDismissed && receipt.previewRebookingDate === undefined);
+const hostedPreviewReceiptSchema = hostedPreviewFields.extend({ previewPaymentStatus }).strict().refine(receipt =>
+  safeHostedFollowupReceipt(receipt) && (receipt.previewPaymentStatus !== 'verified' || receipt.totalCents > 0));
+const savedHostedFollowup = hostedPreviewFields.extend({ previewFollowupEnabled: z.literal(true) }).strict()
+  .refine(safeHostedFollowupReceipt);
+type Receipt = z.infer<typeof receiptSchema> & {
+  previewPaymentStatus?: z.infer<typeof previewPaymentStatus>;
+  previewFollowupEnabled?: true;
+  previewRebookingDate?: string | null;
+};
 const previewPaymentCopy: Record<NonNullable<Receipt['previewPaymentStatus']>, string> = {
   verified: 'Stripe test payment verified. No real payment was taken.',
   unverified: 'Stripe test payment not verified. No real payment was taken.',
   unavailable: 'Stripe test payment verification is unavailable. No real payment was taken.',
 };
-type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
+const previewDateSchema = z.iso.date();
+type Feedback = { action: 'plan_rebooking'; date: string } | { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
-export default function OperationalVisitReceipt({ reference, readOnly = false, hostedPreview = false }: {
-  reference: string; readOnly?: boolean; hostedPreview?: boolean;
+export default function OperationalVisitReceipt({ reference, readOnly = false, hostedPreview = false, hostedFollowup = false }: {
+  reference: string; readOnly?: boolean; hostedPreview?: boolean; hostedFollowup?: boolean;
 }) {
   const observationOnly = readOnly || hostedPreview;
   const endpoint = '/api/visit-requests/operational/receipt/' + encodeURIComponent(reference);
@@ -54,6 +72,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const [message, setMessage] = useState('');
   const [recheck, setRecheck] = useState(0);
   const [percent, setPercent] = useState<VisitTipChoice['percent'] | null>(null);
+  const [previewDate, setPreviewDate] = useState<string>();
   const [comment, setComment] = useState('');
   const [share, setShare] = useState(false);
   const [named, setNamed] = useState(false);
@@ -81,15 +100,42 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     return () => controller.abort();
   }, [endpoint, hostedPreview, observationOnly, recheck]);
 
+  const followupEnabled = hostedPreview && hostedFollowup && receipt?.previewFollowupEnabled === true;
+
   async function save(choice: Feedback) {
-    if (observationOnly || !receipt || active.current || message) return;
+    if (!receipt || active.current || message) return;
+    if (choice.action === 'plan_rebooking' && !followupEnabled) return;
+    if (observationOnly && (!followupEnabled
+      || (choice.action === 'rating' ? receipt.rating !== null
+        : choice.action === 'dismiss_rebooking' ? receipt.rebookingDismissed
+        : choice.action === 'plan_rebooking' ? !previewDateSchema.safeParse(choice.date).success
+          || choice.date === receipt.previewRebookingDate : true))) return;
     active.current = true;
     setBusy(true);
     try {
       const response = await fetch(endpoint, { method: 'POST', cache: 'no-store',
+        ...(followupEnabled ? { credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer' } as const : {}),
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...choice, revision: receipt.revision }) });
-      const parsed = response.ok ? receiptSchema.safeParse(await response.json()) : null;
-      if (!parsed?.success || parsed.data.revision < receipt.revision || parsed.data.revision > receipt.revision + 1
+      const body: unknown = response.ok ? await response.json() : null;
+      if (followupEnabled) {
+        const saved = savedHostedFollowup.safeParse(body);
+        if (!saved.success || saved.data.revision !== receipt.revision + 1
+          || saved.data.travelMinutes !== receipt.travelMinutes || saved.data.onSiteMinutes !== receipt.onSiteMinutes
+          || saved.data.travelCents !== receipt.travelCents || saved.data.onSiteCents !== receipt.onSiteCents
+          || saved.data.totalCents !== receipt.totalCents
+          || (choice.action === 'rating' ? saved.data.rating !== choice.rating
+            || saved.data.rebookingDismissed !== receipt.rebookingDismissed || saved.data.previewRebookingDate !== receipt.previewRebookingDate
+            : saved.data.rating !== receipt.rating || (choice.action === 'dismiss_rebooking'
+              ? !saved.data.rebookingDismissed || saved.data.previewRebookingDate !== null
+              : choice.action !== 'plan_rebooking' || saved.data.rebookingDismissed || saved.data.previewRebookingDate !== choice.date))) {
+          throw new Error('Unverified test follow-up');
+        }
+        setReceipt({ ...saved.data, previewPaymentStatus: receipt.previewPaymentStatus });
+        setPreviewDate(undefined);
+        return;
+      }
+      const parsed = receiptSchema.safeParse(body);
+      if (!parsed.success || parsed.data.revision < receipt.revision || parsed.data.revision > receipt.revision + 1
         || (choice.action === 'rating' ? parsed.data.rating !== choice.rating
           : choice.action === 'review' ? JSON.stringify(parsed.data.review) !== JSON.stringify(choice.review)
           : choice.action === 'withdraw_review_permission' ? parsed.data.review?.permission !== 'private' || parsed.data.review.comment !== receipt.review?.comment
@@ -111,9 +157,18 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   function reloadSummary() {
     setMessage('');
     setReceipt(undefined);
+    setPreviewDate(undefined);
     setLoading(true);
     setRecheck(value => value + 1);
   }
+
+  const selectedPreviewDate = previewDate ?? receipt?.previewRebookingDate ?? '';
+  const ratingControl = receipt?.rating ? <p role="status">Thanks for your feedback: {visitRatingLabels[receipt.rating]}.</p>
+    : <fieldset disabled={busy || !!message}>
+      <legend>How was your visit? (Optional)</legend>
+      <div className="pf-actions">{visitRatings.map(choice => <button type="button" className="pf-button" key={choice}
+        onClick={() => { void save({ action: 'rating', rating: choice }); }}><span aria-hidden="true">{faces[choice]}</span> {visitRatingLabels[choice]}</button>)}</div>
+    </fieldset>;
 
   if (loading) return <p role="status">Loading your visit summary…</p>;
   return <section aria-label="Visit summary" className="my-4 space-y-4 rounded border p-4">
@@ -130,8 +185,29 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       </dl>
       {hostedPreview && receipt.previewPaymentStatus ? <>
         <p role="status">{previewPaymentCopy[receipt.previewPaymentStatus]}</p>
-        {!message && <button type="button" className="pf-button" onClick={reloadSummary}>Reload summary</button>}
+        {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
       </> : !receipt.testPaymentStatus && <p>No payment was collected.</p>}
+      {followupEnabled && <>
+        {ratingControl}
+        <fieldset className="space-y-2 border-t pt-4" disabled={busy || !!message}>
+          <legend>Plan another test visit (optional)</legend>
+          {receipt.previewRebookingDate
+            ? <p role="status">Test preference saved. No appointment was requested or booked.</p>
+            : receipt.rebookingDismissed && <p role="status">No new visit was requested.</p>}
+          <p>This only records a preferred date for the test. It can’t open a new request or reserve time.</p>
+          <label className="block">Preferred test date (Eastern)
+            <input className="block" type="date" min={easternVisitDate(new Date().toISOString()) ?? undefined}
+              value={selectedPreviewDate} onChange={event => setPreviewDate(event.target.value)} />
+          </label>
+          <div className="pf-actions">
+            <button type="button" className="pf-button"
+              disabled={!previewDateSchema.safeParse(selectedPreviewDate).success || selectedPreviewDate === receipt.previewRebookingDate}
+              onClick={() => { void save({ action: 'plan_rebooking', date: selectedPreviewDate }); }}>Save test date</button>
+            {!receipt.rebookingDismissed && <button type="button" className="pf-button"
+              onClick={() => { void save({ action: 'dismiss_rebooking' }); }}>Not for now</button>}
+          </div>
+        </fieldset>
+      </>}
       {!observationOnly && <>{receipt.testPaymentStatus === 'verified' && <p role="status">Test payment verified. No real money was collected.</p>}
       {receipt.testPaymentApproval === 'required' && <div className="space-y-2">
         <p>This is a test. Approving this exact amount won’t charge your card.</p>
@@ -141,12 +217,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         </button>
       </div>}
       {receipt.testPaymentApproval === 'approved' && !receipt.testPaymentStatus && <p role="status">Test payment approval saved. No charge was made.</p>}
-      {receipt.rating ? <p role="status">Thanks for your feedback: {visitRatingLabels[receipt.rating]}.</p>
-        : <fieldset disabled={busy || !!message}>
-          <legend>How was your visit? (Optional)</legend>
-          <div className="pf-actions">{visitRatings.map(choice => <button type="button" className="pf-button" key={choice}
-            onClick={() => { void save({ action: 'rating', rating: choice }); }}><span aria-hidden="true">{faces[choice]}</span> {visitRatingLabels[choice]}</button>)}</div>
-        </fieldset>}
+      {ratingControl}
       {receipt.outcome === 'completed' && receipt.rating && (receipt.review
         ? <div className="space-y-2">
           <p role="status">{receipt.review.permission === 'private' ? 'Private feedback saved.' : 'Feedback and sharing permission saved. Nothing was published automatically.'}</p>

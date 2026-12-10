@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingTimeIssue, buildVisitWindow, citrusDaylightWindow, easternDayBounds, easternVisitDate, visitTravelWindow } from '@/lib/visit-scheduling';
+import { bookingTimeIssue, buildVisitWindow, citrusDaylightWindow, easternDayBounds, easternVisitDate, visitPreferenceDateAllowed, visitTravelWindow } from '@/lib/visit-scheduling';
 
 describe('owner visit windows', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
@@ -9,6 +9,17 @@ describe('owner visit windows', () => {
     expect(easternVisitDate('2026-01-02T05:00:00.000Z')).toBe('2026-01-02');
     expect(easternVisitDate('2026-07-02T04:00:00.000Z')).toBe('2026-07-02');
     expect(easternVisitDate('not a timestamp')).toBeNull();
+  });
+
+  it('accepts date preferences only within the Eastern planning horizon', () => {
+    const justBeforeEasternMidnight = Date.parse('2026-12-10T04:59:00Z');
+    const easternMidnight = Date.parse('2026-12-10T05:00:00Z');
+    expect(visitPreferenceDateAllowed('2026-12-09', justBeforeEasternMidnight)).toBe(true);
+    expect(visitPreferenceDateAllowed('2026-12-09', easternMidnight)).toBe(false);
+    expect(visitPreferenceDateAllowed('2027-12-10', easternMidnight)).toBe(true);
+    expect(visitPreferenceDateAllowed('2027-12-11', easternMidnight)).toBe(false);
+    expect(visitPreferenceDateAllowed('2027-02-29', easternMidnight)).toBe(false);
+    expect(visitPreferenceDateAllowed('2026-12-10', NaN)).toBe(false);
   });
 
   it('uses Eastern time and server estimated minutes in both seasons', () => {

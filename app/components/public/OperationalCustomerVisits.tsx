@@ -21,7 +21,7 @@ import OperationalVisitClockStatus from './OperationalVisitClockStatus';
 export default async function OperationalCustomerVisits({ ownerId, receiptReference, fixture, noticeFixture, hostedCardFixture }: {
   ownerId: string; receiptReference?: string; fixture?: { reference: string; userId: string; testCheckout?: boolean };
   noticeFixture?: { reference: string; userId: string; view: 'visit' | 'receipt' };
-  hostedCardFixture?: { reference: string; userId: string; receiptEnabled?: boolean };
+  hostedCardFixture?: { reference: string; userId: string; receiptEnabled?: boolean; receiptFollowupEnabled?: boolean };
 }) {
   const isReceipt = Boolean(receiptReference) || noticeFixture?.view === 'receipt';
   const destination = noticeFixture
@@ -96,7 +96,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
           && <OperationalVisitChange reference={visit.id} />}
         {receiptEnabled && visit.state === 'completed' && (!noticeFixture || isReceipt)
           && <OperationalVisitReceipt reference={visit.id} readOnly={Boolean(noticeFixture || hostedCardFixture)}
-            hostedPreview={Boolean(hostedCardFixture)} />}
+            hostedPreview={Boolean(hostedCardFixture)}
+            hostedFollowup={hostedCardFixture?.receiptFollowupEnabled === true} />}
       </article>)}
     {!pinned && <Link href="/booking">Request another visit</Link>}
   </main>;

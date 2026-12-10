@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Private preview receipt follow-up
+The pinned customer can now save a private rating and an optional Eastern date for another visit, or choose not now, on the same completed test receipt. Changes are revision-bound and reread from the existing visit record. No-answer visits, public reviews, tips, charges, messages and new reservations are excluded. Rollback: leave the follow-up switch off or use a reviewed forward revert.
+
 ### 2026-12-10 · Protected owner test-payment status
 After a test visit is checked out, the pinned owner can explicitly check its payment result from the private timer. The read-only check shares the saved checkout verifier and rate limit with the customer receipt. It shows no provider identifiers, initiates no payment or email, and makes no schema or hosted change. Rollback: leave the owner-payment-status switch off or use a reviewed forward revert.
 
