@@ -28,6 +28,9 @@ offline_env=(
 if [[ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]]; then
   offline_env+=("PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH")
 fi
+if [[ "$lane" == browser && -n "${CALMER_DEMO_CHROMIUM:-}" ]]; then
+  offline_env+=("CALMER_DEMO_CHROMIUM=$CALMER_DEMO_CHROMIUM")
+fi
 
 cd -- "$root/app"
 set +e

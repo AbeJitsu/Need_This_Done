@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { build, preview } from 'vite';
 
 // Fictional Vite walkthrough only. No Next deployment, user data, DB,
 // email, payment, or network providers participate in this browser lane.
@@ -14,6 +15,7 @@ let server;
 let browser;
 let page;
 let origin;
+let outDir;
 const pageErrors = [];
 const blockedOrigins = [];
 
@@ -79,8 +81,9 @@ async function requestToCheckout() {
 }
 
 try {
-  server = await createServer({ configFile, server: { host: '127.0.0.1', port: 0, hmr: false } });
-  await server.listen();
+  outDir = await mkdtemp(resolve(tmpdir(), 'calmer-browser-'));
+  await build({ configFile, build: { outDir, emptyOutDir: false }, logLevel: 'warn' });
+  server = await preview({ configFile, build: { outDir }, preview: { host: '127.0.0.1', port: 0 }, logLevel: 'warn' });
   const address = server.httpServer?.address();
   assert.ok(address && typeof address === 'object' && address.address === '127.0.0.1');
   origin = `http://127.0.0.1:${address.port}`;
@@ -120,7 +123,7 @@ try {
   await step('06 Customer previews a new request, then declines', async () => {
     await click('Book another visit');
     await page.getByLabel('Preferred date').fill('2026-12-22');
-    await page.getByLabel('Preferred time', { exact: true }).selectOption('Morning');
+    await page.locator('#demo-next-time').selectOption('Morning');
     await click('Preview next request');
     await heading('Next visit request preview');
     await text('December 22, 2026 · Morning');
@@ -157,4 +160,5 @@ try {
 } finally {
   await browser?.close();
   await server?.close();
+  if (outDir) await rm(outDir, { recursive: true, force: true });
 }
