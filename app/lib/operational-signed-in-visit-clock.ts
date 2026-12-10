@@ -1,0 +1,48 @@
+import 'server-only';
+
+import { z } from 'zod';
+import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { projectOperationalVisitArrival } from '@/lib/operational-visit-arrival';
+import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
+import { readVisitMeter, visitCustomerMeterStatus } from '@/lib/visit-meter';
+import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { workflowSchema } from '@/lib/visit-workflow';
+
+const operationalClock = savedTestVisitMeter.extend({
+  version: z.literal(1), bookingId: z.uuid(), approvalRevision: z.number().int().positive(),
+}).strict();
+
+// Only the linked, signed-in page uses this projection. The guest status and
+// separate arrival-token contracts still require their existing capabilities.
+export function projectOperationalSignedInVisitClock(context: Record<string, unknown>, row: {
+  user_id: unknown; visit_scheduled_start: unknown; visit_scheduled_end: unknown;
+}, customerId: string, ownerId: string, now: number) {
+  if (row.user_id !== customerId || customerId === ownerId || context.requestMode !== operationalVisitMode
+    || context.kind !== 'visit_request') return null;
+  const workflow = workflowSchema.safeParse(context.workflow);
+  if (!workflow.success) return null;
+
+  // Preserve the existing arrival and post-arrival projection.
+  const arrival = projectOperationalVisitArrival(context, row, workflow.data.state, now);
+  if (arrival) return arrival;
+
+  if (workflow.data.state !== 'in_progress' || workflow.data.endedAt !== undefined) return null;
+  const clock = operationalClock.safeParse(context.operationalVisitClock);
+  if (!clock.success || clock.data.events[0].action !== 'depart'
+    || clock.data.events[0].atMs !== Date.parse(workflow.data.startedAt ?? '')
+    || clock.data.events.some(event => event.actorId !== ownerId)) return null;
+
+  const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
+  const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, customerId, offer);
+  const booking = readTimeSuggestion(context.timeSuggestion);
+  if (!agreement || !booking || booking.reply !== 'works'
+    || context.customerBookedSuggestionId !== booking.id || booking.id !== clock.data.bookingId
+    || booking.start !== agreement.startsAt || booking.end !== agreement.endsAt
+    || clock.data.agreementId !== agreement.agreementId || clock.data.approvalRevision !== agreement.approvalRevision
+    || clock.data.events.some(event => event.atMs < Date.parse(agreement.consentedAt))) return null;
+
+  const meter = readVisitMeter(clock.data.events, now);
+  if (!meter || meter.stage !== 'travel') return null;
+  const status = visitCustomerMeterStatus(meter);
+  return status ? { status, elapsedMinutes: Math.floor(meter.elapsedSeconds / 60), testMode: false as const } : null;
+}

@@ -5,7 +5,7 @@ import { verifyAuth } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
-import { projectOperationalVisitArrival } from '@/lib/operational-visit-arrival';
+import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
 import { visitCustomerMeterLabels } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { visitPanelId } from '@/lib/visit-link';
@@ -26,7 +26,7 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
     : undefined;
   const changeEnabled = Boolean(operationalVisitChangeSettings());
   const receiptEnabled = process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
-  const arrivalEnabled = process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true';
+  const clockEnabled = process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true';
   const now = Date.now();
   const visits = result?.data?.flatMap(row => {
     const c = row.intake_context;
@@ -35,7 +35,7 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
       || row.user_id !== auth.user.id || typeof c.goals !== 'string') return [];
     return [{ id: row.id, revision: state.data.revision, state: state.data.state, goals: c.goals,
       startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
-      arrival: arrivalEnabled ? projectOperationalVisitArrival(c, row, state.data.state, now) : null }];
+      clock: clockEnabled ? projectOperationalSignedInVisitClock(c, row, auth.user.id, ownerId, now) : null }];
   }) ?? [];
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>My appointments</h1>
@@ -45,7 +45,7 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
-        {visit.arrival && <p>Status: {visitCustomerMeterLabels[visit.arrival.status]}. Recorded time: {visit.arrival.elapsedMinutes} {visit.arrival.elapsedMinutes === 1 ? 'minute' : 'minutes'}. Refresh for updates.</p>}
+        {visit.clock && <p>Status: {visitCustomerMeterLabels[visit.clock.status]}. Recorded time: {visit.clock.elapsedMinutes} {visit.clock.elapsedMinutes === 1 ? 'minute' : 'minutes'}. Refresh for updates.</p>}
         {!visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} />}
         {changeEnabled && visit.state === 'accepted' && visit.startsAt && Date.parse(visit.startsAt) > Date.now()

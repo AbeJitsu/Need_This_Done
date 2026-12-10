@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { buildVisitRequestContext, requestOnlyPilotMode, type VisitRequest } from '@/lib/visit-request';
+import { buildVisitRequestContext, requestOnlyPilotMode, type OperationalVisitRequest, type VisitRequest } from '@/lib/visit-request';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
@@ -43,9 +43,11 @@ export async function savePilotVisitRequest(value: VisitRequest): Promise<SaveRe
 
 // A normal intake remains only a request until later owner and customer
 // actions. No account, invite, reservation or provider operation is created.
-export async function saveOperationalVisitRequest(value: VisitRequest): Promise<SaveResult> {
+export async function saveOperationalVisitRequest(value: OperationalVisitRequest): Promise<SaveResult> {
   if (value.phone || value.serviceAddress || value.smsConsent) return { error: 'Contact details are not supported.', status: 409 };
-  return persistVisitRequest(value, { ...buildVisitRequestContext(value, true), requestMode: operationalVisitMode },
+  const context = { ...buildVisitRequestContext(value, true),
+    ...(value.preferredTime ? { preferredTime: value.preferredTime } : {}), requestMode: operationalVisitMode };
+  return persistVisitRequest(value, context,
     undefined, undefined, null);
 }
 

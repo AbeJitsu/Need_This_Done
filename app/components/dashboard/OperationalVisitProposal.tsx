@@ -5,8 +5,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { visitEstimateSettings } from '@/lib/visit-pricing';
 import { MAX_DRIVE_MINUTES } from '@/lib/visit-scheduling';
 
-export default function OperationalVisitProposal({ reference, revision, estimatedWork, preferredDate, changeId }: {
-  reference: string; revision: number; estimatedWork: number; preferredDate?: string; changeId?: string;
+export default function OperationalVisitProposal({ reference, revision, estimatedWork, preferredDate, preferredTime, changeId }: {
+  reference: string; revision: number; estimatedWork: number; preferredDate?: string; preferredTime?: string; changeId?: string;
 }) {
   const router = useRouter();
   const active = useRef(false);
@@ -60,7 +60,7 @@ export default function OperationalVisitProposal({ reference, revision, estimate
       <legend>{changeId ? 'Propose a replacement time' : 'Propose a visit time'}</legend>
       <p>Customer requested {estimatedWork} minutes of work. {changeId ? 'The original time stays reserved.' : 'A proposal does not reserve the time.'}</p>
       <label className="block">Date <input type="date" name="date" defaultValue={preferredDate} required /></label>
-      <label className="block">Start time (Eastern) <input type="time" name="time" required /></label>
+      <label className="block">Start time (Eastern) <input type="time" name="time" defaultValue={preferredTime} required /></label>
       <label className="block">Estimated travel minutes <input type="number" name="travel" min={0} max={visitEstimateSettings.maxTravelMinutes} required /></label>
       <label className="block">Travel cap in minutes <input type="number" name="travelCap" min={0} max={visitEstimateSettings.maxTravelMinutes} required /></label>
       <label className="block">Work cap in minutes <input type="number" name="workCap" min={estimatedWork} max={visitEstimateSettings.maxWorkMinutes} defaultValue={estimatedWork} required /></label>

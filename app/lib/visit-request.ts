@@ -35,6 +35,14 @@ export const requestOnlyVisitRequestSchema = requestOnlyFields.transform(value =
   ...value, serviceAddress: undefined, phone: '', smsConsent: false,
 }));
 
+export const visitPreferredClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const operationalVisitRequestSchema = requestOnlyFields.extend({
+  preferredTime: visitPreferredClockTime.optional(),
+}).refine(value => value.preferredTime === undefined || Boolean(value.date), {
+  path: ['preferredTime'], message: 'Choose a date with a specific time.',
+}).transform(value => ({ ...value, serviceAddress: undefined, phone: '', smsConsent: false }));
+export type OperationalVisitRequest = z.infer<typeof operationalVisitRequestSchema>;
+
 export const visitRequestSchema = meteredVisitRequestSchema.refine(request => request.minutes >= CALMER_RATES.includedMinutes, { path: ['minutes'] });
 export type VisitRequest = z.infer<typeof meteredVisitRequestSchema>;
 export const requestOnlyRehearsalMode = 'request_only_rehearsal';

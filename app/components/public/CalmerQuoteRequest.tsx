@@ -6,7 +6,7 @@ import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "
 import { useEffect, useRef, useState } from "react";
 import { CALMER_BOOKING_COMING_SOON, CALMER_OUTCOMES, CALMER_RATE_MESSAGE, CALMER_RATES, CALMER_SCOPE_MESSAGE, LEGACY_CALMER_RATE_MESSAGE, calculateCalmerLaborCents } from "@/lib/calmer-public";
 
-const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_RATES.includedMinutes), date: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
+const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_RATES.includedMinutes), date: "", preferredTime: "", block: "Flexible", participation: "Flexible", zip: "", serviceAddress: "", name: "", email: "", phone: "", smsConsent: false };
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
@@ -49,9 +49,11 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
     try {
       requestKey.current ??= crypto.randomUUID();
       const { categories, goals, minutes, date, block, participation, zip, name, email } = draft;
+      const { preferredTime, ...legacyDraft } = draft;
       const payload = requestOnlyRehearsal || realIntakeOpen
-        ? { requestId: requestKey.current, categories, goals, minutes, date, block, participation, zip, name, email }
-        : { ...draft, requestId: requestKey.current };
+        ? { requestId: requestKey.current, categories, goals, minutes, date, block, participation, zip, name, email,
+            ...(operationalIntakeOpen && date && preferredTime ? { preferredTime } : {}) }
+        : { ...legacyDraft, requestId: requestKey.current };
       const endpoint = operationalIntakeOpen ? '/api/visit-requests/operational'
         : requestPilotOpen ? '/api/visit-requests/pilot' : '/api/visit-requests';
       const result = await fetch(endpoint, {
@@ -118,8 +120,11 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           <legend>3. Preferred visit</legend>
           {repeatVisit && <p id="repeat-visit-note"><strong>Plan another visit.</strong> Pick a preferred date and time, then tell us what you need. This is a fresh request, not a confirmed booking.</p>}
           <div className="calmer-choice-grid">
-            <div><label htmlFor={visitRequestScheduleId}>Preferred date (optional)</label><input id={visitRequestScheduleId} aria-describedby={repeatVisit ? "repeat-visit-note" : undefined} className="scroll-mt-28" type="date" value={draft.date} onChange={event => change("date", event.target.value)} /></div>
+            <div><label htmlFor={visitRequestScheduleId}>Preferred date (optional)</label><input id={visitRequestScheduleId} aria-describedby={repeatVisit ? "repeat-visit-note" : undefined} className="scroll-mt-28" type="date" value={draft.date} onChange={event => { change("date", event.target.value); change("preferredTime", ""); }} /></div>
             <div><label htmlFor="quote-block">Preferred time</label><select id="quote-block" value={draft.block} onChange={event => change("block", event.target.value)}><option>Flexible</option><option>Morning</option><option>Afternoon</option><option>Full day</option></select></div>
+            {operationalIntakeOpen && draft.date && <div><label htmlFor="quote-exact-time">Specific time, if you have one (Eastern)</label>
+              <input id="quote-exact-time" type="time" value={draft.preferredTime} onChange={event => change("preferredTime", event.target.value)} />
+            </div>}
             <div><label htmlFor="quote-zip">Service ZIP code</label><input id="quote-zip" inputMode="numeric" pattern="[0-9]{5}" maxLength={5} required value={draft.zip} onChange={event => change("zip", event.target.value)} placeholder="34442" /></div>
           </div>
           {testSubmissionEnabled && !requestOnlyRehearsal && !realIntakeOpen && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
@@ -148,7 +153,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
             <dt>Estimated work</dt><dd>{draft.minutes} min · {money(metered.workCents)}</dd>
             <dt>{meteredTestSubmission || realIntakeOpen ? "Example total" : "Estimated total"}</dt><dd>{money(metered.totalCents)}</dd>
           </> : <><dt>Time and labor estimate</dt><dd>{duration} · {estimate === null ? "Unavailable" : money(estimate)}</dd></>}
-          <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {draft.block} · ZIP {draft.zip}</dd>
+          <dt>Preferred visit</dt><dd>{draft.date || "Flexible date"} · {operationalIntakeOpen && draft.date && draft.preferredTime ? draft.preferredTime + " Eastern" : draft.block} · ZIP {draft.zip}</dd>
           <dt>{realIntakeOpen ? "Contact" : "Example contact"}</dt><dd className="break-words">{draft.name} · {draft.email}{draft.phone ? " · " + draft.phone : ""}</dd>
         </dl>
         {realIntakeOpen ? <>

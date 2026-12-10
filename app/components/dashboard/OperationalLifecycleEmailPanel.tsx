@@ -3,7 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 import OperationalVisitEmailControl from '@/components/dashboard/OperationalVisitEmailControl';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
+import { isOperationalClockNotice, operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
@@ -35,7 +35,7 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
       protectedVisitNoticeAtRevision(saved.intake_context, revision)?.event);
     if (!supported.success) return null;
     const event = supported.data;
-    if ((section === 'clock') !== (event === 'arrive' || event === 'checkout')
+    if ((section === 'clock') !== isOperationalClockNotice(event)
       || !operationalLifecycleDestinationEnabled(event)) return null;
     if (event === 'quote_ready') {
       const booking = readOperationalBookingContext(saved.intake_context);

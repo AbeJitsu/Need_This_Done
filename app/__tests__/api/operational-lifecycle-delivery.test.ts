@@ -62,6 +62,8 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     ['quote_ready', 'Your visit quote is ready'],
     ['checkout', 'How did the visit go?'],
     ['arrive', 'We’ve arrived'],
+    ['depart', 'We’re on the way'],
+    ['no_answer', 'We couldn’t reach you'],
     ['booked', 'Your visit is confirmed'],
     ['replacement_offered', 'A new time is available for your visit'],
     ['rescheduled', 'Your visit time changed'],
@@ -86,7 +88,7 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     expect((await POST(input(), context)).status).toBe(404);
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_LIFECYCLE_DELIVERY_ENABLED', 'true');
     expect((await POST(input(undefined, 'https://other.invalid'), context)).status).toBe(404);
-    expect((await POST(input('"depart:3"'), context)).status).toBe(428);
+    expect((await POST(input('"received:3"'), context)).status).toBe(428);
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED', 'false');
     expect((await POST(input('"arrive:3"'), context)).status).toBe(404);
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED', 'false');
