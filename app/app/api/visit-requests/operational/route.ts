@@ -1,7 +1,8 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { requestOnlyVisitRequestSchema } from '@/lib/visit-request';
+import { operationalOwnerIntakeAlertSettings } from '@/lib/operational-owner-intake-alert-settings';
 import { saveOperationalVisitRequest } from '@/lib/visit-request-persistence';
 import { matchesVisitRequestPilotOrigin, pilotServiceAreaDecision, operationalVisitIntakeSettings } from '@/lib/visit-request-pilot';
 
@@ -33,6 +34,24 @@ export async function POST(request: Request) {
     // The separate request-only pilot retains its stricter coverage rule.
     const saved = await saveOperationalVisitRequest(parsed.data);
     if ('error' in saved) return respond({ error: saved.error }, saved.status);
+    // An alert is a separate, best-effort handoff. Never make a successfully
+    // saved request look failed, and don't let an intake retry resend mail.
+    if (saved.status === 201 && saved.id === parsed.data.requestId && operationalOwnerIntakeAlertSettings()) {
+      try {
+        after(async () => {
+          try {
+            const { dispatchOperationalOwnerIntakeAlert } = await import('@/lib/operational-owner-intake-alert');
+            if (await dispatchOperationalOwnerIntakeAlert(saved.id) === 'needs_review') {
+              console.warn('Owner request alert needs review.');
+            }
+          } catch {
+            console.warn('Owner request alert unavailable.');
+          }
+        });
+      } catch {
+        console.warn('Owner request alert could not be scheduled.');
+      }
+    }
     return respond({ reference: saved.id, status: 'received', appointmentConfirmed: false }, saved.status);
   } catch {
     return respond({ error: 'Could not verify request. Retry the same draft.' }, 503);

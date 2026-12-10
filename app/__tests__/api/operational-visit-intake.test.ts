@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  quota: vi.fn(), from: vi.fn(), insert: vi.fn(), select: vi.fn(), eq: vi.fn(),
+  after: vi.fn(), alert: vi.fn(), quota: vi.fn(), from: vi.fn(), insert: vi.fn(), select: vi.fn(), eq: vi.fn(),
   single: vi.fn(), maybeSingle: vi.fn(), verifyAdmin: vi.fn(),
 }));
+vi.mock('next/server', async importOriginal => ({ ...await importOriginal<typeof import('next/server')>(), after: mocks.after }));
+vi.mock('@/lib/operational-owner-intake-alert', () => ({ dispatchOperationalOwnerIntakeAlert: mocks.alert }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.verifyAdmin }));
@@ -30,6 +32,7 @@ const send = (body: object = fixture, options?: { site?: string; contentType?: s
 beforeEach(() => {
   vi.resetAllMocks();
   for (const [key, value] of Object.entries({
+    CALMER_OPERATIONAL_VISIT_OWNER_ALERT_ENABLED: 'false',
     CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED: 'true', CALMER_REQUEST_PILOT_ENABLED: 'false',
     CALMER_REQUEST_PILOT_OWNER_ID: ownerId,
     ENV_TARGET: 'cloud', VERCEL_ENV: 'production', NEXT_PUBLIC_SITE_URL: origin,
@@ -78,6 +81,7 @@ describe('ordinary visit intake', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(await response.json()).toEqual({ reference, status: 'received', appointmentConfirmed: false });
     expect(mocks.from.mock.calls).toEqual([['projects']]);
+    expect(mocks.after).not.toHaveBeenCalled();
     const row = mocks.insert.mock.calls[0][0];
     expect(row).toMatchObject({
       id: reference, email: 'customer@example.invalid', service: 'visit-request',
@@ -132,4 +136,25 @@ describe('ordinary visit intake', () => {
     expect(mocks.eq).toHaveBeenCalledWith('intake_context->>requestMode', 'operational_visit_v1');
     expect((await send({ ...fixture, goals: 'Different request' })).status).toBe(409);
   });
+});
+
+it('schedules the owner alert only for the new saved request, not the same-draft retry', async () => {
+  for (const [key, value] of Object.entries({
+    CALMER_OPERATIONAL_VISIT_OWNER_ALERT_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_OWNER_INBOX_ENABLED: 'true',
+    RESEND_API_KEY: 'mock-only', RESEND_FROM_EMAIL: 'from@example.org', RESEND_ADMIN_EMAIL: 'owner@example.org',
+    SKIP_EMAILS: 'false', TRANSACTIONAL_RESEND_PROVIDER: 'live', OFFLINE_ASSEMBLY_PROOF: 'false',
+  })) vi.stubEnv(key, value);
+  mocks.alert.mockResolvedValue('provider_accepted');
+  expect((await send()).status).toBe(201);
+  expect(mocks.after).toHaveBeenCalledTimes(1);
+  expect(mocks.alert).not.toHaveBeenCalled();
+  await mocks.after.mock.calls[0][0]();
+  expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(reference);
+  mocks.single.mockResolvedValue({ error: { code: '23505' } });
+  mocks.maybeSingle.mockImplementation(async () => ({
+    data: { id: reference, fingerprint: mocks.insert.mock.calls[0][0].intake_context.submissionFingerprint },
+  }));
+  expect((await send()).status).toBe(200);
+  expect(mocks.after).toHaveBeenCalledTimes(1);
+  expect(mocks.alert).toHaveBeenCalledTimes(1);
 });
