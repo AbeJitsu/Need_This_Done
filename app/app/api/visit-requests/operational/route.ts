@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { requestOnlyVisitRequestSchema } from '@/lib/visit-request';
+import { operationalCustomerIntakeNoticeSettings } from '@/lib/operational-customer-intake-notice-settings';
 import { operationalOwnerIntakeAlertSettings } from '@/lib/operational-owner-intake-alert-settings';
 import { saveOperationalVisitRequest } from '@/lib/visit-request-persistence';
 import { matchesVisitRequestPilotOrigin, pilotServiceAreaDecision, operationalVisitIntakeSettings } from '@/lib/visit-request-pilot';
@@ -50,6 +51,22 @@ export async function POST(request: Request) {
         });
       } catch {
         console.warn('Owner request alert could not be scheduled.');
+      }
+    }
+    if (saved.status === 201 && saved.id === parsed.data.requestId && operationalCustomerIntakeNoticeSettings()) {
+      try {
+        after(async () => {
+          try {
+            const { dispatchOperationalCustomerIntakeNotice } = await import('@/lib/operational-customer-intake-notice');
+            if (await dispatchOperationalCustomerIntakeNotice(saved.id) === 'needs_review') {
+              console.warn('Customer request confirmation needs review.');
+            }
+          } catch {
+            console.warn('Customer request confirmation unavailable.');
+          }
+        });
+      } catch {
+        console.warn('Customer request confirmation could not be scheduled.');
       }
     }
     return respond({ reference: saved.id, status: 'received', appointmentConfirmed: false }, saved.status);

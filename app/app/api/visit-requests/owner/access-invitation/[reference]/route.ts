@@ -1,3 +1,4 @@
+import { recoverOperationalInvitation } from '@/lib/operational-invitation-recovery';
 import { operationalInvitationDeliverySettings } from '@/lib/operational-invitation-settings';
 import { deliverOperationalAccountInvitation } from '@/lib/operational-invitation-delivery';
 import { operationalInvitationFields } from '@/lib/operational-visit-invitation';
@@ -39,15 +40,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (read.error) return unverified();
     if (!read.data) return unavailable();
     const row = read.data;
-    const outcome = await deliverOperationalAccountInvitation({ reference: id, siteUrl: settings.origin, saved: row }, {
-      async saveDigest(patch) {
-        const result = await withTimeout(Promise.resolve(db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
-          .match(scope).is('user_id', null).is('visit_claim_digest', null).is('visit_claim_expires_at', null)
-          .eq('email', row.email).eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
-          .select(operationalInvitationFields).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save visit invitation digest');
-        return result.error ? null : result.data;
-      },
-      async readLedger(key) {
+    const ports = {
+      async readLedger(key: string) {
         const result = await withTimeout(Promise.resolve(db.from('provider_operations')
           .select('status,provider_reference,request_metadata').eq('provider', 'resend_transactional')
           .eq('operation_type', 'send_email').eq('idempotency_key', key).limit(2)),
@@ -55,7 +49,41 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
         if (result.error || !result.data) throw new Error('Invitation acceptance unavailable');
         return result.data;
       },
-      send: mailbox => sendDurableTransactionalEmail({ ...mailbox, redactProviderFailure: true }),
+      send: (mailbox: Parameters<typeof sendDurableTransactionalEmail>[0]) =>
+        sendDurableTransactionalEmail({ ...mailbox, redactProviderFailure: true }),
+    };
+    const confirmation = request.headers.get('if-match');
+    const statusHeader = request.headers.get('x-visit-invitation-status');
+    const statusOnly = statusHeader === 'review';
+    if (statusHeader !== null && (!statusOnly || confirmation !== null)) return unavailable();
+    if (statusOnly || row.visit_claim_digest !== null || row.visit_claim_expires_at !== null || confirmation !== null) {
+      const { visit_claim_digest: digest, visit_claim_expires_at: expiry } = row;
+      const result = await recoverOperationalInvitation({ reference: id, siteUrl: settings.origin, saved: row, confirmation }, {
+        ...ports,
+        send: statusOnly ? async () => null : ports.send,
+        async saveReplacement(patch) {
+          if (statusOnly || !digest || !expiry) return null;
+          const write = await withTimeout(Promise.resolve(db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
+            .match(scope).is('user_id', null).eq('visit_claim_digest', digest).eq('visit_claim_expires_at', expiry)
+            .lte('visit_claim_expires_at', new Date().toISOString())
+            .eq('email', row.email).eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
+            .select(operationalInvitationFields).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Replace the expired invitation');
+          return write.error ? null : write.data;
+        },
+      });
+      if (result.invitation === 'needs_review') return respond({ ...result,
+        error: 'Invitation delivery is uncertain. Review the saved email outcome before issuing another link.' }, 409);
+      return respond(result, result.invitation === 'expired' ? 409 : 200);
+    }
+    const outcome = await deliverOperationalAccountInvitation({ reference: id, siteUrl: settings.origin, saved: row }, {
+      ...ports,
+      async saveDigest(patch) {
+        const result = await withTimeout(Promise.resolve(db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
+          .match(scope).is('user_id', null).is('visit_claim_digest', null).is('visit_claim_expires_at', null)
+          .eq('email', row.email).eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
+          .select(operationalInvitationFields).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save visit invitation digest');
+        return result.error ? null : result.data;
+      },
     });
     return outcome === 'needs_review' ? unverified() : respond({ invitation: outcome, delivery: 'provider_accepted' }, 200);
   } catch {

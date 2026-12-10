@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import OperationalOwnerIntakeAlertStatus from '@/components/dashboard/OperationalOwnerIntakeAlertStatus';
 import OperationalLifecycleEmailPanel from '@/components/dashboard/OperationalLifecycleEmailPanel';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -60,6 +61,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
       estimatedWork={change.context.estimatedMinutes}
       pending={change.pending ? { id: change.pending.id, kind: change.pending.kind } : null}
       replacementStartsAt={replacement?.suggestion.start} />}
+    <OperationalOwnerIntakeAlertStatus ownerId={owner.id} reference={ref.data} savedContext={data.intake_context} />
     <OperationalLifecycleEmailPanel reference={ref.data} owner={owner.id} section="booking" />
   </main>;
 }

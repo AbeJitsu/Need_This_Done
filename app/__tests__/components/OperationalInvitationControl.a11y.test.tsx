@@ -31,6 +31,7 @@ it('does not duplicate an invitation with uncertain or previously prepared statu
   expect(screen.queryByRole('button')).toBeNull();
   view.rerender(<OperationalInvitationControl {...props} accountLink="review" />);
   expect(screen.getByText(/invitation already prepared/i)).toBeVisible();
-  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Check invitation status' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm replacement' })).toBeNull();
   expect(send).toHaveBeenCalledTimes(1);
 });
