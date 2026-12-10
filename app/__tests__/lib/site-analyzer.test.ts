@@ -1,12 +1,11 @@
 /**
  * Site Analyzer Tests
  *
- * Validates the cheerio-based analyzer works correctly:
+ * Validates the HTML analyzer works correctly:
  * - HTML metric extraction (titles, headings, links, images, accessibility)
  * - Visible content extraction
  * - Nav page discovery
  * - Scoring system
- * - End-to-end analysis of a real site (needthisdone.com)
  */
 
 import { describe, it, expect } from 'vitest';
@@ -155,6 +154,18 @@ describe('extractMetrics', () => {
     expect(metrics.accessibility.formLabels.unlabeled.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('matches explicit labels by exact decoded ID and still accepts nested labels', () => {
+    const html = `
+      <label for="contact:email&amp;updates">Email</label>
+      <input id="contact:email&amp;updates" name="email">
+      <input id="contact:email&amp;updates-extra" name="alternate">
+      <label>First name <input name="first-name"></label>
+    `;
+    const { formLabels } = extractMetrics(html, 'https://example.com', 200).accessibility;
+    expect(formLabels).toMatchObject({ total: 3, labeled: 2 });
+    expect(formLabels.unlabeled).toHaveLength(1);
+  });
+
   it('detects generic link text', () => {
     // "Learn more" is generic
     expect(metrics.accessibility.genericLinkText.length).toBeGreaterThanOrEqual(1);
@@ -210,6 +221,26 @@ describe('extractVisibleContent', () => {
     expect(content).not.toContain('Enable JS');
   });
 
+  it('excludes nested non-content while retaining visible inline text and decoded entities', () => {
+    const html = `
+      <title>Head-only title</title>
+      <main>
+        <!-- Private draft note -->
+        <h2>Kitchen &amp; <em>garden</em></h2>
+        <p>Service details<br>More information.</p>
+        <div style="visibility:hidden"><span>Hidden note</span></div>
+        <template><p>Template content</p></template>
+        <svg><title>Vector title</title></svg>
+      </main>
+    `;
+    const content = extractVisibleContent(html, 'https://example.com');
+    expect(content).toContain('[H2] Kitchen & garden');
+    expect(content).toContain('Service details\nMore information.');
+    for (const skipped of ['Head-only title', 'Private draft note', 'Hidden note', 'Template content', 'Vector title']) {
+      expect(content).not.toContain(skipped);
+    }
+  });
+
   it('respects maxChars limit', () => {
     const content = extractVisibleContent(SAMPLE_HTML, 'https://example.com', 50);
     expect(content.length).toBeLessThanOrEqual(50);
@@ -247,6 +278,19 @@ describe('discoverNavPages', () => {
     expect(pages.some(p => p.includes('external.com'))).toBe(false);
     expect(pages.some(p => p.includes('#section'))).toBe(false);
     expect(pages.some(p => p.includes('mailto:'))).toBe(false);
+  });
+
+  it('keeps nested landmark links once and ignores links outside those landmarks', () => {
+    const html = `
+      <header><nav><a href="/services#intro">Services</a></nav></header>
+      <main><a href="/article">An article</a></main>
+      <footer><a href="/services#contact">More services</a><a href="/contact">Contact</a></footer>
+    `;
+    expect(discoverNavPages(html, 'https://example.com')).toEqual([
+      'https://example.com/',
+      'https://example.com/services',
+      'https://example.com/contact',
+    ]);
   });
 
   it('skips blacklisted paths', () => {

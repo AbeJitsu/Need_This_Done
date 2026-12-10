@@ -4,15 +4,12 @@
  * Core analysis engine extracted from the CLI prototype. Importable by
  * API routes, scripts, and any other consumer.
  *
- * Uses cheerio for HTML parsing — lightweight, serverless-compatible,
- * no native dependencies. Replaced jsdom which fails on Vercel due to
- * ESM/CJS incompatibilities with parse5.
+ * Uses parse5 to read static HTML without executing scripts or loading resources.
  */
 
 import { generateText } from 'ai';
 import { openai } from '@ai-sdk/openai';
-import * as cheerio from 'cheerio';
-import type { Element as DomElement } from 'domhandler';
+import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { parsePublicHttpUrl } from '@/lib/public-url';
 import { acceptPublicGeneratedCopy } from '@/lib/public-copy';
 
@@ -76,9 +73,6 @@ interface PageData {
   content: string;
 }
 
-// Cheerio's loaded document type
-type CheerioAPI = ReturnType<typeof cheerio.load>;
-
 // ============================================
 // HTML FETCHING
 // ============================================
@@ -128,29 +122,61 @@ const INLINE_TAGS = new Set([
   'abbr', 'cite', 'code', 'kbd', 'samp', 'var', 'time', 'data', 'label',
 ]);
 
-/**
- * Extract clean text from a cheerio element, walking child nodes.
- * Equivalent to the old jsdom getCleanText but uses cheerio's node tree.
- */
-export function getCleanText($: CheerioAPI, el: DomElement): string {
-  const parts: string[] = [];
+type HtmlElement = DefaultTreeAdapterTypes.Element;
+type HtmlParent = DefaultTreeAdapterTypes.ParentNode;
 
-  for (const child of el.childNodes) {
-    if (child.type === 'text') {
-      const text = (child as any).data || '';
-      if (text.trim()) parts.push(text.trim());
-    } else if (child.type === 'tag') {
-      const tag = (child as DomElement).tagName.toLowerCase();
-      if (tag === 'br') {
-        parts.push(' ');
-      } else {
-        const childText = getCleanText($, child as DomElement);
-        if (childText) parts.push(childText);
-      }
+const isElement = defaultTreeAdapter.isElementNode;
+const isText = defaultTreeAdapter.isTextNode;
+const tag = (node: HtmlElement) => node.tagName.toLowerCase();
+const attr = (node: HtmlElement | undefined, name: string) => node?.attrs.find(
+  attribute => !attribute.namespace && attribute.name === name,
+)?.value;
+
+function* descendants(parent: HtmlParent, skip?: (node: HtmlElement) => boolean) {
+  const stack = [...parent.childNodes].reverse();
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (isElement(node) && skip?.(node)) continue;
+    yield node;
+    if (isElement(node)) {
+      for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push(node.childNodes[i]);
     }
   }
+}
 
+function hasAncestor(node: HtmlElement, matches: (node: HtmlElement) => boolean) {
+  for (let parent = node.parentNode; parent && isElement(parent); parent = parent.parentNode) {
+    if (matches(parent)) return true;
+  }
+  return false;
+}
+
+function elements(parent: HtmlParent) {
+  return Array.from(descendants(parent)).filter(isElement);
+}
+
+const nonTextTags = new Set(['script', 'style']);
+const metricHiddenTags = new Set(['script', 'style', 'noscript', 'svg', 'nav', 'template']);
+const promptHiddenTags = new Set(['script', 'style', 'noscript', 'svg', 'iframe', 'template']);
+const blockTags = new Set(['p', 'div', 'section', 'article', 'li', 'tr', 'blockquote', 'header',
+  'footer', 'main', 'aside', 'figure']);
+const headingTag = /^h[1-6]$/;
+
+function getCleanText(el: HtmlElement, exclusions = nonTextTags): string {
+  const parts: string[] = [];
+  for (const child of descendants(el, node => exclusions.has(tag(node)))) {
+    if (isText(child) && child.value.trim()) parts.push(child.value.trim());
+  }
   return parts.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function textContent(root: HtmlParent | undefined, exclusions = new Set<string>()) {
+  if (!root) return '';
+  const parts: string[] = [];
+  for (const node of descendants(root, child => exclusions.has(tag(child)))) {
+    if (isText(node)) parts.push(node.value);
+  }
+  return parts.join('');
 }
 
 // ============================================
@@ -186,25 +212,28 @@ function computeReadingLevel(text: string): string {
 }
 
 // ============================================
-// CONTENT EXTRACTION (cheerio-based)
+// CONTENT EXTRACTION (static HTML)
 // ============================================
 
 export function extractMetrics(html: string, url: string, httpStatus: number): TechnicalMetrics {
-  const $ = cheerio.load(html);
+  const all = elements(parse(html));
+  const tags = (name: string) => all.filter(el => tag(el) === name);
   const parsedUrl = new URL(url);
 
   // Title & meta tags
-  const title = $('title').text().trim() || null;
-  const metaDescription = $('meta[name="description"]').attr('content') || null;
-  const hasViewportMeta = $('meta[name="viewport"]').length > 0;
-  const ogTitle = $('meta[property="og:title"]').attr('content') || null;
-  const ogDescription = $('meta[property="og:description"]').attr('content') || null;
-  const ogImage = $('meta[property="og:image"]').attr('content') || null;
+  const title = tags('title').map(node => textContent(node)).join('').trim() || null;
+  const metas = tags('meta');
+  const meta = (key: 'name' | 'property', value: string) => metas.find(node => attr(node, key) === value);
+  const metaDescription = attr(meta('name', 'description'), 'content') || null;
+  const hasViewportMeta = !!meta('name', 'viewport');
+  const ogTitle = attr(meta('property', 'og:title'), 'content') || null;
+  const ogDescription = attr(meta('property', 'og:description'), 'content') || null;
+  const ogImage = attr(meta('property', 'og:image'), 'content') || null;
 
   // Headings
   const headings: { tag: string; text: string }[] = [];
-  $('h1, h2, h3, h4, h5, h6').each((_, el) => {
-    const text = getCleanText($, el);
+  all.filter(el => headingTag.test(tag(el))).forEach(el => {
+    const text = getCleanText(el);
     if (text) headings.push({ tag: el.tagName.toLowerCase(), text });
   });
 
@@ -221,16 +250,16 @@ export function extractMetrics(html: string, url: string, httpStatus: number): T
   }
 
   // Images
-  const allImages = $('img').toArray();
+  const allImages = tags('img');
   const withAlt = allImages.filter((img) => {
-    const alt = $(img).attr('alt');
+    const alt = attr(img, 'alt');
     return alt && alt.trim().length > 0;
   });
-  const svgCount = $('svg').length;
-  const pictureCount = $('picture').length;
+  const svgCount = tags('svg').length;
+  const pictureCount = tags('picture').length;
   let bgImageCount = 0;
-  $('[style]').each((_, el) => {
-    const style = $(el).attr('style') || '';
+  all.filter(el => attr(el, 'style') !== undefined).forEach(el => {
+    const style = attr(el, 'style') || '';
     if (/background(-image)?\s*:/.test(style) && style.includes('url(')) {
       bgImageCount++;
     }
@@ -240,8 +269,9 @@ export function extractMetrics(html: string, url: string, httpStatus: number): T
   let internalCount = 0;
   let externalCount = 0;
 
-  $('a[href]').each((_, a) => {
-    const href = $(a).attr('href') || '';
+  const links = tags('a').filter(el => attr(el, 'href') !== undefined);
+  links.forEach(a => {
+    const href = attr(a, 'href') || '';
     if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
     try {
       const linkUrl = new URL(href, url);
@@ -255,77 +285,91 @@ export function extractMetrics(html: string, url: string, httpStatus: number): T
     }
   });
 
-  // Visible text content — clone body, strip non-content elements
-  const $clone = $.load($('body').html() || '');
-  $clone('script, style, noscript, svg, nav').remove();
-  const visibleText = $clone.text().replace(/\s+/g, ' ').trim();
+  // Walk the body, skipping non-content subtrees.
+  const visibleText = textContent(tags('body')[0], metricHiddenTags).replace(/\s+/g, ' ').trim();
   const wordCount = visibleText.split(/\s+/).filter((w) => w.length > 0).length;
 
   const readingLevel = computeReadingLevel(visibleText);
 
   // ── Accessibility checks (WCAG 2.1 AA, static HTML only) ──
 
-  const langValue = $('html').attr('lang')?.trim() || null;
+  const langValue = attr(tags('html')[0], 'lang')?.trim() || null;
   const hasLangAttribute = !!langValue;
 
-  const hasSkipNav = $('a[href^="#main"], a[href^="#content"], a[href="#skip"], a.skip-nav, a.skip-link, [class*="skip-to"]').length > 0;
+  const hasSkipNav = all.some(el => {
+    const classes = attr(el, 'class') || '';
+    const classList = classes.split(/\s+/);
+    const href = attr(el, 'href') || '';
+    return classes.includes('skip-to') || (tag(el) === 'a' && (
+      href.startsWith('#main') || href.startsWith('#content') || href === '#skip'
+      || classList.includes('skip-nav') || classList.includes('skip-link')
+    ));
+  });
 
+  const countLandmark = (name: string, role: string) => all.filter(
+    el => tag(el) === name || attr(el, 'role') === role,
+  ).length;
   const landmarks = {
-    main: $('main, [role="main"]').length,
-    nav: $('nav, [role="navigation"]').length,
-    header: $('header, [role="banner"]').length,
-    footer: $('footer, [role="contentinfo"]').length,
-    complementary: $('aside, [role="complementary"]').length,
+    main: countLandmark('main', 'main'),
+    nav: countLandmark('nav', 'navigation'),
+    header: countLandmark('header', 'banner'),
+    footer: countLandmark('footer', 'contentinfo'),
+    complementary: countLandmark('aside', 'complementary'),
   };
 
-  const formInputSelector = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea';
-  const formInputs = $(formInputSelector).toArray();
+  const excludedTypes = new Set(['hidden', 'submit', 'button', 'reset']);
+  const formInputs = all.filter(el => tag(el) === 'select' || tag(el) === 'textarea'
+    || (tag(el) === 'input' && !excludedTypes.has((attr(el, 'type') || '').toLowerCase())));
+  const labelTargets = new Set(tags('label').map(el => attr(el, 'for')));
   const unlabeledInputs: string[] = [];
   formInputs.forEach((input) => {
-    const id = $(input).attr('id');
+    const id = attr(input, 'id');
     const hasLabel = !!(
-      $(input).attr('aria-label') ||
-      $(input).attr('aria-labelledby') ||
-      $(input).attr('title') ||
-      (id && $(`label[for="${id}"]`).length > 0) ||
-      $(input).closest('label').length > 0
+      attr(input, 'aria-label') ||
+      attr(input, 'aria-labelledby') ||
+      attr(input, 'title') ||
+      (id && labelTargets.has(id)) ||
+      hasAncestor(input, node => tag(node) === 'label')
     );
     if (!hasLabel) {
-      const type = $(input).attr('type') || input.tagName.toLowerCase();
-      const name = $(input).attr('name') || $(input).attr('placeholder') || 'unnamed';
+      const type = attr(input, 'type') || input.tagName.toLowerCase();
+      const name = attr(input, 'name') || attr(input, 'placeholder') || 'unnamed';
       unlabeledInputs.push(`${type}[${name}]`);
     }
   });
   const formLabels = { total: formInputs.length, labeled: formInputs.length - unlabeledInputs.length, unlabeled: unlabeledInputs };
 
   const emptyInteractives: string[] = [];
-  $('a[href], button, [role="button"], [role="link"]').each((_, el) => {
-    const text = getCleanText($, el).trim();
-    const ariaLabel = $(el).attr('aria-label')?.trim();
-    const ariaLabelledBy = $(el).attr('aria-labelledby');
-    const hasImgAlt = $(el).find('img[alt]:not([alt=""])').length > 0;
-    const hasSvgTitle = $(el).find('svg title').length > 0;
+  all.filter(el => (tag(el) === 'a' && attr(el, 'href') !== undefined) || tag(el) === 'button'
+    || attr(el, 'role') === 'button' || attr(el, 'role') === 'link').forEach(el => {
+    const text = getCleanText(el).trim();
+    const ariaLabel = attr(el, 'aria-label')?.trim();
+    const ariaLabelledBy = attr(el, 'aria-labelledby');
+    const children = elements(el);
+    const hasImgAlt = children.some(node => tag(node) === 'img' && !!attr(node, 'alt'));
+    const hasSvgTitle = children.some(node => tag(node) === 'title'
+      && hasAncestor(node, ancestor => tag(ancestor) === 'svg'));
     if (!text && !ariaLabel && !ariaLabelledBy && !hasImgAlt && !hasSvgTitle) {
       const tag = el.tagName.toLowerCase();
-      const href = $(el).attr('href') || '';
-      const cls = ($(el).attr('class') || '').split(' ').slice(0, 2).join('.');
+      const href = attr(el, 'href') || '';
+      const cls = (attr(el, 'class') || '').split(' ').slice(0, 2).join('.');
       emptyInteractives.push(`<${tag}${cls ? '.' + cls : ''}${href ? ' href="' + href.slice(0, 40) + '"' : ''}>`);
     }
   });
 
   const GENERIC_PATTERNS = /^(click here|here|read more|learn more|more|link|go|continue|details|info)$/i;
   const genericLinkText: string[] = [];
-  $('a[href]').each((_, a) => {
-    const text = getCleanText($, a).trim();
+  links.forEach(a => {
+    const text = getCleanText(a).trim();
     if (GENERIC_PATTERNS.test(text)) {
-      const href = $(a).attr('href') || '';
+      const href = attr(a, 'href') || '';
       genericLinkText.push(`"${text}" → ${href.slice(0, 50)}`);
     }
   });
 
   let positiveTabindex = 0;
-  $('[tabindex]').each((_, el) => {
-    const val = parseInt($(el).attr('tabindex') || '0', 10);
+  all.filter(el => attr(el, 'tabindex') !== undefined).forEach(el => {
+    const val = parseInt(attr(el, 'tabindex') || '0', 10);
     if (val > 0) positiveTabindex++;
   });
 
@@ -333,28 +377,29 @@ export function extractMetrics(html: string, url: string, httpStatus: number): T
   const PERSONAL_NAMES = /\b(name|email|phone|tel|address|city|state|zip|postal|country|street)\b/i;
   const missingAutocomplete: string[] = [];
   formInputs.forEach((input) => {
-    const type = $(input).attr('type') || 'text';
-    const name = $(input).attr('name') || '';
-    const id = $(input).attr('id') || '';
+    const type = attr(input, 'type') || 'text';
+    const name = attr(input, 'name') || '';
+    const id = attr(input, 'id') || '';
     if (AUTOCOMPLETE_TYPES.has(type) && PERSONAL_NAMES.test(name + ' ' + id)) {
-      if (!$(input).attr('autocomplete')) {
+      if (!attr(input, 'autocomplete')) {
         missingAutocomplete.push(`${type}[${name || id}]`);
       }
     }
   });
 
   let autoplayMedia = 0;
-  $('video[autoplay], audio[autoplay]').each((_, el) => {
-    if (!$(el).attr('muted')) autoplayMedia++;
+  all.filter(el => (tag(el) === 'video' || tag(el) === 'audio')
+    && attr(el, 'autoplay') !== undefined).forEach(el => {
+    if (attr(el, 'muted') === undefined) autoplayMedia++;
   });
 
   let emptyAlt = 0;
   let longAlt = 0;
   allImages.forEach((img) => {
-    const alt = $(img).attr('alt');
+    const alt = attr(img, 'alt');
     if (alt === '') {
-      const src = $(img).attr('src') || '';
-      const isLikelyContent = $(img).attr('role') === 'img' || /logo|hero|product|team|photo/i.test(src);
+      const src = attr(img, 'src') || '';
+      const isLikelyContent = attr(img, 'role') === 'img' || /logo|hero|product|team|photo/i.test(src);
       if (isLikelyContent) emptyAlt++;
     } else if (alt && alt.length > 125) {
       longAlt++;
@@ -369,9 +414,8 @@ export function extractMetrics(html: string, url: string, httpStatus: number): T
 
   // CTA detection
   const ctas: string[] = [];
-  const ctaSelectors = 'a, button, [role="button"]';
-  $(ctaSelectors).each((_, el) => {
-    let text = getCleanText($, el);
+  all.filter(el => ['a', 'button'].includes(tag(el)) || attr(el, 'role') === 'button').forEach(el => {
+    let text = getCleanText(el);
     if (text.length > 2 && text.length < 80) {
       if (text.includes('?')) return;
       if (text.split(/\s+/).length > 10) return;
@@ -411,48 +455,38 @@ export function extractMetrics(html: string, url: string, httpStatus: number): T
 // ============================================
 
 export function extractVisibleContent(html: string, _url: string, maxChars: number = 2000): string {
-  const $ = cheerio.load(html);
-
-  // Remove non-content elements
-  $('script, style, noscript, svg, iframe, template').remove();
-
+  const body = elements(parse(html)).find(node => tag(node) === 'body');
   const parts: string[] = [];
+  const stack: (DefaultTreeAdapterTypes.ChildNode | '\n')[] = (body?.childNodes ?? []).slice().reverse();
 
-  function walk(node: any) {
-    if (node.type === 'text') {
-      const text = (node.data || '').trim();
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node === '\n') { parts.push('\n'); continue; }
+    if (isText(node)) {
+      const text = node.value.trim();
       if (text) parts.push(text);
-      return;
+      continue;
+    }
+    if (!isElement(node)) continue;
+
+    const name = tag(node);
+    if (promptHiddenTags.has(name)) continue;
+    const style = attr(node, 'style') || '';
+    if (style.includes('display: none') || style.includes('display:none')) continue;
+    if (style.includes('visibility: hidden') || style.includes('visibility:hidden')) continue;
+
+    if (name === 'br') { parts.push('\n'); continue; }
+    if (headingTag.test(name)) {
+      const text = getCleanText(node, promptHiddenTags);
+      if (text) { parts.push(`\n\n[${name.toUpperCase()}] ${text}\n`); continue; }
     }
 
-    if (node.type !== 'tag') return;
-
-    const tag = node.tagName.toLowerCase();
-
-    const style = $(node).attr('style') || '';
-    if (style.includes('display: none') || style.includes('display:none')) return;
-    if (style.includes('visibility: hidden') || style.includes('visibility:hidden')) return;
-
-    if (tag === 'br') { parts.push('\n'); return; }
-
-    if (/^h[1-6]$/.test(tag)) {
-      const text = getCleanText($, node);
-      if (text) { parts.push(`\n\n[${tag.toUpperCase()}] ${text}\n`); return; }
+    if (blockTags.has(name)) {
+      parts.push('\n');
+      stack.push('\n');
     }
-
-    const isBlock = ['p', 'div', 'section', 'article', 'li', 'tr', 'blockquote', 'header', 'footer', 'main', 'aside', 'figure'].includes(tag);
-
-    if (isBlock) parts.push('\n');
-    if (INLINE_TAGS.has(tag)) parts.push(' ');
-
-    for (const child of node.childNodes || []) { walk(child); }
-
-    if (isBlock) parts.push('\n');
-  }
-
-  const body = $('body')[0];
-  if (body) {
-    for (const child of body.childNodes) { walk(child); }
+    if (INLINE_TAGS.has(name)) parts.push(' ');
+    for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push(node.childNodes[i]);
   }
 
   return parts.join('')
@@ -468,7 +502,7 @@ export function extractVisibleContent(html: string, _url: string, maxChars: numb
 // ============================================
 
 export function discoverNavPages(html: string, baseUrl: string): string[] {
-  const $ = cheerio.load(html);
+  const all = elements(parse(html));
   const parsedBase = new URL(baseUrl);
 
   const seen = new Set<string>();
@@ -480,8 +514,10 @@ export function discoverNavPages(html: string, baseUrl: string): string[] {
 
   const SKIP_PATHS = new Set(['/cart', '/wishlist', '/checkout', '/login', '/signup', '/register', '/privacy', '/terms', '/cookie-policy']);
 
-  $('header, nav, footer').find('a[href]').each((_, a) => {
-    const href = $(a).attr('href') || '';
+  const navTags = new Set(['header', 'nav', 'footer']);
+  all.filter(el => tag(el) === 'a' && attr(el, 'href') !== undefined
+    && hasAncestor(el, ancestor => navTags.has(tag(ancestor)))).forEach(a => {
+    const href = attr(a, 'href') || '';
     if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) return;
 
     try {
