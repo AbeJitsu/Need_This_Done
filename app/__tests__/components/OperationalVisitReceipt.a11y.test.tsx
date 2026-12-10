@@ -92,3 +92,15 @@ it('requires an explicit approval of the exact displayed test amount without rec
   }));
   expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
 });
+
+it('distinguishes a verified test receipt from a real payment or a pending approval', async () => {
+  const request = vi.fn().mockResolvedValue(json({
+    ...initial, testPaymentApproval: 'approved', testPaymentStatus: 'verified',
+  }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  await screen.findByText('Test payment verified. No real money was collected.');
+  expect(screen.queryByText('Test payment approval saved. No charge was made.')).toBeNull();
+  expect(screen.queryByRole('button', { name: /in test mode/ })).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+});

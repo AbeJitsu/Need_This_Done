@@ -9,8 +9,8 @@ vi.mock('@/lib/operational-visit-test-payment-consent', () => ({
   hasOperationalVisitTestPaymentConsent: mocks.consent,
 }));
 
-import { operationalBookedStripeTestAttemptKey, operationalBookedStripeTestIntentProgressKey,
-  planOperationalBookedStripeTestAttempt, planOperationalBookedStripeTestIntent } from '@/lib/operational-visit-booked-stripe-test-attempt';
+import { operationalBookedStripeTestAttemptKey, operationalBookedStripeTestConfirmationKey, operationalBookedStripeTestIntentProgressKey,
+  planOperationalBookedStripeTestAttempt, planOperationalBookedStripeTestConfirmation, planOperationalBookedStripeTestIntent } from '@/lib/operational-visit-booked-stripe-test-attempt';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const uuid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
@@ -135,5 +135,65 @@ describe('booked Stripe test checkout intent progress', () => {
     mocks.consent.mockReturnValue(false);
     expect(plan(claimed)).toBeNull();
     expect(plan(claimed, { intentId })).toBeNull();
+  });
+});
+
+
+describe('booked Stripe test checkout confirmation', () => {
+  const confirm = (saved = row, result?: { attemptId: string; intentId: string }) =>
+    planOperationalBookedStripeTestConfirmation(saved, ownerId, now, result);
+  const intentId = 'pi_FictionalTest';
+  const key = operationalBookedStripeTestConfirmationKey;
+
+  function linkedRow() {
+    mocks.prepare.mockReturnValue(prepared);
+    mocks.consent.mockReturnValue(true);
+    const staged = call();
+    if (staged?.outcome !== 'staged') throw new Error('Expected a staged attempt');
+    const intentClaim = planOperationalBookedStripeTestIntent({ ...row, intake_context: staged.nextContext }, ownerId, now);
+    if (intentClaim?.outcome !== 'claim') throw new Error('Expected an intent claim');
+    const intentLink = planOperationalBookedStripeTestIntent({ ...row, intake_context: intentClaim.nextContext }, ownerId, now, { intentId });
+    if (intentLink?.outcome !== 'link') throw new Error('Expected a linked intent');
+    return { linked: { ...row, intake_context: intentLink.nextContext }, attemptId: intentClaim.attemptId };
+  }
+
+  it('allows one durable claim and accepts only an exact verified result after claim readback', () => {
+    const { linked, attemptId } = linkedRow();
+    expect(confirm()).toEqual({ outcome: 'not_ready' });
+    expect(confirm(linked, { attemptId, intentId })).toEqual({ outcome: 'not_ready' });
+    const claim = confirm(linked);
+    if (claim.outcome !== 'claim') throw new Error('Expected a confirmation claim');
+    expect(claim).toMatchObject({ intentId, attemptId, prepared });
+    expect(linked.intake_context).not.toHaveProperty(key);
+    expect(JSON.stringify(claim.nextContext)).not.toContain(prepared.sessionId);
+    const claimed = { ...linked, intake_context: claim.nextContext };
+    expect(confirm(claimed)).toEqual({ outcome: 'in_review' });
+    expect(confirm(claimed, { attemptId, intentId: 'pi_Mismatched' })).toEqual({ outcome: 'not_ready' });
+    expect(confirm(claimed, { attemptId: 'a'.repeat(64), intentId })).toEqual({ outcome: 'not_ready' });
+    const verification = confirm(claimed, { attemptId, intentId });
+    if (verification.outcome !== 'verify') throw new Error('Expected confirmation verification');
+    const verified = { ...claimed, intake_context: verification.nextContext };
+    expect(verified.intake_context[key]).toMatchObject({ stage: 'verified', linked: { intentId, attempt: { attemptId, scope } } });
+    expect(confirm(verified)).toEqual({ outcome: 'already_verified' });
+    expect(confirm(verified, { attemptId, intentId })).toEqual({ outcome: 'not_ready' });
+  });
+
+  it('holds corrupt, orphaned or changed confirmation claims rather than planning another write', () => {
+    const { linked, attemptId } = linkedRow();
+    const claim = confirm(linked);
+    if (claim.outcome !== 'claim') throw new Error('Expected a confirmation claim');
+    const claimed = { ...linked, intake_context: claim.nextContext };
+    const missingLink = { ...claimed, intake_context: { ...claimed.intake_context } };
+    delete missingLink.intake_context[operationalBookedStripeTestIntentProgressKey];
+    expect(confirm(missingLink)).toEqual({ outcome: 'not_ready' });
+    expect(planOperationalBookedStripeTestIntent(missingLink, ownerId, now)).toBeNull();
+    const corrupt = { ...claimed, intake_context: { ...claimed.intake_context, [key]: { stage: 'claimed' } } };
+    expect(confirm(corrupt)).toEqual({ outcome: 'not_ready' });
+    expect(confirm(corrupt, { attemptId, intentId })).toEqual({ outcome: 'not_ready' });
+    mocks.prepare.mockReturnValue({ ...prepared, sessionId: 'cs_test_Changed' });
+    expect(confirm(claimed)).toEqual({ outcome: 'not_ready' });
+    mocks.prepare.mockReturnValue(prepared);
+    mocks.consent.mockReturnValue(false);
+    expect(confirm(claimed, { attemptId, intentId })).toEqual({ outcome: 'not_ready' });
   });
 });

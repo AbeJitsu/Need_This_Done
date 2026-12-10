@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
-  const create = vi.fn(), retrieveSession = vi.fn(), retrieveSetup = vi.fn(), createIntent = vi.fn(), charge = vi.fn();
-  return { create, retrieveSession, retrieveSetup, createIntent, charge, Stripe: vi.fn(function () {
+  const create = vi.fn(), retrieveSession = vi.fn(), retrieveSetup = vi.fn();
+  const createIntent = vi.fn(), retrieveIntent = vi.fn(), confirmIntent = vi.fn(), capture = vi.fn();
+  return { create, retrieveSession, retrieveSetup, createIntent, retrieveIntent, confirmIntent, capture,
+    Stripe: vi.fn(function () {
     return { checkout: { sessions: { create, retrieve: retrieveSession } },
-      setupIntents: { retrieve: retrieveSetup }, paymentIntents: { create: createIntent, confirm: charge, capture: charge } };
+      setupIntents: { retrieve: retrieveSetup },
+      paymentIntents: { create: createIntent, retrieve: retrieveIntent, confirm: confirmIntent, capture } };
   }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: mocks.Stripe }));
-import { createOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
+import { confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
 
 const binding = {
   visitId: '00000000-0000-4000-8000-000000000001', userId: '00000000-0000-4000-8000-000000000002',
@@ -56,10 +59,12 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  expect(mocks.charge).not.toHaveBeenCalled();
+  expect(mocks.capture).not.toHaveBeenCalled();
 });
 
 describe('protected pre-booking Stripe test card setup', () => {
+  afterEach(() => expect(mocks.confirmIntent).not.toHaveBeenCalled());
+
   it.each([
     ['CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED', undefined],
     ['CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'false'],
@@ -213,6 +218,7 @@ describe('unconfirmed operational Stripe test checkout intent preparation', () =
       payment_method_types: ['card'], confirm: false, metadata: checkoutMetadata,
     }, { idempotencyKey: 'calmer-test:operational-checkout:' + scope.visitId + ':' + attemptId });
     expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.confirmIntent).not.toHaveBeenCalled();
     expect(mocks.retrieveSetup.mock.invocationCallOrder[0]).toBeLessThan(mocks.createIntent.mock.invocationCallOrder[0]);
   });
 
@@ -240,4 +246,83 @@ describe('unconfirmed operational Stripe test checkout intent preparation', () =
     expect(await createOperationalBookedStripeTestIntent(prepared, attemptId)).toEqual({ outcome: 'unverified' });
     expect(mocks.createIntent).toHaveBeenCalledOnce();
   });
+
+  describe('independent confirmation of an existing test intent', () => {
+    const succeeded = { ...result, status: 'succeeded', amount_received: 2300 };
+    beforeEach(() => {
+      vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED', 'true');
+      mocks.retrieveIntent.mockReset().mockResolvedValue(result);
+      mocks.confirmIntent.mockReset().mockResolvedValue(succeeded);
+    });
+
+    it.each([
+      ['CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED', undefined],
+      ['CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED', undefined],
+      ['VERCEL_ENV', 'production'],
+      ['OFFLINE_ASSEMBLY_PROOF', 'true'],
+      ['VISIT_STRIPE_SANDBOX_SECRET_KEY', 'rk_live_Fictional'],
+      ['CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID', ownerId],
+    ])('refuses %s=%s without SDK access', async (key, value) => {
+      vi.stubEnv(key, value);
+      expect(await confirmOperationalBookedStripeTestIntent(prepared, attemptId, result.id))
+        .toEqual({ outcome: 'unavailable' });
+      expect(mocks.Stripe).not.toHaveBeenCalled();
+    });
+
+    it('rechecks saved card and linked intent, confirms once, and verifies exact succeeded evidence', async () => {
+      expect(await confirmOperationalBookedStripeTestIntent(prepared, attemptId, result.id))
+        .toEqual({ outcome: 'test_payment_verified' });
+      expect(mocks.Stripe).toHaveBeenCalledExactlyOnceWith('rk_test_FictionalFixture', { timeout: 8_000, maxNetworkRetries: 0 });
+      expect(mocks.retrieveSession).toHaveBeenCalledExactlyOnceWith(sessionId);
+      expect(mocks.retrieveSetup).toHaveBeenCalledExactlyOnceWith(setupId);
+      expect(mocks.retrieveIntent).toHaveBeenCalledExactlyOnceWith(result.id);
+      expect(mocks.confirmIntent).toHaveBeenCalledExactlyOnceWith(result.id, { off_session: true }, {
+        idempotencyKey: 'calmer-test:operational-checkout-confirm:' + scope.visitId + ':' + attemptId,
+      });
+      expect(mocks.retrieveIntent.mock.invocationCallOrder[0]).toBeLessThan(mocks.confirmIntent.mock.invocationCallOrder[0]);
+      expect(mocks.createIntent).not.toHaveBeenCalled();
+    });
+
+    it('recognizes exact already-succeeded evidence without confirming or recreating', async () => {
+      mocks.retrieveIntent.mockResolvedValueOnce(succeeded);
+      expect(await confirmOperationalBookedStripeTestIntent(prepared, attemptId, result.id))
+        .toEqual({ outcome: 'test_payment_verified' });
+      expect(mocks.confirmIntent).not.toHaveBeenCalled();
+      expect(mocks.createIntent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { id: 'pi_Other' }, { livemode: true }, { status: 'processing' }, { amount: 2299 },
+      { amount_received: 1 }, { customer: 'cus_Other' }, { payment_method: 'pm_Other' }, { currency: 'eur' },
+      { metadata: { ...checkoutMetadata, visit_checkout_attempt_id: 'c'.repeat(64) } },
+      { status: 'succeeded', amount_received: 2299 },
+    ])('does not confirm mismatched retrieval evidence: %o', async patch => {
+      mocks.retrieveIntent.mockResolvedValueOnce({ ...result, ...patch });
+      expect(await confirmOperationalBookedStripeTestIntent(prepared, attemptId, result.id)).toEqual({ outcome: 'unverified' });
+      expect(mocks.confirmIntent).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the linked saved setup does not verify', async () => {
+      mocks.retrieveSetup.mockResolvedValueOnce({ ...savedSetup, customer: 'cus_Other' });
+      expect(await confirmOperationalBookedStripeTestIntent(prepared, attemptId, result.id)).toEqual({ outcome: 'unverified' });
+      expect(mocks.retrieveIntent).not.toHaveBeenCalled();
+      expect(mocks.confirmIntent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { status: 'processing' }, { livemode: true }, { amount_received: 2299 },
+      { metadata: { ...checkoutMetadata, visit_checkout_attempt_id: 'c'.repeat(64) } },
+    ])('does not verify or repeat a mismatched confirmation result: %o', async patch => {
+      mocks.confirmIntent.mockResolvedValueOnce({ ...succeeded, ...patch });
+      expect(await confirmOperationalBookedStripeTestIntent(prepared, attemptId, result.id)).toEqual({ outcome: 'unverified' });
+      expect(mocks.confirmIntent).toHaveBeenCalledOnce();
+    });
+
+    it('does not retry or leak provider details after an uncertain SDK confirmation', async () => {
+      mocks.confirmIntent.mockRejectedValueOnce(new Error('Private provider details'));
+      expect(await confirmOperationalBookedStripeTestIntent(prepared, attemptId, result.id)).toEqual({ outcome: 'unverified' });
+      expect(mocks.confirmIntent).toHaveBeenCalledOnce();
+    });
+  });
+
 });

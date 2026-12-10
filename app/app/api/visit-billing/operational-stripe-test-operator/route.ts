@@ -5,9 +5,9 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalStripeTestOperatorRegistration, operationalStripeTestOperatorSettings } from '@/lib/operational-stripe-test-operator-settings';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
-import { createOperationalBookedStripeTestIntent, localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
+import { confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
 import { localOperationalVisitTestPaymentConsentSettings } from '@/lib/operational-visit-test-payment-consent';
-import { planOperationalBookedStripeTestAttempt, planOperationalBookedStripeTestIntent } from '@/lib/operational-visit-booked-stripe-test-attempt';
+import { planOperationalBookedStripeTestAttempt, planOperationalBookedStripeTestConfirmation, planOperationalBookedStripeTestIntent } from '@/lib/operational-visit-booked-stripe-test-attempt';
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import { readOperationalReceipt, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { readRecordedOperationalVisitStripeTestResult, recordVerifiedOperationalVisitStripeTestLink } from '@/lib/operational-visit-stripe-test-ledger';
@@ -16,7 +16,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-const operation = z.enum(['register', 'verify', 'inspect_booked_checkout', 'stage_booked_checkout', 'prepare_booked_intent']);
+const operation = z.enum(['register', 'verify', 'inspect_booked_checkout', 'stage_booked_checkout', 'prepare_booked_intent', 'confirm_booked_intent']);
 
 const fields = 'id,user_id,email,updated_at,visit_scheduled_start,visit_scheduled_end,visit_change_request,intake_context';
 
@@ -57,7 +57,9 @@ export async function POST(request: Request) {
       return respond({ error: 'Use a test operation with an empty body.' }, 400);
     }
 
-    if (action.data === 'inspect_booked_checkout' || action.data === 'stage_booked_checkout' || action.data === 'prepare_booked_intent') {
+    const confirmBooked = action.data === 'confirm_booked_intent';
+    const handlesIntent = action.data === 'prepare_booked_intent' || confirmBooked;
+    if (action.data === 'inspect_booked_checkout' || action.data === 'stage_booked_checkout' || handlesIntent) {
       const booking = localStripeTestPreBookingCardSettings();
       if (!booking || booking.visitId !== visitId || booking.userId !== userId || booking.ownerId !== ownerId) return unavailable();
     }
@@ -66,12 +68,14 @@ export async function POST(request: Request) {
     const preset = action.data === 'register' ? operationalStripeTestOperatorRegistration() : null;
     if (action.data === 'register' && !preset) return unavailable();
 
-    if ((action.data === 'stage_booked_checkout' || action.data === 'prepare_booked_intent')
+    if ((action.data === 'stage_booked_checkout' || handlesIntent)
       && (!localOperationalVisitTestPaymentConsentSettings()
         || process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true')) return unavailable();
 
-    if (action.data === 'prepare_booked_intent'
+    if (handlesIntent
       && process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true') return unavailable();
+
+    if (confirmBooked && process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED !== 'true') return unavailable();
 
     const db = getSupabaseAdmin();
     const query = await withTimeout(Promise.resolve(db.from('projects')
@@ -127,6 +131,29 @@ export async function POST(request: Request) {
       const committed = await writeExactCheckoutContext(db, savedClaim, link.nextContext, linkedAt);
       return committed && planOperationalBookedStripeTestIntent(committed, ownerId, linkedAt)?.outcome === 'already_prepared'
         ? respond(prepared) : uncertain();
+    }
+
+    if (confirmBooked) {
+      const verified = { result: 'checkout_test_payment_verified', payment: 'not_collected' };
+      const uncertain = () => respond({ result: 'checkout_confirmation_in_review', payment: 'not_collected' }, 409);
+      const plan = planOperationalBookedStripeTestConfirmation(row.data, ownerId, now);
+      if (plan.outcome === 'already_verified') return respond(verified);
+      if (plan.outcome === 'in_review') return uncertain();
+      if (plan.outcome !== 'claim') return respond({ result: 'unverified', payment: 'not_collected' }, 409);
+      const savedClaim = await writeExactCheckoutContext(db, row.data, plan.nextContext, now);
+      const binding = { attemptId: plan.attemptId, intentId: plan.intentId };
+      // Check the durable claim matches this specific attempt before contacting the provider.
+      if (!savedClaim || planOperationalBookedStripeTestConfirmation(savedClaim, ownerId, now, binding).outcome !== 'verify') {
+        return uncertain();
+      }
+      const outcome = await confirmOperationalBookedStripeTestIntent(plan.prepared, plan.attemptId, plan.intentId);
+      if (outcome.outcome !== 'test_payment_verified') return uncertain();
+      const verifiedAt = Date.now();
+      const record = planOperationalBookedStripeTestConfirmation(savedClaim, ownerId, verifiedAt, binding);
+      if (record.outcome !== 'verify') return uncertain();
+      const committed = await writeExactCheckoutContext(db, savedClaim, record.nextContext, verifiedAt);
+      return committed && planOperationalBookedStripeTestConfirmation(committed, ownerId, verifiedAt).outcome === 'already_verified'
+        ? respond(verified) : uncertain();
     }
 
     const scope = readStagedOperationalVisitCheckoutScope(row.data, ownerId, now);

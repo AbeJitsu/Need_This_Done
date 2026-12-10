@@ -112,3 +112,28 @@ it('prepares only after staging and displays an unconfirmed unpaid result', asyn
   }));
   expect(request.mock.calls[2][1]).not.toHaveProperty('body');
 });
+
+it.each([
+  ['checkout_test_payment_verified', 200, 'Stripe test payment verified. No real money was collected.'],
+  ['checkout_confirmation_in_review', 409, 'Test confirmation needs review. Nothing will be retried automatically.'],
+])('confirms only after explicit owner action and displays %s', async (result, status, message) => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_amount_verified', 200, { totalCents: 2250 }))
+    .mockResolvedValueOnce(reply('checkout_attempt_staged')).mockResolvedValueOnce(reply('checkout_intent_prepared'))
+    .mockResolvedValueOnce(reply(result, status));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canInspect canStage canPrepare canConfirm />);
+  expect(screen.queryByRole('button', { name: 'Confirm Stripe test payment' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stage test checkout' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare Stripe test payment' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm Stripe test payment' });
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(confirm);
+  await screen.findByText(message);
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+    method: 'POST', headers: { 'x-calmer-stripe-test-operation': 'confirm_booked_intent' },
+  }));
+  expect(request.mock.calls[3][1]).not.toHaveProperty('body');
+  expect(screen.queryByRole('button', { name: 'Confirm Stripe test payment' })).toBeNull();
+});

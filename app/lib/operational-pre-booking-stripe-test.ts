@@ -7,6 +7,7 @@ import { bookingCardSetupRequired, preparePreBookingTestCard, verifyPreBookingTe
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
 import type { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import { operationalVisitCheckoutMetadata, operationalVisitCheckoutScope } from '@/lib/operational-visit-checkout-evidence';
+import { verifyTestVisitPaymentIntent } from '@/lib/visit-billing';
 import { verifiedTestSetupMethod } from '@/lib/visit-card-setup';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
@@ -198,8 +199,10 @@ export async function readOperationalPreBookingStripeTest(binding: Binding, save
 
 
 type PreparedCheckout = NonNullable<ReturnType<typeof prepareOperationalBookedStripeTestCheckout>>;
+const linkedIntentId = z.string().regex(/^pi_[A-Za-z0-9]+$/);
+const testCheckoutAttemptId = z.string().regex(/^[a-f0-9]{64}$/);
 const unconfirmedIntent = z.object({
-  id: z.string().regex(/^pi_[A-Za-z0-9]+$/),
+  id: linkedIntentId,
   object: z.literal('payment_intent'),
   livemode: z.literal(false),
   status: z.literal('requires_confirmation'),
@@ -211,49 +214,99 @@ const unconfirmedIntent = z.object({
   metadata: z.record(z.string(), z.string()),
 });
 
+function testCheckoutPreparation(prepared: PreparedCheckout, attemptId: string) {
+  const checkout = operationalVisitCheckoutScope.safeParse(prepared.scope);
+  const savedSession = sessionId.safeParse(prepared.sessionId);
+  if (!checkout.success || !savedSession.success || !testCheckoutAttemptId.safeParse(attemptId).success) return null;
+  const scope = checkout.data;
+  if (scope.travelCents + scope.onSiteCents !== scope.totalCents) return null;
+  const config = configuration(bookingSetupBinding(scope));
+  if (!config) return null;
+  return {
+    config, scope, savedSession: savedSession.data,
+    metadata: { ...operationalVisitCheckoutMetadata(scope), visit_checkout_attempt_id: attemptId },
+  };
+}
+
+async function readBookedTestCardMethod(stripe: Stripe, plan: Plan, savedSession: string) {
+  const rawSession = await stripe.checkout.sessions.retrieve(savedSession);
+  const session = matchingSession(rawSession, plan, savedSession);
+  if (session?.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return null;
+  const rawSetup = await stripe.setupIntents.retrieve(session.setup_intent);
+  return verifiedTestSetupMethod({
+    customerId: plan.parameters.customer, expectedIntent: session.setup_intent, tags: plan.parameters.metadata,
+  }, rawSetup);
+}
+
+function matchedUnconfirmedIntent(raw: unknown, expected: {
+  customerId: string; paymentMethodId: string; amountCents: number; metadata: Readonly<Record<string, string>>;
+}, expectedIntentId?: string) {
+  const intent = unconfirmedIntent.safeParse(raw);
+  if (!intent.success || (expectedIntentId !== undefined && intent.data.id !== expectedIntentId)
+    || intent.data.customer !== expected.customerId || intent.data.payment_method !== expected.paymentMethodId
+    || intent.data.amount !== expected.amountCents
+    || !Object.entries(expected.metadata).every(([key, value]) =>
+      Object.prototype.hasOwnProperty.call(intent.data.metadata, key) && intent.data.metadata[key] === value)) return null;
+  return intent.data.id;
+}
+
 /**
  * Internal test-only staging port. The caller must first persist its claimed
  * attempt and match exact saved customer consent. Read only the booked setup
  * session, then create one unconfirmed intent. This port has no confirm path.
  */
 export async function createOperationalBookedStripeTestIntent(prepared: PreparedCheckout, attemptId: string) {
-  const checkout = operationalVisitCheckoutScope.safeParse(prepared.scope);
-  const savedSession = sessionId.safeParse(prepared.sessionId);
-  if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true'
-    || !checkout.success || !savedSession.success || !/^[a-f0-9]{64}$/.test(attemptId)) {
-    return { outcome: 'unavailable' } as const;
-  }
-  const scope = checkout.data;
-  if (scope.travelCents + scope.onSiteCents !== scope.totalCents) return { outcome: 'unavailable' } as const;
-  const config = configuration(bookingSetupBinding(scope));
-  if (!config) return { outcome: 'unavailable' } as const;
+  if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true') return { outcome: 'unavailable' } as const;
+  const input = testCheckoutPreparation(prepared, attemptId);
+  if (!input) return { outcome: 'unavailable' } as const;
+  const { config, scope, savedSession, metadata } = input;
 
   try {
     const stripe = new Stripe(config.key, { timeout: 8_000, maxNetworkRetries: 0 });
-    const rawSession = await stripe.checkout.sessions.retrieve(savedSession.data);
-    const session = matchingSession(rawSession, config.plan, savedSession.data);
-    if (session?.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) {
-      return { outcome: 'unverified' } as const;
-    }
-    const customer = config.plan.parameters.customer;
-    const rawSetup = await stripe.setupIntents.retrieve(session.setup_intent);
-    const method = verifiedTestSetupMethod({
-      customerId: customer, expectedIntent: session.setup_intent, tags: config.plan.parameters.metadata,
-    }, rawSetup);
+    const method = await readBookedTestCardMethod(stripe, config.plan, savedSession);
     if (!method) return { outcome: 'unverified' } as const;
 
-    const metadata = { ...operationalVisitCheckoutMetadata(scope), visit_checkout_attempt_id: attemptId };
+    const customer = config.plan.parameters.customer;
     const rawIntent = await stripe.paymentIntents.create({
       amount: scope.totalCents, currency: 'usd', customer, payment_method: method,
       payment_method_types: ['card'], confirm: false, metadata,
     }, { idempotencyKey: ['calmer-test', 'operational-checkout', scope.visitId, attemptId].join(':') });
-    const intent = unconfirmedIntent.safeParse(rawIntent);
-    if (!intent.success || intent.data.customer !== customer || intent.data.payment_method !== method
-      || intent.data.amount !== scope.totalCents
-      || !Object.entries(metadata).every(([key, value]) => intent.data.metadata[key] === value)) {
-      return { outcome: 'unverified' } as const;
-    }
-    return { outcome: 'intent_prepared', intentId: intent.data.id } as const;
+    const intentId = matchedUnconfirmedIntent(rawIntent, {
+      customerId: customer, paymentMethodId: method, amountCents: scope.totalCents, metadata,
+    });
+    return intentId ? { outcome: 'intent_prepared', intentId } as const : { outcome: 'unverified' } as const;
+  } catch {
+    return { outcome: 'unverified' } as const;
+  }
+}
+
+/**
+ * Internal test-only confirmation port. Only pass server-read linkage after
+ * claiming the durable confirmation transition and rechecking saved consent.
+ * An exact succeeded result is read-only; uncertain evidence is not retried.
+ */
+export async function confirmOperationalBookedStripeTestIntent(prepared: PreparedCheckout, attemptId: string, intentId: string) {
+  if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED !== 'true'
+    || process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true'
+    || !linkedIntentId.safeParse(intentId).success) return { outcome: 'unavailable' } as const;
+  const input = testCheckoutPreparation(prepared, attemptId);
+  if (!input) return { outcome: 'unavailable' } as const;
+  const { config, scope, savedSession, metadata } = input;
+
+  try {
+    const stripe = new Stripe(config.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const method = await readBookedTestCardMethod(stripe, config.plan, savedSession);
+    if (!method) return { outcome: 'unverified' } as const;
+    const expected = { intentId, customerId: config.plan.parameters.customer, paymentMethodId: method,
+      amountCents: scope.totalCents, metadata };
+    const current = await stripe.paymentIntents.retrieve(intentId);
+    if (verifyTestVisitPaymentIntent(expected, current)) return { outcome: 'test_payment_verified' } as const;
+    if (!matchedUnconfirmedIntent(current, expected, intentId)) return { outcome: 'unverified' } as const;
+    const confirmed = await stripe.paymentIntents.confirm(intentId, { off_session: true }, {
+      idempotencyKey: ['calmer-test', 'operational-checkout-confirm', scope.visitId, attemptId].join(':'),
+    });
+    return verifyTestVisitPaymentIntent(expected, confirmed)
+      ? { outcome: 'test_payment_verified' } as const : { outcome: 'unverified' } as const;
   } catch {
     return { outcome: 'unverified' } as const;
   }

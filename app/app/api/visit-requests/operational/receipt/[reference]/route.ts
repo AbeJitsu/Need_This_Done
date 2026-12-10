@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { planOperationalBookedStripeTestConfirmation } from '@/lib/operational-visit-booked-stripe-test-attempt';
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import {
   hasOperationalVisitTestPaymentConsent, localOperationalVisitTestPaymentConsentSettings,
@@ -45,8 +46,12 @@ function readableReceipt(row: ReceiptRow, ownerId: string, now: number, pin: Tes
   if (!receipt || !pin) return receipt;
   const prepared = prepareOperationalBookedStripeTestCheckout(row, ownerId, now);
   if (!prepared) return receipt;
-  return { ...receipt,
-    testPaymentApproval: hasOperationalVisitTestPaymentConsent(prepared, row.intake_context) ? 'approved' : 'required' };
+  const approved = hasOperationalVisitTestPaymentConsent(prepared, row.intake_context);
+  const verified = approved && process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED === 'true'
+    && process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED === 'true'
+    && planOperationalBookedStripeTestConfirmation(row, ownerId, now).outcome === 'already_verified';
+  return { ...receipt, testPaymentApproval: approved ? 'approved' : 'required',
+    ...(verified ? { testPaymentStatus: 'verified' } : {}) };
 }
 
 async function readOwned(params: Params, ownerId: string, pin: TestPaymentPin | null) {

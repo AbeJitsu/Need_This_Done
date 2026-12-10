@@ -3,9 +3,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const fakes = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn(), prepareIntent: vi.fn() }));
+const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn(), prepareIntent: vi.fn(), confirmIntent: vi.fn() }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/operational-pre-booking-stripe-test')>(),
+  confirmOperationalBookedStripeTestIntent: stripeTestLedger.confirmIntent,
   createOperationalBookedStripeTestIntent: stripeTestLedger.prepareIntent,
 }));
 vi.mock('@/lib/operational-visit-stripe-test-ledger', () => ({
@@ -94,6 +95,7 @@ it('follows one fictional record through handoffs including a simulated account 
   let row: Record<string, unknown>;
   let updateAttempts = 0;
   let loseNextIntentClaimReadback = false;
+  let loseNextConfirmationReadback = false;
   let nextCheckoutCasLoss: 'same' | 'missing' | 'conflicting' | undefined;
   fakes.from.mockImplementation(table => {
     expect(table).toBe('projects');
@@ -119,6 +121,11 @@ it('follows one fictional record through handoffs including a simulated account 
         const context = patch?.intake_context as Record<string, unknown> | undefined;
         if (patch && context?.operationalBookedStripeTestIntentProgress && loseNextIntentClaimReadback) {
           loseNextIntentClaimReadback = false;
+          row = { ...row, ...structuredClone(patch) };
+          return { data: null };
+        }
+        if (patch && context?.operationalBookedStripeTestConfirmation && loseNextConfirmationReadback) {
+          loseNextConfirmationReadback = false;
           row = { ...row, ...structuredClone(patch) };
           return { data: null };
         }
@@ -416,6 +423,7 @@ it('follows one fictional record through handoffs including a simulated account 
       CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
       CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Sample',
       CALMER_OPERATIONAL_TEST_PAYMENT_CONSENT_ENABLED: 'true', CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED: 'true',
+      CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED: 'false',
       VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_FictionalOnly',
       CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
       CALMER_OPERATIONAL_TEST_STRIPE_INTENT_ID: 'pi_Sample',
@@ -425,7 +433,7 @@ it('follows one fictional record through handoffs including a simulated account 
     const previous = Object.fromEntries(Object.keys(operatorSettings).map(key => [key, process.env[key]]));
     for (const [key, value] of Object.entries(operatorSettings)) vi.stubEnv(key, value);
     const saved = structuredClone(row!);
-    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent', body?: string, originOverride = operatorOrigin) =>
+    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent', body?: string, originOverride = operatorOrigin) =>
       operatorTest(new Request(operatorOrigin + '/api/visit-billing/operational-stripe-test-operator', {
         method: 'POST', headers: { origin: originOverride, 'x-calmer-stripe-test-operation': action },
         body,
@@ -543,6 +551,47 @@ it('follows one fictional record through handoffs including a simulated account 
             });
             expect(stripeTestLedger.prepareIntent).toHaveBeenCalledTimes(1);
             expect(updateAttempts).toBe(before + 6);
+          });
+          await checkpoint('07h Only a durable claim can confirm the linked Stripe test payment', async () => {
+            const confirm = () => call('confirm_booked_intent');
+            const linked = structuredClone(row);
+            const inReview = { result: 'checkout_confirmation_in_review', payment: 'not_collected' };
+            const verifiedResult = { result: 'checkout_test_payment_verified', payment: 'not_collected' };
+            expect((await confirm()).status).toBe(404);
+            vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED', 'true');
+            expect((await call('confirm_booked_intent', '{}')).status).toBe(400);
+            expect((await call('confirm_booked_intent', undefined, 'https://outside.example')).status).toBe(404);
+            fakes.admin.mockResolvedValueOnce({ user: { id: customer } });
+            expect((await confirm()).status).toBe(404);
+            row = staged;
+            expect((await confirm()).status).toBe(409);
+            row = linked;
+            loseNextConfirmationReadback = true;
+            expect(await expectStatus(await confirm(), 409)).toEqual(inReview);
+            expect(await expectStatus(await confirm(), 409)).toEqual(inReview);
+            expect(stripeTestLedger.confirmIntent).not.toHaveBeenCalled();
+            expect(await expectStatus(await receipt(new Request(consentUrl), params), 200))
+              .not.toHaveProperty('testPaymentStatus');
+            row = linked;
+            stripeTestLedger.confirmIntent.mockResolvedValueOnce({ outcome: 'unverified' });
+            expect(await expectStatus(await confirm(), 409)).toEqual(inReview);
+            expect(await expectStatus(await confirm(), 409)).toEqual(inReview);
+            expect(stripeTestLedger.confirmIntent).toHaveBeenCalledOnce();
+            row = linked;
+            stripeTestLedger.confirmIntent.mockClear().mockImplementationOnce(async () => {
+              loseNextConfirmationReadback = true;
+              return { outcome: 'test_payment_verified' };
+            });
+            expect(await expectStatus(await confirm(), 409)).toEqual(inReview);
+            // The write happened but the response was lost. A reload only reads it back.
+            expect(await expectStatus(await confirm(), 200)).toEqual(verifiedResult);
+            const customerReceipt = await expectStatus(await receipt(new Request(consentUrl), params), 200);
+            expect(customerReceipt).toMatchObject({ testPaymentApproval: 'approved', testPaymentStatus: 'verified', payment: 'not_collected' });
+            expect(JSON.stringify(customerReceipt)).not.toContain('pi_CheckoutFixture');
+            expect(stripeTestLedger.confirmIntent).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ scope: expect.objectContaining({ totalCents: scope.totalCents }) }),
+              expect.stringMatching(/^[a-f0-9]{64}$/), 'pi_CheckoutFixture',
+            );
           });
         });
         expect(stripeTestLedger.record).toHaveBeenCalledTimes(1);

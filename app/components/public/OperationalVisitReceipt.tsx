@@ -12,11 +12,13 @@ const receiptSchema = z.object({
   revision: amount, outcome: z.enum(['completed', 'no_answer']),
   travelMinutes: amount, onSiteMinutes: amount, travelCents: amount, onSiteCents: amount, totalCents: amount,
   payment: z.literal('not_collected'), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
+  testPaymentStatus: z.literal('verified').optional(),
   testPaymentApproval: z.enum(['required', 'approved']).optional(),
   rebookingDismissed: z.boolean().default(false),
 }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
   && (!receipt.testPaymentApproval || (receipt.outcome === 'completed' && receipt.totalCents > 0))
+  && (!receipt.testPaymentStatus || receipt.testPaymentApproval === 'approved')
   && (!receipt.review || (receipt.rating !== null && receipt.outcome === 'completed'))
   && receipt.tipAllowed === (receipt.outcome === 'completed')
   && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && receipt.tip !== null))
@@ -103,7 +105,8 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
         <div className="flex justify-between gap-2"><dt>On site · {receipt.onSiteMinutes} min</dt><dd>{formatVisitPrice(receipt.onSiteCents)}</dd></div>
         <div className="flex justify-between gap-2"><dt>Visit total</dt><dd>{formatVisitPrice(receipt.totalCents)}</dd></div>
       </dl>
-      <p>No payment was collected.</p>
+      {!receipt.testPaymentStatus && <p>No payment was collected.</p>}
+      {receipt.testPaymentStatus === 'verified' && <p role="status">Test payment verified. No real money was collected.</p>}
       {receipt.testPaymentApproval === 'required' && <div className="space-y-2">
         <p>This is a test. Approving this exact amount won’t charge your card.</p>
         <button className="pf-button" type="button" disabled={busy || !!message}
@@ -111,7 +114,7 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
           Approve {formatVisitPrice(receipt.totalCents)} in test mode
         </button>
       </div>}
-      {receipt.testPaymentApproval === 'approved' && <p role="status">Test payment approval saved. No charge was made.</p>}
+      {receipt.testPaymentApproval === 'approved' && !receipt.testPaymentStatus && <p role="status">Test payment approval saved. No charge was made.</p>}
       {receipt.rating ? <p role="status">Thanks for your feedback: {visitRatingLabels[receipt.rating]}.</p>
         : <fieldset disabled={busy || !!message}>
           <legend>How was your visit? (Optional)</legend>
