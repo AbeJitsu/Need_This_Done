@@ -1,6 +1,8 @@
 import ProtectedVisitQuoteWorkspace from '@/components/dashboard/ProtectedVisitQuoteWorkspace';
 import { existingVisitRehearsalConfigIssues } from '@/lib/existing-visit-rehearsal-profile.mjs';
 import Link from 'next/link';
+import { headers } from 'next/headers';
+import { hostedOperationalOwnerClockSettings } from '@/lib/operational-hosted-visit-clock';
 import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 import DashboardWorkspace from '@/components/dashboard/DashboardWorkspace';
 import VisitTestWorkspace from '@/components/dashboard/VisitTestWorkspace';
@@ -35,6 +37,17 @@ export default async function OperationsPage() {
     return <VisitStagingRehearsal />;
   }
   const operator = await requireOperator();
+  const previewClock = hostedOperationalOwnerClockSettings();
+  if (previewClock && operator.id === previewClock.ownerId
+    && (await headers()).get('host') === new URL(previewClock.origin).host) {
+    return <section aria-labelledby="preview-test-visit" className="pf-wrap pf-feature-section">
+      <h1 id="preview-test-visit">Private test visit</h1>
+      <p>Record time and close the test visit without charging a card or sending email.</p>
+      <Link className="pf-text-link" href={'/admin/operations/clock/' + previewClock.visitId} prefetch={false}>
+        Open test visit timer
+      </Link>
+    </section>;
+  }
   const pilot = visitRequestPilotSettings();
   if (pilot?.ownerId === operator.id) return <>
     <nav className="pf-wrap" aria-label="Visit operations">

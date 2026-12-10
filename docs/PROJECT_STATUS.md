@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Protected preview owner timer
+The private Operations page points the pinned operator to the same accepted, marked test booking. The timer uses the existing clock and exact saved booking/card association. Checkout records the end time for the customer’s read-only test receipt. No payment, lifecycle message, schema, or hosted setting changed. The test-preview flag is disabled by default. Rollback: leave the flag off or use a reviewed forward revert.
+
 
 ### 2026-12-09 · Walkthrough spacing and readability
 Scoped the customer and owner demo layout to a consistent responsive panel, larger type and controls, tighter heading and action spacing, and wrapping form values. Fixed the demo meter JSX parse error. Vite customer build and git diff check passed; browser-rendered geometry remains unverified because Chromium was unavailable and the browser could not reach the local server. No operational UI, database or provider changes.

@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Protected preview owner timer
+The [preceding payment-to-receipt commit passed GitHub build verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48651653104) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48651652989). The owner timer uses the existing saved record and no-payment meter. Hosted database write/readback, actual customer/provider test evidence, and launch approval remain separate. No mutation was performed against a hosted project.
+
 
 ### 2026-12-09 · Walkthrough spacing and readability
 Scoped the customer and owner demo layout to a consistent responsive panel, larger type and controls, tighter heading and action spacing, and wrapping form values. Fixed the demo meter JSX parse error. Vite customer build and git diff check passed; browser-rendered geometry remains unverified because Chromium was unavailable and the browser could not reach the local server. No operational UI, database or provider changes.

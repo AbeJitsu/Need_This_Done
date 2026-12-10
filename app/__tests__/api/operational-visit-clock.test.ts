@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ admin: vi.fn(), from: vi.fn(), after: vi.fn(), simulate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ admin: vi.fn(), from: vi.fn(), after: vi.fn(), simulate: vi.fn(), Stripe: vi.fn() }));
+vi.mock('stripe', () => ({ default: mocks.Stripe }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/server', async importOriginal => ({
   ...await importOriginal<typeof import('next/server')>(), after: mocks.after,
@@ -11,12 +12,15 @@ vi.mock('@/lib/operational-clock-notice-simulation', () => ({
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.admin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 
-import { POST } from '@/app/api/visit-requests/owner/clock/[reference]/route';
+import { GET, POST } from '@/app/api/visit-requests/owner/clock/[reference]/route';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { projectOperationalVisitArrival } from '@/lib/operational-visit-arrival';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
+
+import { associateOperationalBookedStripeTestCard, operationalBookedStripeTestCardKey, verifiedOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
+import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const origin = 'https://service.example';
 const reference = '00000000-0000-4000-8000-000000000001';
@@ -273,4 +277,102 @@ describe('ordinary owner clock', () => {
     expect(mocks.simulate).toHaveBeenLastCalledWith({ reference, userId, revision: revision + 1, event: terminal, ownerId: owner });
   });
 
+});
+
+describe('marked Stripe-test preview owner clock', () => {
+  const host = 'calmer-fixture-git-preview.vercel.app';
+  const preview = 'https://' + host;
+  const hostedFixture = () => {
+    const row = fixture();
+    const binding = { visitId: reference, userId, suggestionId: bookingId, revision: 2 };
+    const saved = verifiedOperationalPreBookingStripeTest(binding, 'cs_test_Fixture', {
+      outcome: 'verified', witness: { ...binding, kind: 'booking_card_test_v1' },
+    }, 'hosted-preview');
+    const association = associateOperationalBookedStripeTestCard({
+      visitId: reference, userId, bookingId, agreementId, approvalRevision: 2, rateVersion: visitMeteredRates.version,
+    }, saved, 'hosted-preview');
+    expect(association).not.toBeNull();
+    return { ...row, intake_context: {
+      ...row.intake_context, operationalHostedCardTestFixture: true, operationalBookingPaymentMode: 'no_charge',
+      [operationalBookedStripeTestCardKey]: association,
+    } };
+  };
+  const view = (source = preview, target = preview, ref = reference, suffix = '') => GET(new Request(
+    target + '/api/visit-requests/owner/clock/' + ref + suffix,
+    { headers: { origin: source, 'sec-fetch-site': 'same-origin' } },
+  ), { params: Promise.resolve({ reference: ref }) });
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(base);
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'cloud', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+      NEXT_PUBLIC_SITE_URL: preview, VERCEL_URL: host, VERCEL_PROJECT_PRODUCTION_URL: 'calmer-live.vercel.app',
+      OFFLINE_ASSEMBLY_PROOF: 'false', SKIP_EMAILS: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'disabled',
+      STRIPE_INVOICE_PROVIDER: 'disabled', VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_Fixture',
+      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_CLOCK_ENABLED: 'true',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID: reference, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID: userId,
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_ID: owner, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Fixture',
+    })) vi.stubEnv(key, value);
+    mocks.admin.mockResolvedValue({ user: { id: owner } });
+  });
+  afterEach(() => {
+    expect(mocks.Stripe).not.toHaveBeenCalled();
+    expect(mocks.simulate).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it('reads and records the exact saved fixture and shows terminal state after checkout', async () => {
+    const db = database(hostedFixture());
+    const response = await view();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revision: 3, actions: ['depart'], stage: 'ready', paused: false,
+      elapsedSeconds: 0, payment: 'disabled' });
+    expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
+    expect(db.read.eq).toHaveBeenCalledWith('intake_context->>operationalHostedCardTestFixture', 'true');
+    for (const [offset, step] of ['depart', 'arrive', 'with_customer', 'checkout'].entries()) {
+      vi.setSystemTime(base.getTime() + offset * 60_000);
+      const body = { revision: 3 + offset, step, ...(step === 'checkout' ? { confirmCheckout: true } : {}) };
+      const result = await request(body, preview, preview);
+      expect(result.status).toBe(200);
+      const reply = await result.json();
+      expect(reply.payment).toBe('disabled');
+      expect(db.write.eq).toHaveBeenCalledWith('intake_context->>operationalHostedCardTestFixture', 'true');
+    }
+    expect(db.current().intake_context).not.toHaveProperty('protectedNoticeIntents');
+    expect(await (await view()).json()).toEqual({ stage: 'checked_out', paused: false, revision: 7,
+      elapsedSeconds: 180, actions: [], payment: 'disabled' });
+  });
+
+  it('rejects other origins, references, users, missing fixture association, and stale revisions', async () => {
+    const row = hostedFixture();
+    expect((await view('https://elsewhere.example')).status).toBe(404);
+    expect((await view(preview, preview, userId)).status).toBe(404);
+    expect((await view(preview, preview, reference, '?other=1')).status).toBe(404);
+    mocks.admin.mockResolvedValueOnce({ user: { id: userId } });
+    expect((await view()).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+    const unmarked = database(fixture());
+    expect((await view()).status).toBe(404);
+    expect((await request({ revision: 3, step: 'depart' }, preview, preview)).status).toBe(404);
+    expect(unmarked.update).not.toHaveBeenCalled();
+    const marked = database(row);
+    expect((await request({ revision: 1, step: 'depart' }, preview, preview)).status).toBe(409);
+    expect(marked.update).not.toHaveBeenCalled();
+  });
+
+  it('cannot fall back to the ordinary endpoint for marked fixtures', async () => {
+    const db = database(hostedFixture());
+    for (const [key, value] of Object.entries({
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_CLOCK_ENABLED: 'false',
+      VERCEL_ENV: 'production', NEXT_PUBLIC_SITE_URL: origin, CALMER_REQUEST_PILOT_OWNER_ID: owner,
+      CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true',
+      REDIS_URL: 'redis://example.org', SKIP_CACHE: 'false',
+    })) vi.stubEnv(key, value);
+    expect((await request({ revision: 3, step: 'depart' })).status).toBe(404);
+    expect(db.update).not.toHaveBeenCalled();
+  });
 });

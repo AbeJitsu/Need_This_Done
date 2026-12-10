@@ -91,6 +91,7 @@ export function planOperationalVisitClock(
   input: z.infer<typeof operationalClockInput>,
   ownerId: string,
   now: number,
+  options: { stageNotice?: boolean } = {},
 ) {
   const context = row.intake_context;
   const workflow = workflowSchema.safeParse(context.workflow);
@@ -146,7 +147,7 @@ export function planOperationalVisitClock(
       ...(terminal && meter.endedAtMs !== null ? { endedAt: new Date(meter.endedAtMs).toISOString() } : {}),
     },
     operationalVisitClock: clock.data,
-    ...protectedVisitNoticePatch(context, input.step, revision),
+    ...(options.stageNotice === false ? {} : protectedVisitNoticePatch(context, input.step, revision)),
   };
   return { next, stage: meter.stage, paused: meter.paused, revision };
 }

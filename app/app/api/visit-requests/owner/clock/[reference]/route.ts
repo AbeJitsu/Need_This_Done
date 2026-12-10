@@ -5,6 +5,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { localOperationalClockNoticeSettings, operationalClockFields, operationalClockInput, operationalClockRow, operationalOwnerClockSettings, planOperationalVisitClock } from '@/lib/operational-visit-clock';
+import { hostedOperationalOwnerClockSettings, matchesHostedOperationalOwnerClockFixture, projectHostedOperationalOwnerClock } from '@/lib/operational-hosted-visit-clock';
 import { simulateSavedOperationalClockNotice } from '@/lib/operational-clock-notice-simulation';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
@@ -19,15 +20,42 @@ const unavailable = () => reply({ error: 'Visit timer unavailable.' }, 404);
 const conflict = () => reply({ error: 'The visit changed or that timer action is unavailable. Refresh before trying again.' }, 409);
 const uncertain = () => reply({ error: 'Could not verify the timer update. Refresh before trying again.' }, 503);
 
+export async function GET(request: Request, { params }: { params: Promise<{ reference: string }> }) {
+  const hosted = hostedOperationalOwnerClockSettings();
+  if (!hosted) return unavailable();
+  try {
+    const origin = request.headers.get('origin');
+    const site = request.headers.get('sec-fetch-site');
+    if (new URL(request.url).origin !== hosted.origin || /[?#]/.test(request.url)
+      || (origin !== null && origin !== hosted.origin)
+      || (site !== null && site !== 'same-origin')) return unavailable();
+    const reference = z.uuid().safeParse((await params).reference);
+    if (!reference.success || reference.data !== hosted.visitId) return unavailable();
+    const auth = await verifyAdmin();
+    if (auth.error || auth.user.id !== hosted.ownerId) return unavailable();
+    const read = getSupabaseAdmin().from('projects').select(operationalClockFields)
+      .eq('id', hosted.visitId).eq('user_id', hosted.userId).eq('service', 'visit-request')
+      .eq('intake_context->>requestMode', operationalVisitMode)
+      .eq('intake_context->>operationalHostedCardTestFixture', 'true');
+    const row = await withTimeout(Promise.resolve(read.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read pinned preview clock');
+    if (row.error) return uncertain();
+    const parsed = operationalClockRow.safeParse(row.data);
+    const view = parsed.success && projectHostedOperationalOwnerClock(parsed.data, hosted, Date.now());
+    return view ? reply(view, 200) : unavailable();
+  } catch { return uncertain(); }
+}
+
 export async function POST(request: Request, { params }: { params: Promise<{ reference: string }> }) {
-  const cloud = operationalOwnerClockSettings();
-  const local = cloud ? null : localOperationalClockNoticeSettings();
-  const settings = cloud ?? local;
+  const hosted = hostedOperationalOwnerClockSettings();
+  const cloud = hosted ? null : operationalOwnerClockSettings();
+  const local = hosted || cloud ? null : localOperationalClockNoticeSettings();
+  const settings = hosted ?? cloud ?? local;
+  const pinned = hosted ?? local;
   if (!settings || !matchesVisitRequestPilotOrigin(request, settings.origin)
-    || (local && /[?#]/.test(request.url))) return unavailable();
+    || (pinned && /[?#]/.test(request.url))) return unavailable();
   try {
     const reference = z.uuid().safeParse((await params).reference);
-    if (!reference.success || (local && reference.data !== local.visitId)) return unavailable();
+    if (!reference.success || (pinned && reference.data !== pinned.visitId)) return unavailable();
     const auth = await verifyAdmin();
     if (auth.error || auth.user.id !== settings.ownerId) return unavailable();
     if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);
@@ -40,7 +68,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     const read = db.from('projects').select(operationalClockFields)
       .eq('id', reference.data).eq('service', 'visit-request')
       .eq('intake_context->>requestMode', operationalVisitMode);
-    if (local) read.eq('user_id', local.userId);
+    if (pinned) read.eq('user_id', pinned.userId);
+    if (hosted) read.eq('intake_context->>operationalHostedCardTestFixture', 'true');
     const loaded = await withTimeout(Promise.resolve(read.maybeSingle()),
     TIMEOUT_LIMITS.DATABASE, 'Read ordinary visit clock');
     if (loaded.error) return uncertain();
@@ -48,17 +77,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     const parsed = operationalClockRow.safeParse(loaded.data);
     if (!parsed.success || parsed.data.id !== reference.data) return conflict();
     const row = parsed.data;
-    if (local && row.user_id !== local.userId) return unavailable();
-    const plan = planOperationalVisitClock(row, input.data, settings.ownerId, Date.now());
+    if ((pinned && row.user_id !== pinned.userId)
+      || (!hosted && row.intake_context.operationalHostedCardTestFixture === true)
+      || (hosted && !matchesHostedOperationalOwnerClockFixture(row, hosted))) return unavailable();
+    const plan = planOperationalVisitClock(row, input.data, settings.ownerId, Date.now(),
+      hosted ? { stageNotice: false } : undefined);
     if (!plan) return conflict();
 
-    const saved = await withTimeout(Promise.resolve(db.from('projects')
+    const write = db.from('projects')
       .update({ intake_context: plan.next, updated_at: new Date().toISOString() })
       .eq('id', row.id).eq('service', 'visit-request').eq('user_id', row.user_id).eq('updated_at', row.updated_at)
       .eq('visit_scheduled_start', row.visit_scheduled_start).eq('visit_scheduled_end', row.visit_scheduled_end)
       .is('visit_change_request', null)
-      .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(row.intake_context))
-      .select(operationalClockFields).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Record ordinary visit clock event');
+      .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(row.intake_context));
+    if (hosted) write.eq('intake_context->>operationalHostedCardTestFixture', 'true');
+    const saved = await withTimeout(Promise.resolve(write.select(operationalClockFields).maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Record ordinary visit clock event');
     if (saved.error) return uncertain();
     if (!saved.data) return conflict();
     const committed = operationalClockRow.safeParse(saved.data);

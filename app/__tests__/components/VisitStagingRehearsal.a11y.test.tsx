@@ -4,13 +4,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import OperationsPage from '@/app/admin/operations/page';
 import VisitStagingRehearsal from '@/components/dashboard/VisitStagingRehearsal';
 
-const mocks = vi.hoisted(() => ({ operator: vi.fn(), fixture: vi.fn(), local: vi.fn() }));
+const mocks = vi.hoisted(() => ({ operator: vi.fn(), fixture: vi.fn(), local: vi.fn(), clock: vi.fn(), headers: vi.fn() }));
 vi.mock('@/lib/visit-request-pilot', () => ({ visitRequestPilotSettings: () => null }));
 vi.mock('@/lib/operator-access', () => ({ requireOperator: mocks.operator }));
 vi.mock('@/lib/request-only-staging-profile.mjs', () => ({ requestOnlyStagingFixture: mocks.fixture }));
 vi.mock('@/lib/visit-request-test-mode', () => ({ visitRequestTestEnabled: mocks.local, visitRequestOnlyRehearsalEnabled: () => false }));
 vi.mock('@/components/dashboard/DashboardWorkspace', () => ({ default: () => <p>Standard dashboard</p> }));
 vi.mock('@/components/dashboard/VisitTestWorkspace', () => ({ default: () => <p>Local test dashboard</p> }));
+vi.mock('@/lib/operational-hosted-visit-clock', () => ({ hostedOperationalOwnerClockSettings: mocks.clock }));
+vi.mock('next/headers', () => ({ headers: mocks.headers }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not found'); } }));
 
 expect.extend(toHaveNoViolations);
@@ -115,4 +117,23 @@ it('only shows local status simulation to the pinned owner and verifies the resu
     expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
   );
   expect(await axe(shown.container)).toHaveNoViolations();
+});
+
+it('shows the private preview timer only to the pinned operator on the approved host', async () => {
+  vi.stubEnv('ENV_TARGET', 'cloud');
+  mocks.clock.mockReturnValue({ origin: 'https://preview.example', visitId: reference, ownerId: fixture.ownerId });
+  mocks.operator.mockResolvedValueOnce({ id: 'other-admin' });
+  const other = render(await OperationsPage());
+  expect(screen.queryByRole('link', { name: 'Open test visit timer' })).toBeNull();
+  expect(mocks.headers).not.toHaveBeenCalled();
+  other.unmount();
+  mocks.operator.mockResolvedValue({ id: fixture.ownerId });
+  mocks.headers.mockResolvedValueOnce(new Headers({ host: 'other.example' }));
+  const wrongHost = render(await OperationsPage());
+  expect(screen.queryByRole('link', { name: 'Open test visit timer' })).toBeNull();
+  wrongHost.unmount();
+  mocks.headers.mockResolvedValueOnce(new Headers({ host: 'preview.example' }));
+  render(await OperationsPage());
+  expect(screen.getByRole('link', { name: 'Open test visit timer' }))
+    .toHaveAttribute('href', '/admin/operations/clock/' + reference);
 });

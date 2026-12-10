@@ -48,12 +48,13 @@ jobs:
         run: bash app/scripts/report-calmer-journey.sh integration
       - name: Run and report the guest arrival handoff
         run: bash app/scripts/report-calmer-journey.sh guest-links
-      - name: Check card-to-booking and payment-to-receipt
+      - name: Check card-to-booking, owner timer, and payment-to-receipt
         working-directory: app
         run: >-
           env -i HOME="$HOME" PATH="$PATH" CI=true OFFLINE_ASSEMBLY_PROOF=true
           ./node_modules/.bin/vitest run --config vitest.unit.config.ts
           __tests__/api/operational-visit-booking.test.ts
+          __tests__/api/operational-visit-clock.test.ts
           __tests__/api/operational-visit-receipt.test.ts
       - name: Report setup failure before test
         if: ${{ failure() && steps.journey.outcome == 'skipped' }}

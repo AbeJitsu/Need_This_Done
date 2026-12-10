@@ -2,8 +2,12 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/admin/operations/clock/[reference]/page';
 
-const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
+const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), hosted: vi.fn(), headers: vi.fn(), hostedProject: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
 vi.mock('server-only', () => ({}));
+vi.mock('next/headers', () => ({ headers: mocks.headers }));
+vi.mock('@/lib/operational-hosted-visit-clock', () => ({
+  hostedOperationalOwnerClockSettings: mocks.hosted, projectHostedOperationalOwnerClock: mocks.hostedProject,
+}));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not found'); } }));
 vi.mock('@/lib/operator-access', () => ({ requireOperator: mocks.operator }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
@@ -87,4 +91,56 @@ it('shows guest arrival simulation only on the pinned local screen after arrival
   render(await Page(props()));
   expect(button()).toBeNull();
   expect(screen.getByText('Hosted email controls')).toBeVisible();
+});
+
+
+it('opens only the exact hosted preview clock for its pinned operator and never renders delivery controls', async () => {
+  const origin = 'https://approved-preview.example';
+  const settings = { origin, visitId, ownerId, userId };
+  vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED', 'true');
+  vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_CLOCK_ENABLED', 'true');
+  await expect(Page(props())).rejects.toThrow('not found');
+  expect(mocks.cloud).not.toHaveBeenCalled();
+
+  mocks.hosted.mockReturnValue(settings);
+  mocks.headers.mockResolvedValue(new Headers({ host: 'unapproved.example', 'x-forwarded-host': 'approved-preview.example' }));
+  await expect(Page(props())).rejects.toThrow('not found');
+  expect(mocks.operator).not.toHaveBeenCalled();
+
+  mocks.headers.mockResolvedValue(new Headers({ host: 'approved-preview.example' }));
+  await expect(Page(props(id(7)))).rejects.toThrow('not found');
+  expect(mocks.operator).not.toHaveBeenCalled();
+
+  mocks.operator.mockResolvedValueOnce({ id: userId });
+  await expect(Page(props())).rejects.toThrow('not found');
+  expect(mocks.from).not.toHaveBeenCalled();
+
+  mocks.operator.mockResolvedValue({ id: ownerId });
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+  const stamp = '2026-12-09T15:00:00.000Z';
+  const row = { id: visitId, user_id: userId, updated_at: stamp, visit_scheduled_start: stamp,
+    visit_scheduled_end: stamp, visit_change_request: null, intake_context: { operationalHostedCardTestFixture: true } };
+  mocks.from.mockReturnValue(query);
+  query.maybeSingle.mockResolvedValue({ data: row });
+  mocks.hostedProject.mockReturnValue({ revision: 3, actions: ['depart'], stage: 'ready', paused: false, elapsedSeconds: 0, payment: 'disabled' });
+  render(await Page(props()));
+  expect(screen.getByRole('heading', { name: 'Private test visit timer' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'On my way' })).toBeVisible();
+  expect(screen.queryByText('Hosted email controls')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Back to visit schedule' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Simulate guest arrival email' })).toBeNull();
+  expect(query.eq).toHaveBeenCalledWith('user_id', userId);
+  expect(query.eq).toHaveBeenCalledWith('intake_context->>operationalHostedCardTestFixture', 'true');
+  expect(mocks.hostedProject).toHaveBeenCalledWith(row, settings, expect.any(Number));
+  expect(mocks.project).not.toHaveBeenCalled();
+  cleanup();
+
+  // Marked preview fixtures must never be acted on in the ordinary lane.
+  vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED', 'false');
+  vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_CLOCK_ENABLED', 'false');
+  mocks.hosted.mockReturnValue(null);
+  mocks.cloud.mockReturnValue({ origin: 'https://ordinary.example', ownerId });
+  mocks.project.mockReturnValue({ revision: 3 });
+  await expect(Page(props())).rejects.toThrow('not found');
+  expect(mocks.project).not.toHaveBeenCalled();
 });
