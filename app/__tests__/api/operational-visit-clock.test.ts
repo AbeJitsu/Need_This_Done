@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ admin: vi.fn(), from: vi.fn() }));
+const mocks = vi.hoisted(() => ({ admin: vi.fn(), from: vi.fn(), after: vi.fn(), simulate: vi.fn() }));
 vi.mock('server-only', () => ({}));
+vi.mock('next/server', async importOriginal => ({
+  ...await importOriginal<typeof import('next/server')>(), after: mocks.after,
+}));
+vi.mock('@/lib/operational-clock-notice-simulation', () => ({
+  simulateSavedOperationalClockNotice: mocks.simulate,
+}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.admin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 
@@ -43,10 +49,23 @@ function fixture() {
   };
 }
 
-function request(body: object, source = origin) {
-  return POST(new Request(origin + '/api/visit-requests/owner/clock/' + reference, {
+const localOrigin = 'http://127.0.0.1:3000';
+
+function localProfile() {
+  for (const [key, value] of Object.entries({
+    ENV_TARGET: 'local', VERCEL_ENV: 'development', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+    NEXT_PUBLIC_SITE_URL: localOrigin, VISIT_REQUEST_TEST_MODE: 'true', OFFLINE_ASSEMBLY_PROOF: 'true',
+    CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true',
+    CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true',
+    CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: userId,
+    TRANSACTIONAL_RESEND_PROVIDER: 'fake',
+  })) vi.stubEnv(key, value);
+}
+
+function request(body: object, source = origin, target = origin, ref = reference, suffix = '') {
+  return POST(new Request(target + '/api/visit-requests/owner/clock/' + ref + suffix, {
     method: 'POST', headers: { origin: source, 'content-type': 'application/json' }, body: JSON.stringify(body),
-  }), { params: Promise.resolve({ reference }) });
+  }), { params: Promise.resolve({ reference: ref }) });
 }
 
 function database(initial = fixture()) {
@@ -120,6 +139,7 @@ describe('ordinary owner clock', () => {
     expect(db.write.is).toHaveBeenCalledWith('visit_change_request', null);
     expect((await request({ revision: 9, step: 'resume' })).status).toBe(409);
     expect(db.update).toHaveBeenCalledTimes(6);
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 
   it('allows a no-answer close only after the waiting threshold without collecting payment', async () => {
@@ -161,4 +181,96 @@ describe('ordinary owner clock', () => {
     fresh.write.maybeSingle.mockResolvedValueOnce({ data: fixture() });
     expect((await request({ revision: 3, step: 'depart' })).status).toBe(503);
   });
+  it('refuses a local clock mutation unless the entire fictional profile and its three pins match', async () => {
+    localProfile();
+    const action = { revision: 3, step: 'depart' };
+    const localRequest = () => request(action, localOrigin, localOrigin);
+    const wrong = {
+      CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'false',
+      CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'false',
+      CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'false',
+      VISIT_REQUEST_TEST_MODE: 'false',
+      VERCEL_ENV: 'production',
+      ENV_TARGET: 'cloud',
+      NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+      NEXT_PUBLIC_SITE_URL: localOrigin + '/?',
+      OFFLINE_ASSEMBLY_PROOF: 'false',
+      SKIP_EMAILS: 'false',
+      STRIPE_INVOICE_PROVIDER: 'stripe',
+      TRANSACTIONAL_RESEND_PROVIDER: 'resend',
+      CALMER_REQUEST_PILOT_OWNER_ID: 'invalid',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: owner,
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: 'invalid',
+    };
+    for (const [key, value] of Object.entries(wrong)) {
+      const previous = process.env[key];
+      vi.stubEnv(key, value);
+      expect((await localRequest()).status, key).toBe(404);
+      vi.stubEnv(key, previous);
+    }
+    expect((await request(action, origin, localOrigin)).status).toBe(404);
+    expect((await request(action, localOrigin, localOrigin, bookingId)).status).toBe(404);
+    expect((await request(action, localOrigin, localOrigin, reference, '?')).status).toBe(404);
+    mocks.admin.mockResolvedValueOnce({ user: { id: userId } });
+    expect((await localRequest()).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+    const db = database({ ...fixture(), user_id: bookingId });
+    expect((await localRequest()).status).toBe(404);
+    expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
+    expect(db.update).not.toHaveBeenCalled();
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it('schedules only committed fake milestones and keeps success if the fake task fails', async () => {
+    localProfile();
+    const db = database();
+    const run = (revision: number, step: string, extra = {}) => request({ revision, step, ...extra }, localOrigin, localOrigin);
+    expect((await run(3, 'depart')).status).toBe(200);
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+    expect(mocks.simulate).not.toHaveBeenCalled();
+    mocks.simulate.mockRejectedValueOnce(new Error('simulated ledger unavailable'));
+    await expect(mocks.after.mock.calls[0][0]()).resolves.toBeUndefined();
+    expect(mocks.simulate).toHaveBeenLastCalledWith({ reference, userId, revision: 4, event: 'depart', ownerId: owner });
+
+    expect((await run(3, 'depart')).status).toBe(409);
+    vi.setSystemTime(base.getTime() + 60_000);
+    expect((await run(4, 'pause')).status).toBe(200);
+    expect((await run(5, 'resume')).status).toBe(200);
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+
+    db.write.maybeSingle.mockResolvedValueOnce({ data: null });
+    expect((await run(6, 'arrive')).status).toBe(409);
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+
+    const fresh = database();
+    fresh.write.maybeSingle.mockResolvedValueOnce({ data: fixture() });
+    expect((await run(3, 'depart')).status).toBe(503);
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+    database();
+    mocks.after.mockImplementationOnce(() => { throw new Error('after unavailable'); });
+    expect((await run(3, 'depart')).status).toBe(200);
+  });
+
+  it.each(['checkout', 'no_answer'])('passes the exact saved arrival and %s revision to the fictional task', async terminal => {
+    localProfile();
+    database();
+    const run = (revision: number, step: string) => request({
+      revision, step, ...(step === 'checkout' ? { confirmCheckout: true } : {}),
+    }, localOrigin, localOrigin);
+    expect((await run(3, 'depart')).status).toBe(200);
+    vi.setSystemTime(base.getTime() + 60_000);
+    expect((await run(4, 'arrive')).status).toBe(200);
+    let revision = 5;
+    if (terminal === 'checkout') {
+      expect((await run(revision++, 'with_customer')).status).toBe(200);
+    }
+    vi.setSystemTime(base.getTime() + 21 * 60_000);
+    expect((await run(revision, terminal)).status).toBe(200);
+    expect(mocks.after).toHaveBeenCalledTimes(3);
+    await mocks.after.mock.calls[1][0]();
+    expect(mocks.simulate).toHaveBeenLastCalledWith({ reference, userId, revision: 5, event: 'arrive', ownerId: owner });
+    await mocks.after.mock.calls[2][0]();
+    expect(mocks.simulate).toHaveBeenLastCalledWith({ reference, userId, revision: revision + 1, event: terminal, ownerId: owner });
+  });
+
 });

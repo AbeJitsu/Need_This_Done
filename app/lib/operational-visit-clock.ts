@@ -7,6 +7,34 @@ import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
 
+import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
+import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+
+const localClockPins = z.object({
+  ownerId: z.uuid().transform(value => value.toLowerCase()),
+  visitId: z.uuid().transform(value => value.toLowerCase()),
+  userId: z.uuid().transform(value => value.toLowerCase()),
+});
+
+export function localOperationalClockNoticeSettings() {
+  const env = process.env;
+  if (!visitRequestTestEnabled() || env.VERCEL_ENV === 'production'
+    || env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED !== 'true'
+    || env.CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED !== 'true'
+    || env.CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED !== 'true'
+    || env.OFFLINE_ASSEMBLY_PROOF !== 'true' || env.SKIP_EMAILS !== 'true'
+    || env.TRANSACTIONAL_RESEND_PROVIDER !== 'fake' || env.STRIPE_INVOICE_PROVIDER !== 'disabled') return null;
+
+  const origin = operationalTestCheckoutLoopbackOrigin(env.NEXT_PUBLIC_SITE_URL);
+  if (!origin || (env.NEXT_PUBLIC_SITE_URL !== origin && env.NEXT_PUBLIC_SITE_URL !== origin + '/')) return null;
+  const pins = localClockPins.safeParse({
+    ownerId: env.CALMER_REQUEST_PILOT_OWNER_ID,
+    visitId: env.CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID,
+    userId: env.CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID,
+  });
+  return pins.success && pins.data.userId !== pins.data.ownerId ? { origin, ...pins.data } : null;
+}
+
 export function operationalOwnerClockSettings(env = process.env) {
   return env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED === 'true' && env.STRIPE_INVOICE_PROVIDER === 'disabled'
     ? operationalVisitAccessSettings(env) : null;

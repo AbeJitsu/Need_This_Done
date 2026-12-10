@@ -1,0 +1,55 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import Page from '@/app/admin/operations/clock/[reference]/page';
+
+const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not found'); } }));
+vi.mock('@/lib/operator-access', () => ({ requireOperator: mocks.operator }));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
+vi.mock('@/lib/operational-visit-clock', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/operational-visit-clock')>(),
+  operationalOwnerClockSettings: mocks.cloud, localOperationalClockNoticeSettings: mocks.local,
+  projectOperationalOwnerClock: mocks.project,
+}));
+vi.mock('@/components/dashboard/OperationalLifecycleEmailPanel', () => ({
+  default: () => <p>Hosted email controls</p>,
+}));
+vi.mock('@/components/dashboard/OperationalOwnerVisitClock', () => ({
+  default: () => <button type="button">On my way</button>,
+}));
+
+const id = (i: number) => '00000000-0000-4000-8000-00000000000' + i;
+const visitId = id(1), ownerId = id(2), userId = id(3);
+const props = (reference = visitId) => ({ params: Promise.resolve({ reference }) });
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+it('shows the rehearsal timer only for the pinned owner, visit and customer, never with hosted send controls', async () => {
+  mocks.local.mockReturnValue({ origin: 'http://localhost:3000', visitId, ownerId, userId });
+  await expect(Page(props(id(7)))).rejects.toThrow('not found');
+  expect(mocks.operator).not.toHaveBeenCalled();
+  mocks.operator.mockResolvedValueOnce({ id: id(8) });
+  await expect(Page(props())).rejects.toThrow('not found');
+  expect(mocks.from).not.toHaveBeenCalled();
+
+  mocks.operator.mockResolvedValue({ id: ownerId });
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+  const stamp = '2026-12-09T15:00:00.000Z';
+  const row = { id: visitId, user_id: userId, updated_at: stamp, visit_scheduled_start: stamp,
+    visit_scheduled_end: stamp, visit_change_request: null, intake_context: {} };
+  mocks.from.mockReturnValue(query);
+  query.maybeSingle.mockResolvedValueOnce({ data: { ...row, user_id: id(9) } })
+    .mockResolvedValueOnce({ data: row });
+  mocks.project.mockReturnValue({ revision: 3 });
+
+  render(await Page(props()));
+  expect(screen.queryByRole('button', { name: 'On my way' })).toBeNull();
+  expect(mocks.project).not.toHaveBeenCalled();
+  cleanup();
+
+  render(await Page(props()));
+  expect(screen.getByRole('button', { name: 'On my way' })).toBeInTheDocument();
+  expect(screen.getByText(/No real email or payment/)).toBeInTheDocument();
+  expect(screen.queryByText('Hosted email controls')).toBeNull();
+  expect(query.eq).toHaveBeenCalledWith('user_id', userId);
+});
