@@ -1,0 +1,157 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => {
+  const create = vi.fn(), retrieveSession = vi.fn(), retrieveSetup = vi.fn(), charge = vi.fn();
+  return { create, retrieveSession, retrieveSetup, charge, Stripe: vi.fn(function () {
+    return { checkout: { sessions: { create, retrieve: retrieveSession } },
+      setupIntents: { retrieve: retrieveSetup }, paymentIntents: { create: charge, confirm: charge } };
+  }) };
+});
+vi.mock('server-only', () => ({}));
+vi.mock('stripe', () => ({ default: mocks.Stripe }));
+import { readOperationalPreBookingStripeTest, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
+
+const binding = {
+  visitId: '00000000-0000-4000-8000-000000000001', userId: '00000000-0000-4000-8000-000000000002',
+  suggestionId: '00000000-0000-4000-8000-000000000003', revision: 4,
+};
+const ownerId = '00000000-0000-4000-8000-000000000004';
+const customer = 'cus_FictionalSetup';
+const site = 'http://127.0.0.1:3100';
+const sessionId = 'cs_test_FictionalSetup';
+const setupId = 'seti_FictionalSetup';
+const checkoutUrl = 'https://checkout.stripe.com/c/pay/' + sessionId;
+const metadata = {
+  visit_id: binding.visitId, visit_customer_account_id: binding.userId, visit_proposal_id: binding.suggestionId,
+  visit_approval_revision: '4', visit_payment_purpose: 'pre_booking_card_setup_v1',
+};
+const open = {
+  id: sessionId, object: 'checkout.session', livemode: false, status: 'open', mode: 'setup',
+  customer, client_reference_id: binding.visitId, payment_status: 'no_payment_required',
+  amount_total: null, payment_intent: null, metadata, url: checkoutUrl, setup_intent: null,
+};
+const complete = { ...open, status: 'complete', url: null, setup_intent: setupId };
+const savedSetup = {
+  id: setupId, object: 'setup_intent', livemode: false, status: 'succeeded', usage: 'off_session',
+  customer, payment_method: 'pm_FictionalSetup', metadata,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.create.mockReset().mockResolvedValue(open);
+  mocks.retrieveSession.mockReset().mockResolvedValue(complete);
+  mocks.retrieveSetup.mockReset().mockResolvedValue(savedSetup);
+  for (const [key, value] of Object.entries({
+    ENV_TARGET: 'local', VERCEL_ENV: undefined, NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+    NEXT_PUBLIC_SITE_URL: site, VISIT_REQUEST_TEST_MODE: 'true',
+    CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
+    CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: customer,
+    CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: binding.visitId, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: binding.userId,
+    CALMER_REQUEST_PILOT_OWNER_ID: ownerId, OFFLINE_ASSEMBLY_PROOF: 'false',
+    VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_FictionalFixture', VISIT_STRIPE_SANDBOX_MODE: undefined,
+    VISIT_STRIPE_SANDBOX_ARRIVAL_EXECUTION: undefined, VISIT_STRIPE_SANDBOX_CHECKOUT_EXECUTION: undefined,
+    STRIPE_INVOICE_PROVIDER: 'disabled', TRANSACTIONAL_RESEND_PROVIDER: 'disabled', SKIP_EMAILS: 'true',
+  })) vi.stubEnv(key, value);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  expect(mocks.charge).not.toHaveBeenCalled();
+});
+
+describe('protected pre-booking Stripe test card setup', () => {
+  it.each([
+    ['CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED', undefined],
+    ['CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'false'],
+    ['ENV_TARGET', 'cloud'],
+    ['VERCEL_ENV', 'production'],
+    ['NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54322'],
+    ['NEXT_PUBLIC_SITE_URL', 'https://outside.invalid'],
+    ['VISIT_REQUEST_TEST_MODE', 'false'],
+    ['OFFLINE_ASSEMBLY_PROOF', 'true'],
+    ['VISIT_STRIPE_SANDBOX_SECRET_KEY', 'rk_live_FictionalFixture'],
+    ['VISIT_STRIPE_SANDBOX_SECRET_KEY', 'sk_test_FictionalFixture'],
+    ['VISIT_STRIPE_SANDBOX_MODE', 'approved-test'],
+    ['CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID', 'other_account'],
+    ['CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID', ownerId],
+    ['CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID', ownerId],
+    ['CALMER_REQUEST_PILOT_OWNER_ID', binding.userId],
+    ['STRIPE_INVOICE_PROVIDER', 'sandbox'],
+    ['TRANSACTIONAL_RESEND_PROVIDER', 'fake'],
+    ['SKIP_EMAILS', 'false'],
+  ])('refuses %s=%s before calling Stripe', async (key, value) => {
+    vi.stubEnv(key, value);
+    expect(await startOperationalPreBookingStripeTest(binding)).toEqual({ outcome: 'unavailable' });
+    expect(await readOperationalPreBookingStripeTest(binding, sessionId)).toEqual({ outcome: 'unavailable' });
+    expect(mocks.Stripe).not.toHaveBeenCalled();
+  });
+
+  it('creates one no-charge setup session with exact booking/customer metadata and a nonauthoritative return', async () => {
+    expect(await startOperationalPreBookingStripeTest(binding)).toEqual({ outcome: 'started', sessionId, checkoutUrl });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    const [parameters, options] = mocks.create.mock.calls[0];
+    expect(parameters).toMatchObject({ mode: 'setup', customer, currency: 'usd', payment_method_types: ['card'],
+      client_reference_id: binding.visitId, metadata, setup_intent_data: { metadata },
+      success_url: site + '/my-visits', cancel_url: site + '/my-visits' });
+    for (const field of ['amount', 'amount_total', 'line_items', 'payment_intent_data']) {
+      expect(parameters).not.toHaveProperty(field);
+    }
+    expect(options).toMatchObject({ idempotencyKey: ['calmer-test', 'pre-booking-setup', binding.visitId,
+      binding.userId, binding.suggestionId, binding.revision, customer].join(':') });
+    expect(mocks.retrieveSession).not.toHaveBeenCalled();
+    expect(mocks.retrieveSetup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { livemode: true }, { mode: 'payment' }, { customer: 'cus_Other' }, { payment_intent: 'pi_Unexpected' },
+    { url: 'https://checkout.stripe.com.outside.invalid/c/pay/x' },
+    { metadata: { ...metadata, visit_proposal_id: ownerId } },
+  ])('rejects an unmatched create response: %o', async patch => {
+    mocks.create.mockResolvedValueOnce({ ...open, ...patch });
+    expect(await startOperationalPreBookingStripeTest(binding)).toEqual({ outcome: 'unverified' });
+  });
+
+  it('only verifies separately retrieved saved test evidence and returns no provider/card IDs', async () => {
+    expect(await readOperationalPreBookingStripeTest(binding, sessionId))
+      .toEqual({ outcome: 'verified', witness: { ...binding, kind: 'booking_card_test_v1' } });
+    expect(mocks.retrieveSession).toHaveBeenCalledExactlyOnceWith(sessionId);
+    expect(mocks.retrieveSetup).toHaveBeenCalledExactlyOnceWith(setupId);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('does not read Stripe when the return is a browser URL instead of a saved test session ID', async () => {
+    expect(await readOperationalPreBookingStripeTest(binding, site + '/my-visits?session=' + sessionId))
+      .toEqual({ outcome: 'unavailable' });
+    expect(mocks.Stripe).not.toHaveBeenCalled();
+  });
+
+  it('keeps open test sessions pending without accepting an incomplete setup', async () => {
+    mocks.retrieveSession.mockResolvedValueOnce(open);
+    expect(await readOperationalPreBookingStripeTest(binding, sessionId)).toEqual({ outcome: 'pending' });
+    expect(mocks.retrieveSetup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: 'cs_test_Other' }, { customer: 'cus_Other' }, { livemode: true }, { amount_total: 500 },
+    { metadata: { ...metadata, visit_approval_revision: '5' } }, { metadata: { ...metadata, visit_customer_account_id: ownerId } },
+  ])('never retrieves evidence from a mismatched saved session: %o', async patch => {
+    mocks.retrieveSession.mockResolvedValueOnce({ ...complete, ...patch });
+    expect(await readOperationalPreBookingStripeTest(binding, sessionId)).toEqual({ outcome: 'unverified' });
+    expect(mocks.retrieveSetup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: 'seti_Other' }, { customer: 'cus_Other' }, { livemode: true }, { status: 'requires_action' },
+    { metadata: { ...metadata, visit_proposal_id: ownerId } },
+  ])('does not verify an unrelated or incomplete setup: %o', async patch => {
+    mocks.retrieveSetup.mockResolvedValueOnce({ ...savedSetup, ...patch });
+    expect(await readOperationalPreBookingStripeTest(binding, sessionId)).toEqual({ outcome: 'unverified' });
+  });
+
+  it('does not expose provider error details or retry retrieval', async () => {
+    mocks.retrieveSession.mockRejectedValueOnce(new Error('Private provider details'));
+    expect(await readOperationalPreBookingStripeTest(binding, sessionId)).toEqual({ outcome: 'unverified' });
+    expect(mocks.retrieveSession).toHaveBeenCalledOnce();
+    expect(mocks.retrieveSetup).not.toHaveBeenCalled();
+  });
+});
