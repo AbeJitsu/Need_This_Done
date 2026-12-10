@@ -3,7 +3,9 @@ import 'server-only';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { operationalTestCardBrowserSettings, operationalTestCardFixture } from '@/lib/operational-test-card-browser-settings';
-import { verifyTestVisitPaymentIntent } from '@/lib/visit-billing';
+import {
+  operationalVisitCheckoutMetadata, operationalVisitCheckoutScope, verifyOperationalVisitCheckoutResult,
+} from '@/lib/operational-visit-checkout-evidence';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { readOperationalReceipt, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { matchingTestMeteredConsent, readTestMeteredOffer } from '@/lib/visit-billing-consent';
@@ -61,14 +63,8 @@ export function projectOperationalVisitTestSettlement(
 }
 
 export const operationalVisitTestCheckoutKey = 'operationalVisitTestCheckout';
-const cents = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const testCheckoutMarker = operationalVisitTestCardSetupMarker.omit({ mode: true }).extend({
+const testCheckoutMarker = operationalVisitCheckoutScope.extend({
   mode: z.literal('simulated_checkout_only'),
-  endedAtMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  currency: z.literal('usd'),
-  travelCents: cents,
-  onSiteCents: cents,
-  totalCents: cents.positive(),
 }).strict();
 
 type TestCheckoutResult = {
@@ -116,19 +112,12 @@ export function evaluateOperationalVisitTestCheckout(
   if (!simulate) return { checkout: 'not_rehearsed', totalCents };
 
   const { checkoutIntentId, customerId, paymentMethodId } = operationalTestCardFixture;
-  const metadata = {
-    visit_id: scope.visitId,
-    visit_booking_id: scope.bookingId,
-    visit_agreement_id: scope.agreementId,
-    visit_approval_revision: String(scope.approvalRevision),
-    visit_rate_version: scope.rateVersion,
-    visit_checkout_ended_at_ms: String(expected.data.endedAtMs),
-    visit_payment_purpose: 'operational_test_checkout',
-  };
-  // The result is synthesized here, never accepted from the caller. Use the
-  // same result validator as the older sandbox, but no Stripe client.
-  if (!verifyTestVisitPaymentIntent({ intentId: checkoutIntentId, customerId, paymentMethodId,
-    amountCents: expected.data.totalCents, metadata }, {
+  const { mode: _mode, ...checkoutScope } = expected.data;
+  // The local rehearsal plays both sides. A later test-mode adapter must
+  // load the saved attempt independently and read the provider in test mode.
+  const attempt = { scope: checkoutScope, intentId: checkoutIntentId, customerId, paymentMethodId };
+  const metadata = operationalVisitCheckoutMetadata(checkoutScope);
+  if (!verifyOperationalVisitCheckoutResult(checkoutScope, attempt, {
     id: checkoutIntentId, object: 'payment_intent', livemode: false, status: 'succeeded',
     customer: customerId, payment_method: paymentMethodId, currency: expected.data.currency,
     amount: travelCents + onSiteCents, amount_received: travelCents + onSiteCents, metadata,
