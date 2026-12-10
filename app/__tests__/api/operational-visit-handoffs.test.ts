@@ -20,6 +20,9 @@ import { POST as clock } from '@/app/api/visit-requests/owner/clock/[reference]/
 import { GET as receipt, POST as feedback } from '@/app/api/visit-requests/operational/receipt/[reference]/route';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { operationalVisitTextConsentVersion } from '@/lib/visit-request';
+import { prepareOperationalVisitTestCardSetup, verifyOperationalVisitTestCardSetup } from '@/lib/operational-visit-test-card-setup';
+import { projectOperationalVisitTestSettlement } from '@/lib/operational-visit-test-settlement';
+import { receiptRow } from '@/lib/operational-visit-receipt';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const origin = 'https://service.example';
@@ -164,6 +167,32 @@ it('follows one fictional record through handoffs including a simulated account 
       termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true,
     }), params), 200)).toMatchObject({ booked: true, revision: 2, charge: 'disabled' });
   });
+  let setupProof: ReturnType<typeof verifyOperationalVisitTestCardSetup> = null;
+  await checkpoint('04b Test card evidence belongs to the accepted booking', async () => {
+    const input = { row: receiptRow.parse(row), user: verified.user, ownerId: owner,
+      customerId: 'cus_Fictional1', siteUrl: 'http://127.0.0.1:3000', now: Date.now() };
+    const plan = prepareOperationalVisitTestCardSetup(input);
+    expect(plan).not.toBeNull();
+    if (!plan) throw new Error('No accepted-booking test setup plan');
+    expect(plan.parameters).toMatchObject({ mode: 'setup', client_reference_id: reference });
+    expect(plan.parameters).not.toHaveProperty('line_items');
+    expect(plan.parameters).not.toHaveProperty('payment_intent_data');
+    const metadata = plan.parameters.metadata;
+    const session = { id: 'cs_test_Fictional1', object: 'checkout.session', livemode: false,
+      status: 'complete', mode: 'setup', payment_status: 'no_payment_required', payment_intent: null,
+      client_reference_id: reference, customer: input.customerId, setup_intent: 'seti_Fictional1', metadata };
+    const intent = { id: session.setup_intent, object: 'setup_intent', livemode: false,
+      status: 'succeeded', customer: input.customerId, payment_method: 'pm_Fictional1', usage: 'off_session', metadata };
+    expect(verifyOperationalVisitTestCardSetup({ ...input, user: { ...verified.user, id: uid(4) } },
+      session.id, { session, intent })).toBeNull();
+    expect(verifyOperationalVisitTestCardSetup(input, session.id,
+      { session, intent: { ...intent, metadata: { ...metadata, visit_booking_id: uid(5) } } })).toBeNull();
+    expect(verifyOperationalVisitTestCardSetup(input, session.id,
+      { session: { ...session, livemode: true }, intent })).toBeNull();
+    setupProof = verifyOperationalVisitTestCardSetup(input, session.id, { session, intent });
+    expect(setupProof).toMatchObject({ mode: 'test_setup_only', visitId: reference, userId: customer });
+    expect(JSON.stringify(setupProof)).not.toMatch(/cs_test_|seti_|pm_|cus_/);
+  });
   const clockPath = 'owner/clock/' + reference;
   await checkpoint('05 Travel, arrival, pause, resume, checkout', async () => {
     for (const [index, step] of ['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout'].entries()) {
@@ -182,6 +211,14 @@ it('follows one fictional record through handoffs including a simulated account 
   await checkpoint('07 Linked customer sees itemized receipt', async () => {
     expect(await expectStatus(await receipt(get(receiptPath), params), 200))
       .toMatchObject({ revision: 8, outcome: 'completed', travelMinutes: 8, payment: 'not_collected' });
+  });
+  await checkpoint('07b Test card setup is not a collected payment', async () => {
+    const saved = receiptRow.parse(row);
+    if (!setupProof) throw new Error('No verified fictional setup from the accepted booking');
+    expect(projectOperationalVisitTestSettlement(saved, owner, Date.now(), setupProof))
+      .toMatchObject({ outcome: 'test_setup_verified', payment: 'not_collected' });
+    expect(projectOperationalVisitTestSettlement(saved, owner, Date.now(), { ...setupProof, visitId: uid(4) }))
+      .toMatchObject({ outcome: 'setup_unverified', payment: 'not_collected' });
   });
   await checkpoint('08 Feedback and optional tip recorded without payment', async () => {
     await expectStatus(await feedback(post(receiptPath, { action: 'rating', revision: 8, rating: 'happy' }), params), 201);
