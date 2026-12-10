@@ -2,7 +2,7 @@ import 'server-only';
 
 import Stripe from 'stripe';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
-import { readMatchingOperationalVisitCheckoutAttempt, verifyOperationalVisitCheckoutResult } from '@/lib/operational-visit-checkout-evidence';
+import { operationalVisitCheckoutScope, readMatchingOperationalVisitCheckoutAttempt, verifyOperationalVisitCheckoutResult } from '@/lib/operational-visit-checkout-evidence';
 import { visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 
 type Readback = 'verified_test_result' | 'unavailable' | 'unverified';
@@ -21,6 +21,17 @@ function readbackKey() {
   return /^rk_test_[A-Za-z0-9]+$/.test(key) ? key : null;
 }
 
+function pinnedScope(value: unknown) {
+  const scope = operationalVisitCheckoutScope.safeParse(value);
+  return scope.success && scope.data.visitId === process.env.CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID
+    && scope.data.userId === process.env.CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID
+    && scope.data.travelCents + scope.data.onSiteCents === scope.data.totalCents;
+}
+
+export function operationalVisitStripeTestReadbackEnabled(scope: unknown): boolean {
+  return readbackKey() !== null && pinnedScope(scope);
+}
+
 /**
  * Internal only: the caller must read both inputs from saved server state.
  * No web request invokes this, and no provider IDs or evidence are returned.
@@ -30,8 +41,7 @@ export async function readOperationalVisitStripeTestResult(scope: unknown, saved
   const key = readbackKey();
   if (!key) return 'unavailable';
   const attempt = readMatchingOperationalVisitCheckoutAttempt(scope, savedAttempt);
-  if (!attempt || attempt.scope.visitId !== process.env.CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID
-    || attempt.scope.userId !== process.env.CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID) return 'unavailable';
+  if (!attempt || !pinnedScope(attempt.scope)) return 'unavailable';
 
   try {
     const stripe = new Stripe(key, { timeout: 8_000, maxNetworkRetries: 0 });
