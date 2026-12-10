@@ -137,3 +137,61 @@ it.each([
   expect(request.mock.calls[3][1]).not.toHaveProperty('body');
   expect(screen.queryByRole('button', { name: 'Confirm Stripe test payment' })).toBeNull();
 });
+
+it.each([
+  ['checkout_test_payment_verified', 200, 'Stripe test payment verified. No real money was collected.'],
+  ['checkout_confirmation_in_review', 409, 'No verified Stripe test result is available for this visit. This check did not send a confirmation.'],
+] as const)('checks the saved Stripe test result without confirming again (%s)', async (result, status, message) => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_amount_verified', 200, { totalCents: 2250 }))
+    .mockResolvedValueOnce(reply('checkout_attempt_staged')).mockResolvedValueOnce(reply('checkout_intent_prepared'));
+  request.mockResolvedValueOnce(reply('checkout_confirmation_in_review', 409));
+  request.mockResolvedValueOnce(reply(result, status));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canInspect canStage canPrepare canConfirm canReconcile />);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stage test checkout' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare Stripe test payment' }));
+  const confirm = await screen.findByRole('button', { name: 'Confirm Stripe test payment' });
+  expect(screen.queryByRole('button', { name: 'Check Stripe test payment status' })).toBeNull();
+  fireEvent.click(confirm);
+  await screen.findByRole('alert');
+  fireEvent.click(await screen.findByRole('button', { name: 'Check Stripe test payment status' }));
+  await screen.findByText(message);
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+    method: 'POST', headers: { 'x-calmer-stripe-test-operation': 'reconcile_booked_intent' },
+  }));
+  expect(request.mock.lastCall?.[1]).not.toHaveProperty('body');
+  expect(screen.queryByRole('button', { name: 'Confirm Stripe test payment' })).toBeNull();
+});
+
+
+it('directly checks a saved test result on reload without registration, stage, prepare or confirmation', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_test_payment_verified'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canReconcile />);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Check Stripe test payment status' }));
+  await screen.findByText('Stripe test payment verified. No real money was collected.');
+  expect(request).toHaveBeenCalledExactlyOnceWith(endpoint, expect.objectContaining({
+    method: 'POST', headers: { 'x-calmer-stripe-test-operation': 'reconcile_booked_intent' },
+  }));
+  expect(request.mock.lastCall?.[1]).not.toHaveProperty('body');
+});
+
+it('keeps only the status check available after a confirmation fetch exception', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_amount_verified', 200, { totalCents: 2250 }))
+    .mockResolvedValueOnce(reply('checkout_attempt_staged')).mockResolvedValueOnce(reply('checkout_intent_prepared'))
+    .mockRejectedValueOnce(new Error('Connection interrupted'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canInspect canStage canPrepare canConfirm canReconcile />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stage test checkout' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare Stripe test payment' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm Stripe test payment' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Nothing will be retried automatically.');
+  expect(screen.queryByRole('button', { name: 'Confirm Stripe test payment' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Check Stripe test payment status' })).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(4);
+});

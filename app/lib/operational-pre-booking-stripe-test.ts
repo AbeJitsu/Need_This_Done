@@ -280,30 +280,61 @@ export async function createOperationalBookedStripeTestIntent(prepared: Prepared
   }
 }
 
+function testCheckoutConfirmationPreparation(prepared: PreparedCheckout, attemptId: string, intentId: string) {
+  if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED !== 'true'
+    || process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true'
+    || !linkedIntentId.safeParse(intentId).success) return null;
+  return testCheckoutPreparation(prepared, attemptId);
+}
+
+async function readExactBookedTestIntent(
+  stripe: Stripe,
+  input: NonNullable<ReturnType<typeof testCheckoutPreparation>>,
+  intentId: string,
+) {
+  const method = await readBookedTestCardMethod(stripe, input.config.plan, input.savedSession);
+  if (!method) return null;
+  const expected = { intentId, customerId: input.config.plan.parameters.customer, paymentMethodId: method,
+    amountCents: input.scope.totalCents, metadata: input.metadata };
+  return { expected, current: await stripe.paymentIntents.retrieve(intentId) };
+}
+
+/** Read-only recovery for a previously claimed confirmation, using only saved server linkage.
+ * An exact succeeded Stripe test intent is the only positive result; never perform a mutation here. */
+export async function reconcileOperationalBookedStripeTestIntent(
+  prepared: PreparedCheckout, attemptId: string, intentId: string,
+) {
+  const input = testCheckoutConfirmationPreparation(prepared, attemptId, intentId);
+  if (!input) return { outcome: 'unavailable' } as const;
+
+  try {
+    const stripe = new Stripe(input.config.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const evidence = await readExactBookedTestIntent(stripe, input, intentId);
+    return evidence && verifyTestVisitPaymentIntent(evidence.expected, evidence.current)
+      ? { outcome: 'test_payment_verified' } as const : { outcome: 'unverified' } as const;
+  } catch {
+    return { outcome: 'unverified' } as const;
+  }
+}
+
 /**
  * Internal test-only confirmation port. Only pass server-read linkage after
  * claiming the durable confirmation transition and rechecking saved consent.
  * An exact succeeded result is read-only; uncertain evidence is not retried.
  */
 export async function confirmOperationalBookedStripeTestIntent(prepared: PreparedCheckout, attemptId: string, intentId: string) {
-  if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED !== 'true'
-    || process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true'
-    || !linkedIntentId.safeParse(intentId).success) return { outcome: 'unavailable' } as const;
-  const input = testCheckoutPreparation(prepared, attemptId);
+  const input = testCheckoutConfirmationPreparation(prepared, attemptId, intentId);
   if (!input) return { outcome: 'unavailable' } as const;
-  const { config, scope, savedSession, metadata } = input;
 
   try {
-    const stripe = new Stripe(config.key, { timeout: 8_000, maxNetworkRetries: 0 });
-    const method = await readBookedTestCardMethod(stripe, config.plan, savedSession);
-    if (!method) return { outcome: 'unverified' } as const;
-    const expected = { intentId, customerId: config.plan.parameters.customer, paymentMethodId: method,
-      amountCents: scope.totalCents, metadata };
-    const current = await stripe.paymentIntents.retrieve(intentId);
+    const stripe = new Stripe(input.config.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const evidence = await readExactBookedTestIntent(stripe, input, intentId);
+    if (!evidence) return { outcome: 'unverified' } as const;
+    const { expected, current } = evidence;
     if (verifyTestVisitPaymentIntent(expected, current)) return { outcome: 'test_payment_verified' } as const;
     if (!matchedUnconfirmedIntent(current, expected, intentId)) return { outcome: 'unverified' } as const;
     const confirmed = await stripe.paymentIntents.confirm(intentId, { off_session: true }, {
-      idempotencyKey: ['calmer-test', 'operational-checkout-confirm', scope.visitId, attemptId].join(':'),
+      idempotencyKey: ['calmer-test', 'operational-checkout-confirm', input.scope.visitId, attemptId].join(':'),
     });
     return verifyTestVisitPaymentIntent(expected, confirmed)
       ? { outcome: 'test_payment_verified' } as const : { outcome: 'unverified' } as const;

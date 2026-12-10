@@ -167,7 +167,7 @@ describe('booked Stripe test checkout confirmation', () => {
     expect(linked.intake_context).not.toHaveProperty(key);
     expect(JSON.stringify(claim.nextContext)).not.toContain(prepared.sessionId);
     const claimed = { ...linked, intake_context: claim.nextContext };
-    expect(confirm(claimed)).toEqual({ outcome: 'in_review' });
+    expect(confirm(claimed)).toMatchObject({ outcome: 'in_review', attemptId: claim.attemptId, intentId: claim.intentId });
     expect(confirm(claimed, { attemptId, intentId: 'pi_Mismatched' })).toEqual({ outcome: 'not_ready' });
     expect(confirm(claimed, { attemptId: 'a'.repeat(64), intentId })).toEqual({ outcome: 'not_ready' });
     const verification = confirm(claimed, { attemptId, intentId });

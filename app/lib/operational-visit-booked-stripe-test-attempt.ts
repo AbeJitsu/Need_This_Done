@@ -53,7 +53,8 @@ type IntentPlan =
 
 type ConfirmationPlan =
   | { outcome: 'claim'; prepared: Prepared; attemptId: string; intentId: string; nextContext: Record<string, unknown> }
-  | { outcome: 'in_review' | 'already_verified' | 'not_ready' }
+  | { outcome: 'in_review'; prepared: Prepared; attemptId: string; intentId: string }
+  | { outcome: 'already_verified' | 'not_ready' }
   | { outcome: 'verify'; nextContext: Record<string, unknown> };
 
 function hash(parts: string[]) {
@@ -174,7 +175,8 @@ export function planOperationalBookedStripeTestConfirmation(
   }
   const saved = confirmation.safeParse(context[key]);
   if (!saved.success || !isDeepStrictEqual(saved.data.linked, linked.data)) return notReady;
-  if (result === undefined) return { outcome: saved.data.stage === 'verified' ? 'already_verified' : 'in_review' };
+  if (result === undefined) return saved.data.stage === 'verified' ? { outcome: 'already_verified' }
+    : { outcome: 'in_review', prepared, attemptId: expected.attemptId, intentId: linked.data.intentId };
   if (saved.data.stage !== 'claimed') return notReady;
   const trusted = confirmationResult.safeParse(result);
   if (!trusted.success || trusted.data.attemptId !== expected.attemptId || trusted.data.intentId !== linked.data.intentId) return notReady;

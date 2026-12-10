@@ -3,25 +3,28 @@
 import { useRef, useState } from 'react';
 
 const endpoint = '/api/visit-billing/operational-stripe-test-operator';
-type Operation = 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent';
+type Operation = 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent' | 'reconcile_booked_intent';
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified' | 'staging' | 'staged' | 'stage_unverified' | 'preparing_intent' | 'intent_prepared' | 'intent_in_review' | 'confirming_intent' | 'confirmation_in_review' | 'confirmation_verified';
+type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified' | 'staging' | 'staged' | 'stage_unverified' | 'preparing_intent' | 'intent_prepared' | 'intent_in_review' | 'confirming_intent' | 'confirmation_in_review' | 'confirmation_verified' | 'reconciling_intent' | 'reconciliation_unresolved';
 
-export default function OperationalStripeTestOperator({ canRegister, canInspect = false, canStage = false, canPrepare = false, canConfirm = false }: { canRegister: boolean; canInspect?: boolean; canStage?: boolean; canPrepare?: boolean; canConfirm?: boolean }) {
+export default function OperationalStripeTestOperator({ canRegister, canInspect = false, canStage = false, canPrepare = false, canConfirm = false, canReconcile = false }: { canRegister: boolean; canInspect?: boolean; canStage?: boolean; canPrepare?: boolean; canConfirm?: boolean; canReconcile?: boolean }) {
   const [status, setStatus] = useState<Status>('idle');
   const [total, setTotal] = useState<number | null>(null);
   const active = useRef(false);
-  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting' || status === 'staging' || status === 'preparing_intent' || status === 'confirming_intent';
+  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting' || status === 'staging' || status === 'preparing_intent' || status === 'confirming_intent' || status === 'reconciling_intent';
+  const canCheckStatus = canReconcile && (status === 'idle' || status === 'confirmation_in_review' || status === 'reconciliation_unresolved');
 
   async function run(operation: Operation) {
     if (active.current || (operation === 'register' && !canRegister) || (operation === 'inspect_booked_checkout' && !canInspect)
       || (operation === 'stage_booked_checkout' && (!canStage || status !== 'inspected'))
       || (operation === 'prepare_booked_intent' && (!canPrepare || status !== 'staged'))
-      || (operation === 'confirm_booked_intent' && (!canConfirm || status !== 'intent_prepared'))) return;
+      || (operation === 'confirm_booked_intent' && (!canConfirm || status !== 'intent_prepared'))
+      || (operation === 'reconcile_booked_intent' && !canCheckStatus)) return;
     active.current = true;
     setTotal(null);
     setStatus(operation === 'register' ? 'registering' : operation === 'verify' ? 'verifying' : operation === 'stage_booked_checkout' ? 'staging'
-      : operation === 'prepare_booked_intent' ? 'preparing_intent' : operation === 'confirm_booked_intent' ? 'confirming_intent' : 'inspecting');
+      : operation === 'prepare_booked_intent' ? 'preparing_intent' : operation === 'confirm_booked_intent' ? 'confirming_intent'
+        : operation === 'reconcile_booked_intent' ? 'reconciling_intent' : 'inspecting');
     try {
       const response = await fetch(endpoint, {
         method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
@@ -70,11 +73,17 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
           : response.status === 409 && safeResult === 'checkout_intent_in_review' ? 'intent_in_review' : 'unverified');
         return;
       }
-      if (operation === 'confirm_booked_intent') {
+      if (operation === 'confirm_booked_intent' || operation === 'reconcile_booked_intent') {
         const safeResult = result && typeof result === 'object' && Object.keys(result).length === 2
           && 'result' in result && 'payment' in result && result.payment === 'not_collected' ? result.result : null;
-        setStatus(response.status === 200 && safeResult === 'checkout_test_payment_verified' ? 'confirmation_verified'
-          : response.status === 409 && safeResult === 'checkout_confirmation_in_review' ? 'confirmation_in_review' : 'unverified');
+        if (response.status === 200 && safeResult === 'checkout_test_payment_verified') {
+          setStatus('confirmation_verified');
+        } else if (operation === 'reconcile_booked_intent') {
+          setStatus('reconciliation_unresolved');
+        } else {
+          setStatus((response.status === 409 && safeResult === 'checkout_confirmation_in_review') || canReconcile
+            ? 'confirmation_in_review' : 'unverified');
+        }
         return;
       }
       const expected = operation === 'register' ? 'recorded' : 'verified_test_result';
@@ -87,7 +96,8 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
         setStatus(response.status === 404 && result.result === 'unavailable' ? 'unavailable' : 'unverified');
       }
     } catch {
-      setStatus('unverified');
+      setStatus(operation === 'reconcile_booked_intent' ? 'reconciliation_unresolved'
+        : operation === 'confirm_booked_intent' && canReconcile ? 'confirmation_in_review' : 'unverified');
     } finally {
       active.current = false;
     }
@@ -116,12 +126,17 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
     </>}
     {status === 'preparing_intent' && <p role="status">Preparing an unconfirmed Stripe test payment…</p>}
     {status === 'intent_prepared' && <>
-      <p role="status">Stripe test payment prepared, not confirmed. No payment was collected.</p>
+      <p role="status">{canReconcile ? 'Stripe test payment is prepared. This step does not collect a payment.'
+        : 'Stripe test payment prepared, not confirmed. No payment was collected.'}</p>
       {canConfirm && <button type="button" className="pf-button"
         onClick={() => void run('confirm_booked_intent')}>Confirm Stripe test payment</button>}
     </>}
     {status === 'confirming_intent' && <p role="status">Confirming the approved Stripe test payment…</p>}
+    {canCheckStatus && <button type="button" className="pf-button"
+      onClick={() => void run('reconcile_booked_intent')}>Check Stripe test payment status</button>}
+    {status === 'reconciling_intent' && <p role="status">Checking Stripe for the saved test payment result…</p>}
     {status === 'confirmation_verified' && <p role="status">Stripe test payment verified. No real money was collected.</p>}
+    {status === 'reconciliation_unresolved' && <p role="alert">No verified Stripe test result is available for this visit. This check did not send a confirmation.</p>}
     {status === 'confirmation_in_review' && <p role="alert">Test confirmation needs review. Nothing will be retried automatically.</p>}
     {status === 'intent_in_review' && <p role="alert">The test payment needs review. Nothing will be retried automatically.</p>}
     {status === 'stage_unverified' && <p role="alert">Could not confirm a staged test checkout. Check the customer’s approval and saved amount.</p>}

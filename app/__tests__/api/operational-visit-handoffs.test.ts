@@ -3,10 +3,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const fakes = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn(), prepareIntent: vi.fn(), confirmIntent: vi.fn() }));
+const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn(), prepareIntent: vi.fn(), confirmIntent: vi.fn(), reconcileIntent: vi.fn() }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/operational-pre-booking-stripe-test')>(),
   confirmOperationalBookedStripeTestIntent: stripeTestLedger.confirmIntent,
+  reconcileOperationalBookedStripeTestIntent: stripeTestLedger.reconcileIntent,
   createOperationalBookedStripeTestIntent: stripeTestLedger.prepareIntent,
 }));
 vi.mock('@/lib/operational-visit-stripe-test-ledger', () => ({
@@ -433,7 +434,7 @@ it('follows one fictional record through handoffs including a simulated account 
     const previous = Object.fromEntries(Object.keys(operatorSettings).map(key => [key, process.env[key]]));
     for (const [key, value] of Object.entries(operatorSettings)) vi.stubEnv(key, value);
     const saved = structuredClone(row!);
-    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent', body?: string, originOverride = operatorOrigin) =>
+    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent' | 'reconcile_booked_intent', body?: string, originOverride = operatorOrigin) =>
       operatorTest(new Request(operatorOrigin + '/api/visit-billing/operational-stripe-test-operator', {
         method: 'POST', headers: { origin: originOverride, 'x-calmer-stripe-test-operation': action },
         body,
@@ -558,6 +559,7 @@ it('follows one fictional record through handoffs including a simulated account 
             const inReview = { result: 'checkout_confirmation_in_review', payment: 'not_collected' };
             const verifiedResult = { result: 'checkout_test_payment_verified', payment: 'not_collected' };
             expect((await confirm()).status).toBe(404);
+            expect((await call('reconcile_booked_intent')).status).toBe(404);
             vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED', 'true');
             expect((await call('confirm_booked_intent', '{}')).status).toBe(400);
             expect((await call('confirm_booked_intent', undefined, 'https://outside.example')).status).toBe(404);
@@ -577,6 +579,38 @@ it('follows one fictional record through handoffs including a simulated account 
             expect(await expectStatus(await confirm(), 409)).toEqual(inReview);
             expect(await expectStatus(await confirm(), 409)).toEqual(inReview);
             expect(stripeTestLedger.confirmIntent).toHaveBeenCalledOnce();
+            await checkpoint('07i Recovery reads the exact test payment without confirming it again', async () => {
+              const reconcile = () => call('reconcile_booked_intent');
+              const frozenClaim = structuredClone(row);
+              const writesBeforeRecovery = updateAttempts;
+              row = linked;
+              expect((await reconcile()).status).toBe(404);
+              row = frozenClaim;
+              expect((await call('reconcile_booked_intent', '{}')).status).toBe(400);
+              fakes.admin.mockResolvedValueOnce({ user: { id: customer } });
+              expect((await reconcile()).status).toBe(404);
+              const savedClaim = receiptRow.parse(frozenClaim).intake_context;
+              row = { ...frozenClaim, intake_context: { ...savedClaim, operationalVisitTestPaymentConsent: null } };
+              expect((await reconcile()).status).toBe(404);
+              expect(stripeTestLedger.reconcileIntent).not.toHaveBeenCalled();
+              row = frozenClaim;
+              stripeTestLedger.reconcileIntent.mockResolvedValueOnce({ outcome: 'unverified' })
+                .mockResolvedValueOnce({ outcome: 'test_payment_verified' });
+              expect(await expectStatus(await reconcile(), 409)).toEqual(inReview);
+              expect(updateAttempts).toBe(writesBeforeRecovery);
+              expect(await expectStatus(await reconcile(), 200)).toEqual(verifiedResult);
+              expect(updateAttempts).toBe(writesBeforeRecovery + 1);
+              expect(await expectStatus(await reconcile(), 200)).toEqual(verifiedResult);
+              expect(updateAttempts).toBe(writesBeforeRecovery + 1);
+              expect(stripeTestLedger.reconcileIntent).toHaveBeenCalledTimes(2);
+              expect(stripeTestLedger.reconcileIntent).toHaveBeenLastCalledWith(
+                expect.objectContaining({ scope: expect.objectContaining({ totalCents: scope.totalCents }) }),
+                expect.stringMatching(/^[a-f0-9]{64}$/), 'pi_CheckoutFixture',
+              );
+              expect(stripeTestLedger.confirmIntent).toHaveBeenCalledOnce();
+              expect(await expectStatus(await receipt(new Request(consentUrl), params), 200))
+                .toMatchObject({ testPaymentStatus: 'verified', payment: 'not_collected' });
+            });
             row = linked;
             stripeTestLedger.confirmIntent.mockClear().mockImplementationOnce(async () => {
               loseNextConfirmationReadback = true;
