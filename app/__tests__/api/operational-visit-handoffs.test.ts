@@ -186,5 +186,11 @@ it('follows one fictional record through handoffs including a simulated account 
     expect(protectedNoticeIntents.length).toBeGreaterThan(0);
     expect(protectedNoticeIntents.every(intent => intent.delivery === 'disabled')).toBe(true);
   });
-  // The browser walkthrough covers the next-date link and Not for now.
+  await checkpoint('09 Not for now persists without booking another visit', async () => {
+    await expectStatus(await feedback(post(receiptPath, { action: 'dismiss_rebooking', revision: 11 }), params), 201);
+    expect(await expectStatus(await receipt(get(receiptPath), params), 200))
+      .toMatchObject({ revision: 12, rebookingDismissed: true, tip: { percent: 10 }, payment: 'not_collected' });
+    expect(row!.id).toBe(reference);
+  });
+  // The browser walkthrough also covers launching a blank repeat request.
 });

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import OperationalVisitReceipt from '@/components/public/OperationalVisitReceipt';
 
 const initial = { revision: 4, outcome: 'completed', travelMinutes: 15, onSiteMinutes: 30,
-  travelCents: 1500, onSiteCents: 3000, totalCents: 4500, payment: 'not_collected', rating: null, review: null, tipAllowed: true, tip: null };
+  travelCents: 1500, onSiteCents: 3000, totalCents: 4500, rebookingDismissed: false, payment: 'not_collected', rating: null, review: null, tipAllowed: true, tip: null };
 const endpoint = '/api/visit-requests/operational/receipt/receipt-ref';
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -12,7 +12,8 @@ describe('Customer visit summary', () => {
   it('verifies the latest revision before saving an optional tip and offers next-visit choices', async () => {
     const request = vi.fn().mockResolvedValueOnce(json(initial))
       .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy' }))
-      .mockResolvedValueOnce(json({ ...initial, revision: 6, rating: 'happy', tip: { percent: 10, cents: 300 } }));
+      .mockResolvedValueOnce(json({ ...initial, revision: 6, rating: 'happy', tip: { percent: 10, cents: 300 } }))
+      .mockResolvedValueOnce(json({ ...initial, revision: 7, rating: 'happy', tip: { percent: 10, cents: 300 }, rebookingDismissed: true }));
     vi.stubGlobal('fetch', request);
     render(<OperationalVisitReceipt reference="receipt-ref" />);
     expect(await screen.findByText('No payment was collected.')).toBeTruthy();
@@ -27,7 +28,10 @@ describe('Customer visit summary', () => {
     }));
     expect(screen.getByRole('link', { name: 'Choose a date and time' }).getAttribute('href')).toBe('/booking?next-visit=1#quote-date');
     fireEvent.click(screen.getByRole('button', { name: 'Not for now' }));
-    expect(screen.getByText('No new visit was requested.')).toBeTruthy();
+    await screen.findByText('No new visit was requested.');
+    expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+      body: JSON.stringify({ action: 'dismiss_rebooking', revision: 6 }),
+    }));
   });
 
   it('keeps public sharing unchecked and saves an anonymous review only with permission', async () => {

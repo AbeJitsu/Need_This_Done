@@ -93,7 +93,7 @@ describe('ordinary no-charge visit receipt', () => {
     const response = await get();
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(await response.json()).toEqual({ revision: 7, outcome: 'completed', travelMinutes: 8, onSiteMinutes: 12,
-      travelCents: 800, onSiteCents: 1200, totalCents: 2000, payment: 'not_collected', rating: null, review: null, tip: null, tipAllowed: true });
+      travelCents: 800, onSiteCents: 1200, totalCents: 2000, payment: 'not_collected', rating: null, review: null, tip: null, tipAllowed: true, rebookingDismissed: false });
     expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
     expect(db.read.eq).toHaveBeenCalledWith('email', email);
     expect(db.update).not.toHaveBeenCalled();
@@ -138,10 +138,27 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).toHaveBeenCalledTimes(3);
   });
 
+  it('remembers not now on the same completed receipt without blocking feedback', async () => {
+    const db = mockDb(fixture());
+    const dismiss = (revision: number) => post({ action: 'dismiss_rebooking', revision });
+    expect((await dismiss(7)).status).toBe(409);
+    expect((await post({ action: 'tip', revision: 7, percent: 0 })).status).toBe(201);
+    expect((await dismiss(7)).status).toBe(409);
+    const saved = await dismiss(8);
+    expect(saved.status).toBe(201);
+    expect(await saved.json()).toMatchObject({ rebookingDismissed: true, revision: 9, tip: { percent: 0, cents: 0 }, payment: 'not_collected' });
+    expect(await (await get()).json()).toMatchObject({ rebookingDismissed: true, revision: 9 });
+    expect((await dismiss(9)).status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(2);
+    expect((await post({ action: 'rating', revision: 9, rating: 'happy' })).status).toBe(201);
+    expect(await (await get()).json()).toMatchObject({ rebookingDismissed: true, revision: 10, rating: 'happy' });
+  });
+
   it('excludes no-answer tips and cannot put an unverified clock or concurrent update on a receipt', async () => {
     const missed = mockDb(fixture(true));
     expect(await (await get()).json()).toMatchObject({ outcome: 'no_answer', tipAllowed: false, payment: 'not_collected' });
     expect((await post({ action: 'tip', revision: 6, percent: 20 })).status).toBe(409);
+    expect((await post({ action: 'dismiss_rebooking', revision: 6 })).status).toBe(409);
     expect(missed.update).not.toHaveBeenCalled();
     const invalid = fixture();
     invalid.intake_context.operationalBookingPaymentMode = 'live';

@@ -12,14 +12,16 @@ const receiptSchema = z.object({
   revision: amount, outcome: z.enum(['completed', 'no_answer']),
   travelMinutes: amount, onSiteMinutes: amount, travelCents: amount, onSiteCents: amount, totalCents: amount,
   payment: z.literal('not_collected'), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
+  rebookingDismissed: z.boolean().default(false),
 }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
   && (!receipt.review || (receipt.rating !== null && receipt.outcome === 'completed'))
   && receipt.tipAllowed === (receipt.outcome === 'completed')
+  && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && receipt.tip !== null))
   && (!receipt.tip || (receipt.tipAllowed && receipt.tip.cents === previewVisitTip(receipt.onSiteCents, receipt.tip.percent)))
 ));
 type Receipt = z.infer<typeof receiptSchema>;
-type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] };
+type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
 export default function OperationalVisitReceipt({ reference }: { reference: string }) {
@@ -29,8 +31,7 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [recheck, setRecheck] = useState(0);
-  const [dismissed, setDismissed] = useState(false);
-  const [percent, setPercent] = useState<VisitTipChoice['percent']>(0);
+  const [percent, setPercent] = useState<VisitTipChoice['percent'] | null>(null);
   const [comment, setComment] = useState('');
   const [share, setShare] = useState(false);
   const [named, setNamed] = useState(false);
@@ -70,7 +71,8 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
         || (choice.action === 'rating' ? parsed.data.rating !== choice.rating
           : choice.action === 'review' ? JSON.stringify(parsed.data.review) !== JSON.stringify(choice.review)
           : choice.action === 'withdraw_review_permission' ? parsed.data.review?.permission !== 'private' || parsed.data.review.comment !== receipt.review?.comment
-          : parsed.data.tip?.percent !== choice.percent)) {
+          : choice.action === 'tip' ? parsed.data.tip?.percent !== choice.percent
+          : !parsed.data.rebookingDismissed)) {
         throw new Error('Unverified change');
       }
       setReceipt(parsed.data);
@@ -139,27 +141,34 @@ export default function OperationalVisitReceipt({ reference }: { reference: stri
               onClick={() => { if (reviewChoice.success) void save({ action: 'review', review: reviewChoice.data }); }}>Save comment</button>
           </fieldset>
         </details>)}
-      {receipt.tipAllowed && <details>
-        <summary>Optional tip</summary>
-        <p>Tips are never required and are always appreciated. The amount is based on on-site time, not travel. Saving a choice does not charge you.</p>
-        {receipt.tip ? <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. No payment was collected.</p>
-          : <fieldset disabled={busy || !!message}>
-            <legend>Choose a tip amount</legend>
-            {visitTipRates.map(rate => <label key={rate} className="flex min-h-11 items-center gap-2">
-              <input type="radio" name={'ordinary-tip-' + reference} checked={rate === percent} onChange={() => setPercent(rate)} />
-              {rate ? rate + '% (' + formatVisitPrice(previewVisitTip(receipt.onSiteCents, rate)) + ')' : 'No tip'}
-            </label>)}
-            <button type="button" className="pf-button" onClick={() => { void save({ action: 'tip', percent }); }}>Save tip choice</button>
-          </fieldset>}
-      </details>}
-      {receipt.outcome === 'completed' && !dismissed && <div className="space-y-2 border-t pt-4">
+      {receipt.tipAllowed && (receipt.tip
+        ? <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. No payment was collected.</p>
+        : <>
+          <details>
+            <summary>Optional tip</summary>
+            <p>Tips are never required and are always appreciated. The amount is based on on-site time, not travel. Saving a choice does not charge you.</p>
+            <fieldset disabled={busy || !!message}>
+              <legend>Choose a tip amount</legend>
+              {visitTipRates.filter(rate => rate !== 0).map(rate => <label key={rate} className="flex min-h-11 items-center gap-2">
+                <input type="radio" name={'ordinary-tip-' + reference} checked={rate === percent} onChange={() => setPercent(rate)} />
+                {rate + '% (' + formatVisitPrice(previewVisitTip(receipt.onSiteCents, rate)) + ')'}
+              </label>)}
+              <button type="button" className="pf-button" disabled={percent === null}
+                onClick={() => { if (percent !== null) void save({ action: 'tip', percent }); }}>Save tip choice</button>
+            </fieldset>
+          </details>
+          <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void save({ action: 'tip', percent: 0 }); }}>Continue without a tip</button>
+        </>)}
+      {receipt.outcome === 'completed' && receipt.tip && !receipt.rebookingDismissed && <div className="space-y-2 border-t pt-4">
         <p>Want to plan another visit?</p>
         <div className="pf-actions">
           <Link className="pf-button pf-button--green" href={repeatVisitRequestPath}>Choose a date and time</Link>
-          <button type="button" className="pf-button" onClick={() => setDismissed(true)}>Not for now</button>
+          <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void save({ action: 'dismiss_rebooking' }); }}>Not for now</button>
         </div>
       </div>}
-      {dismissed && <p role="status">No new visit was requested.</p>}
+      {receipt.rebookingDismissed && <p role="status">No new visit was requested.</p>}
     </>}
   </section>;
 }

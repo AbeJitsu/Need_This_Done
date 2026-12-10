@@ -18,6 +18,7 @@ export const receiptInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('review'), revision, review: visitReview }).strict(),
   z.object({ action: z.literal('withdraw_review_permission'), revision }).strict(),
   z.object({ action: z.literal('tip'), revision, percent: visitTipPercent }).strict(),
+  z.object({ action: z.literal('dismiss_rebooking'), revision }).strict(),
 ]);
 
 export const receiptRow = z.object({
@@ -54,14 +55,16 @@ export function readOperationalReceipt(row: ReceiptRow, ownerId: string, now: nu
   const review = readSavedVisitReview(context.operationalVisitReview);
   const noAnswer = checkout.outcome === 'no_answer';
   const tip = noAnswer ? null : readSavedTestVisitTip(context.operationalVisitTip, checkout.onSiteCents);
+  const rebookingDismissed = context.operationalRebookingPromptDismissed === true;
   if ((context.operationalVisitFeedback !== undefined && rating === null)
     || (context.operationalVisitReview !== undefined && (!review || !rating || noAnswer))
-    || (context.operationalVisitTip !== undefined && tip === null)) return null;
+    || (context.operationalVisitTip !== undefined && tip === null)
+    || (context.operationalRebookingPromptDismissed !== undefined && (!rebookingDismissed || noAnswer || !tip))) return null;
   return {
     revision: workflow.data.revision, outcome: noAnswer ? 'no_answer' : 'completed',
     travelMinutes: checkout.travelMinutes, onSiteMinutes: checkout.onSiteMinutes,
     travelCents: checkout.travelCents, onSiteCents: checkout.onSiteCents, totalCents: checkout.totalCents,
-    payment: 'not_collected', tipAllowed: !noAnswer, rating, review, tip,
+    payment: 'not_collected', tipAllowed: !noAnswer, rating, review, tip, rebookingDismissed,
   } as const;
 }
 
@@ -70,6 +73,15 @@ export function planOperationalReceiptFeedback(row: ReceiptRow, ownerId: string,
   if (!receipt || receipt.revision !== input.revision || (input.action === 'tip' && !receipt.tipAllowed)) return null;
   const context = row.intake_context;
   const at = new Date(now).toISOString();
+  if (input.action === 'dismiss_rebooking') {
+    if (receipt.outcome !== 'completed' || !receipt.tip) return null;
+    if (receipt.rebookingDismissed) return { unchanged: receipt };
+    return { next: {
+      ...context,
+      workflow: { ...context.workflow as Record<string, unknown>, revision: receipt.revision + 1 },
+      operationalRebookingPromptDismissed: true,
+    } };
+  }
   if (input.action === 'withdraw_review_permission') {
     if (!receipt.review) return null;
     if (receipt.review.permission === 'private') return { unchanged: receipt };
