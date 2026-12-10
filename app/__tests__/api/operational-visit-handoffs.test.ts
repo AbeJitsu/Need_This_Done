@@ -3,12 +3,18 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const fakes = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
 vi.mock('server-only', () => ({}));
+const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn() }));
+vi.mock('@/lib/operational-visit-stripe-test-ledger', () => ({
+  recordVerifiedOperationalVisitStripeTestLink: stripeTestLedger.record,
+  readRecordedOperationalVisitStripeTestResult: stripeTestLedger.read,
+}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: fakes.from, rpc: fakes.rpc }) }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: fakes.admin, verifyAuth: fakes.auth }));
 vi.mock('@/lib/rate-limit', () => ({ RATE_LIMITS: { API_GENERAL: {} }, checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: async () => ({ ok: true, routeCheck: null }) }));
 
 import { GET as cardRehearsalRead, POST as cardRehearsalSimulate } from '@/app/api/visit-billing/operational-test-card-setup/route';
+import { POST as operatorTest } from '@/app/api/visit-billing/operational-stripe-test-operator/route';
 import { POST as claim } from '@/app/api/visit-claims/route';
 import { issueOperationalVisitInvitation } from '@/lib/operational-visit-invitation';
 import { renderVisitEmail } from '@/lib/visit-email-content';
@@ -371,6 +377,60 @@ it('follows one fictional record through handoffs including a simulated account 
       row = persisted;
     } finally {
       nextCheckoutCasLoss = undefined;
+      for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
+    }
+  });
+  await checkpoint('07d Only the pinned operator can register and verify an existing test payment', async () => {
+    const operatorOrigin = 'http://localhost:3000';
+    const operatorSettings = {
+      ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      NEXT_PUBLIC_SITE_URL: operatorOrigin, VISIT_REQUEST_TEST_MODE: 'true', OFFLINE_ASSEMBLY_PROOF: 'false',
+      CALMER_OPERATIONAL_TEST_STRIPE_READBACK_ENABLED: 'true', CALMER_OPERATIONAL_TEST_STRIPE_OPERATOR_ENABLED: 'true',
+      CALMER_OPERATIONAL_TEST_STRIPE_PROVISION_ENABLED: 'true', VISIT_STRIPE_SANDBOX_MODE: '',
+      VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_FictionalOnly',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
+      CALMER_OPERATIONAL_TEST_STRIPE_INTENT_ID: 'pi_Sample',
+      CALMER_OPERATIONAL_TEST_STRIPE_CUSTOMER_ID: 'cus_Sample',
+      CALMER_OPERATIONAL_TEST_STRIPE_PAYMENT_METHOD_ID: 'pm_Sample',
+    };
+    const previous = Object.fromEntries(Object.keys(operatorSettings).map(key => [key, process.env[key]]));
+    for (const [key, value] of Object.entries(operatorSettings)) vi.stubEnv(key, value);
+    const saved = structuredClone(row!);
+    const call = (action: 'register' | 'verify', body?: string, originOverride = operatorOrigin) =>
+      operatorTest(new Request(operatorOrigin + '/api/visit-billing/operational-stripe-test-operator', {
+        method: 'POST', headers: { origin: originOverride, 'x-calmer-stripe-test-operation': action },
+        body,
+      }));
+    try {
+      stripeTestLedger.record.mockResolvedValue('recorded');
+      stripeTestLedger.read.mockResolvedValue('verified_test_result');
+      vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_OPERATOR_ENABLED', 'false');
+      expect((await call('verify')).status).toBe(404);
+      vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_OPERATOR_ENABLED', 'true');
+      expect((await call('register', undefined, 'https://other.example')).status).toBe(404);
+      fakes.admin.mockResolvedValueOnce({ user: { id: customer } });
+      expect((await call('register')).status).toBe(404);
+      expect((await call('register', JSON.stringify({ intentId: 'pi_Override' }))).status).toBe(400);
+      expect(stripeTestLedger.record).not.toHaveBeenCalled();
+      expect(stripeTestLedger.read).not.toHaveBeenCalled();
+
+      const context = receiptRow.parse(saved).intake_context;
+      row = { ...saved, intake_context: { ...context, operationalVisitTestCheckoutAttempt: {
+        ...context.operationalVisitTestCheckoutAttempt as object, totalCents: 1,
+      } } };
+      expect((await call('verify')).status).toBe(409);
+      expect(stripeTestLedger.read).not.toHaveBeenCalled();
+      row = saved;
+      expect(await expectStatus(await call('register'), 200)).toEqual({ result: 'recorded', payment: 'not_collected' });
+      const { mode: _attemptMode, ...scope } = context.operationalVisitTestCheckoutAttempt as Record<string, unknown>;
+      expect(stripeTestLedger.record).toHaveBeenCalledExactlyOnceWith(scope, {
+        scope, intentId: 'pi_Sample', customerId: 'cus_Sample', paymentMethodId: 'pm_Sample',
+      });
+      expect(await expectStatus(await call('verify'), 200)).toEqual({ result: 'verified_test_result', payment: 'not_collected' });
+      expect(stripeTestLedger.read).toHaveBeenCalledExactlyOnceWith(scope);
+      expect(row).toEqual(saved);
+    } finally {
+      row = saved;
       for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
     }
   });

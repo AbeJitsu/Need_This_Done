@@ -21,6 +21,10 @@ function readbackKey() {
   return /^rk_test_[A-Za-z0-9]+$/.test(key) ? key : null;
 }
 
+export function operationalVisitStripeTestReadbackConfigured(): boolean {
+  return readbackKey() !== null;
+}
+
 function pinnedScope(value: unknown) {
   const scope = operationalVisitCheckoutScope.safeParse(value);
   return scope.success && scope.data.visitId === process.env.CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID
@@ -34,7 +38,7 @@ export function operationalVisitStripeTestReadbackEnabled(scope: unknown): boole
 
 /**
  * Internal only: the caller must read both inputs from saved server state.
- * No web request invokes this, and no provider IDs or evidence are returned.
+ * No provider IDs or raw evidence are returned.
  * A blocked or uncertain read never grants permission to create or retry a payment.
  */
 export async function readOperationalVisitStripeTestResult(scope: unknown, savedAttempt: unknown): Promise<Readback> {
