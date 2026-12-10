@@ -15,6 +15,8 @@ const {
   invalidatePattern: vi.fn().mockResolvedValue(undefined),
 }));
 
+// This Node test runs route handlers outside Next's server module resolver.
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin }));
 vi.mock('@/lib/supabase-server', () => ({
   createSupabaseServerClient: vi.fn().mockResolvedValue({
