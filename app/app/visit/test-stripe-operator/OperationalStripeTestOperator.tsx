@@ -3,28 +3,31 @@
 import { useRef, useState } from 'react';
 
 const endpoint = '/api/visit-billing/operational-stripe-test-operator';
-type Operation = 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent' | 'reconcile_booked_intent';
+type Operation = 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent' | 'reconcile_booked_intent' | 'recover_booked_intent_link';
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified' | 'staging' | 'staged' | 'stage_unverified' | 'preparing_intent' | 'intent_prepared' | 'intent_in_review' | 'confirming_intent' | 'confirmation_in_review' | 'confirmation_verified' | 'reconciling_intent' | 'reconciliation_unresolved';
+type Status = 'idle' | 'registering' | 'verifying' | 'recorded' | 'verified' | 'unavailable' | 'unverified' | 'inspecting' | 'inspected' | 'nothing_due' | 'no_answer' | 'setup_unverified' | 'staging' | 'staged' | 'stage_unverified' | 'preparing_intent' | 'intent_prepared' | 'intent_in_review' | 'confirming_intent' | 'confirmation_in_review' | 'confirmation_verified' | 'reconciling_intent' | 'reconciliation_unresolved' | 'recovering_link' | 'intent_recovered' | 'link_unresolved';
 
-export default function OperationalStripeTestOperator({ canRegister, canInspect = false, canStage = false, canPrepare = false, canConfirm = false, canReconcile = false }: { canRegister: boolean; canInspect?: boolean; canStage?: boolean; canPrepare?: boolean; canConfirm?: boolean; canReconcile?: boolean }) {
+export default function OperationalStripeTestOperator({ canRegister, canInspect = false, canStage = false, canPrepare = false, canConfirm = false, canReconcile = false, canRecoverLink = false }: { canRegister: boolean; canInspect?: boolean; canStage?: boolean; canPrepare?: boolean; canConfirm?: boolean; canReconcile?: boolean; canRecoverLink?: boolean }) {
   const [status, setStatus] = useState<Status>('idle');
   const [total, setTotal] = useState<number | null>(null);
   const active = useRef(false);
-  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting' || status === 'staging' || status === 'preparing_intent' || status === 'confirming_intent' || status === 'reconciling_intent';
+  const busy = status === 'registering' || status === 'verifying' || status === 'inspecting' || status === 'staging' || status === 'preparing_intent' || status === 'confirming_intent' || status === 'reconciling_intent' || status === 'recovering_link';
+  const canFindLink = canRecoverLink && (status === 'idle' || status === 'intent_in_review' || status === 'link_unresolved');
+  const canConfirmIntent = canConfirm && (status === 'intent_prepared' || status === 'intent_recovered');
   const canCheckStatus = canReconcile && (status === 'idle' || status === 'confirmation_in_review' || status === 'reconciliation_unresolved');
 
   async function run(operation: Operation) {
     if (active.current || (operation === 'register' && !canRegister) || (operation === 'inspect_booked_checkout' && !canInspect)
       || (operation === 'stage_booked_checkout' && (!canStage || status !== 'inspected'))
       || (operation === 'prepare_booked_intent' && (!canPrepare || status !== 'staged'))
-      || (operation === 'confirm_booked_intent' && (!canConfirm || status !== 'intent_prepared'))
+      || (operation === 'confirm_booked_intent' && !canConfirmIntent)
+      || (operation === 'recover_booked_intent_link' && !canFindLink)
       || (operation === 'reconcile_booked_intent' && !canCheckStatus)) return;
     active.current = true;
     setTotal(null);
     setStatus(operation === 'register' ? 'registering' : operation === 'verify' ? 'verifying' : operation === 'stage_booked_checkout' ? 'staging'
       : operation === 'prepare_booked_intent' ? 'preparing_intent' : operation === 'confirm_booked_intent' ? 'confirming_intent'
-        : operation === 'reconcile_booked_intent' ? 'reconciling_intent' : 'inspecting');
+        : operation === 'reconcile_booked_intent' ? 'reconciling_intent' : operation === 'recover_booked_intent_link' ? 'recovering_link' : 'inspecting');
     try {
       const response = await fetch(endpoint, {
         method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
@@ -66,11 +69,17 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
           && 'payment' in result && result.payment === 'not_collected' ? 'staged' : 'stage_unverified');
         return;
       }
-      if (operation === 'prepare_booked_intent') {
+      if (operation === 'prepare_booked_intent' || operation === 'recover_booked_intent_link') {
         const safeResult = result && typeof result === 'object' && Object.keys(result).length === 2
           && 'result' in result && 'payment' in result && result.payment === 'not_collected' ? result.result : null;
-        setStatus(response.status === 200 && safeResult === 'checkout_intent_prepared' ? 'intent_prepared'
-          : response.status === 409 && safeResult === 'checkout_intent_in_review' ? 'intent_in_review' : 'unverified');
+        if (response.status === 200 && safeResult === 'checkout_intent_prepared') {
+          setStatus(operation === 'recover_booked_intent_link' ? 'intent_recovered' : 'intent_prepared');
+        } else if (response.status === 409 && safeResult === 'checkout_intent_in_review') {
+          setStatus('intent_in_review');
+        } else {
+          setStatus(operation === 'recover_booked_intent_link' ? 'link_unresolved'
+            : canRecoverLink ? 'intent_in_review' : 'unverified');
+        }
         return;
       }
       if (operation === 'confirm_booked_intent' || operation === 'reconcile_booked_intent') {
@@ -97,7 +106,9 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
       }
     } catch {
       setStatus(operation === 'reconcile_booked_intent' ? 'reconciliation_unresolved'
-        : operation === 'confirm_booked_intent' && canReconcile ? 'confirmation_in_review' : 'unverified');
+        : operation === 'confirm_booked_intent' && canReconcile ? 'confirmation_in_review'
+          : operation === 'recover_booked_intent_link' ? 'link_unresolved'
+            : operation === 'prepare_booked_intent' && canRecoverLink ? 'intent_in_review' : 'unverified');
     } finally {
       active.current = false;
     }
@@ -128,9 +139,14 @@ export default function OperationalStripeTestOperator({ canRegister, canInspect 
     {status === 'intent_prepared' && <>
       <p role="status">{canReconcile ? 'Stripe test payment is prepared. This step does not collect a payment.'
         : 'Stripe test payment prepared, not confirmed. No payment was collected.'}</p>
-      {canConfirm && <button type="button" className="pf-button"
-        onClick={() => void run('confirm_booked_intent')}>Confirm Stripe test payment</button>}
     </>}
+    {status === 'intent_recovered' && <p role="status">Prepared Stripe test payment found. This lookup did not collect a payment.</p>}
+    {canConfirmIntent && <button type="button" className="pf-button"
+      onClick={() => void run('confirm_booked_intent')}>Confirm Stripe test payment</button>}
+    {canFindLink && <button type="button" className="pf-button"
+      onClick={() => void run('recover_booked_intent_link')}>Find prepared Stripe test payment</button>}
+    {status === 'recovering_link' && <p role="status">Looking for the saved Stripe test payment…</p>}
+    {status === 'link_unresolved' && <p role="alert">No prepared Stripe test payment was found or verified. This lookup did not start a payment.</p>}
     {status === 'confirming_intent' && <p role="status">Confirming the approved Stripe test payment…</p>}
     {canCheckStatus && <button type="button" className="pf-button"
       onClick={() => void run('reconcile_booked_intent')}>Check Stripe test payment status</button>}

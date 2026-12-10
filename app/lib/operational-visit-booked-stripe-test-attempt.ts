@@ -48,7 +48,8 @@ const confirmationResult = z.object({ attemptId: digest, intentId }).strict();
 type Prepared = NonNullable<ReturnType<typeof prepareOperationalBookedStripeTestCheckout>>;
 type IntentPlan =
   | { outcome: 'claim'; prepared: Prepared; attemptId: string; nextContext: Record<string, unknown> }
-  | { outcome: 'already_prepared' | 'in_review' }
+  | { outcome: 'already_prepared' }
+  | { outcome: 'in_review'; prepared: Prepared; attemptId: string }
   | { outcome: 'link'; nextContext: Record<string, unknown> };
 
 type ConfirmationPlan =
@@ -133,7 +134,8 @@ export function planOperationalBookedStripeTestIntent(
   }
   const saved = progress.safeParse(context[key]);
   if (!saved.success || !isDeepStrictEqual(saved.data.attempt, expected)) return null;
-  if (result === undefined) return { outcome: saved.data.stage === 'linked' ? 'already_prepared' : 'in_review' };
+  if (result === undefined) return saved.data.stage === 'linked' ? { outcome: 'already_prepared' }
+    : { outcome: 'in_review', prepared, attemptId: expected.attemptId };
   if (saved.data.stage !== 'claimed' || Object.prototype.hasOwnProperty.call(context, operationalBookedStripeTestConfirmationKey)) return null;
   const trusted = intentResult.safeParse(result);
   if (!trusted.success) return null;

@@ -99,7 +99,7 @@ describe('booked Stripe test checkout intent progress', () => {
     expect(JSON.stringify(claim.nextContext)).not.toContain(prepared.sessionId);
     const claimed = { ...staged, intake_context: claim.nextContext };
 
-    expect(plan(claimed)).toEqual({ outcome: 'in_review' });
+    expect(plan(claimed)).toMatchObject({ outcome: 'in_review', prepared, attemptId: claim.attemptId });
     expect(plan(claimed, { intentId: 'not-an-intent' })).toBeNull();
     expect(plan(claimed, { intentId, fetched: true } as { intentId: string })).toBeNull();
     const link = plan(claimed, { intentId });

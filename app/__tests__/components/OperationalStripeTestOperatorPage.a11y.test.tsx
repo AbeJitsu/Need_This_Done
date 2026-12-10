@@ -14,10 +14,11 @@ vi.mock('@/lib/operational-visit-test-payment-consent', () => ({ localOperationa
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mock.auth }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not found'); } }));
 vi.mock('@/app/visit/test-stripe-operator/OperationalStripeTestOperator', () => ({
-  default: ({ canRegister, canStage, canReconcile }: { canRegister: boolean; canStage: boolean; canReconcile: boolean }) => <>
+  default: ({ canRegister, canStage, canReconcile, canRecoverLink }: { canRegister: boolean; canStage: boolean; canReconcile: boolean; canRecoverLink: boolean }) => <>
     <p>{canRegister ? 'Registration available' : 'Read only'}</p>
     {canStage && <p>Staging available</p>}
     {canReconcile && <p>Test recovery available</p>}
+    {canRecoverLink && <p>Test link recovery available</p>}
   </>,
 }));
 
@@ -77,4 +78,27 @@ it('only exposes test recovery with the matching pin and explicit test confirmat
   vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED', 'true');
   render(await Page());
   expect(screen.getByText('Test recovery available')).toBeInTheDocument();
+});
+
+it('gates lost link lookup independently of confirmation and still requires the matching pin', async () => {
+  const pin = { ownerId: 'pinned', userId: 'customer', visitId: 'visit' };
+  mock.settings.mockReturnValue(pin);
+  mock.auth.mockResolvedValue({ user: { id: 'pinned' } });
+  mock.pin.mockReturnValue(pin);
+  mock.consent.mockReturnValue(pin);
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
+  vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED', 'true');
+  vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED', 'false');
+  vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED', 'false');
+  render(await Page());
+  expect(screen.queryByText('Test link recovery available')).toBeNull();
+  cleanup();
+  vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED', 'true');
+  render(await Page());
+  expect(screen.getByText('Test link recovery available')).toBeInTheDocument();
+  expect(screen.queryByText('Test recovery available')).toBeNull();
+  cleanup();
+  mock.pin.mockReturnValue({ ...pin, userId: 'another' });
+  render(await Page());
+  expect(screen.queryByText('Test link recovery available')).toBeNull();
 });

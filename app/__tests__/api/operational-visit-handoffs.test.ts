@@ -3,11 +3,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const fakes = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), admin: vi.fn(), auth: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn(), prepareIntent: vi.fn(), confirmIntent: vi.fn(), reconcileIntent: vi.fn() }));
+const stripeTestLedger = vi.hoisted(() => ({ record: vi.fn(), read: vi.fn(), prepareIntent: vi.fn(), confirmIntent: vi.fn(), reconcileIntent: vi.fn(), findIntent: vi.fn() }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/operational-pre-booking-stripe-test')>(),
   confirmOperationalBookedStripeTestIntent: stripeTestLedger.confirmIntent,
   reconcileOperationalBookedStripeTestIntent: stripeTestLedger.reconcileIntent,
+  findOperationalBookedStripeTestIntent: stripeTestLedger.findIntent,
   createOperationalBookedStripeTestIntent: stripeTestLedger.prepareIntent,
 }));
 vi.mock('@/lib/operational-visit-stripe-test-ledger', () => ({
@@ -425,6 +426,7 @@ it('follows one fictional record through handoffs including a simulated account 
       CALMER_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Sample',
       CALMER_OPERATIONAL_TEST_PAYMENT_CONSENT_ENABLED: 'true', CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED: 'true',
       CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED: 'false',
+      CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED: 'false',
       VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_FictionalOnly',
       CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
       CALMER_OPERATIONAL_TEST_STRIPE_INTENT_ID: 'pi_Sample',
@@ -434,7 +436,7 @@ it('follows one fictional record through handoffs including a simulated account 
     const previous = Object.fromEntries(Object.keys(operatorSettings).map(key => [key, process.env[key]]));
     for (const [key, value] of Object.entries(operatorSettings)) vi.stubEnv(key, value);
     const saved = structuredClone(row!);
-    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent' | 'reconcile_booked_intent', body?: string, originOverride = operatorOrigin) =>
+    const call = (action: 'register' | 'verify' | 'inspect_booked_checkout' | 'stage_booked_checkout' | 'prepare_booked_intent' | 'confirm_booked_intent' | 'reconcile_booked_intent' | 'recover_booked_intent_link', body?: string, originOverride = operatorOrigin) =>
       operatorTest(new Request(operatorOrigin + '/api/visit-billing/operational-stripe-test-operator', {
         method: 'POST', headers: { origin: originOverride, 'x-calmer-stripe-test-operation': action },
         body,
@@ -535,6 +537,39 @@ it('follows one fictional record through handoffs including a simulated account 
             expect(stripeTestLedger.prepareIntent).toHaveBeenCalledTimes(1);
             expect(updateAttempts).toBe(before + 4);
 
+            await checkpoint('07g1 Recover a lost prepared test intent without creating another', async () => {
+              const recover = () => call('recover_booked_intent_link');
+              const savedClaim = structuredClone(row);
+              const writesBefore = updateAttempts;
+              expect((await recover()).status).toBe(404);
+              vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED', 'true');
+              row = staged;
+              expect((await recover()).status).toBe(404);
+              row = savedClaim;
+              expect((await call('recover_booked_intent_link', '{}')).status).toBe(400);
+              expect((await call('recover_booked_intent_link', undefined, 'https://outside.example')).status).toBe(404);
+              fakes.admin.mockResolvedValueOnce({ user: { id: customer } });
+              expect((await recover()).status).toBe(404);
+              expect(stripeTestLedger.findIntent).not.toHaveBeenCalled();
+              stripeTestLedger.findIntent.mockResolvedValueOnce({ outcome: 'unverified' })
+                .mockResolvedValueOnce({ outcome: 'intent_prepared', intentId: 'pi_CheckoutRecovered' });
+              expect(await expectStatus(await recover(), 409)).toEqual({
+                result: 'checkout_intent_in_review', payment: 'not_collected',
+              });
+              expect(updateAttempts).toBe(writesBefore);
+              const expected = { result: 'checkout_intent_prepared', payment: 'not_collected' };
+              expect(await expectStatus(await recover(), 200)).toEqual(expected);
+              expect(await expectStatus(await recover(), 200)).toEqual(expected);
+              expect(updateAttempts).toBe(writesBefore + 1);
+              expect(stripeTestLedger.findIntent).toHaveBeenCalledTimes(2);
+              expect(stripeTestLedger.findIntent).toHaveBeenLastCalledWith(
+                expect.objectContaining({ scope: expect.objectContaining({ totalCents: scope.totalCents }) }),
+                expect.stringMatching(/^[a-f0-9]{64}$/),
+              );
+              expect(stripeTestLedger.prepareIntent).toHaveBeenCalledOnce();
+              expect(stripeTestLedger.confirmIntent).not.toHaveBeenCalled();
+            });
+
             // Independently rehearse successful provider readback using the
             // original staged fixture. No actual reset exists in the app.
             row = staged;
@@ -546,12 +581,12 @@ it('follows one fictional record through handoffs including a simulated account 
               expect.objectContaining({ scope: expect.objectContaining({ totalCents: scope.totalCents }) }),
               expect.stringMatching(/^[a-f0-9]{64}$/),
             );
-            expect(updateAttempts).toBe(before + 6);
+            expect(updateAttempts).toBe(before + 7);
             expect(await expectStatus(await prepare(), 200)).toEqual({
               result: 'checkout_intent_prepared', payment: 'not_collected',
             });
             expect(stripeTestLedger.prepareIntent).toHaveBeenCalledTimes(1);
-            expect(updateAttempts).toBe(before + 6);
+            expect(updateAttempts).toBe(before + 7);
           });
           await checkpoint('07h Only a durable claim can confirm the linked Stripe test payment', async () => {
             const confirm = () => call('confirm_booked_intent');

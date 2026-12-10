@@ -34,6 +34,7 @@ export default async function OperationalStripeTestOperatorPage() {
       canStage={canStage}
       canPrepare={canPrepare}
       canConfirm={canConfirm}
-      canReconcile={canConfirm} />
+      canReconcile={canConfirm}
+      canRecoverLink={canPrepare && process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED === 'true'} />
   </main>;
 }

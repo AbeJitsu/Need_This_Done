@@ -280,6 +280,43 @@ export async function createOperationalBookedStripeTestIntent(prepared: Prepared
   }
 }
 
+/** Recover an existing unconfirmed test intent only after the caller verifies a saved unlinked claim. */
+export async function findOperationalBookedStripeTestIntent(prepared: PreparedCheckout, attemptId: string) {
+  if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED !== 'true'
+    || process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true') return { outcome: 'unavailable' } as const;
+  const input = testCheckoutPreparation(prepared, attemptId);
+  if (!input) return { outcome: 'unavailable' } as const;
+  const { config, scope, savedSession, metadata } = input;
+
+  try {
+    const stripe = new Stripe(config.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const method = await readBookedTestCardMethod(stripe, config.plan, savedSession);
+    if (!method) return { outcome: 'unverified' } as const;
+
+    const customerId = config.plan.parameters.customer;
+    const limit = 20;
+    const list = await stripe.paymentIntents.list({
+      customer: customerId, created: { gte: Math.floor(scope.endedAtMs / 1_000) }, limit,
+    });
+    if (list?.object !== 'list' || list.has_more !== false || !Array.isArray(list.data) || list.data.length > limit) {
+      return { outcome: 'unverified' } as const;
+    }
+    // Count by attempt before detailed validation: a conflicting entry is
+    // ambiguous, not an excuse to select whichever entry happens to verify.
+    const candidates = list.data.filter(intent => intent?.metadata?.visit_checkout_attempt_id === attemptId);
+    if (candidates.length !== 1) return { outcome: 'unverified' } as const;
+
+    const expected = { customerId, paymentMethodId: method, amountCents: scope.totalCents, metadata };
+    const candidateId = matchedUnconfirmedIntent(candidates[0], expected);
+    if (!candidateId) return { outcome: 'unverified' } as const;
+    const fresh = await stripe.paymentIntents.retrieve(candidateId);
+    const intentId = matchedUnconfirmedIntent(fresh, expected, candidateId);
+    return intentId ? { outcome: 'intent_prepared', intentId } as const : { outcome: 'unverified' } as const;
+  } catch {
+    return { outcome: 'unverified' } as const;
+  }
+}
+
 function testCheckoutConfirmationPreparation(prepared: PreparedCheckout, attemptId: string, intentId: string) {
   if (process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CONFIRM_ENABLED !== 'true'
     || process.env.CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED !== 'true'

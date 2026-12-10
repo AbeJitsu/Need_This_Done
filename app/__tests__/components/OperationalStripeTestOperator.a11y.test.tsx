@@ -195,3 +195,47 @@ it('keeps only the status check available after a confirmation fetch exception',
   expect(screen.getByRole('button', { name: 'Check Stripe test payment status' })).toBeEnabled();
   expect(request).toHaveBeenCalledTimes(4);
 });
+
+it('finds a prepared test payment immediately after refresh without preparing or confirming it', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_intent_prepared'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canRecoverLink canConfirm />);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Find prepared Stripe test payment' }));
+  await screen.findByText('Prepared Stripe test payment found. This lookup did not collect a payment.');
+  expect(request).toHaveBeenCalledExactlyOnceWith(endpoint, expect.objectContaining({
+    method: 'POST', headers: { 'x-calmer-stripe-test-operation': 'recover_booked_intent_link' },
+  }));
+  expect(request.mock.lastCall?.[1]).not.toHaveProperty('body');
+  expect(screen.getByRole('button', { name: 'Confirm Stripe test payment' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Prepare Stripe test payment' })).toBeNull();
+});
+
+it.each([
+  ['checkout_intent_in_review', 409, {}, /needs review/],
+  ['unavailable', 404, {}, /no prepared stripe test payment/i],
+  ['checkout_intent_prepared', 200, { intentId: 'pi_Private' }, /no prepared stripe test payment/i],
+])('holds an unverified recovered link closed (%s)', async (result, status, extra, message) => {
+  const request = vi.fn().mockResolvedValueOnce(reply(result, status, extra));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canRecoverLink canConfirm />);
+  fireEvent.click(screen.getByRole('button', { name: 'Find prepared Stripe test payment' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.queryByRole('button', { name: 'Confirm Stripe test payment' })).toBeNull();
+  expect(screen.queryByText(/pi_Private/)).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it('offers lookup, not another prepare action, after preparation loses its response', async () => {
+  const request = vi.fn().mockResolvedValueOnce(reply('checkout_amount_verified', 200, { totalCents: 2250 }))
+    .mockResolvedValueOnce(reply('checkout_attempt_staged')).mockRejectedValueOnce(new Error('Connection interrupted'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalStripeTestOperator canRegister={false} canInspect canStage canPrepare canRecoverLink />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check visit checkout amount' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stage test checkout' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare Stripe test payment' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Nothing will be retried automatically.');
+  expect(screen.getByRole('button', { name: 'Find prepared Stripe test payment' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Prepare Stripe test payment' })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});

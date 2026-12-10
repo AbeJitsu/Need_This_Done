@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
   const create = vi.fn(), retrieveSession = vi.fn(), retrieveSetup = vi.fn();
-  const createIntent = vi.fn(), retrieveIntent = vi.fn(), confirmIntent = vi.fn(), capture = vi.fn();
-  return { create, retrieveSession, retrieveSetup, createIntent, retrieveIntent, confirmIntent, capture,
+  const createIntent = vi.fn(), retrieveIntent = vi.fn(), confirmIntent = vi.fn(), capture = vi.fn(), listIntents = vi.fn();
+  return { create, retrieveSession, retrieveSetup, createIntent, retrieveIntent, confirmIntent, capture, listIntents,
     Stripe: vi.fn(function () {
     return { checkout: { sessions: { create, retrieve: retrieveSession } },
       setupIntents: { retrieve: retrieveSetup },
-      paymentIntents: { create: createIntent, retrieve: retrieveIntent, confirm: confirmIntent, capture } };
+      paymentIntents: { create: createIntent, retrieve: retrieveIntent, confirm: confirmIntent, capture, list: listIntents } };
   }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: mocks.Stripe }));
-import { confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, reconcileOperationalBookedStripeTestIntent, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
+import { confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, findOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, reconcileOperationalBookedStripeTestIntent, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
 
 const binding = {
   visitId: '00000000-0000-4000-8000-000000000001', userId: '00000000-0000-4000-8000-000000000002',
@@ -385,6 +385,84 @@ describe('unconfirmed operational Stripe test checkout intent preparation', () =
       expect(await reconcileOperationalBookedStripeTestIntent(prepared, attemptId, result.id))
         .toEqual({ outcome: 'unverified' });
       expect(mocks.retrieveIntent).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('read-only recovery of an unlinked unconfirmed test intent', () => {
+    const completeList = { object: 'list', has_more: false, data: [result] };
+    beforeEach(() => {
+      vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED', 'true');
+      mocks.listIntents.mockReset().mockResolvedValue(completeList);
+      mocks.retrieveIntent.mockReset().mockResolvedValue(result);
+    });
+
+    afterEach(() => {
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(mocks.createIntent).not.toHaveBeenCalled();
+      expect(mocks.confirmIntent).not.toHaveBeenCalled();
+      expect(mocks.capture).not.toHaveBeenCalled();
+    });
+
+    it('matches the exact attempt once in a complete customer-scoped time-bounded list, then reads it afresh', async () => {
+      mocks.listIntents.mockResolvedValueOnce({ ...completeList, data: [{ ...result, id: 'pi_Other', metadata: {} }, result] });
+      expect(await findOperationalBookedStripeTestIntent(prepared, attemptId))
+        .toEqual({ outcome: 'intent_prepared', intentId: result.id });
+      expect(mocks.retrieveSession).toHaveBeenCalledExactlyOnceWith(sessionId);
+      expect(mocks.retrieveSetup).toHaveBeenCalledExactlyOnceWith(setupId);
+      expect(mocks.listIntents).toHaveBeenCalledExactlyOnceWith({
+        customer, created: { gte: Math.floor(scope.endedAtMs / 1000) }, limit: 20,
+      });
+      expect(mocks.retrieveIntent).toHaveBeenCalledExactlyOnceWith(result.id);
+      expect(mocks.listIntents.mock.invocationCallOrder[0]).toBeLessThan(mocks.retrieveIntent.mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ['CALMER_OPERATIONAL_TEST_STRIPE_INTENT_LINK_RECOVERY_ENABLED', undefined],
+      ['CALMER_OPERATIONAL_TEST_STRIPE_INTENT_CREATE_ENABLED', undefined],
+      ['VERCEL_ENV', 'production'],
+      ['VISIT_STRIPE_SANDBOX_SECRET_KEY', 'rk_live_Fictional'],
+    ])('rejects %s=%s before reading from Stripe', async (key, value) => {
+      vi.stubEnv(key, value);
+      expect(await findOperationalBookedStripeTestIntent(prepared, attemptId)).toEqual({ outcome: 'unavailable' });
+      expect(mocks.Stripe).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { ...completeList, data: [] },
+      { ...completeList, has_more: true },
+      { ...completeList, has_more: undefined },
+      { ...completeList, object: 'other' },
+      { ...completeList, data: Array.from({ length: 21 }, () => result) },
+      { ...completeList, data: [result, { ...result, id: 'pi_Other', amount: 10 }] },
+      { ...completeList, data: [{ ...result, status: 'succeeded', amount_received: 2300 }] },
+      { ...completeList, data: [{ ...result, metadata: { ...checkoutMetadata, visit_payment_purpose: 'other' } }] },
+    ])('denies incomplete, ambiguous, missing or invalid list evidence: %o', async list => {
+      mocks.listIntents.mockResolvedValueOnce(list);
+      expect(await findOperationalBookedStripeTestIntent(prepared, attemptId)).toEqual({ outcome: 'unverified' });
+      expect(mocks.retrieveIntent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { status: 'succeeded', amount_received: 2300 }, { status: 'processing' }, { id: 'pi_Other' },
+      { livemode: true }, { amount_received: 1 }, { amount: 2301 }, { customer: 'cus_Other' },
+      { payment_method: 'pm_Other' }, { metadata: { ...checkoutMetadata, visit_checkout_attempt_id: 'a'.repeat(64) } },
+    ])('denies fresh intent evidence that no longer matches: %o', async patch => {
+      mocks.retrieveIntent.mockResolvedValueOnce({ ...result, ...patch });
+      expect(await findOperationalBookedStripeTestIntent(prepared, attemptId)).toEqual({ outcome: 'unverified' });
+      expect(mocks.retrieveIntent).toHaveBeenCalledOnce();
+    });
+
+    it('does not scan when the saved card does not verify', async () => {
+      mocks.retrieveSetup.mockResolvedValueOnce({ ...savedSetup, customer: 'cus_Other' });
+      expect(await findOperationalBookedStripeTestIntent(prepared, attemptId)).toEqual({ outcome: 'unverified' });
+      expect(mocks.listIntents).not.toHaveBeenCalled();
+    });
+
+    it('does not retry or reveal provider error details', async () => {
+      mocks.listIntents.mockRejectedValueOnce(new Error('Private timeout details'));
+      expect(await findOperationalBookedStripeTestIntent(prepared, attemptId)).toEqual({ outcome: 'unverified' });
+      expect(mocks.listIntents).toHaveBeenCalledOnce();
+      expect(mocks.retrieveIntent).not.toHaveBeenCalled();
     });
   });
 
