@@ -290,7 +290,9 @@ it('follows one fictional record through handoffs including a simulated account 
   await checkpoint('07c Protected simulated checkout saves the matching total and reloads without payment', async () => {
     const url = 'http://localhost:3000/api/visit-billing/operational-test-card-setup';
     const read = () => cardRehearsalRead(new Request(url));
-    const simulate = () => cardRehearsalSimulate(new Request(url, { method: 'POST', headers: { origin: 'http://localhost:3000' } }));
+    const simulate = (step?: 'stage' | 'verify') => cardRehearsalSimulate(new Request(url, {
+      method: 'POST', headers: { origin: 'http://localhost:3000', ...(step ? { 'x-calmer-local-checkout-step': step } : {}) },
+    }));
     const settings = {
       ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
       CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
@@ -302,15 +304,40 @@ it('follows one fictional record through handoffs including a simulated account 
       const saved = projectOperationalVisitTestSettlement(receiptRow.parse(row), owner, Date.now());
       if (saved.outcome !== 'test_setup_verified') throw new Error('Saved test setup missing');
       const pending = { setup: 'test_setup_verified', payment: 'not_collected', checkout: 'not_rehearsed', totalCents: saved.totalCents };
+      const staged = { ...pending, checkout: 'test_checkout_staged' };
       const done = { ...pending, checkout: 'simulated_checkout_verified' };
       expect(await expectStatus(await read(), 200)).toEqual(pending);
       fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, id: uid(4) } });
-      expect((await simulate()).status).toBe(404);
+      expect((await simulate('stage')).status).toBe(404);
+
+      const beforeStaging = structuredClone(row!);
+      const beforeStageUpdates = updateAttempts;
+      expect((await simulate()).status).toBe(400);
+      expect((await simulate('verify')).status).toBe(409);
+      expect(updateAttempts).toBe(beforeStageUpdates);
+      expect(row!).toEqual(beforeStaging);
+      expect(await expectStatus(await simulate('stage'), 200)).toEqual(staged);
+      expect(updateAttempts - beforeStageUpdates).toBe(1);
+      expect(await expectStatus(await read(), 200)).toEqual(staged);
       const beforeSettlement = structuredClone(row!);
-      expect(await expectStatus(await simulate(), 200)).toEqual(done);
+      const stagedContext = receiptRow.parse(beforeSettlement).intake_context;
+      const { mode: _setupMode, ...setupScope } = stagedContext.operationalVisitTestCardSetup as Record<string, unknown>;
+      expect(stagedContext.operationalVisitTestCheckoutAttempt).toEqual({
+        ...setupScope, mode: 'simulated_attempt_only', currency: 'usd', endedAtMs: Date.parse('2026-12-10T15:54:00Z'),
+        travelCents: saved.travelCents, onSiteCents: saved.onSiteCents, totalCents: saved.totalCents,
+      });
+      expect(stagedContext).not.toHaveProperty('operationalVisitTestCheckout');
+      expect(JSON.stringify(stagedContext.operationalVisitTestCheckoutAttempt)).not.toMatch(/pi_|cus_|pm_|seti_|cs_test_/);
+      expect(await expectStatus(await simulate('stage'), 200)).toEqual(staged);
+      expect(updateAttempts - beforeStageUpdates).toBe(1);
+      expect(row!).toEqual(beforeSettlement);
+
+      expect(await expectStatus(await simulate('verify'), 200)).toEqual(done);
+      expect(updateAttempts - beforeStageUpdates).toBe(2);
       expect(await expectStatus(await read(), 200)).toEqual(done);
       const persisted = structuredClone(row!);
-      expect(await expectStatus(await simulate(), 200)).toEqual(done);
+      expect(await expectStatus(await simulate('verify'), 200)).toEqual(done);
+      expect(updateAttempts - beforeStageUpdates).toBe(2);
       expect(row!).toEqual(persisted);
 
       // A single winning update can persist the exact evidence even when
@@ -320,7 +347,7 @@ it('follows one fictional record through handoffs including a simulated account 
         nextCheckoutCasLoss = loss;
         const readsAndWrites = fakes.from.mock.calls.length;
         const updates = updateAttempts;
-        const response = await simulate();
+        const response = await simulate('verify');
         if (loss === 'same') {
           expect(await expectStatus(response, 200)).toEqual(done);
           expect(row).toEqual(persisted);
@@ -339,7 +366,7 @@ it('follows one fictional record through handoffs including a simulated account 
       row = { ...row!, intake_context: { ...receiptRow.parse(row).intake_context,
         operationalVisitTestCheckout: { ...receiptRow.parse(row).intake_context.operationalVisitTestCheckout as object,
           totalCents: saved.totalCents + 1 } } };
-      expect((await simulate()).status).toBe(409);
+      expect((await simulate('verify')).status).toBe(409);
       expect((await read()).status).toBe(409);
       row = persisted;
     } finally {
@@ -369,7 +396,9 @@ it('follows one fictional record through handoffs including a simulated account 
     const localOrigin = 'http://localhost:3000';
     const url = localOrigin + '/api/visit-billing/operational-test-card-setup';
     const read = () => cardRehearsalRead(new Request(url));
-    const rehearse = () => cardRehearsalSimulate(new Request(url, { method: 'POST', headers: { origin: localOrigin } }));
+    const rehearse = (step?: 'stage' | 'verify') => cardRehearsalSimulate(new Request(url, {
+      method: 'POST', headers: { origin: localOrigin, ...(step ? { 'x-calmer-local-checkout-step': step } : {}) },
+    }));
     const localSettings = {
       ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
       CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
@@ -393,6 +422,8 @@ it('follows one fictional record through handoffs including a simulated account 
         const result = { checkout: outcome, payment: 'not_collected' };
         expect(await expectStatus(await read(), 200)).toEqual(result);
         expect(await expectStatus(await rehearse(), 200)).toEqual(result);
+        expect(await expectStatus(await rehearse('stage'), 200)).toEqual(result);
+        expect(await expectStatus(await rehearse('verify'), 200)).toEqual(result);
         expect(row).toEqual(terminal);
         row = { ...row, intake_context: { ...receiptRow.parse(row).intake_context,
           operationalVisitTestCheckout: { old: true } } };

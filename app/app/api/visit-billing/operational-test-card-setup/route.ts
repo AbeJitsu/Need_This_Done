@@ -14,6 +14,7 @@ import { prepareOperationalVisitTestCardSetup, verifyOperationalVisitTestCardSet
 import { receiptRow } from '@/lib/operational-visit-receipt';
 import {
   evaluateOperationalVisitTestCheckout,
+  operationalVisitTestCheckoutAttemptKey,
   operationalVisitTestCheckoutKey,
   projectOperationalVisitTestSettlement,
 } from '@/lib/operational-visit-test-settlement';
@@ -35,6 +36,7 @@ async function handle(request: Request, write: boolean) {
   try {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
+    const checkoutStep = request.headers.get('x-calmer-local-checkout-step');
     const fetchSite = request.headers.get('sec-fetch-site');
     if (url.origin !== settings.origin || url.search
       || (fetchSite !== null && fetchSite !== 'same-origin' && (write || fetchSite !== 'none'))
@@ -67,13 +69,17 @@ async function handle(request: Request, write: boolean) {
       const settlement = projectOperationalVisitTestSettlement(saved.data, settings.ownerId, now);
       if (settlement.outcome === 'nothing_due' || settlement.outcome === 'no_answer') {
         // A stale checkout click is a no-op, but can't conceal contradictory saved evidence.
-        if (Object.prototype.hasOwnProperty.call(saved.data.intake_context, operationalVisitTestCheckoutKey)) return conflict();
+        if ([operationalVisitTestCheckoutKey, operationalVisitTestCheckoutAttemptKey]
+          .some(key => Object.prototype.hasOwnProperty.call(saved.data.intake_context, key))) return conflict();
         return respond({ checkout: settlement.outcome, payment: settlement.payment });
       }
-      let result = evaluateOperationalVisitTestCheckout(saved.data, settings.ownerId, now, write);
+      if (write && checkoutStep !== 'stage' && checkoutStep !== 'verify') return respond({ error: 'Choose a test checkout step.' }, 400);
+      let result = evaluateOperationalVisitTestCheckout(saved.data, settings.ownerId, now,
+        !write ? 'read' : checkoutStep === 'stage' ? 'stage' : 'verify');
       if (!result) return conflict();
       if (result.nextContext) {
         const next = result.nextContext;
+        const evidenceKey = checkoutStep === 'stage' ? operationalVisitTestCheckoutAttemptKey : operationalVisitTestCheckoutKey;
         const updated = await compareAndSaveLocalOperationalTestCardEvidence(saved.data, next);
         // A lost compare-and-save may mean an identical browser request won.
         // Re-read once with the same identity predicates; never retry the write.
@@ -82,14 +88,17 @@ async function handle(request: Request, write: boolean) {
           || persisted.data.email !== saved.data.email || persisted.data.visit_scheduled_start !== saved.data.visit_scheduled_start
           || persisted.data.visit_scheduled_end !== saved.data.visit_scheduled_end
           || (updated == null
-            ? !isDeepStrictEqual(persisted.data.intake_context[operationalVisitTestCheckoutKey], next[operationalVisitTestCheckoutKey])
+            ? !isDeepStrictEqual(persisted.data.intake_context[evidenceKey], next[evidenceKey])
             : !isDeepStrictEqual(persisted.data.intake_context, next))) return conflict();
-        result = evaluateOperationalVisitTestCheckout(persisted.data, settings.ownerId, now, false);
-        if (result?.checkout !== 'simulated_checkout_verified') return conflict();
+        result = evaluateOperationalVisitTestCheckout(persisted.data, settings.ownerId, now, 'read');
+        if (!result || result.checkout === 'not_rehearsed'
+          || (checkoutStep === 'verify' && result.checkout !== 'simulated_checkout_verified')) return conflict();
       }
       return respond({ setup: 'test_setup_verified', payment: 'not_collected',
         checkout: result.checkout, totalCents: result.totalCents });
     }
+
+    if (checkoutStep !== null) return conflict();
 
     // Only the server synthesizes these values. They model verified setup for
     // this one offline fixture and are never returned, stored, or sent anywhere.

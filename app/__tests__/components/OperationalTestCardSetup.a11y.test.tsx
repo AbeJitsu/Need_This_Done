@@ -15,6 +15,7 @@ it('reads the saved state and simulates once without collecting card details', a
   expect(request).toHaveBeenNthCalledWith(1, endpoint, expect.objectContaining({ method: 'GET' }));
   expect(request).toHaveBeenNthCalledWith(2, endpoint, expect.objectContaining({ method: 'POST', credentials: 'same-origin' }));
   expect(request.mock.calls[1][1]).not.toHaveProperty('body');
+  expect(request.mock.calls[1][1]).not.toHaveProperty('headers');
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Simulate test card setup' })).toBeNull();
 });
@@ -23,36 +24,49 @@ const checkoutReply = (checkout: string, totalCents = 2300) => new Response(JSON
   setup: 'test_setup_verified', payment: 'not_collected', checkout, totalCents,
 }));
 
-it('runs the completed-visit checkout simulation once and reads the verified result on reload', async () => {
+it('prepares checkout, reloads the saved attempt, and verifies it without collecting payment', async () => {
   const request = vi.fn()
     .mockResolvedValueOnce(checkoutReply('not_rehearsed'))
-    .mockResolvedValueOnce(checkoutReply('simulated_checkout_verified'))
+    .mockResolvedValueOnce(checkoutReply('test_checkout_staged'))
+    .mockResolvedValueOnce(checkoutReply('test_checkout_staged'))
     .mockResolvedValueOnce(checkoutReply('simulated_checkout_verified'));
   vi.stubGlobal('fetch', request);
   const { unmount } = render(<OperationalTestCardSetup />);
-  const button = await screen.findByRole('button', { name: 'Run simulated checkout' });
+  const button = await screen.findByRole('button', { name: 'Prepare test checkout' });
   expect(screen.getByRole('status').textContent).toContain('Simulated checkout total: $23.00');
   fireEvent.click(button);
-  await screen.findByText('Simulated checkout verified: $23.00. No payment was collected.');
-  expect(request).toHaveBeenNthCalledWith(2, '/api/visit-billing/operational-test-card-setup',
-    expect.objectContaining({ method: 'POST', credentials: 'same-origin' }));
-  expect(request.mock.calls[1][1]).not.toHaveProperty('body');
+  await screen.findByText('Test checkout attempt saved: $23.00. No payment was collected.');
   unmount();
   render(<OperationalTestCardSetup />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Simulate test checkout' }));
   await screen.findByText('Simulated checkout verified: $23.00. No payment was collected.');
-  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'POST', 'GET']);
-  expect(screen.queryByRole('button', { name: 'Run simulated checkout' })).toBeNull();
+  const endpoint = '/api/visit-billing/operational-test-card-setup';
+  const options = { method: 'POST', credentials: 'same-origin' };
+  expect(request).toHaveBeenNthCalledWith(2, endpoint, expect.objectContaining({
+    ...options, headers: { 'x-calmer-local-checkout-step': 'stage' },
+  }));
+  expect(request).toHaveBeenNthCalledWith(4, endpoint, expect.objectContaining({
+    ...options, headers: { 'x-calmer-local-checkout-step': 'verify' },
+  }));
+  expect(request.mock.calls[1][1]).not.toHaveProperty('body');
+  expect(request.mock.calls[3][1]).not.toHaveProperty('body');
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'POST', 'GET', 'POST']);
+  expect(screen.queryByRole('button', { name: 'Simulate test checkout' })).toBeNull();
 });
 
-it('requires readback rather than offering a retry when the checkout amount changes', async () => {
+it.each([
+  ['not_rehearsed', 'Prepare test checkout', 'test_checkout_staged', 999],
+  ['not_rehearsed', 'Prepare test checkout', 'simulated_checkout_verified', 2300],
+  ['test_checkout_staged', 'Simulate test checkout', 'simulated_checkout_verified', 999],
+])('requires readback when the saved %s result differs from the expected state or amount', async (start, button, outcome, amount) => {
   const request = vi.fn()
-    .mockResolvedValueOnce(checkoutReply('not_rehearsed'))
-    .mockResolvedValueOnce(checkoutReply('simulated_checkout_verified', 999));
+    .mockResolvedValueOnce(checkoutReply(start))
+    .mockResolvedValueOnce(checkoutReply(outcome, amount));
   vi.stubGlobal('fetch', request);
   render(<OperationalTestCardSetup />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Run simulated checkout' }));
+  fireEvent.click(await screen.findByRole('button', { name: button }));
   expect((await screen.findByRole('alert')).textContent).toContain('Check the saved status');
-  expect(screen.queryByRole('button', { name: 'Run simulated checkout' })).toBeNull();
+  expect(screen.queryByRole('button', { name: button })).toBeNull();
 });
 
 const terminalReply = (checkout: string, extra: Record<string, unknown> = {}) => new Response(JSON.stringify({
@@ -76,7 +90,7 @@ it('honors a terminal outcome after a stale checkout click', async () => {
     .mockResolvedValueOnce(terminalReply('no_answer'));
   vi.stubGlobal('fetch', request);
   render(<OperationalTestCardSetup />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Run simulated checkout' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare test checkout' }));
   await screen.findByText('We couldn’t connect for this visit. No payment was collected.');
   expect(screen.queryByRole('button')).toBeNull();
 });

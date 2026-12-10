@@ -63,12 +63,16 @@ export function projectOperationalVisitTestSettlement(
 }
 
 export const operationalVisitTestCheckoutKey = 'operationalVisitTestCheckout';
+export const operationalVisitTestCheckoutAttemptKey = 'operationalVisitTestCheckoutAttempt';
+const testCheckoutAttempt = operationalVisitCheckoutScope.extend({
+  mode: z.literal('simulated_attempt_only'),
+}).strict();
 const testCheckoutMarker = operationalVisitCheckoutScope.extend({
   mode: z.literal('simulated_checkout_only'),
 }).strict();
 
 type TestCheckoutResult = {
-  checkout: 'not_rehearsed' | 'simulated_checkout_verified';
+  checkout: 'not_rehearsed' | 'test_checkout_staged' | 'simulated_checkout_verified';
   totalCents: number;
   nextContext?: Record<string, unknown>;
 };
@@ -83,7 +87,7 @@ export function evaluateOperationalVisitTestCheckout(
   row: ReceiptRow,
   ownerId: string,
   now: number,
-  simulate: boolean,
+  step: 'read' | 'stage' | 'verify',
 ): TestCheckoutResult | null {
   const settings = operationalTestCardBrowserSettings();
   if (!settings || settings.visitId !== row.id || settings.userId !== row.user_id
@@ -104,18 +108,32 @@ export function evaluateOperationalVisitTestCheckout(
     travelCents, onSiteCents, totalCents,
   });
   if (!expected.success || travelCents + onSiteCents !== totalCents) return null;
-  if (Object.prototype.hasOwnProperty.call(context, operationalVisitTestCheckoutKey)) {
+  const { mode: _mode, ...checkoutScope } = expected.data;
+  const expectedAttempt = { ...checkoutScope, mode: 'simulated_attempt_only' };
+  const hasResult = Object.prototype.hasOwnProperty.call(context, operationalVisitTestCheckoutKey);
+  if (!Object.prototype.hasOwnProperty.call(context, operationalVisitTestCheckoutAttemptKey)) {
+    if (hasResult || step === 'verify') return null;
+    if (step === 'read') return { checkout: 'not_rehearsed', totalCents };
+    return {
+      checkout: 'test_checkout_staged', totalCents,
+      nextContext: { ...context, [operationalVisitTestCheckoutAttemptKey]: expectedAttempt },
+    };
+  }
+  const savedAttempt = testCheckoutAttempt.safeParse(context[operationalVisitTestCheckoutAttemptKey]);
+  if (!savedAttempt.success || !isDeepStrictEqual(savedAttempt.data, expectedAttempt)) return null;
+  if (hasResult) {
     const stored = testCheckoutMarker.safeParse(context[operationalVisitTestCheckoutKey]);
     return stored.success && isDeepStrictEqual(stored.data, expected.data)
       ? { checkout: 'simulated_checkout_verified', totalCents } : null;
   }
-  if (!simulate) return { checkout: 'not_rehearsed', totalCents };
+  // A repeated stage request stays read-only, not an implicit verify.
+  if (step !== 'verify') return { checkout: 'test_checkout_staged', totalCents };
 
   const { checkoutIntentId, customerId, paymentMethodId } = operationalTestCardFixture;
-  const { mode: _mode, ...checkoutScope } = expected.data;
-  // The local rehearsal plays both sides. A later test-mode adapter must
-  // load the saved attempt independently and read the provider in test mode.
-  const attempt = { scope: checkoutScope, intentId: checkoutIntentId, customerId, paymentMethodId };
+  const { mode: _attemptMode, ...savedScope } = savedAttempt.data;
+  // Read the attempt from storage before comparing. The provider-side
+  // response here is still synthetic, and no card identifiers get saved.
+  const attempt = { scope: savedScope, intentId: checkoutIntentId, customerId, paymentMethodId };
   const metadata = operationalVisitCheckoutMetadata(checkoutScope);
   if (!verifyOperationalVisitCheckoutResult(checkoutScope, attempt, {
     id: checkoutIntentId, object: 'payment_intent', livemode: false, status: 'succeeded',
