@@ -1,3 +1,4 @@
+import { readOwnerOperationalChangeQueue } from '@/lib/owner-operational-change-queue';
 import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
 import Link from 'next/link';
 import { operationalOwnerInboxSettings } from '@/lib/owner-visit-request-queue';
@@ -71,9 +72,12 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
     ? easternDayBounds(selected) : null;
   const checkoutSettings = operationalOwnerCheckoutSettings();
   const checkoutOwnerId = checkoutSettings?.ownerId === operator.id ? operator.id : null;
-  const schedule = bounds ? await daySchedule(bounds, checkoutOwnerId) : null;
   const clockEnabled = Boolean(operationalOwnerClockSettings());
   const changeEnabled = operationalVisitChangeSettings()?.ownerId === operator.id;
+  const [schedule, pendingChanges] = await Promise.all([
+    bounds ? daySchedule(bounds, checkoutOwnerId) : null,
+    changeEnabled ? readOwnerOperationalChangeQueue(operator.id, Date.now()) : null,
+  ]);
   const readinessEnabled = process.env.CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED === 'true'
     && process.env.SKIP_EMAILS === 'true' && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'disabled';
   const full = schedule && (schedule.windows.length >= MAX_VISITS_PER_DAY
@@ -85,6 +89,20 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
       && <p><Link className="pf-text-link" href="/admin/operations/visit-requests?queue=operational#recent-cancellations">Find recent cancellations</Link></p>}
     <h1>Visit schedule</h1>
     <p>Review saved reservations and daily limits before suggesting a time. This screen does not reserve time.</p>
+    {changeEnabled && <section aria-label="Upcoming appointment changes" className="calmer-request-panel">
+      <h2>Upcoming appointment changes</h2>
+      {!pendingChanges ? <p role="alert">Could not load pending requests. Review the visit directly before making changes.</p>
+        : pendingChanges.items.length === 0 ? <p>No upcoming changes are waiting for review.</p>
+          : <>
+            <p>These requests don’t change the original reservation.</p>
+            <ul>{pendingChanges.items.map(item => <li key={item.reference}>
+              <Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(item.reference)}`}>
+                Review {item.kind === 'reschedule' ? 'reschedule' : 'cancellation'} request for {formatVisitStart(item.startsAt)} (Eastern)
+              </Link>
+            </li>)}</ul>
+            {pendingChanges.hasMore && <p>Showing the first 10 by reserved time. More requests are waiting.</p>}
+          </>}
+    </section>}
     <form method="get" className="my-4">
       <label htmlFor="schedule-date">Service date (Eastern)</label>
       <input id="schedule-date" className="block min-h-11 rounded border p-2" type="date" name="date"
