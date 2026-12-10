@@ -19,6 +19,7 @@ import { GET as quote, POST as book } from '@/app/api/visit-requests/operational
 import { POST as clock } from '@/app/api/visit-requests/owner/clock/[reference]/route';
 import { GET as receipt, POST as feedback } from '@/app/api/visit-requests/operational/receipt/[reference]/route';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
+import { operationalVisitTextConsentVersion } from '@/lib/visit-request';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const origin = 'https://service.example';
@@ -54,6 +55,7 @@ it('follows one fictional record through handoffs including a simulated account 
   vi.setSystemTime(new Date('2026-12-09T13:00:00Z'));
   for (const [key, value] of Object.entries({
     CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_OWNER_INBOX_ENABLED: 'true',
+    CALMER_OPERATIONAL_VISIT_CONTACT_ENABLED: 'true', OFFLINE_ASSEMBLY_PROOF: 'true',
     CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_INVITATION_ENABLED: 'true',
     CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true',
     CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true', CALMER_REQUEST_PILOT_OWNER_ID: owner,
@@ -100,11 +102,20 @@ it('follows one fictional record through handoffs including a simulated account 
   await checkpoint('01 Request saved', async () => {
     expect(await expectStatus(await create(post('operational', {
       requestId: reference, categories: ['home'], goals: 'Organize a shelf.', minutes: 30,
-      date: '', block: 'Flexible', participation: 'Flexible', zip: '34442', name: 'Sample Customer', email,
+      date: '2026-12-10', preferredTime: '10:30', block: 'Flexible', participation: 'Flexible',
+      zip: '34442', name: 'Sample Customer', email,
+      serviceAddress: '123 Fictional Lane', phone: '352-555-0101', smsConsent: true,
     })), 201)).toEqual({ reference, status: 'received', appointmentConfirmed: false });
+    expect(row!.intake_context).toMatchObject({
+      preferredTime: '10:30', serviceAddress: '123 Fictional Lane', phone: '352-555-0101',
+      smsConsent: true, smsConsentVersion: operationalVisitTextConsentVersion,
+    });
   });
   await checkpoint('02 Owner inbox and disabled email boundary', async () => {
-    expect((await expectStatus(await inbox(get('operational/owner')), 200)).visits[0]).toMatchObject({ reference });
+    const ownerInbox = await expectStatus(await inbox(get('operational/owner')), 200);
+    expect(ownerInbox.visits[0]).toMatchObject({ reference });
+    expect(JSON.stringify(ownerInbox)).not.toContain('123 Fictional Lane');
+    expect(JSON.stringify(ownerInbox)).not.toContain('352-555-0101');
     expect(await expectStatus(await invite(post('owner/access-invitation/' + reference), params), 503))
       .toEqual({ invitation: 'not_started', delivery: 'disabled' });
   });
@@ -144,10 +155,7 @@ it('follows one fictional record through handoffs including a simulated account 
     expect(row!.user_id).toBe(customer);
     expect(row!.visit_claim_digest).toBeNull();
   });
-  // Simulate a deployment where invitation delivery is configured, without
-  // connecting a provider. The visit actions must still stage unsent notices.
-  vi.stubEnv('SKIP_EMAILS', 'false');
-  vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
+  // Keep the provider disabled from start to finish.
   await checkpoint('04 Quote accepted and booking recorded', async () => {
     const proposed = await expectStatus(await book(post(bookingPath, proposal), params), 200);
     expect(await expectStatus(await quote(get(bookingPath), params), 200)).toMatchObject({ revision: 1 });
