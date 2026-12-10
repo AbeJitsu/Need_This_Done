@@ -54,3 +54,36 @@ it('requires readback rather than offering a retry when the checkout amount chan
   expect((await screen.findByRole('alert')).textContent).toContain('Check the saved status');
   expect(screen.queryByRole('button', { name: 'Run simulated checkout' })).toBeNull();
 });
+
+const terminalReply = (checkout: string, extra: Record<string, unknown> = {}) => new Response(JSON.stringify({
+  checkout, payment: 'not_collected', ...extra,
+}));
+
+it.each([
+  ['nothing_due', 'Nothing is due for this visit. No payment was collected.'],
+  ['no_answer', 'We couldn’t connect for this visit. No payment was collected.'],
+])('displays %s without a setup claim, charge amount or action', async (checkout, message) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(terminalReply(checkout)));
+  render(<OperationalTestCardSetup />);
+  await screen.findByText(message);
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByRole('status').textContent).not.toContain('$');
+});
+
+it('honors a terminal outcome after a stale checkout click', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(checkoutReply('not_rehearsed'))
+    .mockResolvedValueOnce(terminalReply('no_answer'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalTestCardSetup />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Run simulated checkout' }));
+  await screen.findByText('We couldn’t connect for this visit. No payment was collected.');
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('rejects a terminal response that also claims a setup', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(terminalReply('nothing_due', { setup: 'test_setup_verified' })));
+  render(<OperationalTestCardSetup />);
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/nothing is due/i)).toBeNull();
+});

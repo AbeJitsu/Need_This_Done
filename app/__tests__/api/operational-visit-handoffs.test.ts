@@ -239,6 +239,7 @@ it('follows one fictional record through handoffs including a simulated account 
       vi.stubEnv('NEXT_PUBLIC_SITE_URL', origin);
     }
   });
+  const acceptedFixture = structuredClone(row!);
   const clockPath = 'owner/clock/' + reference;
   await checkpoint('05 Travel, arrival, pause, resume, checkout', async () => {
     for (const [index, step] of ['depart', 'arrive', 'with_customer', 'pause', 'resume', 'checkout'].entries()) {
@@ -319,6 +320,46 @@ it('follows one fictional record through handoffs including a simulated account 
     expect(await expectStatus(await receipt(get(receiptPath), params), 200))
       .toMatchObject({ revision: 12, rebookingDismissed: true, tip: { percent: 10 }, payment: 'not_collected' });
     expect(row!.id).toBe(reference);
+  });
+  await checkpoint('10 Terminal checkout outcomes are read-only and show no collection', async () => {
+    const completedFixture = structuredClone(row!);
+    const localOrigin = 'http://localhost:3000';
+    const url = localOrigin + '/api/visit-billing/operational-test-card-setup';
+    const read = () => cardRehearsalRead(new Request(url));
+    const rehearse = () => cardRehearsalSimulate(new Request(url, { method: 'POST', headers: { origin: localOrigin } }));
+    const localSettings = {
+      ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
+      CALMER_LOCAL_TEST_CARD_BROWSER_ENABLED: 'true', NEXT_PUBLIC_SITE_URL: localOrigin,
+    };
+    const previous = Object.fromEntries(Object.keys(localSettings).map(key => [key, process.env[key]]));
+    const scenarios = [
+      { steps: ['depart', 'arrive', 'with_customer', 'checkout'], elapsed: [0, 0, 0, 0], outcome: 'nothing_due' },
+      { steps: ['depart', 'arrive', 'no_answer'], elapsed: [0, 8, 28], outcome: 'no_answer' },
+    ];
+    try {
+      for (const { steps, elapsed, outcome } of scenarios) {
+        row = structuredClone(acceptedFixture);
+        for (const [index, step] of steps.entries()) {
+          vi.setSystemTime(Date.parse('2026-12-10T15:30:00Z') + elapsed[index] * 60_000);
+          await expectStatus(await clock(post(clockPath, { step, revision: 2 + index,
+            ...(step === 'checkout' ? { confirmCheckout: true } : {}) }), params), 200);
+        }
+        const terminal = structuredClone(row);
+        for (const [key, value] of Object.entries(localSettings)) vi.stubEnv(key, value);
+        const result = { checkout: outcome, payment: 'not_collected' };
+        expect(await expectStatus(await read(), 200)).toEqual(result);
+        expect(await expectStatus(await rehearse(), 200)).toEqual(result);
+        expect(row).toEqual(terminal);
+        row = { ...row, intake_context: { ...receiptRow.parse(row).intake_context,
+          operationalVisitTestCheckout: { old: true } } };
+        expect((await rehearse()).status).toBe(409);
+        for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
+      }
+    } finally {
+      row = completedFixture;
+      for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
+    }
   });
   // The browser walkthrough also covers launching a blank repeat request.
 });

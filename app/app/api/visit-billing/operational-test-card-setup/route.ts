@@ -12,7 +12,11 @@ import {
 import { compareAndSaveLocalOperationalTestCardEvidence } from '@/lib/operational-visit-test-card-local-store';
 import { prepareOperationalVisitTestCardSetup, verifyOperationalVisitTestCardSetup } from '@/lib/operational-visit-test-card-setup';
 import { receiptRow } from '@/lib/operational-visit-receipt';
-import { evaluateOperationalVisitTestCheckout } from '@/lib/operational-visit-test-settlement';
+import {
+  evaluateOperationalVisitTestCheckout,
+  operationalVisitTestCheckoutKey,
+  projectOperationalVisitTestSettlement,
+} from '@/lib/operational-visit-test-settlement';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -56,6 +60,12 @@ async function handle(request: Request, write: boolean) {
       const saved = receiptRow.safeParse(row);
       if (!saved.success) return conflict();
       const now = Date.now();
+      const settlement = projectOperationalVisitTestSettlement(saved.data, settings.ownerId, now);
+      if (settlement.outcome === 'nothing_due' || settlement.outcome === 'no_answer') {
+        // A stale checkout click is a no-op, but can't conceal contradictory saved evidence.
+        if (Object.prototype.hasOwnProperty.call(saved.data.intake_context, operationalVisitTestCheckoutKey)) return conflict();
+        return respond({ checkout: settlement.outcome, payment: settlement.payment });
+      }
       let result = evaluateOperationalVisitTestCheckout(saved.data, settings.ownerId, now, write);
       if (!result) return conflict();
       if (result.nextContext) {

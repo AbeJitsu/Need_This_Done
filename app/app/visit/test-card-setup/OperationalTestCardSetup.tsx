@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 const endpoint = '/api/visit-billing/operational-test-card-setup';
 
 type Checkout = { checkout: 'not_rehearsed' | 'simulated_checkout_verified'; totalCents: number };
+type TerminalResult = { terminal: 'nothing_due' | 'no_answer' };
 type SavedResult =
+  | TerminalResult
   | { setup: 'not_verified' }
   | ({ setup: 'test_setup_verified' } & (Checkout | { checkout?: undefined }));
 type State = SavedResult | 'loading' | 'saving_setup' | 'saving_checkout' | 'unavailable';
@@ -19,8 +21,14 @@ async function readSetup(method: 'GET' | 'POST', signal?: AbortSignal): Promise<
   });
   if (!response.ok) throw new Error('Test card setup unavailable');
   const result: unknown = await response.json();
-  if (!result || typeof result !== 'object' || !('setup' in result) || !('payment' in result)
-    || result.payment !== 'not_collected' || (result.setup !== 'not_verified' && result.setup !== 'test_setup_verified')) {
+  if (!result || typeof result !== 'object' || !('payment' in result) || result.payment !== 'not_collected') {
+    throw new Error('Unexpected test card setup result');
+  }
+  if ('checkout' in result && (result.checkout === 'nothing_due' || result.checkout === 'no_answer')) {
+    if (Object.keys(result).length !== 2) throw new Error('Unexpected terminal checkout result');
+    return { terminal: result.checkout };
+  }
+  if (!('setup' in result) || (result.setup !== 'not_verified' && result.setup !== 'test_setup_verified')) {
     throw new Error('Unexpected test card setup result');
   }
   if (!('checkout' in result) && !('totalCents' in result)) {
@@ -51,13 +59,17 @@ export default function OperationalTestCardSetup() {
   }, [check]);
 
   async function simulate() {
-    if (pending.current || typeof state !== 'object') return;
+    if (pending.current || typeof state !== 'object' || 'terminal' in state) return;
     const checkout = state.setup === 'test_setup_verified' && state.checkout === 'not_rehearsed' ? state : null;
     if (state.setup !== 'not_verified' && !checkout) return;
     pending.current = true;
     setState(checkout ? 'saving_checkout' : 'saving_setup');
     try {
       const result = await readSetup('POST');
+      if ('terminal' in result) {
+        setState(result);
+        return;
+      }
       const verified = result.setup === 'test_setup_verified'
         && (!checkout || (result.checkout === 'simulated_checkout_verified' && checkout.totalCents === result.totalCents));
       setState(verified ? result : 'unavailable');
@@ -73,7 +85,8 @@ export default function OperationalTestCardSetup() {
     setCheck(value => value + 1);
   }
 
-  const saved = typeof state === 'object' ? state : null;
+  const terminal = typeof state === 'object' && 'terminal' in state ? state.terminal : null;
+  const saved = typeof state === 'object' && !('terminal' in state) ? state : null;
   return <section aria-label="Test card status">
     {state === 'loading' && <p role="status">Checking the saved test result…</p>}
     {state === 'saving_setup' && <p role="status">Verifying the simulated setup…</p>}
@@ -90,6 +103,8 @@ export default function OperationalTestCardSetup() {
       <p role="status">Test card setup is not verified for this visit.</p>
       <button type="button" className="pf-button pf-button--green" onClick={() => void simulate()}>Simulate test card setup</button>
     </>}
+    {terminal === 'nothing_due' && <p role="status">Nothing is due for this visit. No payment was collected.</p>}
+    {terminal === 'no_answer' && <p role="status">We couldn’t connect for this visit. No payment was collected.</p>}
     {state === 'unavailable' && <>
       <p role="alert">Could not confirm the test result. Check the saved status before trying again.</p>
       <button type="button" className="pf-button" onClick={recheck}>Check saved status</button>
