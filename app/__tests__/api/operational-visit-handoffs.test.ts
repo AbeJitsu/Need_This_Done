@@ -33,6 +33,7 @@ import { prepareOperationalVisitTestCardSetup, verifyOperationalVisitTestCardSet
 import { saveOperationalVisitTestCardEvidence } from '@/lib/operational-visit-test-card-evidence-store';
 import { compareAndSaveLocalOperationalTestCardEvidence } from '@/lib/operational-visit-test-card-local-store';
 import { projectOperationalVisitTestSettlement } from '@/lib/operational-visit-test-settlement';
+import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
 import { receiptRow } from '@/lib/operational-visit-receipt';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
@@ -274,6 +275,14 @@ it('follows one fictional record through handoffs including a simulated account 
       vi.setSystemTime(new Date('2026-12-10T15:30:00Z').getTime() + [0, 8, 9, 13, 15, 24][index] * 60_000);
       expect(await expectStatus(await clock(post(clockPath, { step, revision: 2 + index,
         ...(step === 'checkout' ? { confirmCheckout: true } : {}) }), params), 200)).toMatchObject({ revision: 3 + index });
+      const persisted = receiptRow.parse(row);
+      const context = persisted.intake_context;
+      const expectedStatus = ['on_my_way', 'arrived', 'with_customer', 'paused', 'with_customer', 'visit_ended'][index];
+      const expectedMinutes = [0, 8, 9, 13, 13, 22][index];
+      expect(projectOperationalSignedInVisitClock(context, persisted, customer, owner, Date.now()))
+        .toEqual({ status: expectedStatus, elapsedMinutes: expectedMinutes, testMode: false });
+      expect(projectOperationalSignedInVisitClock(context, persisted, uid(4), owner, Date.now())).toBeNull();
+      expect(projectOperationalSignedInVisitClock(context, persisted, customer, uid(4), Date.now())).toBeNull();
     }
   });
   const receiptPath = 'operational/receipt/' + reference;

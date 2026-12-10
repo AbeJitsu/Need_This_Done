@@ -7,13 +7,13 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
-import { visitCustomerMeterLabels } from '@/lib/visit-meter';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { visitPanelId } from '@/lib/visit-link';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import OperationalVisitBooking from './OperationalVisitBooking';
 import OperationalVisitChange from './OperationalVisitChange';
 import OperationalVisitReceipt from './OperationalVisitReceipt';
+import OperationalVisitClockStatus from './OperationalVisitClockStatus';
 
 export default async function OperationalCustomerVisits({ ownerId }: { ownerId: string }) {
   const auth = await verifyAuth();
@@ -50,7 +50,7 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
-        {visit.clock && <p>Status: {visitCustomerMeterLabels[visit.clock.status]}. Recorded time: {visit.clock.elapsedMinutes} {visit.clock.elapsedMinutes === 1 ? 'minute' : 'minutes'}. Refresh for updates.</p>}
+        {visit.clock && <OperationalVisitClockStatus status={visit.clock.status} elapsedMinutes={visit.clock.elapsedMinutes} />}
         {visit.alternateRequested && <p>Your preferred time was saved for review. No appointment was booked.</p>}
         {!visit.alternateRequested && !visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} />}

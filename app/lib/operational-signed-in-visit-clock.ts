@@ -22,15 +22,16 @@ export function projectOperationalSignedInVisitClock(context: Record<string, unk
   const workflow = workflowSchema.safeParse(context.workflow);
   if (!workflow.success) return null;
 
-  // Preserve the existing arrival and post-arrival projection.
-  const arrival = projectOperationalVisitArrival(context, row, workflow.data.state, now);
-  if (arrival) return arrival;
-
-  if (workflow.data.state !== 'in_progress' || workflow.data.endedAt !== undefined) return null;
+  // Require a clock written by the pinned owner at every milestone, including after arrival.
   const clock = operationalClock.safeParse(context.operationalVisitClock);
   if (!clock.success || clock.data.events[0].action !== 'depart'
     || clock.data.events[0].atMs !== Date.parse(workflow.data.startedAt ?? '')
     || clock.data.events.some(event => event.actorId !== ownerId)) return null;
+
+  const arrival = projectOperationalVisitArrival(context, row, workflow.data.state, now);
+  if (arrival) return arrival;
+
+  if (workflow.data.state !== 'in_progress' || workflow.data.endedAt !== undefined) return null;
 
   const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
   const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, customerId, offer);
