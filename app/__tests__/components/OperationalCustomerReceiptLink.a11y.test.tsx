@@ -191,3 +191,41 @@ it('keeps the hosted profile on the exact marked fixture without falling through
   expect(screen.queryByRole('link', { name: 'Request another visit' })).toBeNull();
   expect(screen.queryByText(/summary reference/i)).toBeNull();
 });
+
+it('opens completed hosted receipts only with both flags, the exact pinned URL and linked account', async () => {
+  stub.hosted.mockReturnValue({ ownerId: owner, userId: customer.id, visitId: reference });
+  vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED', 'true');
+  const props = (query: Record<string, string | string[]>) => ({ searchParams: Promise.resolve(query) });
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'false');
+  render(await MyVisitsPage(props({ receipt: reference })));
+  expect(screen.getByText('This preview link isn’t available.')).toBeVisible();
+  cleanup();
+
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
+  for (const rejected of [{ receipt: other }, { receipt: [reference] }, { receipt: reference, visit: reference }]) {
+    render(await MyVisitsPage(props(rejected)));
+    expect(screen.getByText('This preview link isn’t available.')).toBeVisible();
+    cleanup();
+  }
+  const direct = await MyVisitsPage(props({ receipt: reference }));
+  stub.auth.mockResolvedValueOnce({ error: 'Not signed in' });
+  await expect(OperationalCustomerVisits(direct.props)).rejects.toThrow('/login?next=%2Fmy-visits%3Freceipt%3D' + reference);
+  expect(stub.from).not.toHaveBeenCalled();
+  const exact = { ...row, intake_context: { ...row.intake_context, operationalHostedCardTestFixture: true } };
+  stub.limit.mockResolvedValueOnce({ data: [{ ...exact, intake_context: { ...exact.intake_context,
+    workflow: { state: 'in_progress', revision: 7, events: [] } } }] });
+  render(await OperationalCustomerVisits(direct.props));
+  expect(screen.getByText('This visit summary isn’t available.')).toBeVisible();
+  expect(screen.queryByText(/summary reference/i)).toBeNull();
+  cleanup();
+
+  for (const page of [direct, await MyVisitsPage(props({}))]) {
+    stub.limit.mockResolvedValueOnce({ data: [exact] });
+    render(await OperationalCustomerVisits(page.props));
+    expect(screen.getByRole('heading', { name: 'Stripe test visit summary' })).toBeVisible();
+    expect(screen.getByText('Read-only summary reference: ' + reference)).toBeVisible();
+    expect(screen.queryByText('Hosted card setup controls')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    cleanup();
+  }
+});

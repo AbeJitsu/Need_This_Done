@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn() }));
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/operational-pre-booking-stripe-test')>(),
+  readHostedPreviewBookedStripeTestPayment: mocks.previewPayment,
+}));
 vi.mock('@/lib/api-auth', () => ({ verifyAuth: mocks.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }) }));
@@ -226,6 +230,59 @@ describe('ordinary no-charge visit receipt', () => {
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
     expect((await GET(new Request(localTestUrl), params)).status).toBe(404);
     expect(db.read.maybeSingle).not.toHaveBeenCalled();
+  });
+
+  it('returns preview-only test verification to the exact marked customer, with no payment or receipt writes', async () => {
+    const site = 'https://calmer-private-preview.vercel.app';
+    const previewUrl = url.replace(origin, site);
+    for (const [key, value] of Object.entries({
+      ENV_TARGET: 'cloud', VERCEL_ENV: 'preview', VERCEL_URL: new URL(site).hostname,
+      NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED: 'true', CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED: 'true',
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID: id, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID: userId,
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_ID: ownerId, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_CUSTOMER_ID: 'cus_Fictional',
+      VISIT_STRIPE_SANDBOX_SECRET_KEY: 'rk_test_Fictional', OFFLINE_ASSEMBLY_PROOF: 'false',
+      STRIPE_INVOICE_PROVIDER: 'disabled', TRANSACTIONAL_RESEND_PROVIDER: 'disabled', SKIP_EMAILS: 'true',
+    })) vi.stubEnv(key, value);
+    const row = fixture();
+    const binding = { visitId: id, userId, suggestionId: bookingId, revision: 2 };
+    const verified = verifiedOperationalPreBookingStripeTest(binding, testSession, {
+      outcome: 'verified', witness: { ...binding, kind: 'booking_card_test_v1' },
+    }, 'hosted-preview');
+    const association = associateOperationalBookedStripeTestCard({
+      visitId: id, userId, bookingId, agreementId, approvalRevision: 2, rateVersion: visitMeteredRates.version,
+    }, verified, 'hosted-preview');
+    if (!association) throw new Error('Missing preview setup association');
+    row.intake_context[operationalBookedStripeTestCardKey] = association;
+    const db = mockDb(row);
+    const open = () => GET(new Request(previewUrl), params);
+    expect((await open()).status).toBe(404); // An exact visit pin alone is not enough.
+    row.intake_context.operationalHostedCardTestFixture = true;
+
+    mocks.auth.mockResolvedValueOnce({ user: { id: bookingId, email, email_confirmed_at: stamp(-10) } });
+    expect((await open()).status).toBe(404);
+    expect((await GET(new Request(previewUrl, { headers: { origin: 'https://other.example' } }), params)).status).toBe(404);
+    expect(mocks.previewPayment).not.toHaveBeenCalled();
+    expect((await POST(new Request(previewUrl, { method: 'POST', headers: { origin: site, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'tip', revision: 7, percent: 20 }),
+    }), params)).status).toBe(404);
+
+    mocks.previewPayment.mockResolvedValueOnce('unverified').mockResolvedValue('verified');
+    expect(await (await open()).json()).toMatchObject({ previewPaymentStatus: 'unverified', payment: 'not_collected' });
+    const good = await open();
+    expect(good.headers.get('cache-control')).toBe('private, no-store');
+    expect(await good.json()).toMatchObject({ previewPaymentStatus: 'verified', payment: 'not_collected',
+      totalCents: 2000, tipAllowed: false, rating: null, review: null, tip: null });
+    expect(mocks.previewPayment).toHaveBeenCalledWith(expect.objectContaining({ sessionId: testSession, lane: 'hosted-preview' }));
+    expect(db.update).not.toHaveBeenCalled();
+    db.read.maybeSingle.mockResolvedValueOnce({ data: row }).mockResolvedValueOnce({ data: { ...row, updated_at: stamp(33) } });
+    expect((await open()).status).toBe(409); // Never deliver evidence after a changed readback.
+
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect((await open()).status).toBe(404);
+    expect((await get()).status).toBe(404);
+    expect(mocks.previewPayment).toHaveBeenCalledTimes(3);
   });
 
   function enableLocalTestPayment() {

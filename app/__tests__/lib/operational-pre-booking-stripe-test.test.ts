@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: mocks.Stripe }));
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
-import { associateOperationalBookedStripeTestCard, hostedStripeTestPreBookingCardSettings, readOperationalBookedStripeTestCard, stagedOperationalPreBookingStripeTest, verifiedOperationalPreBookingStripeTest, confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, findOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, reconcileOperationalBookedStripeTestIntent, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
+import { associateOperationalBookedStripeTestCard, hostedStripeTestPreBookingCardSettings, readOperationalBookedStripeTestCard, readHostedPreviewBookedStripeTestPayment, stagedOperationalPreBookingStripeTest, verifiedOperationalPreBookingStripeTest, confirmOperationalBookedStripeTestIntent, createOperationalBookedStripeTestIntent, findOperationalBookedStripeTestIntent, readOperationalPreBookingStripeTest, reconcileOperationalBookedStripeTestIntent, startOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
 
 const binding = {
   visitId: '00000000-0000-4000-8000-000000000001', userId: '00000000-0000-4000-8000-000000000002',
@@ -532,6 +532,51 @@ describe('isolated hosted-preview no-charge test setup', () => {
     expect(mocks.listIntents).not.toHaveBeenCalled();
     expect(mocks.retrieveIntent).not.toHaveBeenCalled();
     expect(mocks.confirmIntent).not.toHaveBeenCalled();
+  });
+
+  it('reads only a pinned, succeeded hosted preview settlement with exact frozen evidence', async () => {
+    vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED', 'true');
+    vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_PAYMENT_INTENT_ID', 'pi_PreviewFixture');
+    const prepared = { lane: 'hosted-preview' as const, scope: { ...booked,
+      endedAtMs: 1796916240000, currency: 'usd' as const, travelCents: 100, onSiteCents: 200, totalCents: 300 }, sessionId };
+    expect(await readHostedPreviewBookedStripeTestPayment({ ...prepared, lane: undefined })).toBe('unavailable');
+    expect(mocks.Stripe).not.toHaveBeenCalled();
+    await startOperationalPreBookingStripeTest(binding, undefined, 'hosted-preview');
+    const evidence = {
+      id: 'pi_PreviewFixture', object: 'payment_intent', livemode: false, status: 'succeeded', currency: 'usd',
+      amount: 300, amount_received: 300, customer, payment_method: savedSetup.payment_method, metadata: {
+        visit_id: binding.visitId, visit_booking_id: booked.bookingId, visit_agreement_id: booked.agreementId,
+        visit_approval_revision: String(booked.approvalRevision), visit_rate_version: booked.rateVersion,
+        visit_checkout_ended_at_ms: String(prepared.scope.endedAtMs),
+        visit_payment_purpose: 'operational_hosted_preview_test_checkout',
+        visit_setup_preview_binding: mocks.create.mock.calls[0][0].metadata.visit_setup_preview_binding,
+      },
+    };
+    mocks.retrieveIntent.mockResolvedValueOnce(evidence);
+    expect(await readHostedPreviewBookedStripeTestPayment(prepared)).toBe('verified');
+    expect(mocks.retrieveIntent).toHaveBeenCalledExactlyOnceWith(evidence.id);
+    for (const invalid of [
+      { livemode: true }, { amount_received: 0 }, { amount: 400 }, { status: 'requires_confirmation' },
+      { currency: 'eur' }, { customer: 'cus_Other' }, { payment_method: 'pm_Other' }, { id: 'pi_Other' },
+      { metadata: { ...evidence.metadata, visit_payment_purpose: 'operational_test_checkout' } },
+      { metadata: { ...evidence.metadata, visit_setup_preview_binding: 'other' } },
+      { metadata: { ...evidence.metadata, visit_agreement_id: binding.userId } },
+    ]) {
+      mocks.retrieveIntent.mockResolvedValueOnce({ ...evidence, ...invalid });
+      expect(await readHostedPreviewBookedStripeTestPayment(prepared)).toBe('unverified');
+    }
+    mocks.retrieveIntent.mockClear();
+    mocks.retrieveSetup.mockResolvedValueOnce(savedSetup); // loopback metadata, not the hosted setup
+    expect(await readHostedPreviewBookedStripeTestPayment(prepared)).toBe('unverified');
+    expect(mocks.retrieveIntent).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_PAYMENT_INTENT_ID', 'unexpected');
+    expect(await readHostedPreviewBookedStripeTestPayment(prepared)).toBe('unavailable');
+    vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED', 'false');
+    vi.stubEnv('CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_PAYMENT_INTENT_ID', evidence.id);
+    expect(await readHostedPreviewBookedStripeTestPayment(prepared)).toBe('unavailable');
+    expect(mocks.createIntent).not.toHaveBeenCalled();
+    expect(mocks.confirmIntent).not.toHaveBeenCalled();
+    expect(mocks.listIntents).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { hostedStripeTestPreBookingCardSettings, readHostedPreviewBookedStripeTestPayment } from '@/lib/operational-pre-booking-stripe-test';
 import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
 import { planOperationalBookedStripeTestConfirmation } from '@/lib/operational-visit-booked-stripe-test-attempt';
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
@@ -57,7 +58,11 @@ function readableReceipt(row: ReceiptRow, ownerId: string, now: number, pin: Tes
     ...(verified ? { testPaymentStatus: 'verified' } : {}) };
 }
 
-async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | null, fictional = false) {
+function readOnlyReceipt(receipt: NonNullable<ReturnType<typeof readOperationalReceipt>>) {
+  return { ...receipt, tipAllowed: false, rating: null, review: null, tip: null, rebookingDismissed: false };
+}
+
+async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | null, fictional = false, hostedPreview = false) {
   const reference = z.uuid().safeParse((await params.params).reference);
   if (!reference.success || (pin && reference.data !== pin.visitId)) return null;
   const auth = await verifyAuth();
@@ -66,30 +71,59 @@ async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | nu
   if (!email || !z.email().safeParse(email).success) return null;
   const db = getSupabaseAdmin();
   const scope = () => db.from('projects');
-  const result = await withTimeout(Promise.resolve(scope().select(fields)
+  const query = scope().select(fields)
     .eq('id', reference.data).eq('user_id', auth.user.id).eq('email', email).eq('service', 'visit-request')
-    .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read private visit receipt');
+    .eq('intake_context->>requestMode', operationalVisitMode);
+  if (hostedPreview) query.eq('intake_context->>operationalHostedCardTestFixture', 'true');
+  const result = await withTimeout(Promise.resolve(query.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read private visit receipt');
   if (result.error) throw new Error('Receipt unavailable');
   const row = receiptRow.safeParse(result.data);
-  if (!row.success || row.data.id !== reference.data || row.data.email !== email || row.data.user_id !== auth.user.id) return null;
+  if (!row.success || row.data.id !== reference.data || row.data.email !== email || row.data.user_id !== auth.user.id
+    || (row.data.intake_context.operationalHostedCardTestFixture === true) !== hostedPreview) return null;
   return { row: row.data, scope };
+}
+
+async function readHostedReceipt(params: Params, hosted: NonNullable<ReturnType<typeof hostedStripeTestPreBookingCardSettings>>) {
+  const saved = await readOwned(params, hosted.ownerId, hosted, false, true);
+  if (!saved) return unavailable();
+  const now = Date.now();
+  const receipt = readOperationalReceipt(saved.row, hosted.ownerId, now);
+  if (!receipt) return unavailable();
+  const readOnly = readOnlyReceipt(receipt);
+  const prepared = prepareOperationalBookedStripeTestCheckout(saved.row, hosted.ownerId, now, 'hosted-preview');
+  if (!prepared) return reply({ ...readOnly, previewPaymentStatus: 'unavailable' });
+
+  const quota = await checkRateLimit('hosted-card-preview-receipt:' + hosted.userId, { maxAttempts: 8, windowSeconds: 60 },
+    'private preview payment readback', { denyWhenUnavailable: true });
+  if (quota.unavailable || !quota.allowed) return reply({ ...readOnly, previewPaymentStatus: 'unavailable' });
+  const status = await readHostedPreviewBookedStripeTestPayment(prepared);
+  if (status !== 'verified') return reply({ ...readOnly, previewPaymentStatus: status });
+  // Do not put a result on a receipt whose saved booking changed during
+  // provider reads. This preview is read-only and never initiates settlement.
+  const fresh = await readOwned(params, hosted.ownerId, hosted, false, true);
+  return fresh && isDeepStrictEqual(fresh.row, saved.row)
+    ? reply({ ...readOnly, previewPaymentStatus: 'verified' }) : conflict();
 }
 
 export async function GET(request: Request, params: Params) {
   if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return unavailable();
-  const fictional = localOperationalClockNoticeSettings();
-  const config = fictional ?? settings();
+  const hostingPreview = process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true';
+  const hosted = hostingPreview && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true'
+    ? hostedStripeTestPreBookingCardSettings() : null;
+  if (hostingPreview && !hosted) return unavailable();
+  const fictional = hostingPreview ? null : localOperationalClockNoticeSettings();
+  const config = hosted ?? fictional ?? settings();
   if (!config) return unavailable();
   try {
     const url = new URL(request.url);
-    if (url.origin !== config.origin || url.search || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))) return unavailable();
+    if (url.origin !== config.origin || url.search || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))
+      || (hosted && request.headers.has('origin') && request.headers.get('origin') !== hosted.origin)) return unavailable();
+    if (hosted) return await readHostedReceipt(params, hosted);
     if (fictional) {
       const saved = await readOwned(params, fictional.ownerId, fictional, true);
       const receipt = saved && readOperationalReceipt(saved.row, fictional.ownerId, Date.now());
       // The fake notice opens a summary, not a payment or feedback lane.
-      return receipt ? reply({
-        ...receipt, tipAllowed: false, rating: null, review: null, tip: null, rebookingDismissed: false,
-      }) : unavailable();
+      return receipt ? reply(readOnlyReceipt(receipt)) : unavailable();
     }
     if (!('testPayment' in config)) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
@@ -99,7 +133,7 @@ export async function GET(request: Request, params: Params) {
 }
 
 export async function POST(request: Request, params: Params) {
-  if (localOperationalClockNoticeSettings()) return unavailable();
+  if (process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true' || localOperationalClockNoticeSettings()) return unavailable();
   const config = settings();
   if (!config || !matchesVisitRequestPilotOrigin(request, config.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);

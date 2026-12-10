@@ -21,7 +21,7 @@ import OperationalVisitClockStatus from './OperationalVisitClockStatus';
 export default async function OperationalCustomerVisits({ ownerId, receiptReference, fixture, noticeFixture, hostedCardFixture }: {
   ownerId: string; receiptReference?: string; fixture?: { reference: string; userId: string; testCheckout?: boolean };
   noticeFixture?: { reference: string; userId: string; view: 'visit' | 'receipt' };
-  hostedCardFixture?: { reference: string; userId: string };
+  hostedCardFixture?: { reference: string; userId: string; receiptEnabled?: boolean };
 }) {
   const isReceipt = Boolean(receiptReference) || noticeFixture?.view === 'receipt';
   const destination = noticeFixture
@@ -45,7 +45,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     : undefined;
   const bookingEnabled = !noticeFixture && (Boolean(fixture || hostedCardFixture) || operationalVisitBookingSettings()?.ownerId === ownerId);
   const changeEnabled = !pinned && Boolean(operationalVisitChangeSettings());
-  const receiptEnabled = !hostedCardFixture && (!fixture || fixture.testCheckout === true) && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
+  const receiptEnabled = hostedCardFixture ? hostedCardFixture.receiptEnabled === true
+    : (!fixture || fixture.testCheckout === true) && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
   const clockEnabled = Boolean(noticeFixture) || (!fixture && !hostedCardFixture && process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true');
   const now = Date.now();
   const visits = result?.data?.flatMap(row => {
@@ -55,7 +56,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
       || row.user_id !== auth.user.id || typeof c.goals !== 'string'
       || (specificReference && row.id !== specificReference)
       || (isReceipt && state.data.state !== 'completed')
-      || (hostedCardFixture && c.operationalHostedCardTestFixture !== true)) return [];
+      || (hostedCardFixture && (c.operationalHostedCardTestFixture !== true
+        || (isReceipt && (!receiptEnabled || receiptReference !== specificReference))))) return [];
     const clock = clockEnabled ? projectOperationalSignedInVisitClock(c, row, auth.user.id, ownerId, now) : null;
     if (noticeFixture && (!clock || (isReceipt && clock.status !== 'visit_ended' && clock.status !== 'no_answer'))) return [];
     const quoteContext = bookingEnabled && row.visit_scheduled_start === null && row.visit_scheduled_end === null
@@ -65,19 +67,22 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
       && row.visit_scheduled_start && row.visit_scheduled_end
       && Date.parse(row.visit_scheduled_start) === Date.parse(booked.start)
       && Date.parse(row.visit_scheduled_end) === Date.parse(booked.end));
-    if (hostedCardFixture && !quoteContext && !hostedReservation) return [];
+    const hostedCompletion = Boolean(hostedCardFixture && receiptEnabled && state.data.state === 'completed');
+    if (hostedCardFixture && !quoteContext && !hostedReservation && !hostedCompletion) return [];
     const alternateRequested = !!(quoteContext && readOperationalBookingAlternate(quoteContext));
     return [{ id: row.id, revision: state.data.revision, state: state.data.state, goals: c.goals,
       alternateRequested, startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
-      clock, hostedReservation }];
+      clock, hostedReservation, hostedCompletion }];
   }) ?? [];
   return <main id="main-content" className="pf-wrap pf-feature-section">
-    <h1>{hostedCardFixture ? 'Stripe card setup preview' : fixture ? 'Fictional booking rehearsal' : isReceipt ? 'Visit summary' : noticeFixture ? 'Visit status' : 'My appointments'}</h1>
-    {hostedCardFixture ? <p>Use Stripe test card details. Card setup alone won’t reserve the visit. You can reserve the test visit separately after verification, without paying.</p>
+    <h1>{hostedCardFixture ? (isReceipt || visits.some(visit => visit.hostedCompletion) ? 'Stripe test visit summary' : 'Stripe card setup preview') : fixture ? 'Fictional booking rehearsal' : isReceipt ? 'Visit summary' : noticeFixture ? 'Visit status' : 'My appointments'}</h1>
+    {hostedCardFixture ? (isReceipt || visits.some(visit => visit.hostedCompletion)
+      ? <p>Private test receipt. No real payment was taken.</p>
+      : <p>Use Stripe test card details. Card setup alone won’t reserve the visit. You can reserve the test visit separately after verification, without paying.</p>)
       : pinned && <p>No real card, payment, or customer appointment.</p>}
-    {receiptReference && <Link href="/my-visits">See all appointments</Link>}
+    {receiptReference && !hostedCardFixture && <Link href="/my-visits">See all appointments</Link>}
     {result === null || result?.error ? <p role="alert">Appointments could not be loaded.</p>
-      : visits.length === 0 ? <p>{hostedCardFixture ? 'Card setup isn’t available for this account or visit.' : isReceipt ? 'This visit summary isn’t available.' : noticeFixture ? 'This fictional visit link isn’t available.' : 'No visits have been linked to this account.'}</p>
+      : visits.length === 0 ? <p>{isReceipt ? 'This visit summary isn’t available.' : hostedCardFixture ? 'Card setup isn’t available for this account or visit.' : noticeFixture ? 'This fictional visit link isn’t available.' : 'No visits have been linked to this account.'}</p>
       : visits.map(visit => <article key={visit.id} id={visitPanelId(visit.id)} className="calmer-request-panel">
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
@@ -90,7 +95,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
         {changeEnabled && visit.state === 'accepted' && visit.startsAt && Date.parse(visit.startsAt) > Date.now()
           && <OperationalVisitChange reference={visit.id} />}
         {receiptEnabled && visit.state === 'completed' && (!noticeFixture || isReceipt)
-          && <OperationalVisitReceipt reference={visit.id} readOnly={Boolean(noticeFixture)} />}
+          && <OperationalVisitReceipt reference={visit.id} readOnly={Boolean(noticeFixture || hostedCardFixture)}
+            hostedPreview={Boolean(hostedCardFixture)} />}
       </article>)}
     {!pinned && <Link href="/booking">Request another visit</Link>}
   </main>;

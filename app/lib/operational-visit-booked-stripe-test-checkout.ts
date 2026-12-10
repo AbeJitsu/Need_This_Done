@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { z } from 'zod';
-import { operationalBookedStripeTestCardKey, readOperationalBookedStripeTestCard } from '@/lib/operational-pre-booking-stripe-test';
+import { hostedStripeTestPreBookingCardSettings, operationalBookedStripeTestCardKey, readHostedPreviewBookedStripeTestCard, readOperationalBookedStripeTestCard } from '@/lib/operational-pre-booking-stripe-test';
 import { operationalVisitCheckoutScope } from '@/lib/operational-visit-checkout-evidence';
 import { readOperationalReceipt, receiptRow } from '@/lib/operational-visit-receipt';
 import { matchingTestMeteredConsent, readTestMeteredOffer } from '@/lib/visit-billing-consent';
@@ -16,11 +16,16 @@ const testCheckoutSessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
  * The session and payment scope are internal inputs, never public receipt data.
  * This does not access Stripe, collect payment, or update the visit.
  */
-export function prepareOperationalBookedStripeTestCheckout(savedRow: unknown, ownerId: string, now: number) {
+export function prepareOperationalBookedStripeTestCheckout(savedRow: unknown, ownerId: string, now: number, lane: 'local' | 'hosted-preview' = 'local') {
   const saved = receiptRow.safeParse(savedRow);
   if (!saved.success || !z.uuid().safeParse(ownerId).success || !Number.isSafeInteger(now)
     || saved.data.user_id === ownerId) return null;
   const row = saved.data;
+  if (lane === 'hosted-preview') {
+    const settings = hostedStripeTestPreBookingCardSettings();
+    if (!settings || row.intake_context.operationalHostedCardTestFixture !== true
+      || row.id !== settings.visitId || row.user_id !== settings.userId || ownerId !== settings.ownerId) return null;
+  } else if (row.intake_context.operationalHostedCardTestFixture === true) return null;
   const receipt = readOperationalReceipt(row, ownerId, now);
   if (receipt?.outcome !== 'completed' || receipt.totalCents <= 0
     || receipt.travelCents + receipt.onSiteCents !== receipt.totalCents) return null;
@@ -37,12 +42,16 @@ export function prepareOperationalBookedStripeTestCheckout(savedRow: unknown, ow
     agreementId: agreement.agreementId, approvalRevision: agreement.approvalRevision,
     rateVersion: agreement.rates.version,
   };
-  const card = readOperationalBookedStripeTestCard(binding, context[operationalBookedStripeTestCardKey]);
+  const savedCard = context[operationalBookedStripeTestCardKey];
+  const card = lane === 'hosted-preview' ? readHostedPreviewBookedStripeTestCard(binding, savedCard)
+    : readOperationalBookedStripeTestCard(binding, savedCard);
   const sessionId = testCheckoutSessionId.safeParse(card?.sessionId);
   if (!sessionId.success) return null;
   const scope = operationalVisitCheckoutScope.safeParse({
     ...binding, endedAtMs: Date.parse(workflow.data.endedAt ?? ''), currency: 'usd',
     travelCents: receipt.travelCents, onSiteCents: receipt.onSiteCents, totalCents: receipt.totalCents,
   });
-  return scope.success ? { scope: scope.data, sessionId: sessionId.data } : null;
+  return scope.success ? {
+    scope: scope.data, sessionId: sessionId.data, ...(lane === 'hosted-preview' ? { lane } : {}),
+  } : null;
 }

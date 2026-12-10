@@ -25,15 +25,28 @@ const receiptSchema = receiptFields.refine(receipt => (
   && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && receipt.tip !== null))
   && (!receipt.tip || (receipt.tipAllowed && receipt.tip.cents === previewVisitTip(receipt.onSiteCents, receipt.tip.percent)))
 ));
-const readOnlyReceiptSchema = receiptFields.refine(receipt =>
+const safeReadOnlyReceipt = (receipt: z.infer<typeof receiptFields>) =>
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents && !receipt.tipAllowed
   && receipt.tip === null && receipt.rating === null && receipt.review === null && !receipt.rebookingDismissed
-  && !receipt.testPaymentStatus && !receipt.testPaymentApproval);
-type Receipt = z.infer<typeof receiptSchema>;
+  && !receipt.testPaymentStatus && !receipt.testPaymentApproval;
+const readOnlyReceiptSchema = receiptFields.refine(safeReadOnlyReceipt);
+const previewPaymentStatus = z.enum(['verified', 'unverified', 'unavailable']);
+const hostedPreviewReceiptSchema = receiptFields.extend({ previewPaymentStatus }).strict().refine(receipt =>
+  safeReadOnlyReceipt(receipt) && receipt.outcome === 'completed'
+  && (receipt.previewPaymentStatus !== 'verified' || receipt.totalCents > 0));
+type Receipt = z.infer<typeof receiptSchema> & { previewPaymentStatus?: z.infer<typeof previewPaymentStatus> };
+const previewPaymentCopy: Record<NonNullable<Receipt['previewPaymentStatus']>, string> = {
+  verified: 'Stripe test payment verified. No real payment was taken.',
+  unverified: 'Stripe test payment not verified. No real payment was taken.',
+  unavailable: 'Stripe test payment verification is unavailable. No real payment was taken.',
+};
 type Feedback = { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
-export default function OperationalVisitReceipt({ reference, readOnly = false }: { reference: string; readOnly?: boolean }) {
+export default function OperationalVisitReceipt({ reference, readOnly = false, hostedPreview = false }: {
+  reference: string; readOnly?: boolean; hostedPreview?: boolean;
+}) {
+  const observationOnly = readOnly || hostedPreview;
   const endpoint = '/api/visit-requests/operational/receipt/' + encodeURIComponent(reference);
   const [receipt, setReceipt] = useState<Receipt>();
   const [loading, setLoading] = useState(true);
@@ -55,7 +68,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false }:
       try {
         const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('Receipt unavailable');
-        const parsed = (readOnly ? readOnlyReceiptSchema : receiptSchema).safeParse(await response.json());
+        const parsed = (hostedPreview ? hostedPreviewReceiptSchema : observationOnly ? readOnlyReceiptSchema : receiptSchema).safeParse(await response.json());
         if (!parsed.success) throw new Error('Unverified receipt');
         if (!controller.signal.aborted) setReceipt(parsed.data);
       } catch {
@@ -66,10 +79,10 @@ export default function OperationalVisitReceipt({ reference, readOnly = false }:
     }
     void read();
     return () => controller.abort();
-  }, [endpoint, readOnly, recheck]);
+  }, [endpoint, hostedPreview, observationOnly, recheck]);
 
   async function save(choice: Feedback) {
-    if (readOnly || !receipt || active.current || message) return;
+    if (observationOnly || !receipt || active.current || message) return;
     active.current = true;
     setBusy(true);
     try {
@@ -95,13 +108,18 @@ export default function OperationalVisitReceipt({ reference, readOnly = false }:
     }
   }
 
+  function reloadSummary() {
+    setMessage('');
+    setReceipt(undefined);
+    setLoading(true);
+    setRecheck(value => value + 1);
+  }
+
   if (loading) return <p role="status">Loading your visit summary…</p>;
   return <section aria-label="Visit summary" className="my-4 space-y-4 rounded border p-4">
     {message && <>
       <p role="alert">{message}</p>
-      <button type="button" className="pf-button" onClick={() => {
-        setMessage(''); setReceipt(undefined); setLoading(true); setRecheck(value => value + 1);
-      }}>Reload summary</button>
+      <button type="button" className="pf-button" onClick={reloadSummary}>Reload summary</button>
     </>}
     {receipt && <>
       <h3>{receipt.outcome === 'no_answer' ? 'Visit ended without contact' : 'Your visit is complete'}</h3>
@@ -110,8 +128,11 @@ export default function OperationalVisitReceipt({ reference, readOnly = false }:
         <div className="flex justify-between gap-2"><dt>On site · {receipt.onSiteMinutes} min</dt><dd>{formatVisitPrice(receipt.onSiteCents)}</dd></div>
         <div className="flex justify-between gap-2"><dt>Visit total</dt><dd>{formatVisitPrice(receipt.totalCents)}</dd></div>
       </dl>
-      {!receipt.testPaymentStatus && <p>No payment was collected.</p>}
-      {!readOnly && <>{receipt.testPaymentStatus === 'verified' && <p role="status">Test payment verified. No real money was collected.</p>}
+      {hostedPreview && receipt.previewPaymentStatus ? <>
+        <p role="status">{previewPaymentCopy[receipt.previewPaymentStatus]}</p>
+        {!message && <button type="button" className="pf-button" onClick={reloadSummary}>Reload summary</button>}
+      </> : !receipt.testPaymentStatus && <p>No payment was collected.</p>}
+      {!observationOnly && <>{receipt.testPaymentStatus === 'verified' && <p role="status">Test payment verified. No real money was collected.</p>}
       {receipt.testPaymentApproval === 'required' && <div className="space-y-2">
         <p>This is a test. Approving this exact amount won’t charge your card.</p>
         <button className="pf-button" type="button" disabled={busy || !!message}

@@ -129,3 +129,38 @@ describe('Read-only fictional summary', () => {
     expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
   });
 });
+
+it('refreshes hosted test payment evidence without write controls or calling POST', async () => {
+  const receipt = { ...initial, tipAllowed: false };
+  const request = vi.fn()
+    .mockResolvedValueOnce(json({ ...receipt, previewPaymentStatus: 'unavailable' }))
+    .mockResolvedValueOnce(json({ ...receipt, previewPaymentStatus: 'unverified' }))
+    .mockResolvedValueOnce(json({ ...receipt, previewPaymentStatus: 'verified' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" hostedPreview />);
+  await screen.findByText('Stripe test payment verification is unavailable. No real payment was taken.');
+  expect(screen.queryByText('Stripe test payment verified. No real payment was taken.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+  await screen.findByText('Stripe test payment not verified. No real payment was taken.');
+  fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+  await screen.findByText('Stripe test payment verified. No real payment was taken.');
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByText('Optional tip')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+  for (const [url, options] of request.mock.calls) {
+    expect(url).toBe(endpoint);
+    expect(options.method).toBeUndefined();
+  }
+});
+
+it('fails closed when hosted content contains write permissions or private provider identifiers', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ ...initial, previewPaymentStatus: 'verified' }))
+    .mockResolvedValueOnce(json({ ...initial, tipAllowed: false, previewPaymentStatus: 'verified', intentId: 'pi_Fixture' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" hostedPreview />);
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/Stripe test payment verified|pi_Fixture/)).toBeNull();
+});

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const marker = vi.hoisted(() => ({ key: 'operationalBookedStripeTestCard', read: vi.fn() }));
+const marker = vi.hoisted(() => ({ key: 'operationalBookedStripeTestCard', read: vi.fn(), hostedRead: vi.fn(), hostedSettings: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/operational-pre-booking-stripe-test', () => ({
   operationalBookedStripeTestCardKey: marker.key, readOperationalBookedStripeTestCard: marker.read,
+  readHostedPreviewBookedStripeTestCard: marker.hostedRead, hostedStripeTestPreBookingCardSettings: marker.hostedSettings,
 }));
 
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
@@ -50,7 +51,7 @@ function fixture(kind: 'normal' | 'zero' | 'no_answer' = 'normal'): ReceiptRow {
   return row;
 }
 
-afterEach(() => marker.read.mockReset());
+afterEach(() => vi.resetAllMocks());
 
 describe('booked Stripe test-only checkout scope', () => {
   it('projects the exact saved clock, receipt and card binding without marking the receipt paid', () => {
@@ -66,6 +67,23 @@ describe('booked Stripe test-only checkout scope', () => {
     expect(marker.read).toHaveBeenCalledExactlyOnceWith(binding, row.intake_context[marker.key]);
     expect(row).toEqual(before);
     expect(readOperationalReceipt(row, ownerId, now)?.payment).toBe('not_collected');
+  });
+
+  it('prepares only the marked exact hosted fixture with the separately bound association', () => {
+    const row = fixture();
+    marker.hostedSettings.mockReturnValue({ visitId, userId, ownerId });
+    marker.hostedRead.mockReturnValue({ sessionId });
+    expect(prepareOperationalBookedStripeTestCheckout(row, ownerId, now, 'hosted-preview')).toBeNull();
+    row.intake_context.operationalHostedCardTestFixture = true;
+    expect(prepareOperationalBookedStripeTestCheckout(row, userId, now, 'hosted-preview')).toBeNull();
+    expect(prepareOperationalBookedStripeTestCheckout({ ...row, id: uuid(8) }, ownerId, now, 'hosted-preview')).toBeNull();
+    expect(prepareOperationalBookedStripeTestCheckout(row, ownerId, now)).toBeNull();
+    expect(marker.read).not.toHaveBeenCalled();
+    expect(prepareOperationalBookedStripeTestCheckout(row, ownerId, now, 'hosted-preview')).toEqual({
+      lane: 'hosted-preview', scope: { ...binding, endedAtMs: Date.parse(stamp(20)), currency: 'usd',
+        travelCents: 800, onSiteCents: 1200, totalCents: 2000 }, sessionId,
+    });
+    expect(marker.hostedRead).toHaveBeenCalledExactlyOnceWith(binding, row.intake_context[marker.key]);
   });
 
   it.each(['zero', 'no_answer'] as const)('returns no payment scope for %s before reading any card association', kind => {

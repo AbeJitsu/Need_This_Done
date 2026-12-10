@@ -98,7 +98,7 @@ function configuration(binding: Binding, lane: PreBookingLane = 'local') {
   const digest = createHash('sha256').update(config.key).update(':').update(config.pin.customerId);
   if (previewDigest) digest.update(':hosted-preview:').update(previewDigest);
   const fixtureDigest = digest.digest('hex');
-  return plan ? { key: config.key, plan, fixtureDigest } : null;
+  return plan ? { key: config.key, plan, fixtureDigest, previewDigest } : null;
 }
 
 const savedCard = z.object({
@@ -166,16 +166,24 @@ export function associateOperationalBookedStripeTestCard(binding: BookedCardBind
 }
 
 /** Server-side only, from the exact accepted visit's saved association. */
-export function readOperationalBookedStripeTestCard(binding: BookedCardBinding, saved: unknown): { sessionId: string } | null {
+function readBookedStripeTestCardAssociation(binding: BookedCardBinding, saved: unknown, lane: PreBookingLane): { sessionId: string } | null {
   const scope = bookedCardBinding.safeParse(binding);
   const proof = bookedCard.safeParse(saved);
   if (!scope.success || !proof.success) return null;
-  const config = configuration(bookingSetupBinding(scope.data));
+  const config = configuration(bookingSetupBinding(scope.data), lane);
   if (!config || proof.data.fixtureDigest !== config.fixtureDigest || proof.data.visitId !== scope.data.visitId
     || proof.data.userId !== scope.data.userId || proof.data.bookingId !== scope.data.bookingId
     || proof.data.agreementId !== scope.data.agreementId || proof.data.approvalRevision !== scope.data.approvalRevision
     || proof.data.rateVersion !== scope.data.rateVersion) return null;
   return { sessionId: proof.data.sessionId };
+}
+
+export function readOperationalBookedStripeTestCard(binding: BookedCardBinding, saved: unknown) {
+  return readBookedStripeTestCardAssociation(binding, saved, 'local');
+}
+
+export function readHostedPreviewBookedStripeTestCard(binding: BookedCardBinding, saved: unknown) {
+  return readBookedStripeTestCardAssociation(binding, saved, 'hosted-preview');
 }
 
 function matchingSession(value: unknown, plan: Plan, expectedId?: string) {
@@ -272,6 +280,7 @@ const unconfirmedIntent = z.object({
 });
 
 function testCheckoutPreparation(prepared: PreparedCheckout, attemptId: string) {
+  if (prepared.lane === 'hosted-preview') return null;
   const checkout = operationalVisitCheckoutScope.safeParse(prepared.scope);
   const savedSession = sessionId.safeParse(prepared.sessionId);
   if (!checkout.success || !savedSession.success || !testCheckoutAttemptId.safeParse(attemptId).success) return null;
@@ -294,6 +303,39 @@ async function readBookedTestCardMethod(stripe: Stripe, plan: Plan, savedSession
   return verifiedTestSetupMethod({
     customerId: plan.parameters.customer, expectedIntent: session.setup_intent, tags: plan.parameters.metadata,
   }, rawSetup);
+}
+
+/** Read only the one explicitly pinned hosted Stripe test settlement. The
+ * prepared scope must come from the server-owned, closed, pinned visit. This
+ * port never creates, confirms, retries or exposes a provider reference. */
+export async function readHostedPreviewBookedStripeTestPayment(prepared: PreparedCheckout):
+  Promise<'verified' | 'unverified' | 'unavailable'> {
+  if (process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED !== 'true'
+    || prepared.lane !== 'hosted-preview') return 'unavailable';
+  const intentId = linkedIntentId.safeParse(process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_PAYMENT_INTENT_ID);
+  const scope = operationalVisitCheckoutScope.safeParse(prepared.scope);
+  const savedSession = sessionId.safeParse(prepared.sessionId);
+  if (!intentId.success || !scope.success || !savedSession.success
+    || scope.data.travelCents + scope.data.onSiteCents !== scope.data.totalCents) return 'unavailable';
+  const config = configuration(bookingSetupBinding(scope.data), 'hosted-preview');
+  if (!config?.previewDigest) return 'unavailable';
+
+  try {
+    const stripe = new Stripe(config.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const method = await readBookedTestCardMethod(stripe, config.plan, savedSession.data);
+    if (!method) return 'unverified';
+    const metadata = {
+      ...operationalVisitCheckoutMetadata(scope.data),
+      visit_payment_purpose: 'operational_hosted_preview_test_checkout',
+      visit_setup_preview_binding: config.previewDigest,
+    };
+    return verifyTestVisitPaymentIntent({
+      intentId: intentId.data, customerId: config.plan.parameters.customer,
+      paymentMethodId: method, amountCents: scope.data.totalCents, metadata,
+    }, await stripe.paymentIntents.retrieve(intentId.data)) ? 'verified' : 'unverified';
+  } catch {
+    return 'unverified';
+  }
 }
 
 function matchedUnconfirmedIntent(raw: unknown, expected: {

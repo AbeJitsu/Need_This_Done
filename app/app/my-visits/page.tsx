@@ -47,11 +47,18 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
   const { receipt, visit } = query;
   const hostedCard = hostedStripeTestPreBookingCardSettings();
   if (hostedCard || process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') {
-    if (!hostedCard || Object.keys(query).length !== 0) return <main id="main-content" className="pf-wrap pf-feature-section">
-      <h1>Stripe card setup preview</h1><p>This preview link isn’t available.</p>
-    </main>;
+    const receiptEnabled = process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'
+      && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true';
+    const receiptReference = receiptEnabled && Object.keys(query).length === 1
+      ? parseVisitReceiptReference(receipt) : null;
+    if (!hostedCard || (Object.keys(query).length !== 0 && receiptReference !== hostedCard.visitId)) {
+      return <main id="main-content" className="pf-wrap pf-feature-section">
+        <h1>Stripe card setup preview</h1><p>This preview link isn’t available.</p>
+      </main>;
+    }
     return <OperationalCustomerVisits ownerId={hostedCard.ownerId}
-      hostedCardFixture={{ reference: hostedCard.visitId, userId: hostedCard.userId }} />;
+      receiptReference={receiptReference ?? undefined}
+      hostedCardFixture={{ reference: hostedCard.visitId, userId: hostedCard.userId, ...(receiptEnabled ? { receiptEnabled } : {}) }} />;
   }
   const localNotice = localOperationalClockNoticeSettings();
   if (visit !== undefined || (localNotice && receipt !== undefined)) {
