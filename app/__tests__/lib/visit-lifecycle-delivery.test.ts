@@ -35,6 +35,19 @@ describe('saved lifecycle email handoff', () => {
     expect(result.email.html).not.toContain('/visit#');
   });
 
+  it('prepares an ordinary checkout feedback email pointing to the exact signed-in receipt', async () => {
+    const checkout = {
+      ...input,
+      savedContext: { workflow: { revision: 5 }, ...protectedVisitNoticePatch(undefined, 'checkout', 5) },
+    };
+    const result = await prepareVisitLifecycleDelivery(checkout, { siteUrl, readOperations: vi.fn().mockResolvedValue([]) });
+    if (result.outcome !== 'prepared') throw Error('Expected a prepared email');
+    for (const field of ['html', 'text'] as const) {
+      expect(result.email[field]).toContain(siteUrl + '/my-visits?receipt=' + reference);
+      expect(result.email[field]).not.toMatch(/\/visit(?:\/claim)?#|\/my-visits#visit-/);
+    }
+  });
+
   it('fails closed before reading the ledger if disabled, mismatched or stale', async () => {
     const readOperations = vi.fn();
     expect(await prepareVisitLifecycleDelivery(input, { siteUrl })).toEqual({ outcome: 'disabled' });

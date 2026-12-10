@@ -41,7 +41,7 @@ export async function simulateOperationalVisitLifecycleNotice(input: {
   if (!notice) return 'needs_review';
   const links = testVisitEmailLinks(input.siteUrl, undefined, undefined, input.reference);
   if (!links.suggestion || !links.help) return 'disabled';
-  const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help };
+  const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help, receipt: links.receipt };
   const key = 'visit-v2-ordinary-offline:' + input.reference + ':' + revision + ':' + notice.event + ':customer';
   const providerRef = 'fake-resend-' + key;
   const expectedSubject = '[Test] ' + describeVisitEmail(notice.template, destinations, true).title;

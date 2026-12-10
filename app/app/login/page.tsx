@@ -6,6 +6,7 @@
 // correctly while still using client-side features like useContext.
 
 import LoginClient from './LoginClient';
+import { visitLoginDestination } from '@/lib/visit-receipt-link';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
-  const next = (await searchParams).next === '/my-visits' ? '/my-visits' : '/dashboard';
+  const next = visitLoginDestination((await searchParams).next);
   const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
   return <main id="main-content"><LoginClient googleEnabled={googleEnabled} nextPath={next} /></main>;
 }

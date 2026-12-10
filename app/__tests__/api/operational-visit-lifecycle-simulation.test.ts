@@ -80,6 +80,9 @@ describe('ordinary lifecycle simulation', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
       subject: checkoutSubject, operationKey: checkoutKey, text: expect.stringContaining('optional rating or tip'),
     }));
+    const sent = send.mock.calls[0][0];
+    expect(sent.text).toContain(origin + '/my-visits?receipt=' + reference);
+    expect(sent.html).not.toMatch(/\/visit(?:\/claim)?#|\/my-visits#visit-/);
   });
   it('does not report a new simulated delivery if the ledger readback is missing', async () => {
     const response = await POST(req(), params);

@@ -1,6 +1,7 @@
 import { render } from '@react-email/components';
 import { createElement } from 'react';
 import { isVisitClaimPath, matchesVisitStatusPath, visitPanelId, visitReference } from '@/lib/visit-link';
+import { visitReceiptPath } from '@/lib/visit-receipt-link';
 import VisitUpdateEmail, { type VisitUpdateEmailProps } from '@/emails/VisitUpdateEmail';
 
 // Use one clear action per update. A receipt has its own durable event and
@@ -89,7 +90,7 @@ const messages = {
   customer_feedback_ready: {
     title: 'How did the visit go?',
     body: 'Your visit has ended. Sign in to see the summary and leave an optional rating or tip.',
-    action: { label: 'See summary and feedback', target: 'portal' },
+    action: { label: 'See summary and feedback', target: 'receipt' },
     note: 'Tips are never required and are always appreciated.',
   },
   customer_declined: {
@@ -116,7 +117,7 @@ const messages = {
 } as const;
 
 export type VisitEmailKind = keyof typeof messages;
-export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner' | 'claim' | 'review' | 'suggestion', string>>;
+export type VisitEmailLinks = Partial<Record<'tracking' | 'portal' | 'help' | 'owner' | 'claim' | 'review' | 'suggestion' | 'receipt', string>>;
 
 export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, claimPath?: string, reference?: string): VisitEmailLinks {
   try {
@@ -134,7 +135,9 @@ export function testVisitEmailLinks(siteUrl?: string, trackingPath?: string, cla
 // capability ownership before supplying a token-bearing path.
 function buildVisitEmailLinks(origin: string, trackingPath?: string, claimPath?: string, reference?: string): VisitEmailLinks {
   const anchor = reference && visitReference.test(reference) ? '#' + visitPanelId(reference) : null;
+  const receipt = visitReceiptPath(reference);
   return {
+      ...(receipt ? { receipt: new URL(receipt, origin).href } : {}),
       ...(anchor ? {
         review: new URL('/admin/operations' + anchor, origin).href,
         suggestion: new URL('/my-visits' + anchor, origin).href,
@@ -161,7 +164,7 @@ export function configuredVisitEmailLinks(siteUrl: string | undefined, reference
 
 export function describeVisitEmail(kind: VisitEmailKind, links: VisitEmailLinks, test: boolean) {
   const message = messages[kind];
-  const url = links[message.action.target];
+  const url = message.action.target === 'receipt' ? links.receipt ?? links.portal : links[message.action.target];
   const props: VisitUpdateEmailProps = {
     title: message.title, preview: message.body, body: message.body,
     action: url ? { label: message.action.label, url } : undefined,

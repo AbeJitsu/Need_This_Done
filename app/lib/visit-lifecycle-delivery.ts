@@ -65,7 +65,7 @@ export async function prepareVisitLifecycleDelivery(input: SavedVisit, options: 
   const operationKey = 'visit-v2:' + input.reference + ':' + notice.revision + ':' + notice.event + ':customer';
   // Never attach a guest capability to this account-scoped path. Guest
   // request/arrival notices use their separate verified-token contracts.
-  const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help };
+  const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help, receipt: links.receipt };
   try {
     const existing = await options.readOperations(operationKey);
     if (existing.length > 0) {

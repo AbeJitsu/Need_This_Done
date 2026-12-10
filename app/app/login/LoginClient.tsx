@@ -17,7 +17,9 @@ import { FadeIn } from '@/components/motion/FadeIn';
 // Matches the public site's light canvas, restrained cards, and emerald CTA
 // while keeping the authenticated workspace clearly separate.
 
-export default function LoginClient({ googleEnabled, nextPath = '/dashboard' }: { googleEnabled: boolean; nextPath?: '/dashboard' | '/my-visits' }) {
+import { customerVisitLoginPath, type VisitLoginDestination } from '@/lib/visit-receipt-link';
+
+export default function LoginClient({ googleEnabled, nextPath = '/dashboard' }: { googleEnabled: boolean; nextPath?: VisitLoginDestination }) {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
   const [email, setEmail] = useState('');
@@ -130,7 +132,7 @@ export default function LoginClient({ googleEnabled, nextPath = '/dashboard' }: 
     setError('');
 
     try {
-      await signInWithNextAuth('google', { callbackUrl: nextPath === '/my-visits' ? '/login?next=/my-visits' : '/dashboard' });
+      await signInWithNextAuth('google', { callbackUrl: nextPath === '/dashboard' ? '/dashboard' : customerVisitLoginPath(nextPath) });
     } catch {
       setError('We couldn\'t sign you in with Google. Want to try again?');
       setIsSubmitting(false);

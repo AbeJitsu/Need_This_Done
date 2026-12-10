@@ -50,7 +50,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 describe('fictional visit card setup control', () => {
   it('renders only on the matching accepted and consented visit; rendering does not contact Stripe', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const view = render(await MyVisitsPage());
+    const view = render(await MyVisitsPage({ searchParams: Promise.resolve({}) }));
     const box = within(view.getByRole('region', { name: 'Stripe card setup (sandbox only)' }));
     expect(box.getByText(/No payment will be taken/)).toBeVisible();
     expect(box.queryByRole('textbox')).toBeNull();
@@ -65,13 +65,13 @@ describe('fictional visit card setup control', () => {
     { env: 'VISIT_STRIPE_SANDBOX_AGREEMENT_ID', value: '00000000-0000-4000-8000-000000000099' },
   ])('keeps card setup hidden if $env is $value', async ({ env, value }) => {
     vi.stubEnv(env, value);
-    render(await MyVisitsPage());
+    render(await MyVisitsPage({ searchParams: Promise.resolve({}) }));
     expect(screen.queryByRole('heading', { name: 'Stripe card setup (sandbox only)' })).toBeNull();
   });
 
   it('keeps card setup hidden for a no-longer-current consent', async () => {
     mock.limit.mockResolvedValueOnce({ data: [{ ...visit, intake_context: { ...visit.intake_context, billingApprovalRevision: 4 } }], error: null });
-    render(await MyVisitsPage());
+    render(await MyVisitsPage({ searchParams: Promise.resolve({}) }));
     expect(screen.queryByRole('heading', { name: 'Stripe card setup (sandbox only)' })).toBeNull();
   });
 

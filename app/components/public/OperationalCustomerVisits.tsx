@@ -8,6 +8,7 @@ import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
 import { workflowSchema } from '@/lib/visit-workflow';
+import { customerVisitLoginPath, visitReceiptPath } from '@/lib/visit-receipt-link';
 import { visitPanelId } from '@/lib/visit-link';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import OperationalVisitBooking from './OperationalVisitBooking';
@@ -15,15 +16,19 @@ import OperationalVisitChange from './OperationalVisitChange';
 import OperationalVisitReceipt from './OperationalVisitReceipt';
 import OperationalVisitClockStatus from './OperationalVisitClockStatus';
 
-export default async function OperationalCustomerVisits({ ownerId }: { ownerId: string }) {
+export default async function OperationalCustomerVisits({ ownerId, receiptReference }: { ownerId: string; receiptReference?: string }) {
   const auth = await verifyAuth();
-  if (auth.error) redirect('/login?next=/my-visits');
+  if (auth.error) redirect(customerVisitLoginPath(visitReceiptPath(receiptReference) ?? '/my-visits'));
   const email = verifiedOperationalVisitEmail(auth.user);
-  const result = email && auth.user.id !== ownerId
-    ? await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
+  const query = email && auth.user.id !== ownerId
+    ? getSupabaseAdmin().from('projects')
       .select('id,user_id,email,intake_context,visit_scheduled_start,visit_scheduled_end').eq('service', 'visit-request')
       .eq('user_id', auth.user.id).eq('email', email).eq('intake_context->>requestMode', operationalVisitMode)
-      .order('created_at', { ascending: false }).limit(100)), TIMEOUT_LIMITS.DATABASE, 'Read linked ordinary visits').catch(() => null)
+    : null;
+  const result = query
+    ? await withTimeout(Promise.resolve(receiptReference
+      ? query.eq('id', receiptReference).limit(1)
+      : query.order('created_at', { ascending: false }).limit(100)), TIMEOUT_LIMITS.DATABASE, 'Read linked ordinary visits').catch(() => null)
     : undefined;
   const bookingEnabled = operationalVisitBookingSettings()?.ownerId === ownerId;
   const changeEnabled = Boolean(operationalVisitChangeSettings());
@@ -34,7 +39,8 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
     const c = row.intake_context;
     const state = workflowSchema.safeParse(c?.workflow);
     if (!state.success || c?.kind !== 'visit_request' || c.requestMode !== operationalVisitMode || row.email !== email
-      || row.user_id !== auth.user.id || typeof c.goals !== 'string') return [];
+      || row.user_id !== auth.user.id || typeof c.goals !== 'string'
+      || (receiptReference && (row.id !== receiptReference || state.data.state !== 'completed'))) return [];
     const quoteContext = bookingEnabled && row.visit_scheduled_start === null && row.visit_scheduled_end === null
       ? readOperationalBookingContext(c) : null;
     const alternateRequested = !!(quoteContext && readOperationalBookingAlternate(quoteContext));
@@ -43,9 +49,10 @@ export default async function OperationalCustomerVisits({ ownerId }: { ownerId: 
       clock: clockEnabled ? projectOperationalSignedInVisitClock(c, row, auth.user.id, ownerId, now) : null }];
   }) ?? [];
   return <main id="main-content" className="pf-wrap pf-feature-section">
-    <h1>My appointments</h1>
+    <h1>{receiptReference ? 'Visit summary' : 'My appointments'}</h1>
+    {receiptReference && <Link href="/my-visits">See all appointments</Link>}
     {result === null || result?.error ? <p role="alert">Appointments could not be loaded.</p>
-      : visits.length === 0 ? <p>No visits have been linked to this account.</p>
+      : visits.length === 0 ? <p>{receiptReference ? 'This visit summary isn’t available.' : 'No visits have been linked to this account.'}</p>
       : visits.map(visit => <article key={visit.id} id={visitPanelId(visit.id)} className="calmer-request-panel">
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}

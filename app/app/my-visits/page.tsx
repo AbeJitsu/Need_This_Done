@@ -20,6 +20,7 @@ import RespondToVisitTime from '@/components/public/RespondToVisitTime';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import RequestVisitChange from '@/components/public/RequestVisitChange';
 import { canRequestVisitChange, readPendingVisitChange } from '@/lib/visit-change-request';
+import { parseVisitReceiptReference } from '@/lib/visit-receipt-link';
 import { visitPanelId } from '@/lib/visit-link';
 import VisitFeedback from '@/components/public/VisitFeedback';
 import { readVisitRating } from '@/lib/visit-feedback';
@@ -35,7 +36,18 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'My appointments', robots: { index: false, follow: false }, referrer: 'no-referrer' };
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-export default async function MyVisitsPage() {
+export default async function MyVisitsPage({ searchParams }: { searchParams: Promise<{ receipt?: string | string[] }> }) {
+  const { receipt } = await searchParams;
+  if (receipt !== undefined) {
+    const reference = parseVisitReceiptReference(receipt);
+    const booking = operationalVisitBookingSettings();
+    if (reference && booking && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true') {
+      return <OperationalCustomerVisits ownerId={booking.ownerId} receiptReference={reference} />;
+    }
+    return <main id="main-content" className="pf-wrap pf-feature-section">
+      <h1>Visit summary</h1><p>This visit summary isn’t available.</p><Link href="/my-visits">See all appointments</Link>
+    </main>;
+  }
   if (process.env.CALMER_EXISTING_REHEARSAL_READ_ENABLED === 'true'
     && existingVisitRehearsalConfigIssues(process.env).length === 0) {
     const rehearsalAuth = await verifyAuth();

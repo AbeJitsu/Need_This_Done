@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
+import { configuredVisitEmailLinks, describeVisitEmail, renderVisitEmail, testVisitEmailLinks, type VisitEmailKind } from '@/lib/visit-email-content';
 
 const path = '/visit#00000000-0000-4000-8000-000000000001.' + 'a'.repeat(43);
 const origin = 'http://127.0.0.1:3100';
@@ -20,6 +20,7 @@ describe('visit email templates', () => {
     ['customer_on_the_way', 'See my appointment'],
     ['customer_metered_arrived', 'See time so far'],
     ['customer_completed', 'See my appointment'],
+    ['customer_feedback_ready', 'See summary and feedback'],
     ['customer_declined', 'Visit status help'],
     ['customer_receipt', 'View my receipt'],
     ['owner_request', 'Review request'],
@@ -97,6 +98,36 @@ describe('visit email templates', () => {
     const invalid = testVisitEmailLinks(origin, path, claimPath, reference + '?next=/admin');
     expect(invalid.review).toBeUndefined();
     expect(invalid.suggestion).toBeUndefined();
+  });
+
+  it('targets the private, exact receipt only in ordinary checkout feedback email', async () => {
+    const target = origin + '/my-visits?receipt=' + reference;
+    const feedback = await renderVisitEmail('customer_feedback_ready', links, true);
+    for (const field of ['html', 'text'] as const) {
+      expect(feedback[field]).toContain(target);
+      expect(feedback[field]).not.toContain(path);
+      expect(feedback[field]).not.toContain(claimPath);
+    }
+    for (const kind of ['customer_completed', 'customer_receipt'] as const) {
+      expect(describeVisitEmail(kind, links, true).action?.url).toBe(origin + '/my-visits');
+    }
+  });
+
+  it('falls back to the generic portal when a receipt reference is missing or invalid', () => {
+    for (const ref of [undefined, reference + '&next=/admin', '00000000-0000-Z000-0000-000000000001']) {
+      const generic = testVisitEmailLinks(origin, undefined, undefined, ref);
+      expect(generic.receipt).toBeUndefined();
+      expect(describeVisitEmail('customer_feedback_ready', generic, true).action?.url).toBe(origin + '/my-visits');
+    }
+    expect(describeVisitEmail('customer_feedback_ready', {}, true).action).toBeUndefined();
+  });
+
+  it('builds a receipt destination only from an allowed origin', () => {
+    expect(configuredVisitEmailLinks('https://service.example', reference).receipt)
+      .toBe('https://service.example/my-visits?receipt=' + reference);
+    expect(configuredVisitEmailLinks('http://service.example', reference)).toEqual({});
+    expect(configuredVisitEmailLinks('https://service.example/extra', reference)).toEqual({});
+    expect(testVisitEmailLinks('https://service.example', undefined, undefined, reference)).toEqual({});
   });
 
   it('does not build tracking links to a foreign host or untrusted path', () => {
