@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   enabled: vi.fn(), readback: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(),
@@ -10,7 +10,7 @@ vi.mock('@/lib/operational-visit-stripe-test-readback', () => ({
   operationalVisitStripeTestReadbackEnabled: mocks.enabled,
   readOperationalVisitStripeTestResult: mocks.readback,
 }));
-import { readRecordedOperationalVisitStripeTestResult } from '@/lib/operational-visit-stripe-test-ledger';
+import { readRecordedOperationalVisitStripeTestResult, recordVerifiedOperationalVisitStripeTestLink } from '@/lib/operational-visit-stripe-test-ledger';
 
 const scope = {
   visitId: '00000000-0000-4000-8000-000000000001',
@@ -94,5 +94,110 @@ describe('operational Stripe test ledger readback', () => {
     mocks.maybeSingle.mockResolvedValueOnce({ data: { ...row, ...patch }, error: null });
     expect(await readRecordedOperationalVisitStripeTestResult(scope)).toBe('unverified');
     expect(mocks.readback).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('separately gated operational Stripe test link provisioning', () => {
+  const attempt = {
+    scope, intentId: row.provider_reference, customerId: row.request_metadata.customerId,
+    paymentMethodId: row.request_metadata.paymentMethodId,
+  };
+  const missing = { data: null, error: null };
+  const match = { data: row, error: null };
+  const wrongLink = { data: { ...row, provider_reference: 'pi_AnotherCheckout' }, error: null };
+
+  beforeEach(() => {
+    vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_PROVISION_ENABLED', 'true');
+    mocks.insert.mockResolvedValue({ error: null });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+
+  it('requires the provisioning flag independently of the readback gate', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_TEST_STRIPE_PROVISION_ENABLED', undefined);
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('unavailable');
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.readback).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  it('rejects a disabled scope gate before any query or provider read', async () => {
+    mocks.enabled.mockReturnValueOnce(false);
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('unavailable');
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.readback).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  it('verifies before inserting exactly one link and reads it back', async () => {
+    mocks.maybeSingle.mockResolvedValueOnce(missing).mockResolvedValueOnce(match);
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('recorded');
+    expect(mocks.readback).toHaveBeenCalledExactlyOnceWith(scope, attempt);
+    expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(row);
+    expect(mocks.maybeSingle).toHaveBeenCalledTimes(2);
+    expect(mocks.maybeSingle.mock.invocationCallOrder[0]).toBeLessThan(mocks.readback.mock.invocationCallOrder[0]);
+    expect(mocks.readback.mock.invocationCallOrder[0]).toBeLessThan(mocks.insert.mock.invocationCallOrder[0]);
+    expect(mocks.insert.mock.invocationCallOrder[0]).toBeLessThan(mocks.maybeSingle.mock.invocationCallOrder[1]);
+  });
+
+  it.each(['unavailable', 'unverified'])('never writes without verification (%s)', async outcome => {
+    mocks.maybeSingle.mockResolvedValueOnce(missing);
+    mocks.readback.mockResolvedValueOnce(outcome);
+    const result = await recordVerifiedOperationalVisitStripeTestLink(scope, attempt);
+    expect(['unavailable', 'unverified']).toContain(result);
+    expect(mocks.readback).toHaveBeenCalledOnce();
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  it('returns recorded for an identical existing link without accessing Stripe or writing', async () => {
+    mocks.maybeSingle.mockResolvedValueOnce(match);
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('recorded');
+    expect(mocks.maybeSingle).toHaveBeenCalledOnce();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.readback).not.toHaveBeenCalled();
+  });
+
+  it('refuses a conflicting existing link without accessing Stripe or replacing it', async () => {
+    mocks.maybeSingle.mockResolvedValueOnce(wrongLink);
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('unverified');
+    expect(mocks.maybeSingle).toHaveBeenCalledOnce();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.readback).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['identical', match, 'recorded'],
+    ['conflicting', wrongLink, 'unverified'],
+    ['missing', missing, 'unverified'],
+  ])('reads an %s concurrent result only once after a unique violation', async (_label, persisted, outcome) => {
+    mocks.maybeSingle.mockResolvedValueOnce(missing).mockResolvedValueOnce(persisted);
+    mocks.insert.mockResolvedValueOnce({ error: { code: '23505' } });
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe(outcome);
+    expect(mocks.maybeSingle).toHaveBeenCalledTimes(2);
+    expect(mocks.insert).toHaveBeenCalledExactlyOnceWith(row);
+    expect(mocks.readback).toHaveBeenCalledOnce();
+  });
+
+  it('never treats a successful insert response without exact readback as recorded', async () => {
+    mocks.maybeSingle.mockResolvedValueOnce(missing).mockResolvedValueOnce(wrongLink);
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('unverified');
+    expect(mocks.maybeSingle).toHaveBeenCalledTimes(2);
+    expect(mocks.insert).toHaveBeenCalledOnce();
+  });
+
+  it('denies a failed ledger lookup or a non-conflict insert error', async () => {
+    mocks.maybeSingle.mockResolvedValueOnce({ data: null, error: { code: 'XX000' } });
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('unverified');
+    expect(mocks.readback).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+    mocks.maybeSingle.mockResolvedValueOnce(missing);
+    mocks.insert.mockResolvedValueOnce({ error: { code: 'XX000' } });
+    expect(await recordVerifiedOperationalVisitStripeTestLink(scope, attempt)).toBe('unverified');
+    expect(mocks.maybeSingle).toHaveBeenCalledTimes(2);
+    expect(mocks.insert).toHaveBeenCalledOnce();
   });
 });
