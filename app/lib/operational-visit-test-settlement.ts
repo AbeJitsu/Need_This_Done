@@ -2,7 +2,8 @@ import 'server-only';
 
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { operationalTestCardBrowserSettings } from '@/lib/operational-test-card-browser-settings';
+import { operationalTestCardBrowserSettings, operationalTestCardFixture } from '@/lib/operational-test-card-browser-settings';
+import { verifyTestVisitPaymentIntent } from '@/lib/visit-billing';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { readOperationalReceipt, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { matchingTestMeteredConsent, readTestMeteredOffer } from '@/lib/visit-billing-consent';
@@ -114,8 +115,26 @@ export function evaluateOperationalVisitTestCheckout(
   }
   if (!simulate) return { checkout: 'not_rehearsed', totalCents };
 
-  // Write a rehearsal marker only; verification comes from comparing the
-  // reloaded marker with this exact closed receipt, not a provider result.
+  const { checkoutIntentId, customerId, paymentMethodId } = operationalTestCardFixture;
+  const metadata = {
+    visit_id: scope.visitId,
+    visit_booking_id: scope.bookingId,
+    visit_agreement_id: scope.agreementId,
+    visit_approval_revision: String(scope.approvalRevision),
+    visit_rate_version: scope.rateVersion,
+    visit_checkout_ended_at_ms: String(expected.data.endedAtMs),
+    visit_payment_purpose: 'operational_test_checkout',
+  };
+  // The result is synthesized here, never accepted from the caller. Use the
+  // same result validator as the older sandbox, but no Stripe client.
+  if (!verifyTestVisitPaymentIntent({ intentId: checkoutIntentId, customerId, paymentMethodId,
+    amountCents: expected.data.totalCents, metadata }, {
+    id: checkoutIntentId, object: 'payment_intent', livemode: false, status: 'succeeded',
+    customer: customerId, payment_method: paymentMethodId, currency: expected.data.currency,
+    amount: travelCents + onSiteCents, amount_received: travelCents + onSiteCents, metadata,
+  })) return null;
+
+  // Only the simulation marker returns for compare-and-save, no provider IDs.
   return {
     checkout: 'simulated_checkout_verified', totalCents,
     nextContext: { ...context, [operationalVisitTestCheckoutKey]: expected.data },

@@ -3,6 +3,16 @@ import 'server-only';
 import { z } from 'zod';
 
 const pinnedIds = z.object({ visitId: z.uuid(), userId: z.uuid(), ownerId: z.uuid() });
+// Shared identity only for the pinned, loopback fixture. None of these IDs
+// come from a browser, identify a real card, or are persisted.
+export const operationalTestCardFixture = {
+  customerId: 'cus_LocalFictional1',
+  setupSessionId: 'cs_test_LocalFictional1',
+  setupIntentId: 'seti_LocalFictional1',
+  paymentMethodId: 'pm_LocalFictional1',
+  checkoutIntentId: 'pi_LocalFictionalCheckout1',
+} as const;
+
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export function operationalTestCardBrowserSettings(env = process.env) {

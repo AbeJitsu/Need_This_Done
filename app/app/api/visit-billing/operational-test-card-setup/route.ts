@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalTestCardBrowserSettings } from '@/lib/operational-test-card-browser-settings';
+import { operationalTestCardBrowserSettings, operationalTestCardFixture } from '@/lib/operational-test-card-browser-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import {
   operationalVisitTestCardSetupKey,
@@ -75,18 +75,18 @@ async function handle(request: Request, write: boolean) {
     // Only the server synthesizes these values. They model verified setup for
     // this one offline fixture and are never returned, stored, or sent anywhere.
     const input = { row, user: auth.user, ownerId: settings.ownerId,
-      customerId: 'cus_LocalFictional1', siteUrl: settings.origin, now: Date.now() };
+      customerId: operationalTestCardFixture.customerId, siteUrl: settings.origin, now: Date.now() };
     const plan = prepareOperationalVisitTestCardSetup(input);
     if (!plan) return unavailable();
-    const sessionId = 'cs_test_LocalFictional1';
-    const intentId = 'seti_LocalFictional1';
+    const sessionId = operationalTestCardFixture.setupSessionId;
+    const intentId = operationalTestCardFixture.setupIntentId;
     const { metadata } = plan.parameters;
     const evidence = {
       session: { id: sessionId, object: 'checkout.session', livemode: false, status: 'complete', mode: 'setup',
         payment_status: 'no_payment_required', payment_intent: null, client_reference_id: settings.visitId,
         customer: input.customerId, setup_intent: intentId, metadata },
       intent: { id: intentId, object: 'setup_intent', livemode: false, status: 'succeeded', customer: input.customerId,
-        payment_method: 'pm_LocalFictional1', usage: 'off_session', metadata },
+        payment_method: operationalTestCardFixture.paymentMethodId, usage: 'off_session', metadata },
     };
     if (write) {
       const result = await saveOperationalVisitTestCardEvidence(input, sessionId, evidence,
