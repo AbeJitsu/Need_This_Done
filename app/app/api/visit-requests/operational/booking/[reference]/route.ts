@@ -14,6 +14,7 @@ import {
 } from '@/lib/operational-pre-booking-stripe-test';
 import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettings, startOrdinaryStripeTestCardSetup,
   verifyOrdinaryStripeTestCardSetup } from '@/lib/ordinary-stripe-test-card-setup';
+import { ordinaryLiveCardSetupEnabled, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -113,7 +114,7 @@ async function saveScopedStripeCard(
     .eq('user_id', row.user_id).eq('email', row.email).eq('updated_at', row.updated_at)
     .eq('intake_context', JSON.stringify(row.intake_context)).eq('intake_context->>requestMode', operationalVisitMode)
     .is('visit_scheduled_start', null).is('visit_scheduled_end', null).is('visit_change_request', null)
-    .select('id,user_id,email,intake_context').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save protected Stripe test card setup');
+    .select('id,user_id,email,intake_context').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save protected Stripe card setup');
   if (updated.error) return 'failed';
   const written = updated.data;
   return written && written.id === row.id && written.user_id === row.user_id && written.email === row.email
@@ -191,11 +192,14 @@ export async function POST(request: Request, { params }: Params) {
     if ((input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
       || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote')
       && (!ordinary || /[?#]/.test(request.url))) return unavailable();
+    const liveCard = input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup';
+    if (liveCard && (local || stripe || ordinary || /[?#]/.test(request.url)
+      || !ordinaryLiveCardSetupEnabled(settings.origin))) return unavailable();
     const isOwner = input.action === 'propose';
     const auth = isOwner ? await verifyAdmin() : await verifyAuth();
     if (auth.error || (isOwner ? auth.user.id !== settings.ownerId : auth.user.id === settings.ownerId)
       || (exact && !isOwner && auth.user.id !== exact.userId)) return unavailable();
-    const pin = !stripe && !ordinary ? bookingNoticePin(settings, reference.data) : null;
+    const pin = !liveCard && !stripe && !ordinary ? bookingNoticePin(settings, reference.data) : null;
     const customerEmail = isOwner ? null : authenticatedBookingEmail(auth.user, pin?.userId === auth.user.id);
     if (!isOwner && !customerEmail) return unavailable();
     const saved = await readScopedBooking(reference.data, isOwner ? undefined : auth.user.id);
@@ -206,6 +210,27 @@ export async function POST(request: Request, { params }: Params) {
     const { db, row, context } = saved;
     if (context.workflow.revision !== input.revision) return conflict();
     const now = Date.now();
+    if (input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup') {
+      const proposal = readOperationalProposal(context, now);
+      if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
+      const binding = { visitId: reference.data, userId: auth.user.id,
+        suggestionId: proposal.suggestion.id, revision: proposal.offer.approvalRevision };
+      const quota = await checkRateLimit('ordinary-live-card-setup:' + auth.user.id,
+        { maxAttempts: 8, windowSeconds: 60 }, 'ordinary card setup', { denyWhenUnavailable: true });
+      if (quota.unavailable) return failed();
+      if (!quota.allowed) return respond({ error: 'Too many card setup attempts. Try again shortly.' }, 429);
+      const started = input.action === 'start_ordinary_live_card_setup' ? await stageOrdinaryLiveCardSetup(binding, context) : null;
+      const next = input.action === 'start_ordinary_live_card_setup' ? started?.nextContext
+        : await stageVerifiedOrdinaryLiveCardSetup(binding, context);
+      if (!next) return respond({ error: 'Secure card setup could not be verified. No booking was made.',
+        code: 'card_setup_unverified' }, 409);
+      if (!ordinaryLiveCardSetupEnabled(settings.origin) || !readOperationalProposal(context, Date.now())) return conflict();
+      const stored = await saveScopedStripeCard(saved, next);
+      if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
+      return started
+        ? respond({ outcome: 'card_setup_started', checkoutUrl: started.checkoutUrl, charge: 'disabled' })
+        : respond({ outcome: 'card_setup_verified', cardSetup: { status: 'verified' }, charge: 'disabled' });
+    }
     if (input.action === 'simulate_card_setup') {
       if (!local) return unavailable();
       const proposal = readOperationalProposal(context, now);

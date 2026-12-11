@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Wire regular card setup into the booking endpoint
+Connected explicit start and verify actions to the authenticated regular booking endpoint, behind a separate default-off switch. The same customer, origin, quota and current quote are checked, and the Stripe link is only returned after an exact saved record is confirmed. These actions cannot reserve or charge. Customer controls and the reservation gate still need wiring. No provider/configuration changes or deployment.
+
 ### 2026-12-11 · Connect the regular Stripe card setup adapter
 Connected the regular card setup plan, private record and verification to a separately gated Stripe adapter. It uses setup-only requests and fresh card retrieval, checks the saved customer association again, and returns a private update for the booking route to persist. No route calls it yet; no real provider call or deployment. Rollback: keep the setup switch off or use a reviewed forward revert.
 

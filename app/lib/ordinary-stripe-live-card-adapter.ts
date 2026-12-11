@@ -24,8 +24,16 @@ function configuration() {
     || env.CALMER_ORDINARY_STRIPE_LIVE_CARD_SETUP_ENABLED !== 'true'
     || env.CALMER_ORDINARY_STRIPE_CUSTOMER_LINK_READ_ENABLED !== 'true'
     || settings.origin !== env.CALMER_ORDINARY_STRIPE_LIVE_CARD_ORIGIN
+    || env.CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED === 'true'
+    || env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true'
+    || env.CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP !== 'true'
+    || env.ENV_TARGET !== 'cloud'
     || env.OFFLINE_ASSEMBLY_PROOF !== 'false' || env.VERCEL_ENV !== 'production') return null;
   return { ...settings, key: key.data, accountId: account.data };
+}
+
+export function ordinaryLiveCardSetupEnabled(origin: string): boolean {
+  return configuration()?.origin === origin;
 }
 
 async function prepare(binding: unknown) {

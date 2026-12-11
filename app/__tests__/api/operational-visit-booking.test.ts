@@ -35,6 +35,11 @@ vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
   ordinaryStripeTestCardSetupSettings: ordinary.settings, ordinaryStripeTestCardSetupAvailable: ordinary.available,
   startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
 }));
+const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn() }));
+vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
+  ordinaryLiveCardSetupEnabled: live.enabled, stageOrdinaryLiveCardSetup: live.start,
+  stageVerifiedOrdinaryLiveCardSetup: live.verify,
+}));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: ordinary.quota }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: sdk.Stripe }));
@@ -673,4 +678,37 @@ describe('ordinary visit booking', () => {
     expect((await action(accepted(proposal.timeSuggestion.id))).status).toBe(409);
     expect(write).toHaveBeenCalledTimes(1);
   });
+});
+
+
+it('gates ordinary card actions before provider access and returns a URL only after exact save', async () => {
+  const proposal = await (await action(proposed)).json();
+  const offered = write.mock.calls.at(-1)?.[0].intake_context;
+  selectRow.mockResolvedValue({ data: { ...row(), intake_context: offered } });
+  write.mockClear();
+  const start = { action: 'start_ordinary_live_card_setup', revision: 1, suggestionId: proposal.suggestionId };
+  expect((await action(start)).status).toBe(404);
+  live.enabled.mockReturnValue(true);
+  ordinary.quota.mockResolvedValue({ allowed: true });
+  verifyAuth.mockResolvedValueOnce({ user: { id: owner, email, email_confirmed_at: '2025-12-01' } });
+  expect((await action(start)).status).toBe(404);
+  expect((await action({ ...start, revision: 0 })).status).toBe(409);
+  expect(live.start).not.toHaveBeenCalled();
+
+  const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_live_Fictional';
+  const next = { ...offered, operationalOrdinaryStripeLiveSetup: { state: 'started' } };
+  live.start.mockResolvedValue({ checkoutUrl, nextContext: next });
+  stripeWriteReadback.mockReturnValueOnce({ data: null });
+  const lost = await action(start);
+  expect(lost.status).toBe(409);
+  expect(await lost.text()).not.toContain(checkoutUrl);
+  const opened = await action(start);
+  expect(await opened.json()).toEqual({ outcome: 'card_setup_started', checkoutUrl, charge: 'disabled' });
+  expect(write.mock.calls.at(-1)?.[0]).not.toHaveProperty('visit_scheduled_start');
+  selectRow.mockResolvedValue({ data: { ...row(), intake_context: next } });
+  live.verify.mockResolvedValue({ ...next, operationalOrdinaryStripeLiveSetup: { state: 'verified' } });
+  const verify = await action({ ...start, action: 'verify_ordinary_live_card_setup' });
+  expect(await verify.json()).toEqual({ outcome: 'card_setup_verified', cardSetup: { status: 'verified' }, charge: 'disabled' });
+  expect(write.mock.calls.at(-1)?.[0]).not.toHaveProperty('visit_scheduled_end');
+  expect(notices.send).not.toHaveBeenCalled();
 });
