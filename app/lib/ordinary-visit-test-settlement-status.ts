@@ -7,7 +7,7 @@ import { operationalVisitAccessSettings } from '@/lib/operational-visit-access';
 import { operationalVisitCheckoutScope } from '@/lib/operational-visit-checkout-evidence';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
-const operationType = 'ordinary_visit_stripe_test_settlement_v1';
+import { ordinaryTestSettlementKey, ordinaryTestSettlementOperation as operationType } from '@/lib/ordinary-visit-test-settlement-event';
 const stripeAccount = z.string().regex(/^acct_[A-Za-z0-9]{1,120}$/);
 const intentId = z.string().regex(/^pi_[A-Za-z0-9]{1,120}$/);
 const eventId = z.string().regex(/^evt_[A-Za-z0-9]{1,120}$/);
@@ -59,7 +59,7 @@ export async function loadOrdinaryVisitTestSettlementStatus(scope: unknown): Pro
   if (!gate || !current.success || current.data.userId.toLowerCase() === gate.ownerId.toLowerCase()
     || current.data.travelCents + current.data.onSiteCents !== current.data.totalCents) return 'unavailable';
   const expected = current.data;
-  const key = [operationType, gate.accountId, 'test', expected.visitId].join(':');
+  const key = ordinaryTestSettlementKey(gate.accountId, expected.visitId);
   try {
     const db = getSupabaseAdmin();
     const found = await withTimeout(Promise.resolve(db.from('provider_operations')

@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Verify signed test settlement before ledger intake
+The previous receipt change passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48689192676) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48689192691). The new server verifier passed 56 focused local checks with locally signed sample events and mocked storage. Its CI step now includes the signature checks. Receipt persistence and provider/hosted proof remain open.
+
 ### 2026-12-10 · Regular receipt test settlement status
 The preceding protected card setup passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48685005330) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48685005397). Regular receipt verification is code-only with mocked ledger evidence. A reviewed producer for signed ordinary test payment events and one hosted readback remain open.
 

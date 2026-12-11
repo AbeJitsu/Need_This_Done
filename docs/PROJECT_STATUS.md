@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Verify signed test settlement before ledger intake
+Built the server-only Stripe test settlement verifier. It authenticates the raw event, requires a separately saved account, intent, customer and card, and checks the exact closed visit and USD total before producing the same ledger evidence regular receipts expect. No route, persistence, provider call, payment or hosted changes. Next: connect a trusted attempt loader and idempotent ledger intake. Rollback: reviewed forward revert.
+
 ### 2026-12-10 · Regular receipt test settlement status
 Private regular receipt status now reads matching signed test settlement evidence through the existing provider ledger. No IDs are exposed, and the existing no-charge feedback path remains separate. This read path is off by default; no writer, real payment, provider configuration or schema action. Rollback: leave reader off or use a reviewed forward revert.
 
