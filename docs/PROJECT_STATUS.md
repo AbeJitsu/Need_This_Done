@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Connect the regular Stripe card setup adapter
+Connected the regular card setup plan, private record and verification to a separately gated Stripe adapter. It uses setup-only requests and fresh card retrieval, checks the saved customer association again, and returns a private update for the booking route to persist. No route calls it yet; no real provider call or deployment. Rollback: keep the setup switch off or use a reviewed forward revert.
+
 ### 2026-12-11 · Bind regular card setup progress to the exact quote
 Built the private record for started or verified regular card setup, scoped to the exact customer, quote revision, account and Stripe session. Booking changes discard stale setup progress. The record contains neither the temporary URL nor payment card details. The app does not yet create or save live sessions. No provider call, hosted write or deployment. Rollback: reviewed forward revert.
 

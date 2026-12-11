@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Connect the regular Stripe card setup adapter
+The previous setup progress change passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48806444275) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48806444344). The adapter and booking regression passed 36 focused tests against mocked provider data. Nothing ran against live Stripe or hosted storage.
+
 ### 2026-12-11 · Bind regular card setup progress to the exact quote
 The previous card setup verifier passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48801052889) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48801052977). The private record and booking route passed 33 focused checks. No live or hosted proof.
 
