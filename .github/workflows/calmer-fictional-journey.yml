@@ -65,6 +65,7 @@ jobs:
           __tests__/api/ordinary-visit-test-settlement-webhook.test.ts
           __tests__/lib/ordinary-visit-test-settlement-status.test.ts
           __tests__/api/operational-visit-clock.test.ts
+          __tests__/api/operational-clock-notice-simulation.test.ts
           __tests__/api/operational-visit-receipt.test.ts
           __tests__/api/operational-owner-preview-test-payment.test.ts
       - name: Report setup failure before test

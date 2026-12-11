@@ -7,6 +7,7 @@ import { describeVisitEmail, renderVisitEmail, testVisitEmailLinks } from '@/lib
 import { visitTestCanSimulateEmail } from '@/lib/visit-notifications';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { visitStatusPath } from '@/lib/visit-receipt-link';
+import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle-notice-kind';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 
 const inputSchema = z.object({
@@ -28,6 +29,7 @@ export async function simulateOperationalVisitLifecycleNotice(input: {
   savedEmail: string;
   accountEmail: string;
   siteUrl: string | undefined;
+  expectedEvent?: OperationalLifecycleNoticeKind;
   clockMilestone?: 'depart' | 'arrive' | 'checkout' | 'no_answer';
 }, ports: {
   readLedger: (key: string) => Promise<readonly unknown[]>;
@@ -40,7 +42,7 @@ export async function simulateOperationalVisitLifecycleNotice(input: {
   const revisions = summarizeProtectedVisitNotices(input.context);
   const revision = snapshot.success ? snapshot.data.workflow.revision : -1;
   const notice = revisions?.at(-1)?.revision === revision ? protectedVisitNoticeAtRevision(input.context, revision) : null;
-  if (!notice) return 'needs_review';
+  if (!notice || (input.expectedEvent !== undefined && notice.event !== input.expectedEvent)) return 'needs_review';
   const links = testVisitEmailLinks(input.siteUrl, undefined, undefined, input.reference);
   if (!links.suggestion || !links.help) return 'disabled';
   if (input.clockMilestone !== undefined && notice.event !== input.clockMilestone) return 'needs_review';

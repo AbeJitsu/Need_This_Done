@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   settings: vi.fn(), fake: vi.fn(), db: vi.fn(), send: vi.fn(), getUser: vi.fn(), row: vi.fn(), ledger: vi.fn(),
@@ -10,7 +10,7 @@ vi.mock('@/lib/operational-visit-lifecycle-simulation', () => ({ simulateOperati
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: mocks.send }));
 vi.mock('@/lib/visit-notifications', () => ({ visitTestCanSimulateEmail: (email: string) => email.endsWith('.invalid') }));
 
-import { simulateSavedOperationalClockNotice } from '@/lib/operational-clock-notice-simulation';
+import { simulateSavedOperationalBookingNotice, simulateSavedOperationalClockNotice } from '@/lib/operational-clock-notice-simulation';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
 
 const reference = '00000000-0000-4000-8000-000000000001';
@@ -44,6 +44,23 @@ describe('saved local clock notice', () => {
     });
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('delivers a saved booking notice only when its separate local switch is enabled', async () => {
+    const booked = { ...input, event: 'booked' as const };
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_BOOKING_NOTICE_SIMULATION_ENABLED', '');
+    expect(await simulateSavedOperationalBookingNotice(booked)).toBe('disabled');
+    expect(mocks.db).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_BOOKING_NOTICE_SIMULATION_ENABLED', 'true');
+    expect(await simulateSavedOperationalBookingNotice(booked)).toBe('needs_review');
+    mocks.row.mockResolvedValue({ data: { ...row, intake_context: {
+      ...context, protectedNoticeIntents: [{ revision: 3, event: 'booked', template: 'customer_confirmed', delivery: 'disabled' }],
+    } } });
+    expect(await simulateSavedOperationalBookingNotice(booked)).toBe('simulated');
+    expect(mocks.fake.mock.calls[0][0]).toMatchObject({ expectedEvent: 'booked' });
+    expect(mocks.fake.mock.calls[0][0]).not.toHaveProperty('clockMilestone');
+  });
+
   it('does not read a visit when settings are unavailable or identify a different account', async () => {
     expect(await simulateSavedOperationalClockNotice({ ...input, userId: otherId })).toBe('disabled');
     mocks.settings.mockReturnValue(null);
@@ -61,7 +78,7 @@ describe('saved local clock notice', () => {
 
   it('reads a bounded provider ledger and hands off only the revalidated saved notice', async () => {
     expect(await simulateSavedOperationalClockNotice(input)).toBe('simulated');
-    expect(mocks.fake.mock.calls[0][0]).toEqual({ reference, context, savedEmail: email, accountEmail: email, siteUrl: origin, clockMilestone: input.event });
+    expect(mocks.fake.mock.calls[0][0]).toEqual({ reference, context, savedEmail: email, accountEmail: email, siteUrl: origin, expectedEvent: input.event, clockMilestone: input.event });
     expect(mocks.ledger).toHaveBeenCalledExactlyOnceWith(2);
     expect(mocks.row).toHaveBeenCalledTimes(2);
     expect(mocks.getUser).toHaveBeenCalledTimes(2);

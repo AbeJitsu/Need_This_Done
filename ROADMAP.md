@@ -29,7 +29,7 @@
 
 **Regular quote card setup in a protected test preview:** A signed-in customer with a verified test-mode Stripe customer link and an explicitly marked quote can start and verify card setup. The saved result is bound to that quote and account, and neither start nor verification holds the slot. All reservation actions on this preview path remain blocked. The lane is off by default and no hosted configuration, test customer link, or provider activation was performed.
 
-**Regular receipt payment-status read:** The private receipt can distinguish matching signed test settlement from missing, unverifiable, or unavailable evidence. It compares the stored account, booking, agreement, and frozen itemized total. This reader is default-off. There is no new payment execution or event producer, and the current legacy webhook does not populate this evidence.
+**Regular receipt payment-status read:** The private receipt can distinguish matching signed test settlement from missing, unverifiable, or unavailable evidence. It compares the stored account, booking, agreement, and frozen itemized total. This reader is default-off. The separate signed test webhook and explicit owner registration now provide the code path for one pinned test case; neither executes a payment. The legacy invoice webhook is unchanged. Hosted evidence remains open.
 
 **Dependency audit repair:** The site analyzer now uses parse5 directly instead of Cheerio and its selector dependency tree. Existing report behavior is covered by static fixtures, including label matching, visible text, and navigation order. The production-only npm audit reported zero vulnerabilities against the updated lockfile. This is a feature-branch change only.
 

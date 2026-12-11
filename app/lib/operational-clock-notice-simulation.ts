@@ -15,16 +15,36 @@ const contextSchema = z.object({
   kind: z.literal('visit_request'), requestMode: z.literal(operationalVisitMode),
   workflow: z.object({ revision: z.number().int().nonnegative() }),
 });
-const inputSchema = z.object({
+const noticeInput = z.object({
   reference: z.uuid(), userId: z.uuid(), ownerId: z.uuid(), revision: z.number().int().nonnegative(),
-  event: z.enum(['depart', 'arrive', 'checkout', 'no_answer']),
+  event: z.enum(['depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'booked']),
 });
 const inboxSchema = z.email();
 
-export async function simulateSavedOperationalClockNotice(input: z.infer<typeof inputSchema>):
-  Promise<'disabled' | 'needs_review' | 'simulated' | 'already_simulated'> {
-  const settings = localOperationalClockNoticeSettings();
-  const parsed = inputSchema.safeParse(input);
+type NoticeInput = z.infer<typeof noticeInput>;
+type Outcome = 'disabled' | 'needs_review' | 'simulated' | 'already_simulated';
+
+export function localOperationalBookingNoticeSettings() {
+  return process.env.CALMER_OPERATIONAL_VISIT_BOOKING_NOTICE_SIMULATION_ENABLED === 'true'
+    ? localOperationalClockNoticeSettings() : null;
+}
+
+export function simulateSavedOperationalClockNotice(
+  input: Omit<NoticeInput, 'event'> & { event: 'depart' | 'arrive' | 'checkout' | 'no_answer' },
+): Promise<Outcome> {
+  return simulateSavedNotice(input, 'clock');
+}
+
+export function simulateSavedOperationalBookingNotice(
+  input: Omit<NoticeInput, 'event'> & { event: 'quote_ready' | 'booked' },
+): Promise<Outcome> {
+  return simulateSavedNotice(input, 'booking');
+}
+
+async function simulateSavedNotice(input: NoticeInput, lane: 'clock' | 'booking'): Promise<Outcome> {
+  const readSettings = lane === 'clock' ? localOperationalClockNoticeSettings : localOperationalBookingNoticeSettings;
+  const settings = readSettings();
+  const parsed = noticeInput.safeParse(input);
   if (!settings || !visitTestCanSimulateEmail('test@example.invalid') || !parsed.success
     || input.reference !== settings.visitId || input.userId !== settings.userId
     || input.ownerId !== settings.ownerId || input.userId === input.ownerId) return 'disabled';
@@ -35,8 +55,8 @@ export async function simulateSavedOperationalClockNotice(input: z.infer<typeof 
       const row = await withTimeout(Promise.resolve(db.from('projects')
         .select('id,user_id,email,updated_at,intake_context').eq('id', input.reference).eq('user_id', input.userId)
         .eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode)
-        .maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Verify local clock notice snapshot');
-      if (row.error) throw new Error('Clock notice snapshot unavailable');
+        .maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Verify local visit notice snapshot');
+      if (row.error) throw new Error('Visit notice snapshot unavailable');
       if (row.data?.id !== input.reference || row.data.user_id !== input.userId
         || !row.data.updated_at || !Number.isFinite(Date.parse(row.data.updated_at))) return null;
       const context = contextSchema.safeParse(row.data.intake_context);
@@ -44,8 +64,8 @@ export async function simulateSavedOperationalClockNotice(input: z.infer<typeof 
       if (!context.success || context.data.workflow.revision !== input.revision || !recipient.success
         || !visitTestCanSimulateEmail(recipient.data)
         || protectedVisitNoticeAtRevision(row.data.intake_context, input.revision)?.event !== input.event) return null;
-      const account = await withTimeout(db.auth.admin.getUserById(input.userId), TIMEOUT_LIMITS.DATABASE, 'Verify local clock notice account');
-      if (account.error) throw new Error('Clock notice account unavailable');
+      const account = await withTimeout(db.auth.admin.getUserById(input.userId), TIMEOUT_LIMITS.DATABASE, 'Verify local visit notice account');
+      if (account.error) throw new Error('Visit notice account unavailable');
       const user = account.data.user;
       if (user?.id !== input.userId || !user.email_confirmed_at || user.is_anonymous
         || user.email?.trim().toLowerCase() !== recipient.data) return null;
@@ -59,14 +79,15 @@ export async function simulateSavedOperationalClockNotice(input: z.infer<typeof 
       savedEmail: current.email,
       accountEmail: current.email,
       siteUrl: settings.origin,
-      clockMilestone: input.event,
+      expectedEvent: input.event,
+      ...(input.event === 'quote_ready' || input.event === 'booked' ? {} : { clockMilestone: input.event }),
     }, {
       readLedger: async key => {
         const ledger = await withTimeout(Promise.resolve(db.from('provider_operations')
           .select('idempotency_key,status,provider_reference,request_metadata')
           .eq('provider', 'resend_transactional').eq('operation_type', 'send_email')
-          .eq('idempotency_key', key).limit(2)), TIMEOUT_LIMITS.DATABASE, 'Verify simulated clock delivery ledger');
-        if (ledger.error || !ledger.data) throw new Error('Clock notice ledger unavailable');
+          .eq('idempotency_key', key).limit(2)), TIMEOUT_LIMITS.DATABASE, 'Verify simulated visit delivery ledger');
+        if (ledger.error || !ledger.data) throw new Error('Visit notice ledger unavailable');
         return ledger.data;
       },
       sendFake: async message => {
@@ -76,7 +97,7 @@ export async function simulateSavedOperationalClockNotice(input: z.infer<typeof 
         if (!latest || latest.savedEmail !== current.savedEmail || latest.updatedAt !== current.updatedAt
           || message.to !== current.email
           || !isDeepStrictEqual(latest.context, current.context)
-          || !isDeepStrictEqual(localOperationalClockNoticeSettings(), settings) || !visitTestCanSimulateEmail(message.to)) return null;
+          || !isDeepStrictEqual(readSettings(), settings) || !visitTestCanSimulateEmail(message.to)) return null;
         return sendDurableTransactionalEmail(message);
       },
     });

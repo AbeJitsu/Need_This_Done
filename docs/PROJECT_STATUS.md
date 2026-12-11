@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Saved quote and booking notices
+Added a separately default-off, loopback-only handoff from a committed owner quote or customer reservation to the fake email adapter. Each notification requires the exact saved revision and confirmed fictional mailbox, and no email runs for a declined, failed, stale or unmatched action. It links to private account views and does not change the booking result when notice delivery fails. No live sends, provider settings or hosted data changes. Rollback: leave the booking-notice simulation switch off or use a reviewed feature-branch revert.
+
 ### 2026-12-10 · Owner-only test payment registration
 A separate default-off action on the private owner timer can register an already-existing Stripe test payment attempt after checkout. Only the named operator may act, on the one server-pinned visit, with same-origin confirmation and a fail-closed quota. The browser sends no payment identifiers, and the status does not imply payment. No charge, hosting change or hosted data action. Rollback: leave registration disabled or use a reviewed forward revert.
 

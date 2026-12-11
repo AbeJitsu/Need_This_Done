@@ -17,6 +17,11 @@ const { verifyAdmin, verifyAuth, getSupabaseAdmin, checkVisitReservation, select
   verifyAdmin: vi.fn(), verifyAuth: vi.fn(), getSupabaseAdmin: vi.fn(), checkVisitReservation: vi.fn(),
   selectRow: vi.fn(), write: vi.fn(), equalities: vi.fn(),
 }));
+const notices = vi.hoisted(() => ({ settings: vi.fn(), send: vi.fn(), after: vi.fn() }));
+vi.mock('next/server', async original => ({ ...await original<typeof import('next/server')>(), after: notices.after }));
+vi.mock('@/lib/operational-clock-notice-simulation', () => ({
+  localOperationalBookingNoticeSettings: notices.settings, simulateSavedOperationalBookingNotice: notices.send,
+}));
 const sdk = vi.hoisted(() => {
   const start = vi.fn(), readSession = vi.fn(), readSetup = vi.fn(), readCard = vi.fn(), pay = vi.fn();
   return { start, readSession, readSetup, readCard, pay, Stripe: vi.fn(function () {
@@ -155,6 +160,26 @@ describe('ordinary visit booking', () => {
       operationalBookingPaymentMode: 'no_charge', customerBookedSuggestionId: proposal.timeSuggestion.id, meteredBillingOffer: proposal.operationalBookingOffer.offer,
       meteredBillingConsentHistory: [{ userId: customer, approvalRevision: 1, startsAt: saved.visit_scheduled_start }],
       protectedNoticeIntents: [{ event: 'quote_ready' }, { event: 'booked', delivery: 'disabled' }] });
+  });
+
+  it('queues quote and booking notices only after the exact local fictional save', async () => {
+    const fakeEmail = 'customer@example.invalid';
+    notices.settings.mockReturnValue({ visitId: reference, userId: customer, ownerId: owner, origin });
+    verifyAuth.mockResolvedValue({ user: { id: customer, email: fakeEmail, email_confirmed_at: '2025-12-01' } });
+    selectRow.mockResolvedValue({ data: { ...row(), email: fakeEmail } });
+    expect((await action(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    expect(notices.send).not.toHaveBeenCalled();
+    await notices.after.mock.calls[0][0]();
+    expect(notices.send).toHaveBeenCalledWith({ reference, userId: customer, ownerId: owner, event: 'quote_ready', revision: 1 });
+    selectRow.mockResolvedValue({ data: { ...row(), email: fakeEmail, intake_context: proposal } });
+    expect((await action(accepted(proposal.timeSuggestion.id))).status).toBe(200);
+    notices.send.mockRejectedValueOnce(new Error('Simulated notice unavailable'));
+    await expect(notices.after.mock.calls[1][0]()).resolves.toBeUndefined();
+    expect(notices.send).toHaveBeenLastCalledWith({ reference, userId: customer, ownerId: owner, event: 'booked', revision: 2 });
+    selectRow.mockResolvedValue({ data: { ...row(), ...write.mock.calls[1][0], email: fakeEmail } });
+    expect((await action(accepted(proposal.timeSuggestion.id))).status).toBe(404);
+    expect(notices.after).toHaveBeenCalledTimes(2);
   });
 
   it('saves ordinary test card setup for a marked linked quote without reserving it', async () => {

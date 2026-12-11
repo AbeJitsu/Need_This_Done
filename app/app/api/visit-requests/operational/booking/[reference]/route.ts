@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
@@ -16,11 +16,13 @@ import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettin
   verifyOrdinaryStripeTestCardSetup } from '@/lib/ordinary-stripe-test-card-setup';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
-import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
+import { localOperationalBookingNoticeSettings, simulateSavedOperationalBookingNotice } from '@/lib/operational-clock-notice-simulation';
+import { protectedVisitNoticeAtRevision, protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
 import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
+import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
 
 export const dynamic = 'force-dynamic';
@@ -104,6 +106,16 @@ async function saveScopedStripeCard(
     && isDeepStrictEqual(written.intake_context, next) ? 'saved' : 'conflict';
 }
 
+function bookingNoticePin(settings: { origin: string; ownerId: string }, reference: string) {
+  const pin = localOperationalBookingNoticeSettings();
+  return pin?.visitId === reference && pin.origin === settings.origin && pin.ownerId === settings.ownerId ? pin : null;
+}
+
+function authenticatedBookingEmail(user: Parameters<typeof verifiedOperationalVisitEmail>[0], local: boolean) {
+  const testEmail = local ? verifiedVisitTrackingEmail(user) : null;
+  return testEmail?.endsWith('.invalid') ? testEmail : verifiedOperationalVisitEmail(user);
+}
+
 export async function GET(request: Request, { params }: Params) {
   const { local, stripe, ordinary, settings } = scopedBookingSettings();
   const exact = local ?? stripe;
@@ -116,7 +128,8 @@ export async function GET(request: Request, { params }: Params) {
     if (!reference.success || (exact && reference.data !== exact.visitId)) return unavailable();
     const auth = await verifyAuth();
     if (auth.error || auth.user.id === settings.ownerId || (exact && auth.user.id !== exact.userId)) return unavailable();
-    const email = verifiedOperationalVisitEmail(auth.user);
+    const pin = !stripe && !ordinary ? bookingNoticePin(settings, reference.data) : null;
+    const email = authenticatedBookingEmail(auth.user, pin?.userId === auth.user.id);
     if (!email) return unavailable();
     const saved = await readScopedBooking(reference.data, auth.user.id);
     if (!saved || email !== saved.row.email
@@ -165,7 +178,8 @@ export async function POST(request: Request, { params }: Params) {
     const auth = isOwner ? await verifyAdmin() : await verifyAuth();
     if (auth.error || (isOwner ? auth.user.id !== settings.ownerId : auth.user.id === settings.ownerId)
       || (exact && !isOwner && auth.user.id !== exact.userId)) return unavailable();
-    const customerEmail = isOwner ? null : verifiedOperationalVisitEmail(auth.user);
+    const pin = !stripe && !ordinary ? bookingNoticePin(settings, reference.data) : null;
+    const customerEmail = isOwner ? null : authenticatedBookingEmail(auth.user, pin?.userId === auth.user.id);
     if (!isOwner && !customerEmail) return unavailable();
     const saved = await readScopedBooking(reference.data, isOwner ? undefined : auth.user.id);
     if (!saved || (!isOwner && customerEmail !== saved.row.email) || saved.row.user_id === settings.ownerId
@@ -360,16 +374,35 @@ export async function POST(request: Request, { params }: Params) {
       result = { booked: input.action === 'accept', revision: workflow.revision,
         ...(input.action === 'decline' && input.alternate ? { alternateRequested: true } : {}) };
     }
+    const noticeEvent = input.action === 'propose' ? 'quote_ready' : input.action === 'accept' ? 'booked' : null;
+    const localNotice = noticeEvent && pin?.userId === row.user_id && row.email.endsWith('.invalid') ? pin : null;
     const written = await withTimeout(Promise.resolve(db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
       .eq('id', reference.data).eq('service', 'visit-request').eq('status', 'submitted').eq('user_id', row.user_id)
       .eq('email', row.email).eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
       .eq('intake_context->>requestMode', operationalVisitMode)
       .is('visit_scheduled_start', null).is('visit_scheduled_end', null).is('visit_change_request', null)
-      .select('id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save operational booking');
+      .select(localNotice ? 'id,intake_context' : 'id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save operational booking');
     if (written.error?.code === '23P01' || (written.error?.code === 'P0001' && [
       'visit_daily_capacity_exceeded', 'visit_route_check_stale', 'visit_travel_gap_too_short',
     ].includes(written.error.message))) return conflict();
     if (written.error) return failed();
-    return written.data?.id === reference.data ? respond({ ...result, charge: 'disabled' }) : conflict();
+    const committed = written.data as { id: string; intake_context?: unknown } | null;
+    if (committed?.id !== reference.data) return conflict();
+    if (localNotice && noticeEvent && typeof result.revision === 'number'
+      && isDeepStrictEqual(committed.intake_context, patch.intake_context)
+      && protectedVisitNoticeAtRevision(committed.intake_context, result.revision)?.event === noticeEvent) {
+      const revision = result.revision;
+      try {
+        after(async () => {
+          try {
+            await simulateSavedOperationalBookingNotice({
+              reference: localNotice.visitId, userId: localNotice.userId, ownerId: localNotice.ownerId,
+              event: noticeEvent, revision,
+            });
+          } catch { /* already committed; a local test notice must not change the outcome */ }
+        });
+      } catch { /* already committed; scheduling is optional */ }
+    }
+    return respond({ ...result, charge: 'disabled' });
   } catch { return failed(); }
 }

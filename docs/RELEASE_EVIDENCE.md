@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Saved quote and booking notices
+The owner test payment registration passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48708585238) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48708585245). The new notification handoff passed local booking, timer and fake-delivery checks with test doubles. Hosted delivery, database persistence and provider proof remain open.
+
 ### 2026-12-10 · Owner-only test payment registration
 Expected-attempt registration and the route inventory fix passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48704864299) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48704864225). The new owner action passed 79 focused local checks and TypeScript using mocked state and provider. End-to-end provider testing and hosted activation are separately gated.
 
