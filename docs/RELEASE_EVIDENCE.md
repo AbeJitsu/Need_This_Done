@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Prevent duplicate first-time Stripe customer enrollment
+Both GitHub checks passed on the preceding customer card controls commit. For the new claim, 27 mocked tests passed, covering exact link absence, conflicting rows, lookup failure, retry identity and expiry. No Stripe or hosted database operation ran.
+
 ### 2026-12-11 · Connect customer card setup and separate reservation controls
 The previous reservation gate passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48823499508) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48823499481). The setup controls passed 50 focused route, adapter and browser-component tests. This is mocked code proof only; no hosted card enrollment, reservation or charging occurred.
 

@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: mocks.admin }));
 import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { ordinaryStripeCustomerLinkQuery } from '@/lib/ordinary-booking-stripe-customer-link';
-import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
+import { loadOrdinaryStripeCustomerLink, lookupOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
 
 const ownerId = 'a0000000-0000-4000-8000-000000000001';
 const userId = 'a0000000-0000-4000-8000-000000000002';
@@ -42,7 +42,7 @@ describe('ordinary Stripe customer association read', () => {
     expect(from).toHaveBeenCalledExactlyOnceWith('provider_operations');
     expect(query.select).toHaveBeenCalledExactlyOnceWith('provider,operation_type,idempotency_key,status,provider_reference,request_metadata,response_metadata');
     expect(query.eq.mock.calls).toEqual([
-      ['provider', 'stripe'], ['operation_type', descriptor.operationType], ['idempotency_key', descriptor.key],
+      ['provider', 'stripe'], ['idempotency_key', descriptor.key],
     ]);
     expect(query.maybeSingle).toHaveBeenCalledTimes(1);
   });
@@ -79,6 +79,16 @@ describe('ordinary Stripe customer association read', () => {
     expect(await loadOrdinaryStripeCustomerLink({ ...scope, mode: 'unverified' })).toBeNull();
     expect(await loadOrdinaryStripeCustomerLink({ ...scope, customerId: 'cus_Browser' })).toBeNull();
     expect(mocks.admin).not.toHaveBeenCalled();
+  });
+
+  it('never reports a failed read or conflicting row as missing', async () => {
+    query.maybeSingle.mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: { ...row, operation_type: 'different_operation' } })
+      .mockResolvedValueOnce({ data: null, error: { code: 'XX000' } });
+    expect(await lookupOrdinaryStripeCustomerLink(scope)).toEqual({ status: 'missing' });
+    expect(await lookupOrdinaryStripeCustomerLink(scope)).toEqual({ status: 'conflict' });
+    expect(await lookupOrdinaryStripeCustomerLink(scope)).toEqual({ status: 'unavailable' });
+    expect(await lookupOrdinaryStripeCustomerLink(scope)).toEqual({ status: 'found', customerId: 'cus_Fictional' });
   });
 
   it('fails closed on absent, cross-account, malformed, duplicate, erroneous, and timed-out rows', async () => {

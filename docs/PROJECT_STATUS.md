@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Prevent duplicate first-time Stripe customer enrollment
+Added an insert-only enrollment claim for first-time customers. An exact missing association is distinct from a failed lookup or conflicting record. Retries keep the same key and expire 20 hours after the original claim. The booking action does not use the claim yet. No new migration, provider call or deployment.
+
 ### 2026-12-11 · Connect customer card setup and separate reservation controls
 Connected regular card setup, return verification and the separate no-charge reservation action on the signed-in quote. The page reads saved status without contacting Stripe. A quote with setup enabled but reservations disabled cannot offer a reservation. The path still requires a verified Stripe customer association, and both switches remain off. No hosted or provider action. Rollback: leave the switches off or use a reviewed forward revert.
 
