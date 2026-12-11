@@ -15,8 +15,8 @@ import {
   operationalVisitTestPaymentConsentKey, prepareOperationalVisitTestPaymentConsent,
 } from '@/lib/operational-visit-test-payment-consent';
 import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe,
-  ordinaryStripeRecoveryEnabled, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
-import { planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
+  ordinaryStripeRecoveryEnabled, readOrdinarySavedPreparation, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
+import { ordinaryPaymentStageKey, planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/lib/ordinary-stripe-live-card-adapter';
 import { ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
@@ -72,6 +72,18 @@ function mayStagePayment(config: NonNullable<ReturnType<typeof settings>>) {
 
 function mayPrepareStripePayment(config: NonNullable<ReturnType<typeof settings>>) {
   return mayStagePayment(config) && ordinaryUnconfirmedStripeEnabled(config.origin);
+}
+
+function visiblePaymentReview(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>, now: number) {
+  const review = ordinaryVisitPaymentReview(row, config.ownerId, now);
+  if (!review || review.view.approval !== 'approved' || !mayPrepareStripePayment(config)) return review?.view;
+  const context = row.intake_context;
+  const card = readOrdinaryBookedLiveCard(context, review.terms);
+  const hasStage = Object.prototype.hasOwnProperty.call(context, ordinaryPaymentStageKey);
+  const stage = card && hasStage ? planOrdinaryVisitPaymentStage(row, config.ownerId, now, review.view, card) : null;
+  const preparation = hasStage && stage?.state !== 'unchanged' ? 'needs_attention'
+    : readOrdinarySavedPreparation(stage?.record, context, now);
+  return { ...review.view, preparation };
 }
 
 function readableReceipt(row: ReceiptRow, ownerId: string, now: number, pin: TestPaymentPin | null) {
@@ -196,8 +208,8 @@ export async function GET(request: Request, params: Params) {
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
     if (mayReviewPayment(config)) {
-      const review = ordinaryVisitPaymentReview(saved.row, config.ownerId, Date.now());
-      if (review) return reply(review.view);
+      const review = visiblePaymentReview(saved.row, config, Date.now());
+      if (review) return reply(review);
     }
     const receipt = readableReceipt(saved.row, config.ownerId, Date.now(), config.testPayment);
     if (!receipt) return unavailable();
@@ -411,12 +423,15 @@ export async function POST(request: Request, params: Params) {
       if (!mayReviewPayment(config)) return unavailable();
       const plan = planOrdinaryVisitPaymentApproval(row, config.ownerId, now, input.data);
       if (!plan) return conflict();
-      if (plan.state === 'unchanged') return reply(plan.view);
+      if (plan.state === 'unchanged') {
+        const view = visiblePaymentReview(row, config, now);
+        return view?.approval === 'approved' ? reply(view) : failed();
+      }
       const committed = await persistPrivateReceiptChoice(saved, plan.next, now);
       if (committed.outcome === 'conflict') return conflict();
       if (committed.outcome !== 'saved' || !mayReviewPayment(config)) return failed();
-      const review = ordinaryVisitPaymentReview(committed.row, config.ownerId, now);
-      return review?.view.approval === 'approved' ? reply(review.view, 201) : failed();
+      const view = visiblePaymentReview(committed.row, config, now);
+      return view?.approval === 'approved' ? reply(view, 201) : failed();
     }
     let next: Record<string, unknown>;
     if (input.data.action === 'approve_test_payment') {

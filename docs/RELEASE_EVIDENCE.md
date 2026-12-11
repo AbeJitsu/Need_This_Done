@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Show payment preparation on the private receipt
+Both GitHub checks passed on the preceding recovery commit. 57 focused server tests, 31 receipt UI tests, and TypeScript passed. Tests covered an exact locally recorded reference, mismatched state, safe reload, and no payment action or private provider identifiers in the customer response. No hosted action or deployment.
+
 ### 2026-12-11 · Recover a lost unconfirmed Stripe reference
 Both GitHub checks passed on the preceding unconfirmed-intent commit. 57 focused tests and TypeScript passed. Mocked recovery rejected incomplete lists, duplicate or mismatched references, invalid amounts, and out-of-window candidates. No hosted Stripe call, payment or deployment.
 

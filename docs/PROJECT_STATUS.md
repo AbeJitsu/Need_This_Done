@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Show payment preparation on the private receipt
+An approved customer's private receipt now distinguishes not prepared, awaiting verification, prepared, and needs attention. Only a saved reference matching the exact staged visit and total is shown as prepared, and none of these states means paid. Reload reads only the saved application record; it does not call Stripe or retry a payment. The existing gated checkout remains disabled. Next: wire the customer's explicit prepare action to the existing guarded API.
+
 ### 2026-12-11 · Recover a lost unconfirmed Stripe reference
 The signed-in receipt can recover a lost Stripe reference for the same approved stage without opening another intent. It searches only the booked customer's account within the original creation window, requires one unambiguous candidate, retrieves that exact intent again, and links it with the existing receipt write guard. Disabled by default (CALMER_ORDINARY_STRIPE_INTENT_RECOVERY_ENABLED). No Stripe mutation, confirmation or capture. Next: expose the prepared/unavailable states before wiring a separately confirmed payment.
 

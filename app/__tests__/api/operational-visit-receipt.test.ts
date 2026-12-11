@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn() }));
@@ -238,13 +239,18 @@ describe('ordinary no-charge visit receipt', () => {
     const prepare = { ...choice, action: 'prepare_visit_stripe_payment' };
     expect((await post(prepare)).status).toBe(404);
     mocks.intentEnabled.mockReturnValue(true);
-    const attempt = { intentId: 'pi_A', stageDigest: 'a'.repeat(64) };
+    expect(await (await get()).json()).toMatchObject({ preparation: 'preparation_pending', charge: 'disabled' });
+    const attempt = { intentId: 'pi_A', stageDigest: createHash('sha256').update(JSON.stringify(stored)).digest('hex') };
     mocks.prepareIntent.mockResolvedValueOnce({ ...attempt, alreadyLinked: false }).mockResolvedValue({ ...attempt, alreadyLinked: true });
     const prepared = await post(prepare);
     expect(prepared.status).toBe(201);
     expect(await prepared.json()).toEqual({ outcome: 'visit_stripe_payment_prepared', revision: 7, totalCents: 2000, charge: 'disabled' });
     expect(mocks.prepareIntent).toHaveBeenCalledWith(origin, stored, expect.any(Object));
     expect(db.saved().intake_context[ordinaryUnconfirmedStripeKey]).toEqual(attempt);
+    const receipt = await (await get()).json();
+    expect(receipt).toMatchObject({ preparation: 'prepared', charge: 'disabled' });
+    expect(JSON.stringify(receipt)).not.toMatch(/pi_A|cus_A|pm_A|stageDigest/);
+    expect(mocks.prepareIntent).toHaveBeenCalledTimes(1);
     expect((await post(prepare)).status).toBe(200);
     expect(db.update).toHaveBeenCalledTimes(2);
     const recover = { ...choice, action: 'recover_visit_stripe_payment' };
@@ -266,6 +272,7 @@ describe('ordinary no-charge visit receipt', () => {
     const bad = mockDb({ ...ready, intake_context: { ...ready.intake_context, [ordinaryPaymentStageKey]: { ...stored as object, card: { ...card, paymentMethodId: 'pm_B' } } } });
     expect((await post(choice)).status).toBe(409);
     expect(bad.update).not.toHaveBeenCalled();
+    expect(await (await get()).json()).toMatchObject({ preparation: 'needs_attention', charge: 'disabled' });
     const raced = mockDb(ready, true);
     expect((await post(choice)).status).toBe(409);
     expect(raced.saved().intake_context).not.toHaveProperty(ordinaryPaymentStageKey);

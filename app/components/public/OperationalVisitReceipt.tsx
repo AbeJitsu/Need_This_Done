@@ -20,6 +20,13 @@ const receiptFields = z.object({
   rebookingDismissed: z.boolean().default(false),
 }).strict();
 type PaymentReview = z.infer<typeof visitPaymentReviewSchema>;
+const paymentPreparationCopy: Record<NonNullable<PaymentReview['preparation']>, string> = {
+  not_prepared: 'Total approved. Payment has not been prepared.',
+  preparation_pending: 'Total approved. Payment preparation is not yet verified.',
+  prepared: 'Payment prepared. No payment is recorded yet.',
+  needs_attention: 'Payment preparation needs attention. No payment is recorded here.',
+};
+
 const ordinaryTestPaymentStatus = z.enum(['verified', 'awaiting_confirmation', 'needs_review', 'not_recorded', 'unavailable']);
 const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional() }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
@@ -246,7 +253,12 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     {paymentReview && !observationOnly && <>
       <h3>Review your visit total</h3>
       <VisitSummaryTotals totals={paymentReview} />
-      {paymentReview.approval === 'approved' ? <p role="status">Total approved. No payment was taken.</p> : <>
+      {paymentReview.approval === 'approved' ? <>
+        <p role="status">{paymentReview.preparation ? paymentPreparationCopy[paymentReview.preparation]
+          : 'Total approved. No payment was taken.'}</p>
+        {!message && (paymentReview.preparation === 'preparation_pending' || paymentReview.preparation === 'needs_attention')
+          && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
+      </> : <>
         <p>Approving the total saves your choice. It does not charge your card.</p>
         <button type="button" className="pf-button" disabled={busy || !!message}
           onClick={() => { void approveTotal(); }}>Approve {formatVisitPrice(paymentReview.totalCents)} total</button>

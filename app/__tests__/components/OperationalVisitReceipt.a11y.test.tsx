@@ -340,3 +340,19 @@ it('shows and records only an explicit approval for the exact itemized amount, n
   expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'approve_visit_total', revision: 4, totalCents: 4500 });
   expect(screen.queryByRole('button', { name: /approve|tip/i })).not.toBeInTheDocument();
 });
+
+it('shows preparation without marking the visit paid and reloads without a payment action', async () => {
+  const review = { outcome: 'review_visit_total', revision: 4, currency: 'usd',
+    travelMinutes: 15, onSiteMinutes: 30, travelCents: 1500, onSiteCents: 3000,
+    totalCents: 4500, approval: 'approved', charge: 'disabled' };
+  const request = vi.fn().mockResolvedValueOnce(json({ ...review, preparation: 'needs_attention' }))
+    .mockResolvedValueOnce(json({ ...review, preparation: 'prepared' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  expect(await screen.findByText('Payment preparation needs attention. No payment is recorded here.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+  expect(await screen.findByText('Payment prepared. No payment is recorded yet.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /charge|pay|approve|tip/i })).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls.every(([, options]) => !options.method || options.method === 'GET')).toBe(true);
+});

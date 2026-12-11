@@ -105,6 +105,22 @@ async function readOrPrepareOrdinaryStripe(origin: string, savedStage: unknown, 
   } catch { return null; }
 }
 
+/** Only projects our saved preparation evidence; never queries Stripe or asserts payment. */
+export function readOrdinarySavedPreparation(savedStage: unknown, context: Record<string, unknown>, now: number) {
+  const hasStage = savedStage !== undefined;
+  const hasLink = Object.prototype.hasOwnProperty.call(context, ordinaryUnconfirmedStripeKey);
+  if (!hasStage) return hasLink ? 'needs_attention' : 'not_prepared';
+  const parsed = ordinaryPaymentStageSchema.safeParse(savedStage);
+  if (!parsed.success) return 'needs_attention';
+  const age = now - Date.parse(parsed.data.stagedAt);
+  if (!Number.isSafeInteger(age) || age < 0) return 'needs_attention';
+  if (hasLink) {
+    const saved = link.safeParse(context[ordinaryUnconfirmedStripeKey]);
+    return saved.success && saved.data.stageDigest === hash(JSON.stringify(parsed.data)) ? 'prepared' : 'needs_attention';
+  }
+  return age < retryWindowMs ? 'preparation_pending' : 'needs_attention';
+}
+
 export function prepareOrdinaryUnconfirmedStripe(origin: string, savedStage: unknown, context: Record<string, unknown>) {
   return readOrPrepareOrdinaryStripe(origin, savedStage, context, false);
 }
