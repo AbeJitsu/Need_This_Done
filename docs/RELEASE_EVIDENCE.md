@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Link eligible reservations to final-total review
+Both GitHub checks passed on the prior exact-approval commit. This change passed 52 focused server tests and 31 booking UI tests plus TypeScript, including a mocked newly reserved visit through the owner clock and exact total review. No live activation or charge.
+
 ### 2026-12-11 · Record exact customer approval of the final visit total
 38 focused route and journey tests, 30 receipt UI tests and TypeScript passed. The new approval flow was proven with an eligible fictional fixture and mocked writes; no hosted payment, approval, or change to an existing reservation.
 

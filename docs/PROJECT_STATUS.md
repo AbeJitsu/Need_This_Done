@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Link eligible reservations to final-total review
+Added distinct booking terms for customers who will review an itemized final total. The booking requires the current quote, verified card, exact accepted terms and current availability. The saved terms bind the visit/customer/booking/agreed rates; final review rejects a missing or mismatched agreement. Existing no-charge visits are not upgraded. CALMER_ORDINARY_TOTAL_REVIEW_RESERVATION_ENABLED is off and requires the other consent, card and receipt switches. Collection and change workflows for this mode remain separate. No deployment, provider action or migration.
+
 ### 2026-12-11 · Record exact customer approval of the final visit total
 The signed-in receipt can present final itemization and save explicit approval for the exact completed visit, customer, saved booking/rates, and amount. It rejects stale revisions, changed totals, no-answer visits and existing no-charge reservations. The separate customer_approved_checkout mode has no writer yet, and CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED defaults off. Approval only records the exact amount; it never contacts Stripe or starts collection. No deployment or migration.
 

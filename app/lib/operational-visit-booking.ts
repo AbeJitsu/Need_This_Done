@@ -6,6 +6,7 @@ import { visitMeteredRates } from '@/lib/visit-pricing';
 import { visitPreferredClockTime } from '@/lib/visit-request';
 import { bookingTimeIssue, buildVisitWindow, MAX_DRIVE_MINUTES, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
 import { buildVisitTimeSuggestion, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 // Quote and reservation actions stage disabled notices only; email transport has its own gate.
@@ -24,6 +25,9 @@ export const operationalBookingInput = z.discriminatedUnion('action', [
     caps: testMeteredQuoteMinutes.shape.capMinutes }).strict(),
   z.object({ action: z.literal('accept'), revision, suggestionId: z.uuid(),
     termsVersion: z.literal(visitMeteredRates.version), acceptNoChargeTerms: z.literal(true) }).strict(),
+  z.object({ action: z.literal('accept_visit_total_review'), revision, suggestionId: z.uuid(),
+    termsVersion: z.literal(visitMeteredRates.version), reviewTermsVersion: z.literal(visitTotalReviewTermsVersion),
+    acceptTotalReviewTerms: z.literal(true) }).strict(),
   z.object({ action: z.literal('simulate_card_setup'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('start_stripe_test_card_setup'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('verify_stripe_test_card_setup'), revision, suggestionId: z.uuid() }).strict(),

@@ -6,6 +6,7 @@ import { previewVisitTip, readSavedTestVisitTip, readSavedVisitReview, readVisit
 import { readVisitMeter } from '@/lib/visit-meter';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { buildTestMeteredCheckout } from '@/lib/visit-test-receipt';
+import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 const clockSchema = savedTestVisitMeter.extend({
@@ -33,7 +34,7 @@ export type ReceiptRow = z.infer<typeof receiptRow>;
 
 type ReceiptCalculationInput = Pick<ReceiptRow, 'user_id' | 'intake_context' | 'visit_scheduled_start' | 'visit_scheduled_end'>;
 
-export const customerApprovedCheckoutMode = 'customer_approved_checkout';
+
 
 export function readFrozenOperationalVisitCheckout(row: ReceiptCalculationInput, ownerId: string, now: number,
   mode: 'no_charge' | typeof customerApprovedCheckoutMode) {

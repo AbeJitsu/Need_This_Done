@@ -12,3 +12,12 @@ export const visitPaymentReviewSchema = z.object({
   travelMinutes: quantity, onSiteMinutes: quantity, travelCents: quantity, onSiteCents: quantity,
   totalCents: quantity.positive(), approval: z.enum(['required', 'approved']), charge: z.literal('disabled'),
 }).strict().refine(view => view.travelCents + view.onSiteCents === view.totalCents);
+
+export const customerApprovedCheckoutMode = 'customer_approved_checkout';
+export const visitTotalReviewTermsVersion = 'visit_total_review_v1';
+export const visitTotalReviewTermsKey = 'operationalVisitTotalReviewTerms';
+export const savedVisitTotalReviewTerms = z.object({
+  version: z.literal(visitTotalReviewTermsVersion), visitId: z.uuid(), userId: z.uuid(),
+  bookingId: z.uuid(), agreementId: z.uuid(), approvalRevision: revision.positive(),
+  rateVersion: z.string().min(1).max(64), acceptedAt: z.iso.datetime(),
+}).strict();

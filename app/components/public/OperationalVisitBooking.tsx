@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRateVersion } from '@/lib/visit-pricing';
 import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
+import { visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 
 const minutes = z.object({ travel: z.number().int().nonnegative(), work: z.number().int().positive() }).strict();
@@ -22,11 +23,13 @@ const quoteSchema = z.object({
   ordinaryStripeTestAccepted: z.literal(true).optional(),
   ordinaryLiveCardSetup: z.literal(true).optional(), ordinaryLiveCardStarted: z.literal(true).optional(),
   ordinaryLiveReservation: z.literal(true).optional(),
+  reviewTermsVersion: z.literal(visitTotalReviewTermsVersion).optional(),
 }).strict().refine(q => Date.parse(q.start) < Date.parse(q.end) && q.estimateMinutes.travel <= q.capMinutes.travel
   && q.estimateMinutes.work <= q.capMinutes.work
   && (!q.cardSetupUnavailable || (q.cardSetup === 'required' && q.simulateCardSetup !== true
     && q.stripeTestCardSetup !== true && q.stripeTestCardStarted !== true && !q.ordinaryStripeTestCardSetup))
   && (!(q.ordinaryLiveCardStarted || q.ordinaryLiveReservation || q.cardSetup === 'verified') || q.ordinaryLiveCardSetup)
+  && (!q.reviewTermsVersion || (q.ordinaryLiveCardSetup && q.ordinaryLiveReservation))
   && (!q.ordinaryLiveCardSetup || ((q.cardSetup === 'required' || q.cardSetup === 'verified') && !q.cardSetupUnavailable
     && !q.ordinaryStripeTestCardSetup && !q.ordinaryStripeTestCardStarted && !q.ordinaryStripeTestAccepted
     && !q.simulateCardSetup && !q.stripeTestCardSetup && !q.stripeTestCardStarted))
@@ -208,8 +211,11 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     try {
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, revision: quote.revision, suggestionId: quote.suggestionId,
-          ...(action === 'accept' ? { termsVersion: quote.rates.version, acceptNoChargeTerms: true } : {}),
+        body: JSON.stringify({ action: action === 'accept' && quote.reviewTermsVersion ? 'accept_visit_total_review' : action,
+          revision: quote.revision, suggestionId: quote.suggestionId,
+          ...(action === 'accept' ? { termsVersion: quote.rates.version,
+            ...(quote.reviewTermsVersion ? { acceptTotalReviewTerms: true, reviewTermsVersion: quote.reviewTermsVersion }
+              : { acceptNoChargeTerms: true }) } : {}),
           ...(requestedTime ? { alternate: requestedTime } : {}) }),
       });
       if (action === 'accept' && response.status === 428) {
@@ -218,7 +224,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         setStripeCheckout(undefined);
         setQuote({ ...quote, cardSetup: 'required', simulateCardSetup: false, stripeTestCardSetup: false, stripeTestCardStarted: false,
           ...(unavailable ? { cardSetupUnavailable: true as const, ordinaryLiveCardSetup: undefined,
-            ordinaryLiveCardStarted: undefined, ordinaryLiveReservation: undefined } : {}),
+            ordinaryLiveCardStarted: undefined, ordinaryLiveReservation: undefined, reviewTermsVersion: undefined } : {}),
         });
         keepQuote = true;
         setMessage({ text: unavailable ? cardUnavailableCopy : 'A verified card is required. This time has not been reserved.', error: true });
@@ -274,7 +280,9 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       <p>Travel estimate: {quote.estimateMinutes.travel} min, {formatVisitPrice(result.travelCents)}. Work estimate: {quote.estimateMinutes.work} min, {formatVisitPrice(result.workCents)}.</p>
       <p>Estimated total {formatVisitPrice(result.totalCents)}. Agreed limit {formatVisitPrice(cap.totalCents)} ({quote.capMinutes.travel} min travel and {quote.capMinutes.work} min work). {(quote.cardSetupUnavailable || ordinaryCardSetup) ? 'This quote does not authorize a charge.' : 'This booking does not authorize a charge.'}</p>
       <p className="whitespace-pre-wrap break-words">Visit scope: {quote.scope}</p>
-      {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve && <label className="block"><input type="checkbox" disabled={quote.cardSetup === 'required'} checked={accepted} onChange={event => setAccepted(event.target.checked)} /> {hostedTestCard ? 'I agree to reserve this test time and quote without authorizing payment.' : 'I agree to this time and quote without payment authorization.'}</label>}
+      {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve && <label className="block"><input type="checkbox" disabled={quote.cardSetup === 'required'} checked={accepted} onChange={event => setAccepted(event.target.checked)} /> {hostedTestCard ? 'I agree to reserve this test time and quote without authorizing payment.'
+        : quote.reviewTermsVersion ? 'I agree to this time and these rates. I’ll review the final total after the visit. Reserving does not authorize a charge.'
+          : 'I agree to this time and quote without payment authorization.'}</label>}
       {quote.cardSetupUnavailable && <>
         {!message && <p role="status">{cardUnavailableCopy}</p>}
         <button className="pf-button" type="button" onClick={reloadQuote}>Reload quote</button>

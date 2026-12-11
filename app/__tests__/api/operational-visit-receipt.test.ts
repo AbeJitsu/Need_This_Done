@@ -21,7 +21,8 @@ import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConse
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkout-summary';
-import { customerApprovedCheckoutMode, type ReceiptRow } from '@/lib/operational-visit-receipt';
+import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { ordinaryVisitPaymentApprovalKey } from '@/lib/ordinary-visit-payment-approval';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
@@ -60,6 +61,14 @@ function fixture(noAnswer = false, stopAfterDeparture = false): ReceiptRow {
     row.intake_context = next.next;
   });
   return row;
+}
+
+function enableTotalReview(row: ReceiptRow) {
+  row.intake_context.operationalBookingPaymentMode = customerApprovedCheckoutMode;
+  row.intake_context[visitTotalReviewTermsKey] = {
+    version: visitTotalReviewTermsVersion, visitId: id, userId, bookingId, agreementId,
+    approvalRevision: 2, rateVersion: visitMeteredRates.version, acceptedAt: stamp(-10),
+  };
 }
 
 function mockDb(row: ReceiptRow, conflict = false, dbSetsTimestamp = false) {
@@ -117,7 +126,7 @@ describe('ordinary no-charge visit receipt', () => {
     vi.stubEnv('CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'true');
     vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'false');
     const row = fixture();
-    row.intake_context.operationalBookingPaymentMode = customerApprovedCheckoutMode;
+    enableTotalReview(row);
     const db = mockDb(row);
     const choice = { action: 'approve_visit_total', revision: 7, totalCents: 2000 };
     expect(await (await get()).json()).toEqual({
@@ -152,13 +161,13 @@ describe('ordinary no-charge visit receipt', () => {
     expect((await post(body)).status).toBe(409);
     expect(ordinary.update).not.toHaveBeenCalled();
     const noAnswer = fixture(true);
-    noAnswer.intake_context.operationalBookingPaymentMode = customerApprovedCheckoutMode;
+    enableTotalReview(noAnswer);
     const unavailableVisit = mockDb(noAnswer);
     expect((await get()).status).toBe(404);
     expect((await post(body)).status).toBe(409);
     expect(unavailableVisit.update).not.toHaveBeenCalled();
     const eligible = fixture();
-    eligible.intake_context.operationalBookingPaymentMode = customerApprovedCheckoutMode;
+    enableTotalReview(eligible);
     const changedVisit = mockDb(eligible, true);
     expect((await post(body)).status).toBe(409);
     expect(changedVisit.saved().intake_context[ordinaryVisitPaymentApprovalKey]).toBeUndefined();

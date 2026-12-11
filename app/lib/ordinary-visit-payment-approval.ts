@@ -2,9 +2,10 @@ import 'server-only';
 
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import type { ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
+import { customerApprovedCheckoutMode, savedVisitTotalReviewTerms, visitTotalReviewTermsKey,
+  type ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
 import { operationalVisitAccessSettings } from '@/lib/operational-visit-access';
-import { customerApprovedCheckoutMode, readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
+import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const cents = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
@@ -39,6 +40,11 @@ export function ordinaryVisitPaymentReview(row: ReceiptRow, ownerId: string, now
     || context.operationalHostedCardTestFixture === true || context.operationalOrdinaryCardTestEligible === true) return null;
   const frozen = readFrozenOperationalVisitCheckout(row, ownerId, now, customerApprovedCheckoutMode);
   if (!frozen || frozen.checkout.outcome === 'no_answer') return null;
+  const consent = savedVisitTotalReviewTerms.safeParse(context[visitTotalReviewTermsKey]);
+  if (!consent.success || consent.data.visitId !== row.id || consent.data.userId !== row.user_id
+    || consent.data.bookingId !== frozen.booking.id || consent.data.agreementId !== frozen.agreement.agreementId
+    || consent.data.approvalRevision !== frozen.agreement.approvalRevision || consent.data.rateVersion !== frozen.agreement.rates.version
+    || consent.data.acceptedAt !== frozen.agreement.consentedAt) return null;
   const { travelCents, onSiteCents, totalCents, travelMinutes, onSiteMinutes } = frozen.checkout;
   if (travelCents + onSiteCents !== totalCents) return null;
   const basis = approvalBasis.safeParse({

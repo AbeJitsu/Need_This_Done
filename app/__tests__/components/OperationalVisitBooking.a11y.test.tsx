@@ -459,3 +459,21 @@ it('clears verified card status and disables reservation when replacing a card',
   expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
   expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({ action: 'start_ordinary_live_card_setup', suggestionId });
 });
+
+it('requires accepting distinct final-total review terms before reserving', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...quote, cardSetup: 'verified', ordinaryLiveCardSetup: true,
+    ordinaryLiveReservation: true, reviewTermsVersion: 'visit_total_review_v1' }))
+    .mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  const agreement = await screen.findByRole('checkbox', { name: /review the final total after the visit/i });
+  const reserve = screen.getByRole('button', { name: 'Reserve this time' });
+  expect(reserve).toBeDisabled();
+  fireEvent.click(agreement);
+  fireEvent.click(reserve);
+  expect(await screen.findByText('Visit reserved. No payment was taken.')).toBeVisible();
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({
+    action: 'accept_visit_total_review', acceptTotalReviewTerms: true, reviewTermsVersion: 'visit_total_review_v1',
+  });
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).not.toHaveProperty('acceptNoChargeTerms');
+});

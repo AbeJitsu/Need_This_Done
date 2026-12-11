@@ -25,6 +25,8 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
 import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
 import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
+import { ordinaryVisitPaymentApprovalSettings } from '@/lib/ordinary-visit-payment-approval';
+import { customerApprovedCheckoutMode, savedVisitTotalReviewTerms, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
 
 export const dynamic = 'force-dynamic';
@@ -41,6 +43,12 @@ const ordinaryCardSetupUnavailable = (protectedTest: boolean) =>
   bookingCardSetupRequired() && !protectedTest && !offlinePreBookingCardAllowed();
 const ordinaryVerifiedCardReservationEnabled = (origin: string) =>
   process.env.CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED === 'true' && ordinaryLiveCardSetupEnabled(origin);
+function ordinaryTotalReviewReservationEnabled(origin: string) {
+  return process.env.CALMER_ORDINARY_TOTAL_REVIEW_RESERVATION_ENABLED === 'true'
+    && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'
+    && ordinaryVisitPaymentApprovalSettings()?.origin === origin
+    && ordinaryVerifiedCardReservationEnabled(origin);
+}
 const failed = () => respond({ error: 'Could not verify visit booking.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
 
@@ -169,7 +177,8 @@ export async function GET(request: Request, { params }: Params) {
       ...(ordinary || bookingCardSetupRequired() ? { cardSetup: liveStatus === 'verified' ? 'verified' : verified ? 'test_verified' : 'required' } : {}),
       ...(liveStatus ? { ordinaryLiveCardSetup: true,
         ...(liveStatus === 'started' ? { ordinaryLiveCardStarted: true } : {}),
-        ...(ordinaryVerifiedCardReservationEnabled(settings.origin) ? { ordinaryLiveReservation: true } : {}) }
+        ...(ordinaryVerifiedCardReservationEnabled(settings.origin) ? { ordinaryLiveReservation: true } : {}),
+        ...(ordinaryTotalReviewReservationEnabled(settings.origin) ? { reviewTermsVersion: visitTotalReviewTermsVersion } : {}) }
       : ordinaryAvailable ? { ordinaryStripeTestCardSetup: true,
         ...(ordinaryCard?.state === 'started' ? { ordinaryStripeTestCardStarted: true } : {}),
         ...(ordinaryCard?.state === 'verified' && hasOrdinaryTestAcceptance(saved.context, suggestion.id, offer.approvalRevision, offer.rates.version)
@@ -194,6 +203,10 @@ export async function POST(request: Request, { params }: Params) {
     const parsed = operationalBookingInput.safeParse(json.data);
     if (!parsed.success) return respond({ error: 'Invalid booking action.' }, 400);
     const input = parsed.data;
+    const totalReview = input.action === 'accept_visit_total_review';
+    const accepting = totalReview || input.action === 'accept';
+    if (totalReview && (exact || ordinary || /[?#]/.test(request.url)
+      || !bookingCardSetupRequired() || !ordinaryTotalReviewReservationEnabled(settings.origin))) return unavailable();
     if ((input.action === 'start_stripe_test_card_setup' || input.action === 'verify_stripe_test_card_setup') && !stripe) return unavailable();
     if (input.action === 'simulate_card_setup' && !local) return unavailable();
     if ((input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
@@ -413,9 +426,11 @@ export async function POST(request: Request, { params }: Params) {
       if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
       const { suggestion, offer } = proposal;
       const workflow = { ...context.workflow, revision: input.revision + 1 };
-      if (input.action === 'accept') {
+      if (accepting) {
         const liveReservation = !exact && !ordinary && bookingCardSetupRequired()
           && ordinaryVerifiedCardReservationEnabled(settings.origin);
+        if ((totalReview && !liveReservation)
+          || (liveReservation && ordinaryTotalReviewReservationEnabled(settings.origin) !== totalReview)) return conflict();
         if (ordinary || (!liveReservation && ordinaryCardSetupUnavailable(Boolean(exact)))) return cardSetupUnavailable();
         const binding = { visitId: reference.data, userId: auth.user.id,
           suggestionId: suggestion.id, revision: offer.approvalRevision };
@@ -446,7 +461,8 @@ export async function POST(request: Request, { params }: Params) {
         TIMEOUT_LIMITS.DATABASE, 'Recheck operational booking slot');
         if (!check.ok) return check.status === 503 ? failed() : conflict();
         if (!sameOperationalBookingRoute(proposal.routeCheck, check.routeCheck)
-          || (liveReservation && !ordinaryVerifiedCardReservationEnabled(settings.origin))) return conflict();
+          || (liveReservation && (!ordinaryVerifiedCardReservationEnabled(settings.origin)
+            || ordinaryTotalReviewReservationEnabled(settings.origin) !== totalReview))) return conflict();
         const agreement = operationalBookingAgreement(offer, randomUUID(), auth.user.id, acceptedAt);
         if (!agreement) return failed();
         const bookedStripe = stripe ? associateOperationalBookedStripeTestCard({
@@ -454,6 +470,11 @@ export async function POST(request: Request, { params }: Params) {
           approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version,
         }, context.operationalPreBookingStripeCard, stripe.lane) : null;
         if (stripe && !bookedStripe) return conflict();
+        const reviewTerms = totalReview ? savedVisitTotalReviewTerms.parse({
+          version: visitTotalReviewTermsVersion, visitId: reference.data, userId: auth.user.id, bookingId: suggestion.id,
+          agreementId: agreement.agreementId, approvalRevision: agreement.approvalRevision,
+          rateVersion: agreement.rates.version, acceptedAt: agreement.consentedAt,
+        }) : null;
         workflow.state = 'accepted';
         workflow.events = [...workflow.events, { state: 'accepted', at: new Date(acceptedAt).toISOString(), actor: auth.user.id }];
         const { operationalPreBookingCard: _usedCard, operationalPreBookingStripeCard: _usedStripe,
@@ -462,9 +483,10 @@ export async function POST(request: Request, { params }: Params) {
           operationalBookingOffer: null, customerBookedSuggestionId: suggestion.id, billingApprovalRevision: offer.approvalRevision,
           meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
           ...(bookedStripe ? { [operationalBookedStripeTestCardKey]: bookedStripe } : {}),
-          operationalBookingPaymentMode: 'no_charge', ...protectedVisitNoticePatch(context, 'booked', workflow.revision) },
+          ...(reviewTerms ? { [visitTotalReviewTermsKey]: reviewTerms } : {}),
+          operationalBookingPaymentMode: reviewTerms ? customerApprovedCheckoutMode : 'no_charge', ...protectedVisitNoticePatch(context, 'booked', workflow.revision) },
         visit_scheduled_start: suggestion.start, visit_scheduled_end: suggestion.end, visit_route_check: check.routeCheck };
-      } else {
+      } else if (input.action === 'decline') {
         const alternate = input.alternate;
         if (alternate && !buildVisitWindow(alternate.date, alternate.time, MIN_VISIT_RESERVATION_MINUTES, now)) {
           return respond({ error: 'Choose a valid future date and time (Eastern).' }, 400);
@@ -474,24 +496,24 @@ export async function POST(request: Request, { params }: Params) {
         patch = { intake_context: { ...prior, workflow,
           timeSuggestion: { ...suggestion, reply: 'different' }, operationalBookingOffer: null,
           ...(alternate ? { operationalBookingAlternate: { ...alternate, suggestionId: suggestion.id, revision: workflow.revision } } : {}) } };
-      }
-      result = { booked: input.action === 'accept', revision: workflow.revision,
+      } else return unavailable();
+      result = { booked: accepting, revision: workflow.revision,
         ...(input.action === 'decline' && input.alternate ? { alternateRequested: true } : {}) };
     }
-    const noticeEvent = input.action === 'propose' ? 'quote_ready' : input.action === 'accept' ? 'booked' : null;
+    const noticeEvent = input.action === 'propose' ? 'quote_ready' : accepting ? 'booked' : null;
     const localNotice = noticeEvent && pin?.userId === row.user_id && row.email.endsWith('.invalid') ? pin : null;
     const written = await withTimeout(Promise.resolve(db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
       .eq('id', reference.data).eq('service', 'visit-request').eq('status', 'submitted').eq('user_id', row.user_id)
       .eq('email', row.email).eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
       .eq('intake_context->>requestMode', operationalVisitMode)
       .is('visit_scheduled_start', null).is('visit_scheduled_end', null).is('visit_change_request', null)
-      .select(localNotice ? 'id,intake_context' : 'id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save operational booking');
+      .select(localNotice || totalReview ? 'id,intake_context' : 'id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save operational booking');
     if (written.error?.code === '23P01' || (written.error?.code === 'P0001' && [
       'visit_daily_capacity_exceeded', 'visit_route_check_stale', 'visit_travel_gap_too_short',
     ].includes(written.error.message))) return conflict();
     if (written.error) return failed();
     const committed = written.data as { id: string; intake_context?: unknown } | null;
-    if (committed?.id !== reference.data) return conflict();
+    if (committed?.id !== reference.data || (totalReview && !isDeepStrictEqual(committed.intake_context, patch.intake_context))) return conflict();
     if (localNotice && noticeEvent && typeof result.revision === 'number'
       && isDeepStrictEqual(committed.intake_context, patch.intake_context)
       && protectedVisitNoticeAtRevision(committed.intake_context, result.revision)?.event === noticeEvent) {

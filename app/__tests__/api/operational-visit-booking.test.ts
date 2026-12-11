@@ -4,6 +4,8 @@ import { operationalBookedStripeTestCardKey, readOperationalBookedStripeTestCard
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { readOperationalBookingAlternate, readOperationalBookingContext } from '@/lib/operational-visit-booking';
+import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
+import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const owner = '10000000-0000-4000-8000-000000000001';
@@ -769,4 +771,55 @@ it('only projects safe saved regular card status for the linked customer', async
     cardSetup: 'verified', ordinaryLiveCardSetup: true, ordinaryLiveReservation: true,
   });
   expect(live.start).not.toHaveBeenCalled();
+});
+
+it('saves paid-review eligibility only with separate terms and never takes a payment', async () => {
+  const proposal = await (await action(proposed)).json();
+  const offered = write.mock.calls.at(-1)?.[0].intake_context;
+  const linked = { ...offered, operationalOrdinaryStripeLiveSetup: { state: 'verified' } };
+  selectRow.mockResolvedValue({ data: { ...row(), intake_context: linked } });
+  const request = { action: 'accept_visit_total_review', revision: 1, suggestionId: proposal.suggestionId,
+    termsVersion: visitMeteredRates.version, reviewTermsVersion: 'visit_total_review_v1', acceptTotalReviewTerms: true };
+  for (const [key, value] of Object.entries({
+    CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true', CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED: 'true',
+    CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true',
+    ENV_TARGET: 'cloud', VERCEL_ENV: 'production', OFFLINE_ASSEMBLY_PROOF: 'false',
+  })) vi.stubEnv(key, value);
+  live.enabled.mockReturnValue(true);
+  live.status.mockResolvedValue('verified');
+  ordinary.quota.mockResolvedValue({ allowed: true });
+  live.canReserve.mockResolvedValue(true);
+  write.mockClear();
+
+  expect((await action(request)).status).toBe(404);
+  vi.stubEnv('CALMER_ORDINARY_TOTAL_REVIEW_RESERVATION_ENABLED', 'true');
+  expect(await (await GET(new Request(url), params)).json()).toMatchObject({ reviewTermsVersion: 'visit_total_review_v1' });
+  expect((await action(accepted(proposal.suggestionId))).status).toBe(409);
+  expect((await action({ ...request, acceptTotalReviewTerms: false })).status).toBe(400);
+  expect(write).not.toHaveBeenCalled();
+  const result = await action(request);
+  expect(await result.json()).toMatchObject({ booked: true, charge: 'disabled' });
+  const saved = write.mock.calls.at(-1)?.[0].intake_context;
+  expect(saved).toMatchObject({ operationalBookingPaymentMode: 'customer_approved_checkout',
+    operationalVisitTotalReviewTerms: { version: 'visit_total_review_v1', visitId: reference, userId: customer, bookingId: proposal.suggestionId,
+      agreementId: saved.meteredBillingConsentHistory[0].agreementId, acceptedAt: saved.meteredBillingConsentHistory[0].consentedAt },
+  });
+  expect(saved).not.toHaveProperty('operationalOrdinaryVisitPaymentApproval');
+  const { visit_scheduled_start, visit_scheduled_end } = write.mock.calls.at(-1)?.[0];
+  const booked = { id: reference, user_id: customer, email, visit_scheduled_start, visit_scheduled_end, visit_change_request: null,
+    updated_at: new Date().toISOString(), intake_context: saved };
+  const start = Date.parse(visit_scheduled_start);
+  const steps = ['depart', 'arrive', 'with_customer', 'checkout'] as const;
+  for (const [index, step] of steps.entries()) {
+    const clock = planOperationalVisitClock(booked, { revision: 2 + index, step,
+      ...(step === 'checkout' ? { confirmCheckout: true as const } : {}) }, owner, start + index * 60_000);
+    expect(clock).not.toBeNull();
+    booked.intake_context = clock!.next;
+  }
+  expect(ordinaryVisitPaymentReview(booked, owner, start + 4 * 60_000)?.view).toMatchObject({
+    totalCents: 300, approval: 'required', charge: 'disabled',
+  });
+  booked.intake_context = { ...booked.intake_context, operationalVisitTotalReviewTerms: undefined };
+  expect(ordinaryVisitPaymentReview(booked, owner, start + 4 * 60_000)).toBeNull();
+  expect(sdk.pay).not.toHaveBeenCalled();
 });
