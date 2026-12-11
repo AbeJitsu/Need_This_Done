@@ -36,6 +36,19 @@ export function ordinaryTestSettlementMetadata(scope: Parameters<typeof operatio
   };
 }
 
+/** Authenticate the exact bytes before using an event to select a saved record. */
+export function authenticateOrdinaryTestSettlement(rawBody: Buffer, signature: string, signingSecret: string, accountId: string) {
+  if (!Buffer.isBuffer(rawBody) || rawBody.byteLength > 64 * 1024 || !rawBody.byteLength
+    || !signature || signature.length > 2048 || !/^whsec_[A-Za-z0-9_]{8,200}$/.test(signingSecret)
+    || !accountSchema.safeParse(accountId).success) return null;
+  try {
+    const event = envelopeSchema.safeParse(Stripe.webhooks.constructEvent(rawBody, signature, signingSecret, 300));
+    return event.success && event.data.account === accountId ? event.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Builds private ledger records, not payment instructions. The expected account,
  * frozen visit scope, and expected intent/card/customer must be loaded independently
@@ -46,32 +59,22 @@ export function planOrdinaryTestSettlement(input: {
   rawBody: Buffer; signature: string; signingSecret: string;
   accountId: string; scope: unknown; savedAttempt: unknown;
 }) {
-  if (!Buffer.isBuffer(input.rawBody) || input.rawBody.byteLength > 64 * 1024 || !input.rawBody.byteLength
-    || !input.signature || input.signature.length > 2048
-    || !/^whsec_[A-Za-z0-9_]{8,200}$/.test(input.signingSecret)
-    || !accountSchema.safeParse(input.accountId).success) return null;
   const saved = accountAttemptSchema.safeParse(input.savedAttempt);
   if (!saved.success || saved.data.accountId !== input.accountId) return null;
   const attempt = readMatchingOperationalVisitCheckoutAttempt(input.scope, saved.data.attempt);
   if (!attempt || !/^pi_[A-Za-z0-9]{1,120}$/.test(attempt.intentId)) return null;
 
-  let signed: unknown;
-  try {
-    signed = Stripe.webhooks.constructEvent(input.rawBody, input.signature, input.signingSecret, 300);
-  } catch {
-    return null;
-  }
-  const event = envelopeSchema.safeParse(signed);
-  if (!event.success || event.data.account !== input.accountId) return null;
+  const event = authenticateOrdinaryTestSettlement(input.rawBody, input.signature, input.signingSecret, input.accountId);
+  if (!event) return null;
   const { scope, intentId, customerId, paymentMethodId } = attempt;
   const now = Date.now();
   // Stripe's created timestamp is in whole seconds; allow the same second as checkout.
-  if (event.data.created < Math.floor(scope.endedAtMs / 1000) || event.data.created > Math.floor(now / 1000) + 300
+  if (event.created < Math.floor(scope.endedAtMs / 1000) || event.created > Math.floor(now / 1000) + 300
     || !verifyTestVisitPaymentIntent({
       intentId, customerId, paymentMethodId, amountCents: scope.totalCents, metadata: ordinaryTestSettlementMetadata(scope),
-    }, event.data.data.object)) return null;
+    }, event.data.object)) return null;
 
-  const eventId = event.data.id;
+  const eventId = event.id;
   const payloadSha256 = createHash('sha256').update(input.rawBody).digest('hex');
   return {
     operation: {

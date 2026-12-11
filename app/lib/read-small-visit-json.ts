@@ -45,3 +45,29 @@ export async function readSmallVisitJson(request: Request): Promise<unknown> {
   const result = await readBoundedVisitJson(request, 1024);
   return result.ok ? result.data : null;
 }
+
+/** Keep the bytes verbatim for signature validation; never decode or reserialize JSON first. */
+export async function readBoundedVisitBytes(request: Request, maxBytes: number, timeoutMs: number):
+  Promise<{ ok: true; bytes: Buffer } | { ok: false; status: 400 | 413 }> {
+  const reader = request.body?.getReader();
+  if (!reader) return { ok: false, status: 400 };
+  const read = async () => {
+    let length = 0;
+    const chunks: Uint8Array[] = [];
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      length += part.value.byteLength;
+      if (length > maxBytes) return { ok: false, status: 413 } as const;
+      chunks.push(part.value);
+    }
+    return length > 0 ? { ok: true, bytes: Buffer.concat(chunks, length) } as const : { ok: false, status: 400 } as const;
+  };
+  try {
+    return await withTimeout(read(), timeoutMs, 'Read signed visit request body');
+  } catch {
+    return { ok: false, status: 400 };
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}

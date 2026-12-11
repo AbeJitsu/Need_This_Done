@@ -9,7 +9,7 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 const operationColumns = 'provider,operation_type,idempotency_key,status,provider_reference,request_metadata,response_metadata';
 const receiptColumns = 'provider,provider_event_id,payload_sha256,signature_verified,status,processed_at';
 
-function writeSettings() {
+export function ordinaryTestSettlementWriteSettings() {
   const secret = process.env.CALMER_ORDINARY_TEST_SETTLEMENT_WEBHOOK_SECRET;
   if (process.env.CALMER_ORDINARY_TEST_SETTLEMENT_WRITE_ENABLED !== 'true' || !secret) return null;
   const gate = ordinaryTestSettlementSettings();
@@ -19,14 +19,14 @@ function writeSettings() {
 type Outcome = 'recorded' | 'rejected' | 'conflict' | 'unavailable';
 
 /**
- * From trusted server scope and attempt only. No registered endpoint invokes this yet.
+ * From trusted server scope and attempt only.
  * The existing unique keys serialize competing writes. Nothing replaces an operation
  * or a webhook digest. The receipt only becomes visible after both records match.
  */
 export async function recordOrdinaryTestSettlement(input: {
   rawBody: Buffer; signature: string; scope: unknown; savedAttempt: unknown;
 }): Promise<Outcome> {
-  const gate = writeSettings();
+  const gate = ordinaryTestSettlementWriteSettings();
   if (!gate) return 'unavailable';
   const plan = planOrdinaryTestSettlement({
     ...input, accountId: gate.accountId, signingSecret: gate.secret,
@@ -53,7 +53,7 @@ export async function recordOrdinaryTestSettlement(input: {
     if (!matchesIdentity(saved.data) || !(processed(saved.data)
       || (['received', 'failed_retryable'].includes(saved.data.status) && saved.data.processed_at === null))) return 'conflict';
 
-    if (!isDeepStrictEqual(writeSettings(), gate)) return 'unavailable';
+    if (!isDeepStrictEqual(ordinaryTestSettlementWriteSettings(), gate)) return 'unavailable';
     const added = await run(db.from('provider_operations')
       .upsert(operation, { onConflict: 'provider,idempotency_key', ignoreDuplicates: true }));
     if (added.error) return 'unavailable';
@@ -62,7 +62,7 @@ export async function recordOrdinaryTestSettlement(input: {
     if (stored.error || !stored.data) return 'unavailable';
     if (!isDeepStrictEqual(stored.data, operation)) return 'conflict';
 
-    if (!isDeepStrictEqual(writeSettings(), gate)) return 'unavailable';
+    if (!isDeepStrictEqual(ordinaryTestSettlementWriteSettings(), gate)) return 'unavailable';
     if (processed(saved.data)) return 'recorded';
     const now = new Date();
     if (now.getTime() < endedAtMs) return 'conflict';
@@ -75,7 +75,7 @@ export async function recordOrdinaryTestSettlement(input: {
     const readback = await readReceipt();
     if (readback.error || !readback.data) return 'unavailable';
     if (!matchesIdentity(readback.data) || !processed(readback.data)) return 'conflict';
-    return isDeepStrictEqual(writeSettings(), gate) ? 'recorded' : 'unavailable';
+    return isDeepStrictEqual(ordinaryTestSettlementWriteSettings(), gate) ? 'recorded' : 'unavailable';
   } catch {
     return 'unavailable';
   }

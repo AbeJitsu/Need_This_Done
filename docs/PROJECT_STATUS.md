@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Signed test settlement endpoint
+Connected a default-off endpoint for one explicitly pinned regular visit. It rejects unsigned, live or mismatched-account events before any database read; then requires a separately saved test attempt and the current frozen checkout before invoking the existing receipt evidence writer. The legacy invoice webhook is untouched. A trusted path for provisioning the expected attempt is still needed. No provider setup, hosted write, payment or deployment. Rollback: leave the writer disabled or use a reviewed forward revert.
+
 ### 2026-12-10 · Save verified test settlement evidence
 Added a default-off server-only writer for signed regular test settlement evidence. It preserves the event digest and one receipt proof per visit, reads writes back, and marks the receipt processed only when the saved payment proof matches. Duplicate delivery cannot replace either record. No public handler invokes it yet. The handler still needs a trusted attempt and frozen checkout loader; no production policy, payments, provider calls, hosted writes or schema changes. Rollback: keep the writer off or use a reviewed forward revert.
 
