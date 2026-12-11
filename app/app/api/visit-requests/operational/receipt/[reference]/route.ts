@@ -14,11 +14,12 @@ import {
   hasOperationalVisitTestPaymentConsent, localOperationalVisitTestPaymentConsentSettings,
   operationalVisitTestPaymentConsentKey, prepareOperationalVisitTestPaymentConsent,
 } from '@/lib/operational-visit-test-payment-consent';
-import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
+import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe,
+  ordinaryStripeRecoveryEnabled, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/lib/ordinary-stripe-live-card-adapter';
-import { ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
+import { ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
 import { ordinaryVisitPaymentApprovalSettings, ordinaryVisitPaymentReview,
   planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
 import { planOperationalReceiptFeedback, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
@@ -45,7 +46,7 @@ const testPaymentInput = z.object({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();
-const inputSchema = z.union([receiptInput, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput]);
+const inputSchema = z.union([receiptInput, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
   if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return null;
@@ -343,6 +344,8 @@ export async function POST(request: Request, params: Params) {
     if (input.data.action === 'stage_visit_payment' && !mayStagePayment(config)) return unavailable();
     if (input.data.action === 'prepare_visit_stripe_payment'
       && (!mayPrepareStripePayment(config) || /[?#]/.test(request.url))) return unavailable();
+    if (input.data.action === 'recover_visit_stripe_payment'
+      && (!mayPrepareStripePayment(config) || !ordinaryStripeRecoveryEnabled(config.origin) || /[?#]/.test(request.url))) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
     const { row } = saved;
@@ -352,10 +355,12 @@ export async function POST(request: Request, params: Params) {
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
     const now = Date.now();
     if (input.data.action === 'check_visit_payment_card' || input.data.action === 'stage_visit_payment'
-      || input.data.action === 'prepare_visit_stripe_payment') {
+      || input.data.action === 'prepare_visit_stripe_payment' || input.data.action === 'recover_visit_stripe_payment') {
       const staging = input.data.action === 'stage_visit_payment';
       const preparing = input.data.action === 'prepare_visit_stripe_payment';
-      const enabled = () => preparing ? mayPrepareStripePayment(config) : staging ? mayStagePayment(config) : mayCheckPaymentCard(config);
+      const recovering = input.data.action === 'recover_visit_stripe_payment';
+      const enabled = () => recovering ? mayPrepareStripePayment(config) && ordinaryStripeRecoveryEnabled(config.origin)
+        : preparing ? mayPrepareStripePayment(config) : staging ? mayStagePayment(config) : mayCheckPaymentCard(config);
       const review = ordinaryVisitPaymentReview(row, config.ownerId, now);
       if (!review || review.view.approval !== 'approved' || review.view.revision !== input.data.revision
         || review.view.totalCents !== input.data.totalCents) return conflict();
@@ -367,10 +372,11 @@ export async function POST(request: Request, params: Params) {
       const fresh = await readOwned(params, config.ownerId, null);
       if (!enabled() || !fresh || !isDeepStrictEqual(fresh.row, row)
         || !isDeepStrictEqual(ordinaryVisitPaymentReview(fresh.row, config.ownerId, Date.now()), review)) return conflict();
-      if (preparing) {
+      if (preparing || recovering) {
         const stage = planOrdinaryVisitPaymentStage(fresh.row, config.ownerId, Date.now(), input.data, card);
         if (stage?.state !== 'unchanged') return conflict();
-        const prepared = await prepareOrdinaryUnconfirmedStripe(config.origin, stage.record, fresh.row.intake_context);
+        const lookup = recovering ? recoverOrdinaryUnconfirmedStripe : prepareOrdinaryUnconfirmedStripe;
+        const prepared = await lookup(config.origin, stage.record, fresh.row.intake_context);
         if (!prepared || !enabled()) return failed();
         const response = { outcome: 'visit_stripe_payment_prepared', revision: review.view.revision,
           totalCents: review.view.totalCents, charge: 'disabled' };

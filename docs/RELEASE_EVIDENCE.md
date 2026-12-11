@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Recover a lost unconfirmed Stripe reference
+Both GitHub checks passed on the preceding unconfirmed-intent commit. 57 focused tests and TypeScript passed. Mocked recovery rejected incomplete lists, duplicate or mismatched references, invalid amounts, and out-of-window candidates. No hosted Stripe call, payment or deployment.
+
 ### 2026-12-11 · Connect one unconfirmed Stripe intent to the approved visit
 Both GitHub checks passed on the preceding private stage commit. 56 focused tests and TypeScript passed. Mocked cases verified exact staged receipt linkage, safe replay, bounded creation, matching provider response, and no confirm/capture or customer-facing provider identifiers. No live Stripe or database activity.
 

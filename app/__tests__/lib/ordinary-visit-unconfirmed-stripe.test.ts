@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
+import { ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 
-const mock = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), confirm: vi.fn(), capture: vi.fn() }));
+const mock = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), list: vi.fn(), confirm: vi.fn(), capture: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: class { paymentIntents = mock; } }));
 
@@ -68,4 +68,39 @@ it('fails closed on a stale claim, mismatched account, unknown result, or a link
   mock.create.mockClear();
   expect(await prepareOrdinaryUnconfirmedStripe(origin, record, {})).toBeNull();
   expect(mock.create).not.toHaveBeenCalled();
+});
+
+
+it('recovers only one exact original reference after the creation window, without creating or confirming', async () => {
+  const created = await prepareOrdinaryUnconfirmedStripe(origin, record, {});
+  const tags = mock.create.mock.calls[0][0].metadata;
+  const time = Math.floor(now / 1000);
+  const matching = { ...evidence, metadata: tags, created: time };
+  mock.create.mockClear();
+  vi.setSystemTime(now + 21 * 60 * 60 * 1000);
+  const recover = () => recoverOrdinaryUnconfirmedStripe(origin, record, {});
+  expect(await recover()).toBeNull();
+  expect(mock.list).not.toHaveBeenCalled();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_INTENT_RECOVERY_ENABLED', 'true');
+  const list = (data: unknown[], has_more = false) => ({ object: 'list', data, has_more });
+  mock.list.mockResolvedValueOnce(list([matching], true))
+    .mockResolvedValueOnce(list([matching, { ...matching, id: 'pi_B', status: 'canceled' }]))
+    .mockResolvedValueOnce(list([{ ...matching, metadata: {} }]))
+    .mockResolvedValueOnce(list([{ ...matching, created: time - 120 }]))
+    .mockResolvedValue(list([matching]));
+  for (let i = 0; i < 4; i++) expect(await recover()).toBeNull();
+  expect(mock.retrieve).not.toHaveBeenCalled();
+  mock.retrieve.mockResolvedValueOnce({ ...matching, amount: 501 }).mockResolvedValueOnce({ ...matching, id: 'pi_B' })
+    .mockResolvedValue(matching);
+  expect(await recover()).toBeNull();
+  expect(await recover()).toBeNull();
+  expect(await recover()).toEqual(created);
+  expect(mock.list).toHaveBeenLastCalledWith({
+    customer: 'cus_A', created: { gte: Math.floor((now - 500) / 1000), lte: Math.floor((now - 500) / 1000) + 72000 },
+    limit: 20,
+  }, { stripeAccount: 'acct_A' });
+  expect(mock.retrieve).toHaveBeenLastCalledWith('pi_A', { stripeAccount: 'acct_A' });
+  expect(mock.create).not.toHaveBeenCalled();
+  expect(mock.confirm).not.toHaveBeenCalled();
+  expect(mock.capture).not.toHaveBeenCalled();
 });

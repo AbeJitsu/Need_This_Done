@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: mocks.cardEnabled, recheckOrdinaryBookedLiveCard: mocks.checkCard,
@@ -8,6 +8,7 @@ vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
 vi.mock('@/lib/ordinary-visit-unconfirmed-stripe', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ordinary-visit-unconfirmed-stripe')>(),
   ordinaryUnconfirmedStripeEnabled: mocks.intentEnabled, prepareOrdinaryUnconfirmedStripe: mocks.prepareIntent,
+  ordinaryStripeRecoveryEnabled: mocks.recoveryEnabled, recoverOrdinaryUnconfirmedStripe: mocks.recoverIntent,
 }));
 vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({ loadOrdinaryVisitTestSettlementStatus: mocks.ordinaryPayment }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
@@ -246,6 +247,19 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.saved().intake_context[ordinaryUnconfirmedStripeKey]).toEqual(attempt);
     expect((await post(prepare)).status).toBe(200);
     expect(db.update).toHaveBeenCalledTimes(2);
+    const recover = { ...choice, action: 'recover_visit_stripe_payment' };
+    expect((await post(recover)).status).toBe(404);
+    mocks.recoveryEnabled.mockReturnValue(true);
+    const lostContext = { ...db.saved().intake_context };
+    delete lostContext[ordinaryUnconfirmedStripeKey];
+    const lost = mockDb({ ...db.saved(), intake_context: lostContext });
+    mocks.prepareIntent.mockClear();
+    mocks.recoverIntent.mockResolvedValueOnce(null).mockResolvedValue({ ...attempt, alreadyLinked: false });
+    expect((await post(recover)).status).toBe(503);
+    expect(lost.update).not.toHaveBeenCalled();
+    expect((await post(recover)).status).toBe(201);
+    expect(lost.saved().intake_context[ordinaryUnconfirmedStripeKey]).toEqual(attempt);
+    expect(mocks.prepareIntent).not.toHaveBeenCalled();
     const unstaged = mockDb(ready);
     expect((await post(prepare)).status).toBe(409);
     expect(unstaged.update).not.toHaveBeenCalled();

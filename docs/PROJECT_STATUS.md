@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Recover a lost unconfirmed Stripe reference
+The signed-in receipt can recover a lost Stripe reference for the same approved stage without opening another intent. It searches only the booked customer's account within the original creation window, requires one unambiguous candidate, retrieves that exact intent again, and links it with the existing receipt write guard. Disabled by default (CALMER_ORDINARY_STRIPE_INTENT_RECOVERY_ENABLED). No Stripe mutation, confirmation or capture. Next: expose the prepared/unavailable states before wiring a separately confirmed payment.
+
 ### 2026-12-11 · Connect one unconfirmed Stripe intent to the approved visit
 The signed-in receipt API can now use a freshly rechecked card and exact private stage to prepare one explicitly unconfirmed Stripe intent and save only its verified reference. A stable per-visit key is reused for at most 20 hours, and an already recorded intent is read, not recreated. CALMER_ORDINARY_UNCONFIRMED_STRIPE_INTENT_ENABLED remains off. No customer UI, confirmation, capture, hosted action or deployment. Next: build read-only recovery for ambiguous results before any final payment action.
 

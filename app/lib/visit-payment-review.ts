@@ -19,6 +19,10 @@ export const ordinaryUnconfirmedStripeInput = ordinaryVisitPaymentApprovalInput.
   action: z.literal('prepare_visit_stripe_payment'),
 });
 
+export const ordinaryStripeRecoveryInput = ordinaryVisitPaymentApprovalInput.extend({
+  action: z.literal('recover_visit_stripe_payment'),
+});
+
 export const visitPaymentReviewSchema = z.object({
   outcome: z.literal('review_visit_total'), revision, currency: z.literal('usd'),
   travelMinutes: quantity, onSiteMinutes: quantity, travelCents: quantity, onSiteCents: quantity,
