@@ -64,7 +64,7 @@ export async function ordinaryStripeTestCardSetupAvailable(binding: unknown): Pr
 }
 
 /** Server-only setup mode. The caller must CAS-save this exact Session before exposing its URL. */
-export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSessionId?: string) {
+export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSessionId?: string, allowExpiredReplacement = false) {
   const id = sessionId.optional().safeParse(savedSessionId);
   if (!id.success) return null;
   try {
@@ -72,15 +72,27 @@ export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSe
     if (!config) return null;
     const stripe = new Stripe(config.settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
     const stripeAccount = config.settings.stripeAccountId;
-    const result = id.data
-      ? await stripe.checkout.sessions.retrieve(id.data, { stripeAccount })
-      : await stripe.checkout.sessions.create(config.plan.parameters, { stripeAccount, idempotencyKey: config.plan.idempotencyKey });
-    const session = readSetupSession(result, config.plan, id.data);
+    const previous = id.data
+      ? readSetupSession(await stripe.checkout.sessions.retrieve(id.data, { stripeAccount }), config.plan, id.data)
+      : null;
+    if (id.data && !previous) return null;
+    const replacedSessionId = allowExpiredReplacement && previous?.status === 'expired' ? previous.id : undefined;
+    // Simultaneous retries of the same proven expired session share one replacement.
+    // Neither an open session nor a completed setup is replaced.
+    const replacementKey = replacedSessionId
+      ? 'ordinary-test-setup-replacement:' + createHash('sha256')
+        .update(JSON.stringify([config.plan.idempotencyKey, replacedSessionId])).digest('hex') : undefined;
+    const session = previous && !replacementKey ? previous : readSetupSession(
+      await stripe.checkout.sessions.create(config.plan.parameters, {
+        stripeAccount, idempotencyKey: replacementKey ?? config.plan.idempotencyKey,
+      }), config.plan,
+    );
+    if (replacedSessionId && session?.id === replacedSessionId) return null;
     const checkoutUrl = session?.status === 'open' ? visitSandboxCheckoutUrl(session.url) : null;
     if (!session || !checkoutUrl) return null;
     const path = new URL(checkoutUrl).pathname;
     return path === '/c/pay/' + session.id || path === '/pay/' + session.id
-      ? { sessionId: session.id, checkoutUrl } : null;
+      ? { sessionId: session.id, checkoutUrl, ...(replacedSessionId ? { replacedSessionId } : {}) } : null;
   } catch { return null; }
 }
 

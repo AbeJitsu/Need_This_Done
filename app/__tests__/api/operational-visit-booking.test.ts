@@ -224,6 +224,40 @@ describe('ordinary visit booking', () => {
     expect((await action(accepted(suggestionId))).status).toBe(404);
   });
 
+  it('commits one proven expired-session replacement before returning its new setup link', async () => {
+    expect((await action(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    const suggestionId = proposal.timeSuggestion.id;
+    const binding = { visitId: reference, userId: customer, suggestionId, revision: 1 };
+    const oldSession = { ...binding, state: 'started', sessionId: 'cs_test_Old' };
+    const marked = { ...proposal, operationalOrdinaryCardTestEligible: true, operationalOrdinaryStripeTestSetup: oldSession };
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED', 'true');
+    ordinary.settings.mockReturnValue({ origin, ownerId: owner });
+    ordinary.quota.mockResolvedValue({ allowed: true });
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: marked } });
+    const start = { action: 'start_ordinary_stripe_test_card_setup', suggestionId, revision: 1 };
+    const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_New';
+    ordinary.start.mockResolvedValueOnce({ sessionId: 'cs_test_New', checkoutUrl });
+    expect((await action(start)).status).toBe(409);
+    expect(write).toHaveBeenCalledTimes(1);
+
+    ordinary.start.mockResolvedValueOnce({ sessionId: 'cs_test_New', checkoutUrl, replacedSessionId: 'cs_test_Old' });
+    expect(await (await action(start)).json()).toEqual({ outcome: 'card_setup_started', checkoutUrl });
+    expect(ordinary.start).toHaveBeenLastCalledWith(binding, 'cs_test_Old', true);
+    const saved = write.mock.calls.at(-1)?.[0];
+    expect(saved).not.toHaveProperty('visit_scheduled_start');
+    expect(saved.intake_context.operationalOrdinaryStripeTestSetup).toEqual({
+      ...oldSession, sessionId: 'cs_test_New', replacedExpiredSession: true,
+    });
+
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: saved.intake_context } });
+    ordinary.start.mockResolvedValueOnce({ sessionId: 'cs_test_Newer', checkoutUrl, replacedSessionId: 'cs_test_New' });
+    expect((await action(start)).status).toBe(409);
+    expect(ordinary.start).toHaveBeenLastCalledWith(binding, 'cs_test_New', false);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect((await action(accepted(suggestionId))).status).toBe(428);
+  });
+
   it('leaves a regular quote unreserved when required secure card setup is unavailable', async () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
     vi.stubEnv('ENV_TARGET', 'cloud');

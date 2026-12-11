@@ -88,6 +88,26 @@ describe('ordinary preview Stripe test setup only', () => {
     expect(mocks.create).toHaveBeenCalledTimes(2);
   });
 
+  it('replaces only the exact expired test session, with a stable distinct idempotency key', async () => {
+    const replacement = 'cs_test_Replacement';
+    const replacementUrl = 'https://checkout.stripe.com/c/pay/' + replacement;
+    mocks.create.mockResolvedValue({ ...open, id: replacement, url: replacementUrl });
+    mocks.readSession.mockResolvedValue({ ...open, status: 'expired', url: null });
+    expect(await startOrdinaryStripeTestCardSetup(binding, sessionId)).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    for (let i = 0; i < 2; i++) expect(await startOrdinaryStripeTestCardSetup(binding, sessionId, true)).toEqual({
+      sessionId: replacement, checkoutUrl: replacementUrl, replacedSessionId: sessionId,
+    });
+    expect(mocks.create.mock.calls[0][1]).toEqual({ stripeAccount,
+      idempotencyKey: expect.stringMatching(/^ordinary-test-setup-replacement:[a-f0-9]{64}$/) });
+    expect(mocks.create.mock.calls[1][1]).toEqual(mocks.create.mock.calls[0][1]);
+    mocks.readSession.mockResolvedValueOnce({ ...open, status: 'expired', customer: 'cus_Unrelated' })
+      .mockResolvedValueOnce(completed);
+    expect(await startOrdinaryStripeTestCardSetup(binding, sessionId, true)).toBeNull();
+    expect(await startOrdinaryStripeTestCardSetup(binding, sessionId, true)).toBeNull();
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+  });
+
   it('reads the exact attached non-expired card through every account-scoped provider request', async () => {
     expect(await verifyOrdinaryStripeTestCardSetup(binding, sessionId)).toBe(true);
     expect(mocks.readSession).toHaveBeenCalledExactlyOnceWith(sessionId, { stripeAccount });

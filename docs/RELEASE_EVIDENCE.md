@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Recover an expired ordinary test card setup
+The prior first-receipt code passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48727340955) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48727340937). Expired test setup recovery passed 30 focused API and mocked Stripe checks. Hosted/provider proof remains open.
+
 ### 2026-12-11 · First customer request receipt
 The owner alert deep link passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48723507255) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48723507273). The customer receipt passed 18 focused intake and UI checks, using a mocked scheduler and no mail provider. Hosted delivery remains unproved.
 

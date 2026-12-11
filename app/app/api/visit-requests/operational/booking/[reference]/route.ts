@@ -45,6 +45,7 @@ const ordinarySetupRecord = z.object({
   visitId: z.uuid(), userId: z.uuid(), suggestionId: z.uuid(),
   revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   state: z.enum(['started', 'verified']),
+  replacedExpiredSession: z.literal(true).optional(),
   sessionId: z.string().regex(/^cs_test_[A-Za-z0-9]+$/).max(255),
 }).strict();
 
@@ -271,13 +272,18 @@ export async function POST(request: Request, { params }: Params) {
       if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
       if (input.action === 'start_ordinary_stripe_test_card_setup') {
         if (previous?.state === 'verified') return conflict();
-        const started = await startOrdinaryStripeTestCardSetup(binding, previous?.sessionId);
+        const mayReplace = previous?.state === 'started' && !previous.replacedExpiredSession;
+        const started = await startOrdinaryStripeTestCardSetup(binding, previous?.sessionId, mayReplace);
         if (!started) return respond({ error: 'Test card setup could not be opened.', code: 'card_setup_unverified' }, 409);
-        const next = ordinarySetupRecord.safeParse({ ...binding, state: 'started', sessionId: started.sessionId });
+        const replacement = Boolean(mayReplace && started.replacedSessionId === previous?.sessionId
+          && started.sessionId !== previous?.sessionId);
+        if ((started.replacedSessionId !== undefined && !replacement)
+          || (previous && previous.sessionId !== started.sessionId && !replacement)) return conflict();
+        const next = ordinarySetupRecord.safeParse({ ...binding, state: 'started', sessionId: started.sessionId,
+          ...(replacement || previous?.replacedExpiredSession ? { replacedExpiredSession: true } : {}) });
         if (!next.success || !readOperationalProposal(context, Date.now())
-          || !isDeepStrictEqual(ordinaryStripeTestCardSetupSettings(), ordinary)
-          || (previous && previous.sessionId !== started.sessionId)) return conflict();
-        if (!previous) {
+          || !isDeepStrictEqual(ordinaryStripeTestCardSetupSettings(), ordinary)) return conflict();
+        if (!previous || replacement) {
           const stored = await saveScopedStripeCard(saved, { ...context, [ordinarySetupKey]: next.data });
           if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
         } else {

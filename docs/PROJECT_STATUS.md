@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Recover an expired ordinary test card setup
+A marked ordinary quote in the protected Stripe test preview can now recover one expired setup session without replacing the quote. The server checks the exact expired session; concurrent retries share an idempotency key, and no replacement URL is returned until the saved appointment record confirms it. No real card, booking, charge, settings or hosted data changes. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · First customer request receipt
 The first request receipt distinguishes a scheduled private confirmation email from an unconfirmed email attempt. A scheduling failure or same-draft retry never changes a saved request into an error, implies delivery, or exposes the private link. Existing email and public-booking gates are unchanged. Rollback: reviewed forward revert.
 
