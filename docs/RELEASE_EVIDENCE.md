@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Store verified regular booking customer associations
+The owner test payment view passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48781222452) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48781222548). Nine focused tests exercised the booking customer association with mocked storage, including exact retry, conflict, test/live isolation and uncertain writes. No hosted proof.
+
 ### 2026-12-11 · Show test settlement on the ordinary owner checkout
 The previous owner wrap-up passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48776583484) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48776583563). The owner status passed 38 focused evidence and UI tests, including pending, verified, a changed checkout and unavailable quota. No hosted or provider proof.
 

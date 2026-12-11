@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Store verified regular booking customer associations
+Added an internal insert-only storage step for the verified Stripe customer association used by regular booking. Exact retries reuse a saved association; conflicting customer, account or mode cannot replace it. Production card setup has no caller for this writer yet. No migration, provider call, hosted write or deployment. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Show test settlement on the ordinary owner checkout
 The ordinary owner checkout shows test payment status using the same frozen total and evidence reader as the customer. Before showing verified, it checks that the saved visit is unchanged. The status is read-only, under the existing test settlement switch, and never appears for a no-answer visit. No real payment, hosted write, or deployment. Rollback: leave the reader disabled or use a reviewed forward revert.
 
