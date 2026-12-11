@@ -67,7 +67,7 @@ const previewPaymentCopy: Record<NonNullable<Receipt['previewPaymentStatus']>, s
   unavailable: 'Stripe test payment verification is unavailable. No real payment was taken.',
 };
 const previewDateSchema = z.iso.date();
-type Feedback = { action: 'plan_rebooking'; date: string } | { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
+type Feedback = { action: 'plan_rebooking'; date: string } | { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'withdraw_tip' } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
 export default function OperationalVisitReceipt({ reference, readOnly = false, hostedPreview = false, hostedFollowup = false }: {
@@ -150,6 +150,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           : choice.action === 'review' ? JSON.stringify(parsed.data.review) !== JSON.stringify(choice.review)
           : choice.action === 'withdraw_review_permission' ? parsed.data.review?.permission !== 'private' || parsed.data.review.comment !== receipt.review?.comment
           : choice.action === 'tip' ? parsed.data.tip?.percent !== choice.percent
+          : choice.action === 'withdraw_tip' ? parsed.data.tip?.percent !== 0 || parsed.data.tip.cents !== 0
+            || parsed.data.totalCents !== receipt.totalCents || parsed.data.rebookingDismissed !== receipt.rebookingDismissed
           : choice.action === 'approve_test_payment' ? parsed.data.testPaymentApproval !== 'approved'
             || parsed.data.revision !== receipt.revision || parsed.data.totalCents !== choice.totalCents
           : !parsed.data.rebookingDismissed)) {
@@ -274,7 +276,11 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           </fieldset>
         </details>)}
       {receipt.tipAllowed && (receipt.tip
-        ? <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. No payment was collected.</p>
+        ? <>
+          <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. No payment was collected.</p>
+          {receipt.tip.percent > 0 && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void save({ action: 'withdraw_tip' }); }}>Remove tip choice</button>}
+        </>
         : <>
           <details>
             <summary>Optional tip</summary>

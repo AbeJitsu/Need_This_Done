@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Withdraw an uncollected visit tip choice
+The isolated test acceptance passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48739439019) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48739439226). Tip withdrawal passed 42 focused API and UI checks with mocked storage. No hosted data change or provider proof.
+
 ### 2026-12-11 · Save an isolated test quote acceptance
 The availability check passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48735366740) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48735366735). The isolated acceptance passed 42 focused API and UI checks with mocked storage and Stripe. No hosted write, provider call, booking, or payment was made.
 

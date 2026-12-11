@@ -18,6 +18,7 @@ export const receiptInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('review'), revision, review: visitReview }).strict(),
   z.object({ action: z.literal('withdraw_review_permission'), revision }).strict(),
   z.object({ action: z.literal('tip'), revision, percent: visitTipPercent }).strict(),
+  z.object({ action: z.literal('withdraw_tip'), revision }).strict(),
   z.object({ action: z.literal('dismiss_rebooking'), revision }).strict(),
 ]);
 
@@ -75,6 +76,17 @@ export function planOperationalReceiptFeedback(row: ReceiptRow, ownerId: string,
   if (!receipt || receipt.revision !== input.revision || (input.action === 'tip' && !receipt.tipAllowed)) return null;
   const context = row.intake_context;
   const at = new Date(now).toISOString();
+  if (input.action === 'withdraw_tip') {
+    // This receipt exists only for the no-charge agreement. Withdrawal
+    // changes the saved preference, not the meter, payment, or refunds.
+    if (!receipt.tipAllowed || !receipt.tip) return null;
+    if (receipt.tip.percent === 0) return { unchanged: receipt };
+    return { next: {
+      ...context,
+      workflow: { ...context.workflow as Record<string, unknown>, revision: receipt.revision + 1 },
+      operationalVisitTip: { percent: 0, cents: 0, selectedAt: at },
+    } };
+  }
   if (input.action === 'dismiss_rebooking') {
     if (receipt.outcome !== 'completed' || !receipt.tip) return null;
     if (receipt.rebookingDismissed) return { unchanged: receipt };

@@ -281,3 +281,18 @@ describe('Ordinary test payment readback', () => {
     expect(screen.queryByText(/Stripe test payment verified for this visit/)).toBeNull();
   });
 });
+
+it('lets the customer remove an uncollected tip without reopening a dismissed rebooking prompt', async () => {
+  const saved = { ...initial, tip: { percent: 10, cents: 300 }, rebookingDismissed: true };
+  const request = vi.fn().mockResolvedValueOnce(json(saved))
+    .mockResolvedValueOnce(json({ ...saved, revision: 5, tip: { percent: 0, cents: 0 } }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove tip choice' }));
+  expect(await screen.findByText('No tip selected. No payment was collected.')).toBeVisible();
+  expect(screen.getByText('No new visit was requested.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Remove tip choice' })).toBeNull();
+  expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
+    body: JSON.stringify({ action: 'withdraw_tip', revision: 4 }),
+  }));
+});

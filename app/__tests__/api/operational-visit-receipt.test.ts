@@ -111,6 +111,33 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).not.toHaveBeenCalled();
   });
 
+  it('withdraws an uncollected tip without changing the original visit, total or rebooking decision', async () => {
+    const db = mockDb(fixture());
+    expect((await post({ action: 'withdraw_tip', revision: 7 })).status).toBe(409);
+    expect((await post({ action: 'tip', revision: 7, percent: 10 })).status).toBe(201);
+    expect((await post({ action: 'dismiss_rebooking', revision: 8 })).status).toBe(201);
+    const before = db.saved().intake_context;
+    expect((await post({ action: 'withdraw_tip', revision: 8 })).status).toBe(409);
+    const withdrawal = await post({ action: 'withdraw_tip', revision: 9 });
+    expect(withdrawal.status).toBe(201);
+    expect(await withdrawal.json()).toMatchObject({
+      revision: 10, payment: 'not_collected', totalCents: 2000, tip: { percent: 0, cents: 0 }, rebookingDismissed: true,
+    });
+    expect(db.saved().intake_context).toEqual({
+      ...before,
+      workflow: { ...before.workflow as object, revision: 10 },
+      operationalVisitTip: { percent: 0, cents: 0, selectedAt: expect.any(String) },
+    });
+    expect((await post({ action: 'withdraw_tip', revision: 10 })).status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(3);
+    expect(mocks.ordinaryPayment).not.toHaveBeenCalled();
+    expect(mocks.previewPayment).not.toHaveBeenCalled();
+
+    const noAnswer = mockDb(fixture(true));
+    expect((await post({ action: 'withdraw_tip', revision: 6 })).status).toBe(409);
+    expect(noAnswer.update).not.toHaveBeenCalled();
+  });
+
   it('projects existing ordinary test settlement evidence without changing the no-charge receipt', async () => {
     const db = mockDb(fixture());
     expect((await (await get()).json()).ordinaryTestPaymentStatus).toBeUndefined();
