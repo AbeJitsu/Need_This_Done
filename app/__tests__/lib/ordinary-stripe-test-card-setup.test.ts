@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
-  const create = vi.fn(), readSession = vi.fn(), readSetup = vi.fn(), readCard = vi.fn(), link = vi.fn();
+  const create = vi.fn(), readSession = vi.fn(), readSetup = vi.fn(), readCard = vi.fn(), link = vi.fn(), readCustomer = vi.fn(), store = vi.fn();
   const Stripe = vi.fn(function () {
     return { checkout: { sessions: { create, retrieve: readSession } }, setupIntents: { retrieve: readSetup },
-      paymentMethods: { retrieve: readCard } };
+      paymentMethods: { retrieve: readCard }, customers: { retrieve: readCustomer } };
   });
-  return { Stripe, create, readSession, readSetup, readCard, link };
+  return { Stripe, create, readSession, readSetup, readCard, link, readCustomer, store };
 });
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ db: 'mock' }) }));
+vi.mock('@/lib/ordinary-booking-stripe-customer-link-store', () => ({ storeOrdinaryStripeCustomerLink: mocks.store }));
 vi.mock('stripe', () => ({ default: mocks.Stripe }));
 vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
 
@@ -71,6 +73,34 @@ describe('ordinary preview Stripe test setup only', () => {
     mocks.link.mockResolvedValue(null);
     expect(await startOrdinaryStripeTestCardSetup(binding)).toBeNull();
     expect(mocks.Stripe).not.toHaveBeenCalled();
+  });
+
+  it('connects only a pinned pre-existing test customer on explicit setup, after storage readback', async () => {
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_WRITE_ENABLED', 'true');
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_VISIT_ID', binding.visitId);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_USER_ID', binding.userId);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_CUSTOMER_ID', customer);
+    mocks.link.mockResolvedValue(null);
+    expect(await ordinaryStripeTestCardSetupAvailable(binding)).toBe(true);
+    expect(mocks.Stripe).not.toHaveBeenCalled();
+    expect(await startOrdinaryStripeTestCardSetup({ ...binding, visitId: uuid(8) })).toBeNull();
+    expect(mocks.readCustomer).not.toHaveBeenCalled();
+    const evidence = { id: customer, object: 'customer', livemode: false, metadata: {
+      booking_customer_account_id: binding.userId, booking_customer_purpose: 'ordinary_booking_stripe_customer_link_v1',
+    } };
+    mocks.readCustomer.mockResolvedValue(evidence);
+    mocks.store.mockResolvedValueOnce('conflict');
+    expect(await startOrdinaryStripeTestCardSetup(binding)).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    mocks.store.mockImplementationOnce(async () => {
+      mocks.link.mockResolvedValue({ customerId: customer });
+      return 'saved';
+    });
+    expect(await startOrdinaryStripeTestCardSetup(binding)).toEqual({ sessionId, checkoutUrl });
+    expect(mocks.readCustomer).toHaveBeenLastCalledWith(customer, { stripeAccount });
+    expect(mocks.store).toHaveBeenLastCalledWith({ db: 'mock' },
+      { userId: binding.userId, stripeAccountId: stripeAccount, mode: 'test' }, stripeAccount, customer, evidence);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
   });
 
   it('creates a setup-only session with account-scoped stable idempotency and reopens the saved ID without creation', async () => {

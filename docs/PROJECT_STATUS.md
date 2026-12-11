@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Connect verified customer links to explicit preview card setup
+Connected verified Stripe customer storage to explicit card setup on one pinned, separately enabled test-preview visit. The customer must already exist in Stripe test mode. Merely viewing the quote does not call Stripe or write; a conflicting link blocks setup. No live enrollment, charge, configuration change or deploy. Rollback: keep the separate enrollment switch disabled or use a reviewed forward revert.
+
 ### 2026-12-11 · Store verified regular booking customer associations
 Added an internal insert-only storage step for the verified Stripe customer association used by regular booking. Exact retries reuse a saved association; conflicting customer, account or mode cannot replace it. Production card setup has no caller for this writer yet. No migration, provider call, hosted write or deployment. Rollback: reviewed forward revert.
 

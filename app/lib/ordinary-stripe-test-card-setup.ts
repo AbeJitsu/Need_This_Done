@@ -3,6 +3,9 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { z } from 'zod';
+import { isDeepStrictEqual } from 'node:util';
+import { getSupabaseAdmin } from '@/lib/supabase';
+import { storeOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-store';
 import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
 import {
   ordinaryBookingCardSetupMetadata, verifyOrdinaryBookingCardSetup,
@@ -26,13 +29,43 @@ export function ordinaryStripeTestCardSetupSettings() {
   return settings ? { origin: settings.origin, ownerId: settings.ownerId } : null;
 }
 
-async function configuration(binding: unknown) {
+const enrollmentPin = z.object({ visitId: z.uuid(), userId: z.uuid(), customerId }).strict();
+
+function pinnedTestEnrollment(tags: NonNullable<ReturnType<typeof ordinaryBookingCardSetupMetadata>>) {
+  if (process.env.CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_WRITE_ENABLED !== 'true') return null;
+  const pin = enrollmentPin.safeParse({
+    visitId: process.env.CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_VISIT_ID,
+    userId: process.env.CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_USER_ID,
+    customerId: process.env.CALMER_ORDINARY_STRIPE_TEST_CUSTOMER_LINK_CUSTOMER_ID,
+  });
+  return pin.success && pin.data.visitId === tags.visit_id && pin.data.userId === tags.visit_customer_account_id
+    ? pin.data : null;
+}
+
+async function configuration(binding: unknown, enrollment: 'none' | 'offer' | 'start' = 'none') {
   const settings = readOrdinaryStripeTestCardSetupSettings();
   const tags = ordinaryBookingCardSetupMetadata(binding);
   if (!settings || !tags || settings.ownerId === tags.visit_customer_account_id.toLowerCase()) return null;
-  const link = await loadOrdinaryStripeCustomerLink({
-    userId: tags.visit_customer_account_id, stripeAccountId: settings.stripeAccountId, mode: 'test',
-  }, 'ordinary-test-preview');
+  const scope = { userId: tags.visit_customer_account_id, stripeAccountId: settings.stripeAccountId, mode: 'test' as const };
+  let link = await loadOrdinaryStripeCustomerLink(scope, 'ordinary-test-preview');
+  const pin = enrollment === 'none' ? null : pinnedTestEnrollment(tags);
+  if (pin && link && link.customerId !== pin.customerId) return null;
+  if (!link && pin && isDeepStrictEqual(readOrdinaryStripeTestCardSetupSettings(), settings)) {
+    if (enrollment === 'start') {
+      const stripe = new Stripe(settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
+      const evidence = await stripe.customers.retrieve(pin.customerId, { stripeAccount: settings.stripeAccountId });
+      if (!isDeepStrictEqual(readOrdinaryStripeTestCardSetupSettings(), settings)
+        || !isDeepStrictEqual(pinnedTestEnrollment(tags), pin)) return null;
+      const stored = await storeOrdinaryStripeCustomerLink(getSupabaseAdmin(), scope,
+        settings.stripeAccountId, pin.customerId, evidence);
+      if (stored !== 'saved' || !isDeepStrictEqual(pinnedTestEnrollment(tags), pin)) return null;
+      link = await loadOrdinaryStripeCustomerLink(scope, 'ordinary-test-preview');
+      if (link?.customerId !== pin.customerId) return null;
+    } else if (enrollment === 'offer') {
+      // Render the option only. Never treat a pin as verified evidence on a write.
+      link = { customerId: pin.customerId };
+    }
+  }
   if (!link || !customerId.safeParse(link.customerId).success) return null;
   const revisited = readOrdinaryStripeTestCardSetupSettings();
   if (!revisited || revisited.origin !== settings.origin || revisited.ownerId !== settings.ownerId
@@ -58,9 +91,9 @@ function readSetupSession(raw: unknown, plan: Plan, expectedId?: string) {
   return data;
 }
 
-/** Read-only settings + ledger preflight. This does not call Stripe. */
+/** Read-only settings and ledger preflight; a matching preview pin can offer setup. No provider call. */
 export async function ordinaryStripeTestCardSetupAvailable(binding: unknown): Promise<boolean> {
-  try { return await configuration(binding) !== null; } catch { return false; }
+  try { return await configuration(binding, 'offer') !== null; } catch { return false; }
 }
 
 /** Server-only setup mode. The caller must CAS-save this exact Session before exposing its URL. */
@@ -68,7 +101,7 @@ export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSe
   const id = sessionId.optional().safeParse(savedSessionId);
   if (!id.success) return null;
   try {
-    const config = await configuration(binding);
+    const config = await configuration(binding, id.data ? 'none' : 'start');
     if (!config) return null;
     const stripe = new Stripe(config.settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
     const stripeAccount = config.settings.stripeAccountId;

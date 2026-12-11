@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Connect verified customer links to explicit preview card setup
+The customer link writer passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48785919990) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48785922434). The preview card setup and link handoff passed 24 focused mocked checks, including unpinned rejection, conflict and exact readback. No hosted or provider execution.
+
 ### 2026-12-11 · Store verified regular booking customer associations
 The owner test payment view passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48781222452) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48781222548). Nine focused tests exercised the booking customer association with mocked storage, including exact retry, conflict, test/live isolation and uncertain writes. No hosted proof.
 
