@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Recover an expired regular card setup link
+Build Verification and the fictional journey passed on the preceding first-time card setup commit. For expired-session recovery, 47 focused tests and TypeScript passed. Provider evidence was mocked; no Stripe or hosted database operation ran.
+
 ### 2026-12-11 · Wire first-time customers into card setup
 Build Verification and the fictional journey passed on the preceding enrollment-claim commit. For the connected action, 50 focused tests and TypeScript passed using mocks. Coverage includes read-only quote, duplicate/bounded claims, successful setup, missing vs conflicting data, and mismatched provider evidence. No provider or database call was made against a hosted environment.
 

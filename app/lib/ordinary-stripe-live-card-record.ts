@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
+import { readOrdinarySetupSession } from '@/lib/ordinary-stripe-setup-session';
 import { z } from 'zod';
 import { readOpenedOrdinaryLiveCardSetup, verifyReturnedOrdinaryLiveCardSetup,
   type prepareOrdinaryLiveBookingCardSetup } from '@/lib/ordinary-stripe-live-card-plan';
@@ -42,6 +44,27 @@ export function planStartedOrdinaryLiveCardRecord(plan: Plan, accountId: string,
   if (!opened) return null;
   const next = record.safeParse({ ...scope(plan, accountId), sessionId: opened.sessionId, state: 'started' });
   return next.success ? { nextContext: { ...context, [ordinaryLiveSetupKey]: next.data }, checkoutUrl: opened.checkoutUrl } : null;
+}
+
+/** Retry only the exact provider-confirmed expired session on this quote. */
+export function expiredOrdinaryLiveCardRecoveryKey(plan: Plan, accountId: string, context: Context, retrieved: unknown) {
+  const prior = readOrdinaryLiveCardRecord(plan, accountId, context[ordinaryLiveSetupKey]);
+  if (prior?.state !== 'started') return null;
+  const old = readOrdinarySetupSession(retrieved, plan, 'live', prior.sessionId);
+  if (old?.status !== 'expired' || old.url !== null) return null;
+  return 'ordinary-live-setup-recover:' + createHash('sha256')
+    .update(JSON.stringify([plan.idempotencyKey, prior.sessionId])).digest('hex');
+}
+
+export function planRecoveredOrdinaryLiveCardRecord(plan: Plan, accountId: string, context: Context,
+  expiredSession: unknown, newSession: unknown) {
+  if (!expiredOrdinaryLiveCardRecoveryKey(plan, accountId, context, expiredSession)) return null;
+  const prior = readOrdinaryLiveCardRecord(plan, accountId, context[ordinaryLiveSetupKey]);
+  const opened = readOpenedOrdinaryLiveCardSetup(plan, newSession);
+  if (!prior || !opened || prior.sessionId === opened.sessionId) return null;
+  const rest = { ...context };
+  delete rest[ordinaryLiveSetupKey];
+  return planStartedOrdinaryLiveCardRecord(plan, accountId, rest, newSession);
 }
 
 /** Require fresh provider evidence even when the saved record was already marked verified. */

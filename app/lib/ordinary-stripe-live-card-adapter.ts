@@ -12,7 +12,8 @@ import { storeOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-c
 import { claimOrdinaryStripeLiveCustomer } from '@/lib/ordinary-stripe-live-customer-claim';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { prepareOrdinaryLiveBookingCardSetup } from '@/lib/ordinary-stripe-live-card-plan';
-import { ordinaryLiveSetupKey, planStartedOrdinaryLiveCardRecord, planVerifiedOrdinaryLiveCardRecord,
+import { expiredOrdinaryLiveCardRecoveryKey, ordinaryLiveSetupKey, planRecoveredOrdinaryLiveCardRecord,
+  planStartedOrdinaryLiveCardRecord, planVerifiedOrdinaryLiveCardRecord,
   readOrdinaryLiveCardRecord } from '@/lib/ordinary-stripe-live-card-record';
 import { readOrdinarySetupSession } from '@/lib/ordinary-stripe-setup-session';
 import { verifiedSetupMethod } from '@/lib/visit-card-setup';
@@ -119,7 +120,12 @@ export async function stageOrdinaryLiveCardSetup(binding: unknown, context: Cont
       : await stripe.checkout.sessions.create(plan.parameters, { ...options, idempotencyKey: plan.idempotencyKey });
     const fresh = await loadOrdinaryStripeCustomerLink(scope);
     if (fresh?.customerId !== plan.parameters.customer || !isDeepStrictEqual(configuration(), settings)) return null;
-    return planStartedOrdinaryLiveCardRecord(plan, settings.accountId, context, session);
+    const recoveryKey = previous && expiredOrdinaryLiveCardRecoveryKey(plan, settings.accountId, context, session);
+    if (!recoveryKey) return planStartedOrdinaryLiveCardRecord(plan, settings.accountId, context, session);
+    const replacement = await stripe.checkout.sessions.create(plan.parameters, { ...options, idempotencyKey: recoveryKey });
+    const savedCustomer = await loadOrdinaryStripeCustomerLink(scope);
+    if (savedCustomer?.customerId !== plan.parameters.customer || !isDeepStrictEqual(configuration(), settings)) return null;
+    return planRecoveredOrdinaryLiveCardRecord(plan, settings.accountId, context, session, replacement);
   } catch { return null; }
 }
 

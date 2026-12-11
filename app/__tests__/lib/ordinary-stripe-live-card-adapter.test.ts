@@ -148,3 +148,48 @@ it('stops when Stripe returns the wrong mode or the saved link cannot be confirm
   expect(await stageOrdinaryLiveCardSetup(binding, {})).toBeNull();
   expect(mock.create).not.toHaveBeenCalled();
 });
+
+it('recovers the exact expired session on the same quote with a stable retry key', async () => {
+  const context = (await stageOrdinaryLiveCardSetup(binding, { otherField: 'kept' }))!.nextContext;
+  mock.create.mockClear();
+  mock.retrieve.mockResolvedValue({ ...session, status: 'expired', url: null });
+  const replacement = { ...session, id: 'cs_live_Replacement', url: 'https://checkout.stripe.com/c/pay/cs_live_Replacement' };
+  mock.create.mockResolvedValue(replacement);
+  const recovered = await stageOrdinaryLiveCardSetup(binding, context);
+  expect(recovered?.nextContext).toMatchObject({
+    otherField: 'kept',
+    [ordinaryLiveSetupKey]: { sessionId: replacement.id, state: 'started', revision: binding.revision },
+  });
+  expect(recovered?.checkoutUrl).toBe(replacement.url);
+  expect(await stageOrdinaryLiveCardSetup(binding, context)).toEqual(recovered);
+  expect(mock.create).toHaveBeenCalledTimes(2);
+  expect(mock.create.mock.calls[0]).toEqual(mock.create.mock.calls[1]);
+  expect(mock.create.mock.calls[0][0]).toMatchObject({ mode: 'setup' });
+  expect(mock.create.mock.calls[0][1].idempotencyKey).toMatch(/^ordinary-live-setup-recover:[a-f0-9]{64}$/);
+});
+
+it('does not replace a completed, mismatched or unverifiable session', async () => {
+  const context = (await stageOrdinaryLiveCardSetup(binding, {}))!.nextContext;
+  mock.create.mockClear();
+  for (const prior of [
+    { ...session, status: 'complete', url: null, setup_intent: 'seti_A' },
+    { ...session, status: 'expired', url: null, customer: 'cus_Other' },
+    { ...session, status: 'expired', url: null, id: 'cs_live_Other' },
+    { ...session, status: 'expired' },
+  ]) {
+    mock.retrieve.mockResolvedValueOnce(prior);
+    expect(await stageOrdinaryLiveCardSetup(binding, context)).toBeNull();
+  }
+  mock.retrieve.mockRejectedValueOnce(new Error('provider not reachable'));
+  expect(await stageOrdinaryLiveCardSetup(binding, context)).toBeNull();
+  expect(mock.create).not.toHaveBeenCalled();
+});
+
+it('will not hand back the old checkout link or a replacement for another customer', async () => {
+  const context = (await stageOrdinaryLiveCardSetup(binding, {}))!.nextContext;
+  mock.retrieve.mockResolvedValue({ ...session, status: 'expired', url: null });
+  expect(await stageOrdinaryLiveCardSetup(binding, context)).toBeNull();
+  mock.create.mockResolvedValue({ ...session, id: 'cs_live_Replacement', customer: 'cus_Other',
+    url: 'https://checkout.stripe.com/c/pay/cs_live_Replacement' });
+  expect(await stageOrdinaryLiveCardSetup(binding, context)).toBeNull();
+});

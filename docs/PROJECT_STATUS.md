@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Recover an expired regular card setup link
+Reopen card setup can replace an exact Stripe-confirmed expired session on the signed-in quote. Retries use the same key for that expired session; an open link is reused and a completed, mismatched or unknown session is not replaced. The new URL is returned only after the saved quote record is confirmed. Same quote and no booking or charge. Replacing an expired or detached payment card after completed setup remains separate. No hosted or provider changes.
+
 ### 2026-12-11 · Wire first-time customers into card setup
 The signed-in quote can offer Set up card to a first-time customer without contacting Stripe on page load. Only the explicit same-origin setup action can claim enrollment, create a metadata-only customer, verify its Stripe account and saved association, and open a setup-only session. CALMER_ORDINARY_STRIPE_LIVE_CUSTOMER_ENROLLMENT_ENABLED defaults off and requires the existing regular card setup gates. Nothing reserves or charges. No hosted changes, deployment, new migration, or permission changes. Rollback: leave enrollment off.
 
