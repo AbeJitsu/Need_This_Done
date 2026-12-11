@@ -77,7 +77,7 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     expect(project.eq).toHaveBeenCalledWith('intake_context->>requestMode', 'operational_visit_v1');
     expect(project.eq).toHaveBeenCalledWith('intake_context', JSON.stringify(saved(event).intake_context));
     expect(send).toHaveBeenCalledTimes(1);
-    const destination = origin + (event === 'checkout' ? '/my-visits?receipt=' : '/my-visits#visit-') + reference;
+    const destination = origin + (event === 'checkout' ? '/my-visits?receipt=' : '/my-visits?visit=') + reference;
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: email, operationKey: operationKey(event), subject,
       html: expect.stringContaining(destination), text: expect.stringContaining(destination), redactProviderFailure: true }));
     expect((await POST(input('"' + event + ':3"'), context)).status).toBe(200);

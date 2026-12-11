@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Exact link for ordinary appointment emails
+The earlier saved-change notification code passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48716036703) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48716036803). The ordinary direct link passed 39 focused delivery, portal and access tests plus TypeScript. No hosted email delivery or sign-in was exercised.
+
 ### 2026-12-10 · Saved replacement and cancellation notices
 The earlier quote and booking notification work passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48712331104) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48712331121). The new appointment-change handoff passed 43 local checks and TypeScript; provider delivery was not exercised.
 

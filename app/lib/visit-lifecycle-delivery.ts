@@ -6,6 +6,7 @@ import {
   protectedVisitNoticeAtRevision,
   summarizeProtectedVisitNotices,
 } from '@/lib/protected-visit-notice-intents';
+import { visitStatusPath } from '@/lib/visit-receipt-link';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { configuredVisitEmailLinks, describeVisitEmail, renderVisitEmail } from '@/lib/visit-email-content';
 
@@ -49,7 +50,8 @@ export async function prepareVisitLifecycleDelivery(input: SavedVisit, options: 
 > {
   if (!options.readOperations || !options.siteUrl) return { outcome: 'disabled' };
   const links = configuredVisitEmailLinks(options.siteUrl, input.reference);
-  if (!links.suggestion || !links.help) return { outcome: 'disabled' };
+  const appointmentPath = visitStatusPath(input.reference);
+  if (!appointmentPath || !links.help) return { outcome: 'disabled' };
 
   const snapshot = workflowRevision.safeParse(input.savedContext);
   const recipient = emailAddress.safeParse(input.savedCustomerEmail);
@@ -65,7 +67,8 @@ export async function prepareVisitLifecycleDelivery(input: SavedVisit, options: 
   const operationKey = 'visit-v2:' + input.reference + ':' + notice.revision + ':' + notice.event + ':customer';
   // Never attach a guest capability to this account-scoped path. Guest
   // request/arrival notices use their separate verified-token contracts.
-  const destinations = { portal: links.suggestion, suggestion: links.suggestion, help: links.help, receipt: links.receipt };
+  const appointment = new URL(appointmentPath, links.help).href;
+  const destinations = { portal: appointment, suggestion: appointment, help: links.help, receipt: links.receipt };
   try {
     const existing = await options.readOperations(operationKey);
     if (existing.length > 0) {

@@ -7,7 +7,7 @@ const stub = vi.hoisted(() => {
   const limit = vi.fn();
   const eq = vi.fn(() => ({ eq, limit, order: () => ({ limit }) }));
   return { auth: vi.fn(), from: vi.fn(() => ({ select: () => ({ eq }) })), eq, limit,
-    ordinary: vi.fn(), headers: vi.fn(), local: vi.fn(), hosted: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
+    ordinary: vi.fn(), regular: vi.fn(), headers: vi.fn(), local: vi.fn(), hosted: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ headers: stub.headers }));
@@ -22,6 +22,10 @@ vi.mock('@/lib/operational-pre-booking-stripe-test', () => ({
 }));
 vi.mock('@/components/public/OperationalVisitBooking', () => ({
   default: ({ hostedTestCard }: { hostedTestCard?: boolean }) => <p>{hostedTestCard ? 'Hosted card setup controls' : 'Booking controls'}</p>,
+}));
+vi.mock('@/lib/operational-visit-booking', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/operational-visit-booking')>(),
+  operationalVisitBookingSettings: stub.regular,
 }));
 vi.mock('@/lib/api-auth', () => ({ verifyAuth: stub.auth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: stub.from }) }));
@@ -144,10 +148,10 @@ it('rejects an unverified, non-fictional or differently linked account before qu
   expect(stub.from).not.toHaveBeenCalled();
 });
 
-it('does not open or fall back to the regular appointment list when the notice profile is off', async () => {
+it('does not fall through to the appointment list when both profiles are off', async () => {
   const page = await MyVisitsPage({ searchParams: Promise.resolve({ visit: reference }) });
   render(page);
-  expect(screen.getByText('This fictional visit link isn’t available.')).toBeVisible();
+  expect(screen.getByText('This appointment link isn’t available.')).toBeVisible();
   expect(stub.auth).not.toHaveBeenCalled();
   expect(stub.from).not.toHaveBeenCalled();
 });
@@ -258,4 +262,40 @@ it('shows ordinary card setup only on the approved preview and for eligible link
   expect(screen.queryByText('Not marked')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Request another visit' })).toBeNull();
   expect(stub.eq).toHaveBeenCalledWith('intake_context->>operationalOrdinaryCardTestEligible', 'true');
+});
+
+
+it('keeps a regular email link on the exact linked appointment after sign-in', async () => {
+  stub.regular.mockReturnValue({ ownerId: owner });
+  const page = await MyVisitsPage({ searchParams: Promise.resolve({ visit: reference }) });
+  expect(page.props).toMatchObject({ ownerId: owner, visitReference: reference });
+  stub.auth.mockResolvedValueOnce({ error: 'Not signed in' });
+  await expect(OperationalCustomerVisits(page.props)).rejects.toThrow('/login?next=%2Fmy-visits%3Fvisit%3D' + reference);
+  expect(stub.from).not.toHaveBeenCalled();
+  stub.limit.mockResolvedValue({ data: [
+    row, { ...row, id: other, intake_context: { ...row.intake_context, goals: 'Other visit' } },
+  ] });
+  render(await OperationalCustomerVisits(page.props));
+  expect(stub.eq).toHaveBeenCalledWith('user_id', customer.id);
+  expect(stub.eq).toHaveBeenCalledWith('email', customer.email);
+  expect(stub.eq).toHaveBeenCalledWith('id', reference);
+  expect(screen.getByText('Organize a shelf')).toBeVisible();
+  expect(screen.queryByText('Other visit')).toBeNull();
+});
+
+it('rejects ambiguous regular links and never shows another customer or preview record', async () => {
+  stub.regular.mockReturnValue({ ownerId: owner });
+  for (const query of [{ visit: [reference] }, { visit: reference, receipt: other }, { visit: 'not-a-reference' }]) {
+    render(await MyVisitsPage({ searchParams: Promise.resolve(query) }));
+    expect(screen.getByText('This appointment link isn’t available.')).toBeVisible();
+    cleanup();
+  }
+  expect(stub.from).not.toHaveBeenCalled();
+  stub.limit.mockResolvedValue({ data: [
+    { ...row, user_id: other },
+    { ...row, intake_context: { ...row.intake_context, operationalHostedCardTestFixture: true } },
+  ] });
+  render(await OperationalCustomerVisits({ ownerId: owner, visitReference: reference }));
+  expect(screen.getByText('This appointment link isn’t available.')).toBeVisible();
+  expect(screen.queryByText('Organize a shelf')).toBeNull();
 });

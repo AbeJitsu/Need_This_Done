@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Exact link for ordinary appointment emails
+Ordinary appointment emails now link to one saved visit and preserve that destination through sign-in instead of losing the fragment. The private portal requires the linked verified customer, rejects ambiguous links and test-fixture rows, and preserves the separate receipt and guest-tracking paths. No email sends, provider activation or hosted data changes. Rollback: reviewed forward revert.
+
 ### 2026-12-10 · Saved replacement and cancellation notices
 One pinned fictional visit can now trigger a fake customer email for a replacement offer, accepted reschedule or confirmed cancellation, only after exact saved readback. A request by itself sends nothing. Recipients are verified fictional mailboxes, and delivery cannot change the committed appointment or charge a card. The local switch is off by default. No provider, hosted write or deployment. Rollback: leave the change-notice simulation switch off or use a reviewed forward revert.
 

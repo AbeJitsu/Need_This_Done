@@ -76,10 +76,10 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
         ...(receiptFollowupEnabled ? { receiptFollowupEnabled } : {}) }} />;
   }
   const localNotice = localOperationalClockNoticeSettings();
-  if (visit !== undefined || (localNotice && receipt !== undefined)) {
+  if (localNotice && (visit !== undefined || receipt !== undefined)) {
     const view = receipt === undefined ? 'visit' : 'receipt';
     const reference = parseVisitReceiptReference(query[view]);
-    if (localNotice && Object.keys(query).length === 1 && reference === localNotice.visitId
+    if (Object.keys(query).length === 1 && reference === localNotice.visitId
       && (view !== 'receipt' || process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true')) {
       return <OperationalCustomerVisits ownerId={localNotice.ownerId}
         noticeFixture={{ reference, userId: localNotice.userId, view }} />;
@@ -87,6 +87,14 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
     return <main id="main-content" className="pf-wrap pf-feature-section">
       <h1>{view === 'receipt' ? 'Visit summary' : 'Visit status'}</h1>
       <p>This fictional visit link isn’t available.</p>
+    </main>;
+  }
+  if (visit !== undefined) {
+    const reference = Object.keys(query).length === 1 ? parseVisitReceiptReference(visit) : null;
+    const booking = reference ? operationalVisitBookingSettings() : null;
+    if (reference && booking) return <OperationalCustomerVisits ownerId={booking.ownerId} visitReference={reference} />;
+    return <main id="main-content" className="pf-wrap pf-feature-section">
+      <h1>Visit status</h1><p>This appointment link isn’t available.</p><Link href="/my-visits">See all appointments</Link>
     </main>;
   }
   if (receipt !== undefined) {

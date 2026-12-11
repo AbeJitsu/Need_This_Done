@@ -21,7 +21,7 @@ const input = {
 };
 
 describe('saved lifecycle email handoff', () => {
-  it('prepares a revision-keyed payload to the verified account with only a sign-in portal anchor', async () => {
+  it('prepares a revision-keyed payload to the verified account with an exact sign-in destination', async () => {
     const readOperations = vi.fn().mockResolvedValue([]);
     const result = await prepareVisitLifecycleDelivery(input, { siteUrl, readOperations });
     expect(readOperations).toHaveBeenCalledTimes(1);
@@ -31,9 +31,22 @@ describe('saved lifecycle email handoff', () => {
       subject: 'A new time is available for your visit',
     } });
     if (result.outcome !== 'prepared') throw Error('Expected a prepared email');
-    expect(result.email.html).toContain(siteUrl + '/my-visits#visit-' + reference);
+    expect(result.email.html).toContain(siteUrl + '/my-visits?visit=' + reference);
     expect(result.email.html).not.toContain('/visit#');
   });
+
+  it.each(['quote_ready', 'booked', 'rescheduled', 'canceled', 'depart', 'arrive', 'no_answer'] as const)(
+    'keeps %s linked to the exact appointment through sign-in', async event => {
+      const result = await prepareVisitLifecycleDelivery({
+        ...input, savedContext: { workflow: { revision: 5 }, ...protectedVisitNoticePatch(undefined, event, 5) },
+      }, { siteUrl, readOperations: vi.fn().mockResolvedValue([]) });
+      if (result.outcome !== 'prepared') throw Error('Expected a prepared email');
+      for (const field of ['html', 'text'] as const) {
+        expect(result.email[field]).toContain(siteUrl + '/my-visits?visit=' + reference);
+        expect(result.email[field]).not.toMatch(/\/visit(?:\/claim)?#|\/my-visits#visit-/);
+      }
+    },
+  );
 
   it('prepares an ordinary checkout feedback email pointing to the exact signed-in receipt', async () => {
     const checkout = {

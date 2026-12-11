@@ -18,8 +18,8 @@ import OperationalVisitChange from './OperationalVisitChange';
 import OperationalVisitReceipt from './OperationalVisitReceipt';
 import OperationalVisitClockStatus from './OperationalVisitClockStatus';
 
-export default async function OperationalCustomerVisits({ ownerId, receiptReference, fixture, noticeFixture, hostedCardFixture, ordinaryCardTest = false }: {
-  ownerId: string; receiptReference?: string; fixture?: { reference: string; userId: string; testCheckout?: boolean };
+export default async function OperationalCustomerVisits({ ownerId, receiptReference, visitReference, fixture, noticeFixture, hostedCardFixture, ordinaryCardTest = false }: {
+  ownerId: string; receiptReference?: string; visitReference?: string; fixture?: { reference: string; userId: string; testCheckout?: boolean };
   noticeFixture?: { reference: string; userId: string; view: 'visit' | 'receipt' };
   ordinaryCardTest?: boolean;
   hostedCardFixture?: { reference: string; userId: string; receiptEnabled?: boolean; receiptFollowupEnabled?: boolean };
@@ -27,12 +27,12 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
   const isReceipt = Boolean(receiptReference) || noticeFixture?.view === 'receipt';
   const destination = noticeFixture
     ? (isReceipt ? visitReceiptPath(noticeFixture.reference) : visitStatusPath(noticeFixture.reference))
-    : visitReceiptPath(receiptReference);
+    : visitReceiptPath(receiptReference) ?? visitStatusPath(visitReference);
   const auth = await verifyAuth();
   if (auth.error) redirect(customerVisitLoginPath(destination ?? '/my-visits'));
   const email = noticeFixture ? verifiedVisitTrackingEmail(auth.user) : verifiedOperationalVisitEmail(auth.user);
   const pinned = hostedCardFixture ?? noticeFixture ?? fixture;
-  const specificReference = pinned?.reference ?? receiptReference;
+  const specificReference = pinned?.reference ?? receiptReference ?? visitReference;
   const query = email && auth.user.id !== ownerId && (!pinned || auth.user.id === pinned.userId)
     ? getSupabaseAdmin().from('projects')
       .select('id,user_id,email,intake_context,visit_scheduled_start,visit_scheduled_end').eq('service', 'visit-request')
@@ -60,6 +60,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
       || (specificReference && row.id !== specificReference)
       || (c.operationalOrdinaryCardTestEligible === true) !== ordinaryCardTest
       || (ordinaryCardTest && (state.data.state !== 'under_review' || row.visit_scheduled_start !== null || row.visit_scheduled_end !== null))
+      || (visitReference && c.operationalHostedCardTestFixture === true)
       || (isReceipt && state.data.state !== 'completed')
       || (hostedCardFixture && (c.operationalHostedCardTestFixture !== true
         || (isReceipt && (!receiptEnabled || receiptReference !== specificReference))))) return [];
@@ -80,15 +81,15 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
       clock, hostedReservation, hostedCompletion }];
   }) ?? [];
   return <main id="main-content" className="pf-wrap pf-feature-section">
-    <h1>{ordinaryCardTest ? 'Private test card setup' : hostedCardFixture ? (isReceipt || visits.some(visit => visit.hostedCompletion) ? 'Stripe test visit summary' : 'Stripe card setup preview') : fixture ? 'Fictional booking rehearsal' : isReceipt ? 'Visit summary' : noticeFixture ? 'Visit status' : 'My appointments'}</h1>
+    <h1>{ordinaryCardTest ? 'Private test card setup' : hostedCardFixture ? (isReceipt || visits.some(visit => visit.hostedCompletion) ? 'Stripe test visit summary' : 'Stripe card setup preview') : fixture ? 'Fictional booking rehearsal' : isReceipt ? 'Visit summary' : noticeFixture || visitReference ? 'Visit status' : 'My appointments'}</h1>
     {ordinaryCardTest ? <p>Use test card details only. This preview cannot reserve a time or charge a card.</p>
       : hostedCardFixture ? (isReceipt || visits.some(visit => visit.hostedCompletion)
       ? <p>Private test receipt. No real payment was taken.</p>
       : <p>Use Stripe test card details. Card setup alone won’t reserve the visit. You can reserve the test visit separately after verification, without paying.</p>)
       : pinned && <p>No real card, payment, or customer appointment.</p>}
-    {receiptReference && !hostedCardFixture && <Link href="/my-visits">See all appointments</Link>}
+    {(receiptReference || visitReference) && !hostedCardFixture && <Link href="/my-visits">See all appointments</Link>}
     {result === null || result?.error ? <p role="alert">Appointments could not be loaded.</p>
-      : visits.length === 0 ? <p>{isReceipt ? 'This visit summary isn’t available.' : hostedCardFixture ? 'Card setup isn’t available for this account or visit.' : noticeFixture ? 'This fictional visit link isn’t available.' : 'No visits have been linked to this account.'}</p>
+      : visits.length === 0 ? <p>{isReceipt ? 'This visit summary isn’t available.' : hostedCardFixture ? 'Card setup isn’t available for this account or visit.' : noticeFixture ? 'This fictional visit link isn’t available.' : visitReference ? 'This appointment link isn’t available.' : 'No visits have been linked to this account.'}</p>
       : visits.map(visit => <article key={visit.id} id={visitPanelId(visit.id)} className="calmer-request-panel">
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
