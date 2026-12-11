@@ -58,6 +58,7 @@ jobs:
           __tests__/lib/ordinary-booking-stripe-customer-link.test.ts
           __tests__/lib/ordinary-booking-stripe-customer-link-loader.test.ts
           __tests__/lib/ordinary-stripe-test-card-setup.test.ts
+          __tests__/lib/ordinary-visit-test-settlement-status.test.ts
           __tests__/api/operational-visit-clock.test.ts
           __tests__/api/operational-visit-receipt.test.ts
           __tests__/api/operational-owner-preview-test-payment.test.ts

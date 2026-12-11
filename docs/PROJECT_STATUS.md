@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Regular receipt test settlement status
+Private regular receipt status now reads matching signed test settlement evidence through the existing provider ledger. No IDs are exposed, and the existing no-charge feedback path remains separate. This read path is off by default; no writer, real payment, provider configuration or schema action. Rollback: leave reader off or use a reviewed forward revert.
+
 ### 2026-12-10 · Ordinary quote card setup in a protected preview
 Connected ordinary quote card setup to the private portal, exact saved customer/quote binding and verified test Stripe account. Persisted only setup session state, not card details. The preview cannot reserve time or collect payment. No hosted setting, provider call, or schema change. Rollback: leave the preview switch off or use a reviewed forward revert.
 

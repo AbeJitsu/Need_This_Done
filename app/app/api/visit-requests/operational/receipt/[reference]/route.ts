@@ -7,7 +7,8 @@ import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperation
 import { hostedStripeTestPreBookingCardSettings, readHostedPreviewBookedStripeTestPayment } from '@/lib/operational-pre-booking-stripe-test';
 import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
 import { planOperationalBookedStripeTestConfirmation } from '@/lib/operational-visit-booked-stripe-test-attempt';
-import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
+import { loadOrdinaryVisitTestSettlementStatus } from '@/lib/ordinary-visit-test-settlement-status';
+import { closedOperationalVisitCheckoutScope, prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import {
   hasOperationalVisitTestPaymentConsent, localOperationalVisitTestPaymentConsentSettings,
   operationalVisitTestPaymentConsentKey, prepareOperationalVisitTestPaymentConsent,
@@ -110,7 +111,8 @@ async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | nu
   if (result.error) throw new Error('Receipt unavailable');
   const row = receiptRow.safeParse(result.data);
   if (!row.success || row.data.id !== reference.data || row.data.email !== email || row.data.user_id !== auth.user.id
-    || (row.data.intake_context.operationalHostedCardTestFixture === true) !== hostedPreview) return null;
+    || (row.data.intake_context.operationalHostedCardTestFixture === true) !== hostedPreview
+    || row.data.intake_context.operationalOrdinaryCardTestEligible === true) return null;
   return { row: row.data, scope };
 }
 
@@ -158,7 +160,22 @@ export async function GET(request: Request, params: Params) {
     if (!('testPayment' in config)) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     const receipt = saved && readableReceipt(saved.row, config.ownerId, Date.now(), config.testPayment);
-    return receipt ? reply(receipt) : unavailable();
+    if (!saved || !receipt) return unavailable();
+    if (!config.testPayment && process.env.CALMER_ORDINARY_TEST_SETTLEMENT_READ_ENABLED === 'true') {
+      const checkout = closedOperationalVisitCheckoutScope(saved.row, config.ownerId, Date.now());
+      if (checkout) {
+        const quota = await checkRateLimit('ordinary-test-settlement-read:' + checkout.userId,
+          { maxAttempts: 8, windowSeconds: 60 }, 'read ordinary test settlement', { denyWhenUnavailable: true });
+        const status = quota.allowed && !quota.unavailable
+          ? await loadOrdinaryVisitTestSettlementStatus(checkout) : 'unavailable';
+        if (status === 'verified') {
+          const fresh = await readOwned(params, config.ownerId, null);
+          if (!fresh || !isDeepStrictEqual(fresh.row, saved.row)) return conflict();
+        }
+        return reply({ ...receipt, ordinaryTestPaymentStatus: status });
+      }
+    }
+    return reply(receipt);
   } catch { return failed(); }
 }
 

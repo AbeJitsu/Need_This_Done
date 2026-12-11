@@ -11,6 +11,30 @@ import { workflowSchema } from '@/lib/visit-workflow';
 const testCheckoutSessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
 export const hostedBookedStripeTestCheckoutRow = receiptRow.omit({ email: true });
 
+type ClosedCheckoutRow = z.infer<typeof hostedBookedStripeTestCheckoutRow>;
+
+/** Derives the exact frozen checkout from the saved meter, never browser totals. */
+export function closedOperationalVisitCheckoutScope(row: ClosedCheckoutRow, ownerId: string, now: number) {
+  if (!z.uuid().safeParse(ownerId).success || row.user_id === ownerId || !Number.isSafeInteger(now)) return null;
+  const receipt = readOperationalReceipt(row, ownerId, now);
+  if (receipt?.outcome !== 'completed' || receipt.totalCents <= 0
+    || receipt.travelCents + receipt.onSiteCents !== receipt.totalCents) return null;
+
+  const context = row.intake_context;
+  const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
+  const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, row.user_id, offer);
+  const booking = readTimeSuggestion(context.timeSuggestion);
+  const workflow = workflowSchema.safeParse(context.workflow);
+  if (!agreement || !booking || !workflow.success) return null;
+  const scope = operationalVisitCheckoutScope.safeParse({
+    visitId: row.id, userId: row.user_id, bookingId: booking.id, agreementId: agreement.agreementId,
+    approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version,
+    endedAtMs: Date.parse(workflow.data.endedAt ?? ''), currency: 'usd',
+    travelCents: receipt.travelCents, onSiteCents: receipt.onSiteCents, totalCents: receipt.totalCents,
+  });
+  return scope.success ? scope.data : null;
+}
+
 /**
  * Read only the closed visit and exact saved booking/test-card association.
  * Caller owns local test configuration, access checks, and fixture pinning.
@@ -27,32 +51,12 @@ export function prepareOperationalBookedStripeTestCheckout(savedRow: unknown, ow
     if (!settings || row.intake_context.operationalHostedCardTestFixture !== true
       || row.id !== settings.visitId || row.user_id !== settings.userId || ownerId !== settings.ownerId) return null;
   } else if (row.intake_context.operationalHostedCardTestFixture === true) return null;
-  const receipt = readOperationalReceipt(row, ownerId, now);
-  if (receipt?.outcome !== 'completed' || receipt.totalCents <= 0
-    || receipt.travelCents + receipt.onSiteCents !== receipt.totalCents) return null;
-
-  const context = row.intake_context;
-  const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
-  const agreement = offer && matchingTestMeteredConsent(context.meteredBillingConsentHistory, row.user_id, offer);
-  const booking = readTimeSuggestion(context.timeSuggestion);
-  const workflow = workflowSchema.safeParse(context.workflow);
-  if (!agreement || !booking || !workflow.success) return null;
-
-  const binding = {
-    visitId: row.id, userId: row.user_id, bookingId: booking.id,
-    agreementId: agreement.agreementId, approvalRevision: agreement.approvalRevision,
-    rateVersion: agreement.rates.version,
-  };
-  const savedCard = context[operationalBookedStripeTestCardKey];
+  const scope = closedOperationalVisitCheckoutScope(row, ownerId, now);
+  if (!scope) return null;
+  const { endedAtMs: _endedAt, currency: _currency, travelCents: _travel, onSiteCents: _onSite, totalCents: _total, ...binding } = scope;
+  const savedCard = row.intake_context[operationalBookedStripeTestCardKey];
   const card = lane === 'hosted-preview' ? readHostedPreviewBookedStripeTestCard(binding, savedCard)
     : readOperationalBookedStripeTestCard(binding, savedCard);
   const sessionId = testCheckoutSessionId.safeParse(card?.sessionId);
-  if (!sessionId.success) return null;
-  const scope = operationalVisitCheckoutScope.safeParse({
-    ...binding, endedAtMs: Date.parse(workflow.data.endedAt ?? ''), currency: 'usd',
-    travelCents: receipt.travelCents, onSiteCents: receipt.onSiteCents, totalCents: receipt.totalCents,
-  });
-  return scope.success ? {
-    scope: scope.data, sessionId: sessionId.data, ...(lane === 'hosted-preview' ? { lane } : {}),
-  } : null;
+  return sessionId.success ? { scope, sessionId: sessionId.data, ...(lane === 'hosted-preview' ? { lane } : {}) } : null;
 }

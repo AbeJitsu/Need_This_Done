@@ -17,10 +17,13 @@ const receiptFields = z.object({
   testPaymentApproval: z.enum(['required', 'approved']).optional(),
   rebookingDismissed: z.boolean().default(false),
 }).strict();
-const receiptSchema = receiptFields.refine(receipt => (
+const ordinaryTestPaymentStatus = z.enum(['verified', 'needs_review', 'not_recorded', 'unavailable']);
+const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional() }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
   && (!receipt.testPaymentApproval || (receipt.outcome === 'completed' && receipt.totalCents > 0))
   && (!receipt.testPaymentStatus || receipt.testPaymentApproval === 'approved')
+  && (!receipt.ordinaryTestPaymentStatus || (receipt.outcome === 'completed' && receipt.totalCents > 0
+    && !receipt.testPaymentStatus && !receipt.testPaymentApproval))
   && (!receipt.review || (receipt.rating !== null && receipt.outcome === 'completed'))
   && receipt.tipAllowed === (receipt.outcome === 'completed')
   && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && receipt.tip !== null))
@@ -52,6 +55,12 @@ type Receipt = z.infer<typeof receiptSchema> & {
   previewFollowupEnabled?: true;
   previewRebookingDate?: string | null;
 };
+const ordinaryTestPaymentCopy: Record<z.infer<typeof ordinaryTestPaymentStatus>, string> = {
+  verified: 'Stripe test payment verified for this visit. No real payment was taken.',
+  needs_review: 'Stripe test payment needs review. No real payment was taken.',
+  not_recorded: 'No Stripe test payment was recorded for this visit. No real payment was taken.',
+  unavailable: 'Stripe test payment verification is unavailable. No real payment was taken.',
+};
 const previewPaymentCopy: Record<NonNullable<Receipt['previewPaymentStatus']>, string> = {
   verified: 'Stripe test payment verified. No real payment was taken.',
   unverified: 'Stripe test payment not verified. No real payment was taken.',
@@ -71,6 +80,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [recheck, setRecheck] = useState(0);
+  const [ordinaryStatusNeedsReload, setOrdinaryStatusNeedsReload] = useState(false);
   const [percent, setPercent] = useState<VisitTipChoice['percent'] | null>(null);
   const [previewDate, setPreviewDate] = useState<string>();
   const [comment, setComment] = useState('');
@@ -145,7 +155,10 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           : !parsed.data.rebookingDismissed)) {
         throw new Error('Unverified change');
       }
-      setReceipt(parsed.data);
+      // A feedback acknowledgement is not a fresh payment-evidence read.
+      // Clear prior evidence instead of carrying it into a changed revision.
+      if (receipt.ordinaryTestPaymentStatus || parsed.data.ordinaryTestPaymentStatus) setOrdinaryStatusNeedsReload(true);
+      setReceipt({ ...parsed.data, ordinaryTestPaymentStatus: undefined });
     } catch {
       setMessage('Could not verify your choice. Reload the summary before trying again.');
     } finally {
@@ -157,6 +170,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   function reloadSummary() {
     setMessage('');
     setReceipt(undefined);
+    setOrdinaryStatusNeedsReload(false);
     setPreviewDate(undefined);
     setLoading(true);
     setRecheck(value => value + 1);
@@ -185,6 +199,12 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       </dl>
       {hostedPreview && receipt.previewPaymentStatus ? <>
         <p role="status">{previewPaymentCopy[receipt.previewPaymentStatus]}</p>
+        {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
+      </> : receipt.ordinaryTestPaymentStatus ? <>
+        <p role="status">{ordinaryTestPaymentCopy[receipt.ordinaryTestPaymentStatus]}</p>
+        {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
+      </> : ordinaryStatusNeedsReload ? <>
+        <p role="status">No real payment was taken. Reload the summary to check Stripe test payment evidence.</p>
         {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
       </> : !receipt.testPaymentStatus && <p>No payment was collected.</p>}
       {followupEnabled && <>

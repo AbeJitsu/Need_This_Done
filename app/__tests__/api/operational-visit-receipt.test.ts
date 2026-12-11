@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn() }));
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({ loadOrdinaryVisitTestSettlementStatus: mocks.ordinaryPayment }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/operational-pre-booking-stripe-test')>(),
   readHostedPreviewBookedStripeTestPayment: mocks.previewPayment,
@@ -107,6 +108,21 @@ describe('ordinary no-charge visit receipt', () => {
       travelCents: 800, onSiteCents: 1200, totalCents: 2000, payment: 'not_collected', rating: null, review: null, tip: null, tipAllowed: true, rebookingDismissed: false });
     expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
     expect(db.read.eq).toHaveBeenCalledWith('email', email);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('projects existing ordinary test settlement evidence without changing the no-charge receipt', async () => {
+    const db = mockDb(fixture());
+    expect((await (await get()).json()).ordinaryTestPaymentStatus).toBeUndefined();
+    expect(mocks.ordinaryPayment).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_TEST_SETTLEMENT_READ_ENABLED', 'true');
+    mocks.ordinaryPayment.mockResolvedValueOnce('verified').mockResolvedValueOnce('needs_review');
+    const verified = await (await get()).json();
+    expect(verified).toMatchObject({ ordinaryTestPaymentStatus: 'verified', payment: 'not_collected', totalCents: 2000 });
+    expect(mocks.ordinaryPayment).toHaveBeenLastCalledWith(expect.objectContaining({
+      visitId: id, userId, bookingId, agreementId, currency: 'usd', travelCents: 800, onSiteCents: 1200, totalCents: 2000,
+    }));
+    expect(await (await get()).json()).toMatchObject({ ordinaryTestPaymentStatus: 'needs_review', payment: 'not_collected' });
     expect(db.update).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Regular receipt test settlement status
+The preceding protected card setup passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48685005330) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48685005397). Regular receipt verification is code-only with mocked ledger evidence. A reviewed producer for signed ordinary test payment events and one hosted readback remain open.
+
 ### 2026-12-10 · Ordinary quote card setup in a protected preview
 The prior customer matching passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48679570202) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48679570182). The regular card setup path so far has mocked Stripe and storage evidence only. Creating the exact approved test link/quote and doing one hosted readback remain separate; no booking or payment can be made in this lane.
 

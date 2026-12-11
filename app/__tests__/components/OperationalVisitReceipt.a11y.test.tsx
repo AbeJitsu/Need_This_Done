@@ -234,3 +234,50 @@ describe('Private hosted test follow-up', () => {
   });
 
 });
+
+describe('Ordinary test payment readback', () => {
+  it.each([
+    ['verified', 'Stripe test payment verified for this visit.'],
+    ['needs_review', 'Stripe test payment needs review.'],
+    ['not_recorded', 'No Stripe test payment was recorded for this visit.'],
+    ['unavailable', 'Stripe test payment verification is unavailable.'],
+  ])('describes %s without offering a payment or interfering with feedback', async (ordinaryTestPaymentStatus, copy) => {
+    const request = vi.fn().mockResolvedValueOnce(json({ ...initial, ordinaryTestPaymentStatus }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    expect(await screen.findByText(copy + ' No real payment was taken.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Happy' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /approve|pay|charge/i })).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears old evidence after saving feedback and only restores it from a fresh GET', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(json({ ...initial, ordinaryTestPaymentStatus: 'verified' }))
+      .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy' }))
+      .mockResolvedValueOnce(json({ ...initial, revision: 5, rating: 'happy', ordinaryTestPaymentStatus: 'needs_review' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    await screen.findByText('Stripe test payment verified for this visit. No real payment was taken.');
+    fireEvent.click(screen.getByRole('button', { name: 'Happy' }));
+    await screen.findByText('Thanks for your feedback: Happy.');
+    expect(screen.queryByText(/Stripe test payment verified for this visit/)).toBeNull();
+    expect(screen.getByText(/Reload the summary to check Stripe test payment evidence/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+    await screen.findByText('Stripe test payment needs review. No real payment was taken.');
+    expect(request.mock.calls[2][1].method).toBeUndefined();
+  });
+
+  it.each([
+    [{ outcome: 'no_answer', tipAllowed: false }, {}],
+    [{ totalCents: 0, travelCents: 0, onSiteCents: 0 }, {}],
+    [{ tipAllowed: false }, { readOnly: true }],
+    [{ tipAllowed: false, previewPaymentStatus: 'verified' }, { hostedPreview: true }],
+    [{ testPaymentApproval: 'approved' }, {}],
+  ])('rejects out-of-lane ordinary status (%j, %j)', async (variant, props) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ ...initial, ...variant, ordinaryTestPaymentStatus: 'verified' })));
+    render(<OperationalVisitReceipt reference="receipt-ref" {...props} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify your visit summary.');
+    expect(screen.queryByText(/Stripe test payment verified for this visit/)).toBeNull();
+  });
+});
