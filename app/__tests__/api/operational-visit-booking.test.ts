@@ -25,6 +25,12 @@ const sdk = vi.hoisted(() => {
   }) };
 });
 const stripeWriteReadback = vi.fn();
+const ordinary = vi.hoisted(() => ({ settings: vi.fn(), available: vi.fn(), start: vi.fn(), verify: vi.fn(), quota: vi.fn() }));
+vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
+  ordinaryStripeTestCardSetupSettings: ordinary.settings, ordinaryStripeTestCardSetupAvailable: ordinary.available,
+  startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
+}));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: ordinary.quota }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: sdk.Stripe }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin, verifyAuth }));
@@ -149,6 +155,48 @@ describe('ordinary visit booking', () => {
       operationalBookingPaymentMode: 'no_charge', customerBookedSuggestionId: proposal.timeSuggestion.id, meteredBillingOffer: proposal.operationalBookingOffer.offer,
       meteredBillingConsentHistory: [{ userId: customer, approvalRevision: 1, startsAt: saved.visit_scheduled_start }],
       protectedNoticeIntents: [{ event: 'quote_ready' }, { event: 'booked', delivery: 'disabled' }] });
+  });
+
+  it('saves ordinary test card setup for a marked linked quote without reserving it', async () => {
+    expect((await action(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    const suggestionId = proposal.timeSuggestion.id;
+    const marked = { ...proposal, operationalOrdinaryCardTestEligible: true };
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED', 'true');
+    ordinary.settings.mockReturnValue({ origin, ownerId: owner });
+    ordinary.available.mockResolvedValue(true);
+    ordinary.quota.mockResolvedValue({ allowed: true });
+    const start = { action: 'start_ordinary_stripe_test_card_setup', suggestionId, revision: 1 };
+    const verify = { ...start, action: 'verify_ordinary_stripe_test_card_setup' };
+    const offer = () => GET(new Request(url), params);
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: proposal } });
+    expect((await action(start)).status).toBe(404);
+    expect(ordinary.start).not.toHaveBeenCalled();
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: marked } });
+    expect(await (await offer()).json()).toMatchObject({ cardSetup: 'required', ordinaryStripeTestCardSetup: true });
+    expect((await action({ ...start, sessionId: 'cs_test_Outside' })).status).toBe(400);
+    const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_Fixture';
+    ordinary.start.mockResolvedValue({ sessionId: 'cs_test_Fixture', checkoutUrl });
+    expect(await (await action(start)).json()).toEqual({ outcome: 'card_setup_started', checkoutUrl });
+    const started = write.mock.calls.at(-1)?.[0];
+    expect(started).not.toHaveProperty('visit_scheduled_start');
+    expect(started.intake_context.operationalOrdinaryStripeTestSetup).toMatchObject({ state: 'started', sessionId: 'cs_test_Fixture' });
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: started.intake_context } });
+    expect(await (await offer()).json()).toMatchObject({ ordinaryStripeTestCardStarted: true });
+    ordinary.verify.mockResolvedValue(true);
+    expect(await (await action(verify)).json()).toEqual({ outcome: 'card_setup_verified', cardSetup: { status: 'test_verified' } });
+    const verified = write.mock.calls.at(-1)?.[0];
+    expect(verified).not.toHaveProperty('visit_scheduled_start');
+    expect(verified.intake_context.operationalOrdinaryStripeTestSetup).toMatchObject({ state: 'verified' });
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: verified.intake_context } });
+    const result = await (await offer()).json();
+    expect(result).toMatchObject({ cardSetup: 'test_verified', ordinaryStripeTestCardSetup: true });
+    expect(result).not.toHaveProperty('sessionId');
+    expect((await action(accepted(suggestionId))).status).toBe(428);
+    expect(checkVisitReservation).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(3);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED', 'false');
+    expect((await action(accepted(suggestionId))).status).toBe(404);
   });
 
   it('leaves a regular quote unreserved when required secure card setup is unavailable', async () => {

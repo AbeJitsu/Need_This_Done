@@ -5,11 +5,13 @@ import OperationalCustomerVisits from '@/components/public/OperationalCustomerVi
 
 const stub = vi.hoisted(() => {
   const limit = vi.fn();
-  const eq = vi.fn(() => ({ eq, limit }));
+  const eq = vi.fn(() => ({ eq, limit, order: () => ({ limit }) }));
   return { auth: vi.fn(), from: vi.fn(() => ({ select: () => ({ eq }) })), eq, limit,
-    local: vi.fn(), hosted: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
+    ordinary: vi.fn(), headers: vi.fn(), local: vi.fn(), hosted: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
 });
 vi.mock('server-only', () => ({}));
+vi.mock('next/headers', () => ({ headers: stub.headers }));
+vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({ ordinaryStripeTestCardSetupSettings: stub.ordinary }));
 vi.mock('next/navigation', () => ({ redirect: stub.redirect }));
 vi.mock('@/lib/operational-visit-clock', () => ({ localOperationalClockNoticeSettings: stub.local }));
 vi.mock('@/lib/operational-signed-in-visit-clock', () => ({ projectOperationalSignedInVisitClock: stub.clock }));
@@ -39,7 +41,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   stub.redirect.mockImplementation((path: string) => { throw new Error(path); });
   stub.from.mockImplementation(() => ({ select: () => ({ eq: stub.eq }) }));
-  stub.eq.mockImplementation(() => ({ eq: stub.eq, limit: stub.limit }));
+  stub.eq.mockImplementation(() => ({ eq: stub.eq, limit: stub.limit, order: () => ({ limit: stub.limit }) }));
   vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
   stub.auth.mockResolvedValue({ user: customer });
 });
@@ -228,4 +230,32 @@ it('opens completed hosted receipts only with both flags, the exact pinned URL a
     expect(screen.queryByRole('link')).toBeNull();
     cleanup();
   }
+});
+
+
+it('shows ordinary card setup only on the approved preview and for eligible linked quotes', async () => {
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED', 'true');
+  stub.ordinary.mockReturnValue({ origin: 'https://approved.vercel.app', ownerId: owner });
+  stub.headers.mockResolvedValueOnce(new Headers({ host: 'unexpected.vercel.app' }));
+  render(await MyVisitsPage({ searchParams: Promise.resolve({}) }));
+  expect(screen.getByText('This preview link isn’t available.')).toBeVisible();
+  expect(stub.from).not.toHaveBeenCalled();
+  cleanup();
+
+  stub.headers.mockResolvedValueOnce(new Headers({ host: 'approved.vercel.app' }));
+  const quote = { ...row, visit_scheduled_start: null, visit_scheduled_end: null,
+    intake_context: { ...row.intake_context, workflow: { state: 'under_review', revision: 1, events: [] } } };
+  stub.limit.mockResolvedValue({ data: [
+    { ...quote, intake_context: { ...quote.intake_context, goals: 'Marked quote', operationalOrdinaryCardTestEligible: true } },
+    { ...quote, id: other, intake_context: { ...quote.intake_context, goals: 'Not marked' } },
+  ] });
+  const page = await MyVisitsPage({ searchParams: Promise.resolve({}) });
+  expect(page.type).toBe(OperationalCustomerVisits);
+  expect(page.props).toMatchObject({ ownerId: owner, ordinaryCardTest: true });
+  render(await OperationalCustomerVisits({ ownerId: owner, ordinaryCardTest: true }));
+  expect(screen.getByRole('heading', { name: 'Private test card setup' })).toBeVisible();
+  expect(screen.getByText('Marked quote')).toBeVisible();
+  expect(screen.queryByText('Not marked')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Request another visit' })).toBeNull();
+  expect(stub.eq).toHaveBeenCalledWith('intake_context->>operationalOrdinaryCardTestEligible', 'true');
 });

@@ -1,0 +1,111 @@
+import 'server-only';
+
+import { createHash } from 'node:crypto';
+import Stripe from 'stripe';
+import { z } from 'zod';
+import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
+import {
+  ordinaryBookingCardSetupMetadata, verifyOrdinaryBookingCardSetup,
+} from '@/lib/operational-ordinary-booking-card-evidence';
+import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
+import { preparePreviewCardSetup, verifiedSetupMethod } from '@/lib/visit-card-setup';
+import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
+
+const sessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
+const customerId = z.string().regex(/^cus_[A-Za-z0-9]+$/);
+const setupSession = z.object({
+  id: sessionId, object: z.literal('checkout.session'), livemode: z.literal(false), mode: z.literal('setup'),
+  status: z.enum(['open', 'complete', 'expired']), payment_status: z.enum(['unpaid', 'no_payment_required']),
+  amount_total: z.union([z.null(), z.literal(0)]), payment_intent: z.null(),
+  client_reference_id: z.uuid(), customer: customerId, setup_intent: z.string().regex(/^seti_[A-Za-z0-9]+$/).nullable(),
+  metadata: z.record(z.string(), z.string()), url: z.string().nullable(),
+});
+
+export function ordinaryStripeTestCardSetupSettings() {
+  const settings = readOrdinaryStripeTestCardSetupSettings();
+  return settings ? { origin: settings.origin, ownerId: settings.ownerId } : null;
+}
+
+async function configuration(binding: unknown) {
+  const settings = readOrdinaryStripeTestCardSetupSettings();
+  const tags = ordinaryBookingCardSetupMetadata(binding);
+  if (!settings || !tags || settings.ownerId === tags.visit_customer_account_id.toLowerCase()) return null;
+  const link = await loadOrdinaryStripeCustomerLink({
+    userId: tags.visit_customer_account_id, stripeAccountId: settings.stripeAccountId, mode: 'test',
+  }, 'ordinary-test-preview');
+  if (!link || !customerId.safeParse(link.customerId).success) return null;
+  const revisited = readOrdinaryStripeTestCardSetupSettings();
+  if (!revisited || revisited.origin !== settings.origin || revisited.ownerId !== settings.ownerId
+    || revisited.stripeAccountId !== settings.stripeAccountId || revisited.key !== settings.key) return null;
+  const idempotencyKey = 'ordinary-test-setup:' + createHash('sha256').update(JSON.stringify([
+    settings.origin, settings.stripeAccountId, tags.visit_id, tags.visit_customer_account_id,
+    tags.visit_proposal_id, tags.visit_approval_revision, link.customerId,
+  ])).digest('hex');
+  const plan = preparePreviewCardSetup({ visitId: tags.visit_id, customerId: link.customerId, siteUrl: settings.origin, tags, idempotencyKey });
+  return plan ? { settings, plan } : null;
+}
+
+type Plan = NonNullable<Awaited<ReturnType<typeof configuration>>>['plan'];
+function readSetupSession(raw: unknown, plan: Plan, expectedId?: string) {
+  const parsed = setupSession.safeParse(raw);
+  if (!parsed.success) return null;
+  const data = parsed.data;
+  const tags = plan.parameters.metadata;
+  if ((expectedId !== undefined && data.id !== expectedId) || data.customer !== plan.parameters.customer
+    || data.client_reference_id !== plan.parameters.client_reference_id
+    || Object.keys(tags).length !== Object.keys(data.metadata).length
+    || !Object.entries(tags).every(([key, value]) => Object.prototype.hasOwnProperty.call(data.metadata, key) && data.metadata[key] === value)) return null;
+  return data;
+}
+
+/** Read-only settings + ledger preflight. This does not call Stripe. */
+export async function ordinaryStripeTestCardSetupAvailable(binding: unknown): Promise<boolean> {
+  try { return await configuration(binding) !== null; } catch { return false; }
+}
+
+/** Server-only setup mode. The caller must CAS-save this exact Session before exposing its URL. */
+export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSessionId?: string) {
+  const id = sessionId.optional().safeParse(savedSessionId);
+  if (!id.success) return null;
+  try {
+    const config = await configuration(binding);
+    if (!config) return null;
+    const stripe = new Stripe(config.settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const stripeAccount = config.settings.stripeAccountId;
+    const result = id.data
+      ? await stripe.checkout.sessions.retrieve(id.data, { stripeAccount })
+      : await stripe.checkout.sessions.create(config.plan.parameters, { stripeAccount, idempotencyKey: config.plan.idempotencyKey });
+    const session = readSetupSession(result, config.plan, id.data);
+    const checkoutUrl = session?.status === 'open' ? visitSandboxCheckoutUrl(session.url) : null;
+    if (!session || !checkoutUrl) return null;
+    const path = new URL(checkoutUrl).pathname;
+    return path === '/c/pay/' + session.id || path === '/pay/' + session.id
+      ? { sessionId: session.id, checkoutUrl } : null;
+  } catch { return null; }
+}
+
+/** Retrieve only the exact previously saved Session, then independently verify setup and attachment. */
+export async function verifyOrdinaryStripeTestCardSetup(binding: unknown, savedSessionId: unknown): Promise<boolean> {
+  const id = sessionId.safeParse(savedSessionId);
+  if (!id.success) return false;
+  try {
+    const config = await configuration(binding);
+    if (!config) return false;
+    const stripe = new Stripe(config.settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
+    const stripeAccount = config.settings.stripeAccountId;
+    const session = readSetupSession(await stripe.checkout.sessions.retrieve(id.data, { stripeAccount }), config.plan, id.data);
+    if (!session || session.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return false;
+    const intent = await stripe.setupIntents.retrieve(session.setup_intent, { stripeAccount });
+    const customerId = config.plan.parameters.customer;
+    const methodId = verifiedSetupMethod({
+      customerId, expectedIntent: session.setup_intent, tags: config.plan.parameters.metadata, mode: 'test', exactTags: true,
+    }, intent);
+    if (!methodId) return false;
+    const method = await stripe.paymentMethods.retrieve(methodId, { stripeAccount });
+    const tags = config.plan.parameters.metadata;
+    return Boolean(verifyOrdinaryBookingCardSetup({
+      visitId: tags.visit_id, userId: tags.visit_customer_account_id, suggestionId: tags.visit_proposal_id,
+      revision: Number(tags.visit_approval_revision), customerId, intentId: session.setup_intent, mode: 'test',
+    }, intent, method, Date.now()));
+  } catch { return false; }
+}

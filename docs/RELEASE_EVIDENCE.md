@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Ordinary quote card setup in a protected preview
+The prior customer matching passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48679570202) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48679570182). The regular card setup path so far has mocked Stripe and storage evidence only. Creating the exact approved test link/quote and doing one hosted readback remain separate; no booking or payment can be made in this lane.
+
 ### 2026-12-10 · Private regular booking customer link
 The preceding regular card guard passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48675973772) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48675973691). Customer-link evidence is local and mocked. Creating a Stripe customer, binding the secure setup session, and proving durable hosted readback remain separate.
 

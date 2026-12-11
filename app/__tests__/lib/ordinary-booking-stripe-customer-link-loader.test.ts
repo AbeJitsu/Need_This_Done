@@ -57,6 +57,23 @@ describe('ordinary Stripe customer association read', () => {
     expect(mocks.admin).not.toHaveBeenCalled();
   });
 
+  it('permits only the explicitly configured ordinary test preview account in its separate lane', async () => {
+    const host = 'ordinary-card-git-test.vercel.app';
+    for (const [key, value] of Object.entries({
+      VERCEL_ENV: 'preview', VERCEL_URL: host, NEXT_PUBLIC_SITE_URL: 'https://' + host,
+      CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED: 'true',
+      CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ACCOUNT_ID: scope.stripeAccountId,
+      CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_SECRET_KEY: 'rk_test_Fictional',
+      CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true', OFFLINE_ASSEMBLY_PROOF: 'false',
+      SKIP_EMAILS: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'disabled',
+    })) vi.stubEnv(key, value);
+    expect(await loadOrdinaryStripeCustomerLink(scope)).toBeNull();
+    expect(await loadOrdinaryStripeCustomerLink({ ...scope, mode: 'live' }, 'ordinary-test-preview')).toBeNull();
+    expect(await loadOrdinaryStripeCustomerLink({ ...scope, stripeAccountId: 'acct_Other' }, 'ordinary-test-preview')).toBeNull();
+    expect(mocks.admin).not.toHaveBeenCalled();
+    expect(await loadOrdinaryStripeCustomerLink(scope, 'ordinary-test-preview')).toEqual({ customerId: 'cus_Fictional' });
+  });
+
   it('rejects invalid or operator scope before database access', async () => {
     expect(await loadOrdinaryStripeCustomerLink({ ...scope, userId: ownerId })).toBeNull();
     expect(await loadOrdinaryStripeCustomerLink({ ...scope, mode: 'unverified' })).toBeNull();

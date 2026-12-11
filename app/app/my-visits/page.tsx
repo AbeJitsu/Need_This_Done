@@ -8,6 +8,8 @@ import TestMeteredSummary from '@/components/public/TestMeteredSummary';
 import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { headers } from 'next/headers';
+import { ordinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup';
 import { redirect } from 'next/navigation';
 import { verifyAuth } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -45,6 +47,16 @@ type Query = Record<string, string | string[] | undefined>;
 export default async function MyVisitsPage({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams;
   const { receipt, visit } = query;
+  if (process.env.CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED === 'true') {
+    const ordinary = ordinaryStripeTestCardSetupSettings();
+    if (!ordinary || Object.keys(query).length !== 0
+      || (await headers()).get('host') !== new URL(ordinary.origin).host) {
+      return <main id="main-content" className="pf-wrap pf-feature-section">
+        <h1>Private test card setup</h1><p>This preview link isn’t available.</p>
+      </main>;
+    }
+    return <OperationalCustomerVisits ownerId={ordinary.ownerId} ordinaryCardTest />;
+  }
   const hostedCard = hostedStripeTestPreBookingCardSettings();
   if (hostedCard || process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') {
     const receiptEnabled = process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'

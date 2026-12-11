@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Ordinary quote card setup in a protected preview
+Connected ordinary quote card setup to the private portal, exact saved customer/quote binding and verified test Stripe account. Persisted only setup session state, not card details. The preview cannot reserve time or collect payment. No hosted setting, provider call, or schema change. Rollback: leave the preview switch off or use a reviewed forward revert.
+
 ### 2026-12-10 · Private regular booking customer link
 Added an exact, server-only read and record planner for mapping an ordinary customer account to its Stripe customer using the existing provider ledger. No browser-supplied identifiers or email ownership inference; test and live modes are separate. The reader is off by default. No hosted, provider or schema action. Rollback: leave reader off or use a reviewed forward revert.
 
