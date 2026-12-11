@@ -35,6 +35,11 @@ export function localOperationalClockNoticeSettings() {
   return pins.success && pins.data.userId !== pins.data.ownerId ? { origin, ...pins.data } : null;
 }
 
+export function localOperationalTravelCancellationSettings() {
+  return process.env.CALMER_OPERATIONAL_TRAVEL_CANCELLATION_REHEARSAL_ENABLED === 'true'
+    && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true' ? localOperationalClockNoticeSettings() : null;
+}
+
 export function operationalGuestArrivalRehearsalEnabled() {
   return process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_SIMULATION_ENABLED === 'true'
     && process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true';

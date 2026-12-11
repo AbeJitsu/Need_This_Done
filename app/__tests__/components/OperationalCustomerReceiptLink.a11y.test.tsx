@@ -7,16 +7,18 @@ const stub = vi.hoisted(() => {
   const limit = vi.fn();
   const eq = vi.fn(() => ({ eq, limit, order: () => ({ limit }) }));
   return { auth: vi.fn(), from: vi.fn(() => ({ select: () => ({ eq }) })), eq, limit,
-    ordinary: vi.fn(), regular: vi.fn(), headers: vi.fn(), local: vi.fn(), hosted: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
+    ordinary: vi.fn(), regular: vi.fn(), headers: vi.fn(), local: vi.fn(), travelRehearsal: vi.fn(), hosted: vi.fn(), clock: vi.fn(), redirect: vi.fn((path: string) => { throw new Error(path); }) };
 });
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ headers: stub.headers }));
 vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({ ordinaryStripeTestCardSetupSettings: stub.ordinary }));
 vi.mock('next/navigation', () => ({ redirect: stub.redirect }));
-vi.mock('@/lib/operational-visit-clock', () => ({ localOperationalClockNoticeSettings: stub.local }));
+vi.mock('@/lib/operational-visit-clock', () => ({ localOperationalClockNoticeSettings: stub.local, localOperationalTravelCancellationSettings: stub.travelRehearsal }));
 vi.mock('@/lib/operational-signed-in-visit-clock', () => ({ projectOperationalSignedInVisitClock: stub.clock }));
-vi.mock('@/components/public/OperationalVisitClockStatus', () => ({ default: ({ status, elapsedMinutes }: { status: string; elapsedMinutes: number }) =>
-  <p>{status}: {elapsedMinutes} minutes</p> }));
+vi.mock('@/components/public/OperationalVisitClockStatus', () => ({ default: ({ status, elapsedMinutes, cancellationRehearsalReference }: {
+  status: string; elapsedMinutes: number; cancellationRehearsalReference?: string;
+}) => <><p>{status}: {elapsedMinutes} minutes</p>
+  {cancellationRehearsalReference && <p>Cancellation rehearsal: {cancellationRehearsalReference}</p>}</> }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', () => ({
   hostedStripeTestPreBookingCardSettings: stub.hosted, localStripeTestPreBookingCardSettings: () => null,
 }));
@@ -298,4 +300,22 @@ it('rejects ambiguous regular links and never shows another customer or preview 
   render(await OperationalCustomerVisits({ ownerId: owner, visitReference: reference }));
   expect(screen.getByText('This appointment link isn’t available.')).toBeVisible();
   expect(screen.queryByText('Organize a shelf')).toBeNull();
+});
+
+
+it('only forwards the cancellation rehearsal control for the named fictional customer while en route', async () => {
+  stub.auth.mockResolvedValue({ user: fictionalCustomer });
+  stub.limit.mockResolvedValue({ data: [fictionalRow] });
+  stub.clock.mockReturnValue({ status: 'on_my_way', elapsedMinutes: 8 });
+  stub.travelRehearsal.mockReturnValueOnce({ ownerId: owner, userId: other, visitId: reference })
+    .mockReturnValue({ ownerId: owner, userId: customer.id, visitId: reference });
+  render(await OperationalCustomerVisits({ ownerId: owner, noticeFixture }));
+  expect(screen.queryByText(/Cancellation rehearsal:/)).toBeNull();
+  cleanup();
+  render(await OperationalCustomerVisits({ ownerId: owner, noticeFixture }));
+  expect(screen.getByText('Cancellation rehearsal: ' + reference)).toBeVisible();
+  cleanup();
+  stub.clock.mockReturnValue({ status: 'arrived', elapsedMinutes: 8 });
+  render(await OperationalCustomerVisits({ ownerId: owner, noticeFixture }));
+  expect(screen.queryByText(/Cancellation rehearsal:/)).toBeNull();
 });

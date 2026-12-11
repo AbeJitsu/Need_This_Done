@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Connect fictional cancellation confirmation controls
+The cancellation rehearsal backend passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48762494675) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48762494848). The linked controls passed 38 focused API and accessibility tests for exact ownership, voluntary confirmation and stale amount recovery. No hosted/provider action.
+
 ### 2026-12-11 · Record a fictional cancellation breakdown without canceling
 The travel estimate passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48757712382) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48757712376). The rehearsal endpoint passed 17 focused API and route-inventory checks, including default-off, stale amount and idempotent readback coverage with fictional storage. No hosted/provider action.
 

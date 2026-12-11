@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Connect fictional cancellation confirmation controls
+The pinned fictional customer now has a test cancellation control while the clock is en route. Keep my appointment does not make a write; explicit confirmation posts only the currently displayed amount. A stale quote requires a fresh review. The same loopback, account and off-by-default guards apply to the UI and backend. No real cancellation, notice or charge. Rollback: leave the rehearsal off or use a reviewed forward revert.
+
 ### 2026-12-11 · Record a fictional cancellation breakdown without canceling
 One pinned fictional loopback visit can now record an explicit no-charge cancellation rehearsal against its exact current travel quote. A stale amount or changed visit is rejected. The authoritative captured breakdown is read back on retry, while the real clock, schedule, emails and payments remain untouched. The separate CALMER_OPERATIONAL_TRAVEL_CANCELLATION_REHEARSAL_ENABLED switch is off by default. The customer control is not yet wired. Rollback: leave the rehearsal off or use a reviewed forward revert.
 

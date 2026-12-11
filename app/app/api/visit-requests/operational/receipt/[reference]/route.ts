@@ -7,7 +7,7 @@ import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-i
 import { workflowSchema } from '@/lib/visit-workflow';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { hostedStripeTestPreBookingCardSettings, readHostedPreviewBookedStripeTestPayment } from '@/lib/operational-pre-booking-stripe-test';
-import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
+import { localOperationalClockNoticeSettings, localOperationalTravelCancellationSettings } from '@/lib/operational-visit-clock';
 import { planOperationalBookedStripeTestConfirmation } from '@/lib/operational-visit-booked-stripe-test-attempt';
 import { loadOrdinaryVisitTestSettlementStatus } from '@/lib/ordinary-visit-test-settlement-status';
 import { closedOperationalVisitCheckoutScope, prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
@@ -48,8 +48,6 @@ const travelRehearsalInput = travelRehearsalQuote.extend({
 const travelRehearsalSaved = travelRehearsalQuote.extend({
   kind: z.literal('simulated_travel_cancellation'), capturedAt: z.iso.datetime(),
 }).strict();
-const travelRehearsalEnabled = () => process.env.CALMER_OPERATIONAL_TRAVEL_CANCELLATION_REHEARSAL_ENABLED === 'true'
-  && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true';
 type LocalClock = NonNullable<ReturnType<typeof localOperationalClockNoticeSettings>>;
 
 function readTravelRehearsal(row: ReceiptRow, pin: LocalClock, now: number) {
@@ -187,7 +185,7 @@ export async function GET(request: Request, params: Params) {
     if (hosted) return await readHostedReceipt(params, hosted);
     if (fictional) {
       const saved = await readOwned(params, fictional.ownerId, fictional, true);
-      if (travelRehearsalEnabled() && saved) {
+      if (saved && isDeepStrictEqual(localOperationalTravelCancellationSettings(), fictional)) {
         const travel = readTravelRehearsal(saved.row, fictional, Date.now());
         if (travel) return reply({
           outcome: travel.snapshot ? 'travel_cancellation_simulated' : 'travel_cancellation_preview',
@@ -298,7 +296,7 @@ async function saveHostedReceiptChoice(request: Request, params: Params) {
 }
 
 async function saveTravelCancellationRehearsal(request: Request, params: Params, pin: LocalClock) {
-  if (!travelRehearsalEnabled() || /[?#]/.test(request.url)
+  if (!isDeepStrictEqual(localOperationalTravelCancellationSettings(), pin) || /[?#]/.test(request.url)
     || !matchesVisitRequestPilotOrigin(request, pin.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);
   try {
@@ -308,7 +306,7 @@ async function saveTravelCancellationRehearsal(request: Request, params: Params,
     if (!input.success) return reply({ error: 'Invalid travel rehearsal choice.' }, 400);
     const saved = await readOwned(params, pin.ownerId, pin, true);
     if (!saved) return unavailable();
-    const settingsStillMatch = () => travelRehearsalEnabled() && isDeepStrictEqual(localOperationalClockNoticeSettings(), pin);
+    const settingsStillMatch = () => isDeepStrictEqual(localOperationalTravelCancellationSettings(), pin);
     const now = Date.now();
     const current = readTravelRehearsal(saved.row, pin, now);
     const shown = { revision: input.data.revision, travelMinutes: input.data.travelMinutes, travelCents: input.data.travelCents };

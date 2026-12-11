@@ -6,6 +6,7 @@ import { verifyAuth } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { localOperationalTravelCancellationSettings } from '@/lib/operational-visit-clock';
 import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
@@ -53,6 +54,9 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     || (!fixture && !hostedCardFixture && process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true'));
   const cancellationPreview = !noticeFixture && !isReceipt
     && process.env.CALMER_OPERATIONAL_TRAVEL_CANCELLATION_PREVIEW_ENABLED === 'true';
+  const cancellationRehearsal = noticeFixture?.view === 'visit' ? localOperationalTravelCancellationSettings() : null;
+  const rehearsalMatches = cancellationRehearsal && email?.endsWith('.invalid') && cancellationRehearsal.ownerId === ownerId
+    && cancellationRehearsal.visitId === noticeFixture?.reference && cancellationRehearsal.userId === auth.user.id;
   const now = Date.now();
   const visits = result?.data?.flatMap(row => {
     const c = row.intake_context;
@@ -98,7 +102,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
         {visit.hostedReservation && <p role="status">Test visit reserved. No payment was taken.</p>}
         {visit.clock && <OperationalVisitClockStatus status={visit.clock.status} elapsedMinutes={visit.clock.elapsedMinutes}
-          cancellationPreview={visit.clock.cancellationPreview} />}
+          cancellationPreview={visit.clock.cancellationPreview}
+          cancellationRehearsalReference={rehearsalMatches && visit.clock.status === 'on_my_way' ? visit.id : undefined} />}
         {visit.alternateRequested && <p>Your preferred time was saved for review. No appointment was booked.</p>}
         {!noticeFixture && !visit.alternateRequested && !visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} hostedTestCard={Boolean(hostedCardFixture)} />}
