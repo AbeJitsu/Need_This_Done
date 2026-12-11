@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Plan regular no-charge card setup
+Built the no-charge setup request for regular booking, bound to the exact customer, saved quote revision, Stripe account and approved HTTPS return origin. It reuses the shared setup-only payload. No route invokes it, no switches were enabled, and no Stripe, hosted or production action occurred. Next: save and verify the returned session before a booking route can use it. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Connect verified customer links to explicit preview card setup
 Connected verified Stripe customer storage to explicit card setup on one pinned, separately enabled test-preview visit. The customer must already exist in Stripe test mode. Merely viewing the quote does not call Stripe or write; a conflicting link blocks setup. No live enrollment, charge, configuration change or deploy. Rollback: keep the separate enrollment switch disabled or use a reviewed forward revert.
 

@@ -55,6 +55,19 @@ export function preparePreviewCardSetup(input: SetupPlanInput) {
   return origin ? buildCardSetup(input, origin) : null;
 }
 
+/** The ordinary live caller must supply a separately approved canonical origin. */
+export function prepareCanonicalCardSetup(input: SetupPlanInput, approvedOrigin: string) {
+  try {
+    const site = new URL(input.siteUrl);
+    return site.protocol === 'https:' && site.origin === input.siteUrl && site.origin === approvedOrigin
+      && !site.port && /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(site.hostname)
+      && !site.hostname.endsWith('.vercel.app') && !site.hostname.endsWith('.localhost')
+      ? buildCardSetup(input, approvedOrigin) : null;
+  } catch {
+    return null;
+  }
+}
+
 const setupEvidence = z.object({
   id: z.string().regex(/^seti_[A-Za-z0-9]+$/),
   object: z.literal('setup_intent'),
