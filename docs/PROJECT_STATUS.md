@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Private regular booking customer link
+Added an exact, server-only read and record planner for mapping an ordinary customer account to its Stripe customer using the existing provider ledger. No browser-supplied identifiers or email ownership inference; test and live modes are separate. The reader is off by default. No hosted, provider or schema action. Rollback: leave reader off or use a reviewed forward revert.
+
 ### 2026-12-10 · Regular booking card safeguard
 Added a fail-closed regular booking response and customer message while required secure card setup is unavailable. The regular card verifier is separate from fictional and single-visit preview evidence. No current caller can use an unconnected verifier to reserve a slot. No hosted data, provider settings or charges changed. Rollback: reviewed forward revert; never substitute a fictional proof for a regular visit.
 

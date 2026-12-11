@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Private regular booking customer link
+The preceding regular card guard passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48675973772) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48675973691). Customer-link evidence is local and mocked. Creating a Stripe customer, binding the secure setup session, and proving durable hosted readback remain separate.
+
 ### 2026-12-10 · Regular booking card safeguard
 The preceding receipt follow-up passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48671272908) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48671272941). Regular booking readiness was checked locally with synthetic evidence. A trusted provider-customer association and hosted setup/readback are still needed; no card was contacted or charged.
 
