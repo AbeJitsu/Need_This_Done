@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Record a fictional cancellation breakdown without canceling
+The travel estimate passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48757712382) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48757712376). The rehearsal endpoint passed 17 focused API and route-inventory checks, including default-off, stale amount and idempotent readback coverage with fictional storage. No hosted/provider action.
+
 ### 2026-12-11 · Private travel-only cancellation estimate
 The prior test-settlement receipt passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48752908186) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48752908402). The travel estimate passed the mocked handoff and 19 focused UI checks; the handoff proves whole-minute rounding, the agreed cap, account isolation and no post-arrival preview. No hosted action or charging proof.
 

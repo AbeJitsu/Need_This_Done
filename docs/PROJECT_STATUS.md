@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Record a fictional cancellation breakdown without canceling
+One pinned fictional loopback visit can now record an explicit no-charge cancellation rehearsal against its exact current travel quote. A stale amount or changed visit is rejected. The authoritative captured breakdown is read back on retry, while the real clock, schedule, emails and payments remain untouched. The separate CALMER_OPERATIONAL_TRAVEL_CANCELLATION_REHEARSAL_ENABLED switch is off by default. The customer control is not yet wired. Rollback: leave the rehearsal off or use a reviewed forward revert.
+
 ### 2026-12-11 · Private travel-only cancellation estimate
 The linked customer can preview completed travel minutes and their cost while the operator is en route, using the saved quote’s travel cap. The read-only control is off unless CALMER_OPERATIONAL_TRAVEL_CANCELLATION_PREVIEW_ENABLED is true and the existing signed-in clock is enabled. Guests, test-fixture links and visits after arrival do not get the preview. Nothing is canceled or charged. Rollback: leave the flag off or use a reviewed forward revert.
 

@@ -34,7 +34,7 @@ const stamp = (minutes: number) => new Date(base + minutes * 60_000).toISOString
 const params = { params: Promise.resolve({ reference: id }) };
 const url = origin + '/api/visit-requests/operational/receipt/' + id;
 
-function fixture(noAnswer = false): ReceiptRow {
+function fixture(noAnswer = false, stopAfterDeparture = false): ReceiptRow {
   const match = { start: stamp(-10), end: stamp(60), scope: 'Visit', revision: 2 };
   const offer = prepareTestMeteredOffer({
     estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: 40 },
@@ -51,7 +51,7 @@ function fixture(noAnswer = false): ReceiptRow {
     },
   };
   const steps = noAnswer ? (['depart', 'arrive', 'no_answer'] as const) : (['depart', 'arrive', 'with_customer', 'checkout'] as const);
-  steps.forEach((step, i) => {
+  (stopAfterDeparture ? steps.slice(0, 1) : steps).forEach((step, i) => {
     const next = planOperationalVisitClock(row, { step, revision: 3 + i, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
       ownerId, base + [0, 8, noAnswer ? 28 : 9, 20][i] * 60_000);
     if (!next) throw new Error('Invalid clock fixture: ' + step);
@@ -257,6 +257,52 @@ describe('ordinary no-charge visit receipt', () => {
     }), params);
     expect(post.status).toBe(404);
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('records a fictional travel cancellation choice without changing the clock or reservation', async () => {
+    enableLocalClockReceipt();
+    vi.setSystemTime(base + 2 * 60_000);
+    const inbox = 'customer@example.invalid';
+    const row = { ...fixture(false, true), email: inbox };
+    const db = mockDb(row);
+    mocks.auth.mockResolvedValue({ user: { id: userId, email: inbox, email_confirmed_at: stamp(-10) } });
+    const simulate = (overrides = {}, src = localTestOrigin) => POST(new Request(localTestUrl, {
+      method: 'POST', headers: { origin: src, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'simulate_travel_cancellation', confirmNoCharge: true,
+        revision: 4, travelMinutes: 2, travelCents: 200, ...overrides }),
+    }), params);
+    expect((await simulate()).status).toBe(404);
+    expect(db.read.maybeSingle).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_OPERATIONAL_TRAVEL_CANCELLATION_REHEARSAL_ENABLED', 'true');
+    expect((await simulate({}, origin)).status).toBe(404);
+    expect((await simulate({ confirmNoCharge: false })).status).toBe(400);
+    expect(db.read.maybeSingle).not.toHaveBeenCalled();
+    expect(await (await GET(new Request(localTestUrl), params)).json()).toEqual({
+      outcome: 'travel_cancellation_preview', revision: 4, travelMinutes: 2, travelCents: 200, canceled: false, charge: 'disabled',
+    });
+    expect((await simulate({ travelCents: 201 })).status).toBe(409);
+    vi.setSystemTime(base + 3 * 60_000);
+    expect((await simulate()).status).toBe(409);
+    expect(db.update).not.toHaveBeenCalled();
+    const result = await simulate({ travelMinutes: 3, travelCents: 300 });
+    expect(result.status).toBe(201);
+    expect(await result.json()).toEqual({
+      outcome: 'travel_cancellation_simulated', revision: 4, travelMinutes: 3, travelCents: 300, canceled: false, charge: 'disabled',
+    });
+    expect(db.saved().intake_context).toEqual({
+      ...row.intake_context, operationalTravelCancellationRehearsal: {
+        kind: 'simulated_travel_cancellation', revision: 4, travelMinutes: 3, travelCents: 300, capturedAt: stamp(3),
+      },
+    });
+    expect(Object.keys(db.update.mock.calls[0][0]).sort()).toEqual(['intake_context', 'updated_at']);
+    vi.setSystemTime(base + 4 * 60_000);
+    expect((await simulate({ travelMinutes: 3, travelCents: 300 })).status).toBe(200);
+    expect((await simulate({ travelMinutes: 4, travelCents: 400 })).status).toBe(409);
+    expect(await (await GET(new Request(localTestUrl), params)).json()).toMatchObject({
+      outcome: 'travel_cancellation_simulated', travelMinutes: 3, travelCents: 300,
+    });
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect(mocks.previewPayment).not.toHaveBeenCalled();
   });
 
   it('never expands the fictional receipt lane to hosted or real email settings', async () => {
