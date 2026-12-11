@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Verify returned regular booking card setup
+The previous card setup planner passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48795860418) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48795860497). The shared session reader and live verifier passed 57 focused checks, including a changed quote, test mode, detached or expired cards, mismatched URL, and nonzero payment total. No live provider proof.
+
 ### 2026-12-11 · Plan regular no-charge card setup
 The pinned preview handoff passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48790811203) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48790811132). The ordinary live setup planner and preview regression passed 33 focused no-provider checks, including mismatched customer, account, mode and return origin. This does not prove a live session or booking.
 

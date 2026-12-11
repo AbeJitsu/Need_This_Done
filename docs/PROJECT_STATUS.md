@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Verify returned regular booking card setup
+Regular card setup now has shared Checkout session checks and a verifier for completed live-mode setup. The verifier requires the saved session for the exact customer and quote plus an independently checked current attached card; test, stale and charge-bearing sessions are rejected. No route calls it yet. There was no provider call, data write or deployment. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Plan regular no-charge card setup
 Built the no-charge setup request for regular booking, bound to the exact customer, saved quote revision, Stripe account and approved HTTPS return origin. It reuses the shared setup-only payload. No route invokes it, no switches were enabled, and no Stripe, hosted or production action occurred. Next: save and verify the returned session before a booking route can use it. Rollback: reviewed forward revert.
 

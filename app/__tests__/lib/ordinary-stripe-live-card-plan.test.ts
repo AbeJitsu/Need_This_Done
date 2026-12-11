@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { prepareOrdinaryLiveBookingCardSetup as plan } from '@/lib/ordinary-stripe-live-card-plan';
+import { prepareOrdinaryLiveBookingCardSetup as plan, readOpenedOrdinaryLiveCardSetup, verifyReturnedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-plan';
 
 vi.mock('server-only', () => ({}));
 
@@ -46,4 +46,43 @@ it.each([
 
 it.each([{ mode: 'test' }, { userId: uid(8) }, { stripeAccountId: 'acct_B' }])('rejects an incorrect saved customer binding: %j', overrides => {
   expect(plan(binding, { ...link, ...overrides }, env)).toBeNull();
+});
+
+const live = plan(binding, link, env)!;
+const sessionId = 'cs_live_Saved';
+const setupIntent = 'seti_Saved';
+const methodId = 'pm_Saved';
+const checkoutUrl = 'https://checkout.stripe.com/c/pay/' + sessionId + '#fictional';
+const session = { id: sessionId, object: 'checkout.session', livemode: true, mode: 'setup', status: 'open',
+  payment_status: 'no_payment_required', amount_total: null, payment_intent: null, client_reference_id: binding.visitId,
+  customer: link.customerId, metadata: live.parameters.metadata, setup_intent: null, url: checkoutUrl };
+const closed = { ...session, status: 'complete', setup_intent: setupIntent, url: null };
+const intent = { id: setupIntent, object: 'setup_intent', livemode: true, status: 'succeeded', usage: 'off_session',
+  customer: link.customerId, payment_method: methodId, metadata: live.parameters.metadata };
+const method = { id: methodId, object: 'payment_method', livemode: true, type: 'card',
+  customer: link.customerId, card: { exp_year: 2027, exp_month: 1 } };
+const now = Date.parse('2026-12-11T00:00:00Z');
+
+it('only exposes an open Stripe Checkout URL for the exact session', () => {
+  expect(readOpenedOrdinaryLiveCardSetup(live, session)).toEqual({ sessionId, checkoutUrl });
+  expect(readOpenedOrdinaryLiveCardSetup(live, session, 'cs_live_Other')).toBeNull();
+  expect(readOpenedOrdinaryLiveCardSetup(live, { ...session, url: checkoutUrl.replace('Saved', 'Other') })).toBeNull();
+  expect(readOpenedOrdinaryLiveCardSetup(live, { ...session, url: checkoutUrl.replace('stripe.com', 'example.com') })).toBeNull();
+  expect(readOpenedOrdinaryLiveCardSetup(live, closed)).toBeNull();
+});
+
+it('requires independently retrieved completed setup and an attached, current live card', () => {
+  const verify = (saved: unknown, candidate: unknown, expectedIntent: unknown, expectedMethod: unknown) =>
+    verifyReturnedOrdinaryLiveCardSetup(live, saved, candidate, expectedIntent, expectedMethod, now);
+  expect(verify(sessionId, closed, intent, method)).toEqual({ ...binding, kind: 'ordinary_booking_card_ready_v1', mode: 'live' });
+  expect(verify(undefined, closed, intent, method)).toBeNull();
+  expect(verify('cs_live_Other', closed, intent, method)).toBeNull();
+  expect(verify(sessionId, { ...closed, livemode: false }, intent, method)).toBeNull();
+  expect(verify('cs_test_Saved', { ...closed, id: 'cs_test_Saved' }, intent, method)).toBeNull();
+  expect(verify(sessionId, { ...closed, amount_total: 100 }, intent, method)).toBeNull();
+  expect(verify(sessionId, { ...closed, payment_intent: 'pi_Saved' }, intent, method)).toBeNull();
+  expect(verify(sessionId, { ...closed, metadata: { ...closed.metadata, visit_approval_revision: '2' } }, intent, method)).toBeNull();
+  expect(verify(sessionId, closed, { ...intent, id: 'seti_Other' }, method)).toBeNull();
+  expect(verify(sessionId, closed, intent, { ...method, customer: null })).toBeNull();
+  expect(verify(sessionId, closed, intent, { ...method, card: { exp_year: 2026, exp_month: 11 } })).toBeNull();
 });

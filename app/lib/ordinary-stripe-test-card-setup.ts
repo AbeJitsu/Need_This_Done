@@ -12,18 +12,11 @@ import {
 } from '@/lib/operational-ordinary-booking-card-evidence';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
 import { preparePreviewCardSetup, verifiedSetupMethod } from '@/lib/visit-card-setup';
+import { readOrdinarySetupSession } from '@/lib/ordinary-stripe-setup-session';
 import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
 
 const sessionId = z.string().regex(/^cs_test_[A-Za-z0-9]+$/);
 const customerId = z.string().regex(/^cus_[A-Za-z0-9]+$/);
-const setupSession = z.object({
-  id: sessionId, object: z.literal('checkout.session'), livemode: z.literal(false), mode: z.literal('setup'),
-  status: z.enum(['open', 'complete', 'expired']), payment_status: z.enum(['unpaid', 'no_payment_required']),
-  amount_total: z.union([z.null(), z.literal(0)]), payment_intent: z.null(),
-  client_reference_id: z.uuid(), customer: customerId, setup_intent: z.string().regex(/^seti_[A-Za-z0-9]+$/).nullable(),
-  metadata: z.record(z.string(), z.string()), url: z.string().nullable(),
-});
-
 export function ordinaryStripeTestCardSetupSettings() {
   const settings = readOrdinaryStripeTestCardSetupSettings();
   return settings ? { origin: settings.origin, ownerId: settings.ownerId } : null;
@@ -78,19 +71,6 @@ async function configuration(binding: unknown, enrollment: 'none' | 'offer' | 's
   return plan ? { settings, plan } : null;
 }
 
-type Plan = NonNullable<Awaited<ReturnType<typeof configuration>>>['plan'];
-function readSetupSession(raw: unknown, plan: Plan, expectedId?: string) {
-  const parsed = setupSession.safeParse(raw);
-  if (!parsed.success) return null;
-  const data = parsed.data;
-  const tags = plan.parameters.metadata;
-  if ((expectedId !== undefined && data.id !== expectedId) || data.customer !== plan.parameters.customer
-    || data.client_reference_id !== plan.parameters.client_reference_id
-    || Object.keys(tags).length !== Object.keys(data.metadata).length
-    || !Object.entries(tags).every(([key, value]) => Object.prototype.hasOwnProperty.call(data.metadata, key) && data.metadata[key] === value)) return null;
-  return data;
-}
-
 /** Read-only settings and ledger preflight; a matching preview pin can offer setup. No provider call. */
 export async function ordinaryStripeTestCardSetupAvailable(binding: unknown): Promise<boolean> {
   try { return await configuration(binding, 'offer') !== null; } catch { return false; }
@@ -106,7 +86,7 @@ export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSe
     const stripe = new Stripe(config.settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
     const stripeAccount = config.settings.stripeAccountId;
     const previous = id.data
-      ? readSetupSession(await stripe.checkout.sessions.retrieve(id.data, { stripeAccount }), config.plan, id.data)
+      ? readOrdinarySetupSession(await stripe.checkout.sessions.retrieve(id.data, { stripeAccount }), config.plan, 'test', id.data)
       : null;
     if (id.data && !previous) return null;
     const replacedSessionId = allowExpiredReplacement && previous?.status === 'expired' ? previous.id : undefined;
@@ -115,10 +95,10 @@ export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSe
     const replacementKey = replacedSessionId
       ? 'ordinary-test-setup-replacement:' + createHash('sha256')
         .update(JSON.stringify([config.plan.idempotencyKey, replacedSessionId])).digest('hex') : undefined;
-    const session = previous && !replacementKey ? previous : readSetupSession(
+    const session = previous && !replacementKey ? previous : readOrdinarySetupSession(
       await stripe.checkout.sessions.create(config.plan.parameters, {
         stripeAccount, idempotencyKey: replacementKey ?? config.plan.idempotencyKey,
-      }), config.plan,
+      }), config.plan, 'test',
     );
     if (replacedSessionId && session?.id === replacedSessionId) return null;
     const checkoutUrl = session?.status === 'open' ? visitSandboxCheckoutUrl(session.url) : null;
@@ -138,7 +118,7 @@ export async function verifyOrdinaryStripeTestCardSetup(binding: unknown, savedS
     if (!config) return false;
     const stripe = new Stripe(config.settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
     const stripeAccount = config.settings.stripeAccountId;
-    const session = readSetupSession(await stripe.checkout.sessions.retrieve(id.data, { stripeAccount }), config.plan, id.data);
+    const session = readOrdinarySetupSession(await stripe.checkout.sessions.retrieve(id.data, { stripeAccount }), config.plan, 'test', id.data);
     if (!session || session.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return false;
     const intent = await stripe.setupIntents.retrieve(session.setup_intent, { stripeAccount });
     const customerId = config.plan.parameters.customer;

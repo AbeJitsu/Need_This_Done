@@ -2,7 +2,9 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { ordinaryBookingCardSetupMetadata } from '@/lib/operational-ordinary-booking-card-evidence';
+import { ordinaryBookingCardSetupMetadata, verifyOrdinaryBookingCardSetup } from '@/lib/operational-ordinary-booking-card-evidence';
+import { readOrdinarySetupSession } from '@/lib/ordinary-stripe-setup-session';
+import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
 import { prepareCanonicalCardSetup } from '@/lib/visit-card-setup';
 
 const verifiedLink = z.object({
@@ -42,4 +44,31 @@ export function prepareOrdinaryLiveBookingCardSetup(binding: unknown, trustedLin
     visitId: tags.visit_id, customerId: link.data.customerId, siteUrl: env.NEXT_PUBLIC_SITE_URL,
     tags, idempotencyKey,
   }, origin);
+}
+
+
+type LivePlan = NonNullable<ReturnType<typeof prepareOrdinaryLiveBookingCardSetup>>;
+
+/** Internal only. Persist the exact quote/session before handing out this temporary URL. */
+export function readOpenedOrdinaryLiveCardSetup(plan: LivePlan, trustedSession: unknown, expectedSessionId?: string) {
+  const session = readOrdinarySetupSession(trustedSession, plan, 'live', expectedSessionId);
+  if (session?.status !== 'open') return null;
+  const url = visitSandboxCheckoutUrl(session.url);
+  if (!url) return null;
+  const path = new URL(url).pathname;
+  return path === '/c/pay/' + session.id || path === '/pay/' + session.id
+    ? { sessionId: session.id, checkoutUrl: url } : null;
+}
+
+/** Requires the saved session ID and separate server retrievals from the same Stripe account. */
+export function verifyReturnedOrdinaryLiveCardSetup(plan: LivePlan, savedSessionId: unknown,
+  trustedSession: unknown, trustedIntent: unknown, trustedMethod: unknown, nowMs: number) {
+  if (typeof savedSessionId !== 'string' || !savedSessionId) return null;
+  const session = readOrdinarySetupSession(trustedSession, plan, 'live', savedSessionId);
+  if (session?.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return null;
+  const tags = plan.parameters.metadata;
+  return verifyOrdinaryBookingCardSetup({
+    visitId: tags.visit_id, userId: tags.visit_customer_account_id, suggestionId: tags.visit_proposal_id,
+    revision: Number(tags.visit_approval_revision), customerId: session.customer, intentId: session.setup_intent, mode: 'live',
+  }, trustedIntent, trustedMethod, nowMs);
 }
