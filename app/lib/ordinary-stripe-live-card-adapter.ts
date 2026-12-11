@@ -77,14 +77,14 @@ export async function stageOrdinaryLiveCardSetup(binding: unknown, context: Cont
 }
 
 /** Fresh evidence, exact saved session, and no payment call; the caller still owns persistence. */
-export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, context: Context) {
+export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, context: Context, requirePreviouslyVerified = false) {
   if (!ordinaryContext(context) || context[ordinaryLiveSetupKey] === undefined) return null;
   try {
     const ready = await prepare(binding);
     if (!ready) return null;
     const { settings, scope, plan, stripe, options } = ready;
     const past = readOrdinaryLiveCardRecord(plan, settings.accountId, context[ordinaryLiveSetupKey]);
-    if (!past) return null;
+    if (!past || (requirePreviouslyVerified && past.state !== 'verified')) return null;
     const session = readOrdinarySetupSession(await stripe.checkout.sessions.retrieve(past.sessionId, options), plan, 'live', past.sessionId);
     if (session?.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return null;
     const intent = await stripe.setupIntents.retrieve(session.setup_intent, options);
@@ -96,4 +96,10 @@ export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, conte
     if (fresh?.customerId !== plan.parameters.customer || !isDeepStrictEqual(configuration(), settings)) return null;
     return planVerifiedOrdinaryLiveCardRecord(plan, settings.accountId, context, { session, intent, method }, Date.now());
   } catch { return null; }
+}
+
+
+/** Recheck an explicitly verified setup at reservation time; never writes, charges or reserves. */
+export async function ordinaryLiveCardReadyForReservation(binding: unknown, context: Context) {
+  return Boolean(await stageVerifiedOrdinaryLiveCardSetup(binding, context, true));
 }

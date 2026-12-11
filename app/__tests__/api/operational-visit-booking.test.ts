@@ -35,9 +35,9 @@ vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
   ordinaryStripeTestCardSetupSettings: ordinary.settings, ordinaryStripeTestCardSetupAvailable: ordinary.available,
   startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
 }));
-const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn() }));
+const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
-  ordinaryLiveCardSetupEnabled: live.enabled, stageOrdinaryLiveCardSetup: live.start,
+  ordinaryLiveCardSetupEnabled: live.enabled, ordinaryLiveCardReadyForReservation: live.canReserve, stageOrdinaryLiveCardSetup: live.start,
   stageVerifiedOrdinaryLiveCardSetup: live.verify,
 }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: ordinary.quota }));
@@ -710,5 +710,43 @@ it('gates ordinary card actions before provider access and returns a URL only af
   const verify = await action({ ...start, action: 'verify_ordinary_live_card_setup' });
   expect(await verify.json()).toEqual({ outcome: 'card_setup_verified', cardSetup: { status: 'verified' }, charge: 'disabled' });
   expect(write.mock.calls.at(-1)?.[0]).not.toHaveProperty('visit_scheduled_end');
+  expect(notices.send).not.toHaveBeenCalled();
+});
+
+
+it('reserves only after explicit no-charge acceptance and a fresh regular card check when separately enabled', async () => {
+  const proposal = await (await action(proposed)).json();
+  const offered = write.mock.calls.at(-1)?.[0].intake_context;
+  const visit = { ...row(), intake_context: offered };
+  selectRow.mockResolvedValue({ data: visit });
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
+  live.enabled.mockReturnValue(true);
+  write.mockClear();
+  checkVisitReservation.mockClear();
+  const request = accepted(proposal.suggestionId);
+  expect((await action(request)).status).toBe(428);
+  expect(live.canReserve).not.toHaveBeenCalled();
+
+  vi.stubEnv('CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED', 'true');
+  expect((await action({ ...request, acceptNoChargeTerms: false })).status).toBe(400);
+  expect((await action(request)).status).toBe(428);
+  expect(live.canReserve).not.toHaveBeenCalled();
+  const linked = { ...offered, operationalOrdinaryStripeLiveSetup: { state: 'verified' } };
+  selectRow.mockResolvedValue({ data: { ...visit, intake_context: linked } });
+  ordinary.quota.mockResolvedValue({ allowed: true });
+  live.canReserve.mockResolvedValueOnce(false);
+  expect((await action(request)).status).toBe(428);
+  expect(checkVisitReservation).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+
+  live.canReserve.mockResolvedValueOnce(true);
+  expect(await (await action(request)).json()).toMatchObject({ booked: true });
+  expect(live.canReserve).toHaveBeenLastCalledWith({
+    visitId: reference, userId: customer, suggestionId: proposal.suggestionId, revision: 1,
+  }, linked);
+  const patch = write.mock.calls.at(-1)?.[0];
+  expect(patch).toMatchObject({ visit_scheduled_start: expect.any(String), intake_context: { operationalBookingPaymentMode: 'no_charge' } });
+  expect(patch.intake_context).not.toHaveProperty('operationalOrdinaryStripeLiveSetup');
+  expect(sdk.pay).not.toHaveBeenCalled();
   expect(notices.send).not.toHaveBeenCalled();
 });

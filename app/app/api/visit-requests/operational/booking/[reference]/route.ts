@@ -14,7 +14,7 @@ import {
 } from '@/lib/operational-pre-booking-stripe-test';
 import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettings, startOrdinaryStripeTestCardSetup,
   verifyOrdinaryStripeTestCardSetup } from '@/lib/ordinary-stripe-test-card-setup';
-import { ordinaryLiveCardSetupEnabled, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
+import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -39,6 +39,8 @@ const cardSetupUnavailable = () => respond({
 }, 428);
 const ordinaryCardSetupUnavailable = (protectedTest: boolean) =>
   bookingCardSetupRequired() && !protectedTest && !offlinePreBookingCardAllowed();
+const ordinaryVerifiedCardReservationEnabled = (origin: string) =>
+  process.env.CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED === 'true' && ordinaryLiveCardSetupEnabled(origin);
 const failed = () => respond({ error: 'Could not verify visit booking.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
 
@@ -407,13 +409,23 @@ export async function POST(request: Request, { params }: Params) {
       const { suggestion, offer } = proposal;
       const workflow = { ...context.workflow, revision: input.revision + 1 };
       if (input.action === 'accept') {
-        if (ordinary || ordinaryCardSetupUnavailable(Boolean(exact))) return cardSetupUnavailable();
+        const liveReservation = !exact && !ordinary && bookingCardSetupRequired()
+          && ordinaryVerifiedCardReservationEnabled(settings.origin);
+        if (ordinary || (!liveReservation && ordinaryCardSetupUnavailable(Boolean(exact)))) return cardSetupUnavailable();
         const binding = { visitId: reference.data, userId: auth.user.id,
           suggestionId: suggestion.id, revision: offer.approvalRevision };
         const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard, stripe.lane) : null;
         const verified = stripe ? stripeCard?.state === 'verified' : hasOfflinePreBookingCard(binding, context.operationalPreBookingCard);
         const cardRequired = () => respond({ error: 'Card setup is required before you can book.', code: 'card_setup_required' }, 428);
-        if (bookingCardSetupRequired() && !verified) return cardRequired();
+        if (liveReservation) {
+          if (context[ordinaryLiveSetupKey] === undefined) return cardRequired();
+          const quota = await checkRateLimit('ordinary-live-card-reservation:' + auth.user.id,
+            { maxAttempts: 5, windowSeconds: 60 }, 'check card before reservation', { denyWhenUnavailable: true });
+          if (quota.unavailable) return failed();
+          if (!quota.allowed) return respond({ error: 'Too many booking attempts. Try again shortly.' }, 429);
+          if (!await ordinaryLiveCardReadyForReservation(binding, context)) return cardRequired();
+          if (!ordinaryVerifiedCardReservationEnabled(settings.origin) || !readOperationalProposal(context, Date.now())) return conflict();
+        } else if (bookingCardSetupRequired() && !verified) return cardRequired();
         if (stripe?.lane === 'hosted-preview') {
           if (stripeCard?.state !== 'verified') return cardRequired();
           // A saved success is not enough: a card could have been detached
@@ -423,12 +435,13 @@ export async function POST(request: Request, { params }: Params) {
           if (!verifiedOperationalPreBookingStripeTest(binding, stripeCard.sessionId, current, stripe.lane)) return cardRequired();
           if (!readOperationalProposal(context, Date.now())) return conflict();
         }
-        const acceptedAt = stripe?.lane === 'hosted-preview' ? Date.now() : now;
+        const acceptedAt = liveReservation || stripe?.lane === 'hosted-preview' ? Date.now() : now;
         const check = await withTimeout(checkVisitReservation(db, { reference: reference.data,
           date: suggestion.date, window: suggestion, now: acceptedAt, driveMinutes: suggestion.driveMinutes }),
         TIMEOUT_LIMITS.DATABASE, 'Recheck operational booking slot');
         if (!check.ok) return check.status === 503 ? failed() : conflict();
-        if (!sameOperationalBookingRoute(proposal.routeCheck, check.routeCheck)) return conflict();
+        if (!sameOperationalBookingRoute(proposal.routeCheck, check.routeCheck)
+          || (liveReservation && !ordinaryVerifiedCardReservationEnabled(settings.origin))) return conflict();
         const agreement = operationalBookingAgreement(offer, randomUUID(), auth.user.id, acceptedAt);
         if (!agreement) return failed();
         const bookedStripe = stripe ? associateOperationalBookedStripeTestCard({

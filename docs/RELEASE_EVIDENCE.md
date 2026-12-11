@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Require current card proof before a regular reservation
+The previous setup endpoint passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48817796980) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48817796920). The reservation check passed 20 focused route and adapter tests, including missing proof, detached card, lack of acceptance and no charging. No hosted or live provider proof.
+
 ### 2026-12-11 · Wire regular card setup into the booking endpoint
 The previous card adapter passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48812161528) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48812161422). The setup endpoint passed 19 focused adapter and route checks, including feature off, wrong account, stale quote, exact save, and no reservation. No hosted proof.
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
+import { ordinaryLiveCardReadyForReservation, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { ordinaryBookingCardSetupMetadata } from '@/lib/operational-ordinary-booking-card-evidence';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 
@@ -65,9 +65,12 @@ it('reads the saved setup and current attached card without creating anything du
     usage: 'off_session', customer: 'cus_A', payment_method: 'pm_A', metadata: tags });
   mock.card.mockResolvedValue({ id: 'pm_A', object: 'payment_method', livemode: true, type: 'card',
     customer: 'cus_A', card: { exp_year: 2099, exp_month: 12 } });
+  expect(await ordinaryLiveCardReadyForReservation(binding, started!.nextContext)).toBe(false);
   const verified = await stageVerifiedOrdinaryLiveCardSetup(binding, started!.nextContext);
   expect(verified?.[ordinaryLiveSetupKey]).toMatchObject({ sessionId: session.id, state: 'verified' });
   expect(mock.create).not.toHaveBeenCalled();
+  expect(await ordinaryLiveCardReadyForReservation(binding, verified!)).toBe(true);
   mock.card.mockResolvedValue(null);
+  expect(await ordinaryLiveCardReadyForReservation(binding, verified!)).toBe(false);
   await expect(stageVerifiedOrdinaryLiveCardSetup(binding, verified!)).resolves.toBeNull();
 });

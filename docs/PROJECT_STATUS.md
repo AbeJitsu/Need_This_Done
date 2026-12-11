@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Require current card proof before a regular reservation
+A separately disabled regular reservation path now requires an explicitly verified card setup and freshly matching evidence before looking for availability. Acceptance must still explicitly agree to no-charge terms. This does not authorize billing, and setup evidence is cleared on reservation. Customer controls still need wiring. No hosted write or deployment. Rollback: keep CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED off or use a reviewed forward revert.
+
 ### 2026-12-11 · Wire regular card setup into the booking endpoint
 Connected explicit start and verify actions to the authenticated regular booking endpoint, behind a separate default-off switch. The same customer, origin, quota and current quote are checked, and the Stripe link is only returned after an exact saved record is confirmed. These actions cannot reserve or charge. Customer controls and the reservation gate still need wiring. No provider/configuration changes or deployment.
 
