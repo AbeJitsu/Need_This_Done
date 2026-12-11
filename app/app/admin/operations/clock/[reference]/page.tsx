@@ -4,6 +4,8 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { z } from 'zod';
 import OperationalGuestArrivalRehearsal from '@/components/dashboard/OperationalGuestArrivalRehearsal';
+import OperationalOwnerRegisterTestPayment from '@/components/dashboard/OperationalOwnerRegisterTestPayment';
+import { ownerTestSettlementRegistrationScope } from '@/lib/ordinary-visit-test-settlement-register';
 import OperationalOwnerTestPayment from '@/components/dashboard/OperationalOwnerTestPayment';
 import OperationalOwnerVisitClock from '@/components/dashboard/OperationalOwnerVisitClock';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
@@ -55,6 +57,8 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
   if (clock === wrongClockLane) notFound();
   const guestArrivalRehearsal = local && operationalGuestArrivalRehearsalEnabled()
     && (clock?.stage === 'waiting' || clock?.stage === 'with_customer');
+  const registration = cloud && clock?.stage === 'checked_out' ? ownerTestSettlementRegistrationScope() : null;
+  const canRegister = registration?.visitId === reference.data && registration.ownerId === operator.id;
   return <main id="main-content" className="pf-wrap pf-feature-section">
     {hosted && <Link className="pf-text-link" href="/admin/operations">Back to private operations</Link>}
     {!local && !hosted && <Link className="pf-text-link" href="/admin/operations/schedule">Back to visit schedule</Link>}
@@ -69,6 +73,7 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
       && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true'
       && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_PAYMENT_STATUS_ENABLED === 'true'
       && <OperationalOwnerTestPayment key={'test-payment-' + clock.revision} reference={reference.data} />}
+    {canRegister && <OperationalOwnerRegisterTestPayment reference={reference.data} />}
     {guestArrivalRehearsal && <OperationalGuestArrivalRehearsal reference={reference.data} />}
     {!local && !hosted && <OperationalLifecycleEmailPanel reference={reference.data} owner={operator.id} section="clock" />}
   </main>;

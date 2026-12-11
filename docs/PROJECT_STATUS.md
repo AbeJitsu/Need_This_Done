@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Owner-only test payment registration
+A separate default-off action on the private owner timer can register an already-existing Stripe test payment attempt after checkout. Only the named operator may act, on the one server-pinned visit, with same-origin confirmation and a fail-closed quota. The browser sends no payment identifiers, and the status does not imply payment. No charge, hosting change or hosted data action. Rollback: leave registration disabled or use a reviewed forward revert.
+
 ### 2026-12-10 · Register the pinned expected Stripe test attempt
 Built default-off server code to register one independently pinned, pre-existing unconfirmed test intent. The adapter only retrieves a test intent and checks the exact account, customer, card, amount and frozen visit details before insert-only persistence. No endpoint or public control invokes registration yet. Rollback: leave the register switch off or use a reviewed forward revert.
 

@@ -29,6 +29,11 @@ function config() {
     ? { ...gate, ...pins.data } : null;
 }
 
+export function ownerTestSettlementRegistrationScope() {
+  const gate = config();
+  return gate ? { origin: gate.origin, ownerId: gate.ownerId, visitId: gate.visitId } : null;
+}
+
 const unconfirmed = z.object({
   id: z.string(), object: z.literal('payment_intent'), livemode: z.literal(false),
   status: z.literal('requires_confirmation'), amount: z.number().int(), amount_received: z.literal(0),
@@ -40,9 +45,9 @@ const unconfirmed = z.object({
  * pinned test intent; it never creates, confirms, cancels, or returns any account details.
  * A future caller must first authenticate and authorize the designated operator.
  */
-export async function registerPinnedOrdinaryTestSettlementAttempt(operatorId: string) {
+export async function registerPinnedOrdinaryTestSettlementAttempt(operatorId: string, visitId: string) {
   const gate = config();
-  if (!gate || operatorId !== gate.ownerId) return 'unavailable' as const;
+  if (!gate || operatorId !== gate.ownerId || visitId !== gate.visitId) return 'unavailable' as const;
   try {
     const db = getSupabaseAdmin();
     const scope = await readPinnedOrdinaryCheckout(db, gate.visitId, gate.userId, gate.ownerId);

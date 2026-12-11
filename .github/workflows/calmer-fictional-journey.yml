@@ -61,6 +61,7 @@ jobs:
           __tests__/lib/ordinary-visit-test-settlement-event.test.ts
           __tests__/lib/ordinary-visit-test-settlement-writer.test.ts
           __tests__/lib/ordinary-visit-test-settlement-register.test.ts
+          __tests__/api/ordinary-owner-test-settlement-registration.test.ts
           __tests__/api/ordinary-visit-test-settlement-webhook.test.ts
           __tests__/lib/ordinary-visit-test-settlement-status.test.ts
           __tests__/api/operational-visit-clock.test.ts

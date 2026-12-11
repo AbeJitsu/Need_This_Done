@@ -53,7 +53,7 @@ describe('register an independently pinned ordinary Stripe test attempt', () => 
       query.maybeSingle.mockResolvedValue({ data: row });
       return Promise.resolve({ error: null });
     });
-    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId)).toBe('recorded');
+    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId, scope.visitId)).toBe('recorded');
     expect(mocks.retrieve).toHaveBeenCalledWith(intent.id, { stripeAccount: accountId });
     expect(query.upsert).toHaveBeenCalledWith(expect.objectContaining({
       provider_reference: intent.id, status: 'pending',
@@ -61,22 +61,22 @@ describe('register an independently pinned ordinary Stripe test attempt', () => 
     }), { onConflict: 'provider,idempotency_key', ignoreDuplicates: true });
   });
   it('refuses the wrong operator or a missing independent pin before touching Stripe', async () => {
-    expect(await registerPinnedOrdinaryTestSettlementAttempt(scope.userId)).toBe('unavailable');
+    expect(await registerPinnedOrdinaryTestSettlementAttempt(scope.userId, scope.visitId)).toBe('unavailable');
     vi.stubEnv('CALMER_ORDINARY_TEST_SETTLEMENT_EXPECTED_METHOD_ID', '');
-    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId)).toBe('unavailable');
+    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId, scope.visitId)).toBe('unavailable');
     expect(mocks.retrieve).not.toHaveBeenCalled();
   });
   it.each([{ livemode: true }, { status: 'succeeded' }, { amount_received: 1 }, { customer: 'cus_Wrong' },
     { amount: 299 }, { payment_method: 'pm_Wrong' }, { metadata: {} }])('rejects provider mismatch %#', async patch => {
     mocks.retrieve.mockResolvedValue({ ...intent, ...patch });
-    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId)).toBe('unverified');
+    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId, scope.visitId)).toBe('unverified');
     expect(query.upsert).not.toHaveBeenCalled();
   });
   it('never writes after a checkout change or replaces a prior attempt for the visit', async () => {
     mocks.readScope.mockResolvedValueOnce(scope).mockResolvedValueOnce({ ...scope, approvalRevision: 2 });
-    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId)).toBe('conflict');
+    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId, scope.visitId)).toBe('conflict');
     query.maybeSingle.mockResolvedValue({ data: { provider_reference: 'pi_Different' } });
-    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId)).toBe('conflict');
+    expect(await registerPinnedOrdinaryTestSettlementAttempt(ownerId, scope.visitId)).toBe('conflict');
     expect(query.upsert).not.toHaveBeenCalled();
   });
 });

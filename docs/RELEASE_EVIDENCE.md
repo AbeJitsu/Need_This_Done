@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Owner-only test payment registration
+Expected-attempt registration and the route inventory fix passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48704864299) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48704864225). The new owner action passed 79 focused local checks and TypeScript using mocked state and provider. End-to-end provider testing and hosted activation are separately gated.
+
 ### 2026-12-10 · Register the pinned expected Stripe test attempt
 The previous [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48701079652) passed; the previous [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48701079620) flagged the missing route inventory entry. The signed webhook now has an entry, and 76 focused local checks passed, including the route inventory and mocked registration. No live or hosted provider activity, database writes or deployment.
 
