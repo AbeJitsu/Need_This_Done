@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Wire first-time customers into card setup
+The signed-in quote can offer Set up card to a first-time customer without contacting Stripe on page load. Only the explicit same-origin setup action can claim enrollment, create a metadata-only customer, verify its Stripe account and saved association, and open a setup-only session. CALMER_ORDINARY_STRIPE_LIVE_CUSTOMER_ENROLLMENT_ENABLED defaults off and requires the existing regular card setup gates. Nothing reserves or charges. No hosted changes, deployment, new migration, or permission changes. Rollback: leave enrollment off.
+
 ### 2026-12-11 · Prevent duplicate first-time Stripe customer enrollment
 Added an insert-only enrollment claim for first-time customers. An exact missing association is distinct from a failed lookup or conflicting record. Retries keep the same key and expire 20 hours after the original claim. The booking action does not use the claim yet. No new migration, provider call or deployment.
 

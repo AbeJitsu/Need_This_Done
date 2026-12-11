@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Wire first-time customers into card setup
+Build Verification and the fictional journey passed on the preceding enrollment-claim commit. For the connected action, 50 focused tests and TypeScript passed using mocks. Coverage includes read-only quote, duplicate/bounded claims, successful setup, missing vs conflicting data, and mismatched provider evidence. No provider or database call was made against a hosted environment.
+
 ### 2026-12-11 · Prevent duplicate first-time Stripe customer enrollment
 Both GitHub checks passed on the preceding customer card controls commit. For the new claim, 27 mocked tests passed, covering exact link absence, conflicting rows, lookup failure, retry identity and expiry. No Stripe or hosted database operation ran.
 

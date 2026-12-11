@@ -10,6 +10,14 @@ const scopeSchema = z.object({
   stripeAccountId,
   mode: z.enum(['test', 'live']),
 }).strict();
+export function ordinaryStripeCustomerLinkMetadata(input: unknown) {
+  const parsed = scopeSchema.safeParse(input);
+  return parsed.success ? {
+    booking_customer_account_id: parsed.data.userId,
+    booking_customer_purpose: operationType,
+  } : null;
+}
+
 const ledgerRow = z.object({
   provider: z.literal('stripe'),
   operation_type: z.literal(operationType),

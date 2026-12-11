@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ordinaryLiveCardReadyForReservation, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
+import { ordinaryLiveCardQuoteStatus, ordinaryLiveCardReadyForReservation, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { ordinaryBookingCardSetupMetadata } from '@/lib/operational-ordinary-booking-card-evidence';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 
-const mock = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), intent: vi.fn(), card: vi.fn(), customer: vi.fn(), settings: vi.fn() }));
+const mock = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), intent: vi.fn(), card: vi.fn(), customer: vi.fn(), settings: vi.fn(), lookup: vi.fn(), customerCreate: vi.fn(), customerRetrieve: vi.fn(), claim: vi.fn(), store: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: class {
+  customers = { create: mock.customerCreate, retrieve: mock.customerRetrieve };
   checkout = { sessions: { create: mock.create, retrieve: mock.retrieve } };
   setupIntents = { retrieve: mock.intent };
   paymentMethods = { retrieve: mock.card };
 } }));
 vi.mock('@/lib/operational-visit-booking', () => ({ operationalVisitBookingSettings: mock.settings }));
-vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mock.customer }));
+vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mock.customer, lookupOrdinaryStripeCustomerLink: mock.lookup }));
+vi.mock('@/lib/ordinary-stripe-live-customer-claim', () => ({ claimOrdinaryStripeLiveCustomer: mock.claim }));
+vi.mock('@/lib/ordinary-booking-stripe-customer-link-store', () => ({ storeOrdinaryStripeCustomerLink: mock.store }));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({}) }));
 
 const uid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
 const origin = 'https://book.example.com';
@@ -73,4 +77,74 @@ it('reads the saved setup and current attached card without creating anything du
   mock.card.mockResolvedValue(null);
   expect(await ordinaryLiveCardReadyForReservation(binding, verified!)).toBe(false);
   await expect(stageVerifiedOrdinaryLiveCardSetup(binding, verified!)).resolves.toBeNull();
+});
+
+const enableEnrollment = () => vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_CUSTOMER_ENROLLMENT_ENABLED', 'true');
+const newCustomer = { id: 'cus_A', object: 'customer', livemode: true, metadata: {
+  booking_customer_account_id: binding.userId, booking_customer_purpose: 'ordinary_booking_stripe_customer_link_v1',
+} };
+
+function firstTimeCustomer() {
+  enableEnrollment();
+  mock.lookup.mockResolvedValue({ status: 'missing' });
+  mock.claim.mockResolvedValue({ status: 'ready', idempotencyKey: 'same-enrollment-key', expiresAt: Date.now() + 60000 });
+  mock.customerCreate.mockResolvedValue(newCustomer);
+  mock.customerRetrieve.mockResolvedValue(newCustomer);
+  mock.store.mockResolvedValue('saved');
+}
+
+it('shows setup to a first-time customer without initiating enrollment during the read', async () => {
+  firstTimeCustomer();
+  mock.customer.mockResolvedValue(null);
+  expect(await ordinaryLiveCardQuoteStatus(binding, {})).toBe('not_started');
+  expect(mock.claim).not.toHaveBeenCalled();
+  expect(mock.customerCreate).not.toHaveBeenCalled();
+  expect(mock.create).not.toHaveBeenCalled();
+  mock.lookup.mockResolvedValue({ status: 'unavailable' });
+  expect(await ordinaryLiveCardQuoteStatus(binding, {})).toBeNull();
+});
+
+it('creates a customer only on explicit start, rereads and persists its link before setup', async () => {
+  firstTimeCustomer();
+  const started = await stageOrdinaryLiveCardSetup(binding, {});
+  expect(started?.nextContext[ordinaryLiveSetupKey]).toMatchObject({ sessionId: session.id, state: 'started' });
+  expect(mock.customerCreate).toHaveBeenCalledExactlyOnceWith({ metadata: newCustomer.metadata },
+    { stripeAccount: 'acct_A', idempotencyKey: 'same-enrollment-key' });
+  expect(mock.customerRetrieve).toHaveBeenCalledExactlyOnceWith('cus_A', { stripeAccount: 'acct_A' });
+  expect(mock.store).toHaveBeenCalledExactlyOnceWith({}, { userId: binding.userId, stripeAccountId: 'acct_A', mode: 'live' },
+    'acct_A', 'cus_A', newCustomer);
+  expect(mock.store.mock.invocationCallOrder[0]).toBeLessThan(mock.create.mock.invocationCallOrder[0]);
+  expect(mock.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'setup', customer: 'cus_A' }), expect.anything());
+});
+
+it('does not create when the link conflicts, reads fail, or the claim expired', async () => {
+  firstTimeCustomer();
+  for (const status of ['conflict', 'unavailable']) {
+    mock.lookup.mockResolvedValueOnce({ status });
+    expect(await stageOrdinaryLiveCardSetup(binding, {})).toBeNull();
+  }
+  expect(mock.claim).not.toHaveBeenCalled();
+  mock.claim.mockResolvedValueOnce({ status: 'expired' });
+  expect(await stageOrdinaryLiveCardSetup(binding, {})).toBeNull();
+  expect(mock.customerCreate).not.toHaveBeenCalled();
+  expect(mock.create).not.toHaveBeenCalled();
+});
+
+it('reuses an association created by a concurrent request without creating another', async () => {
+  firstTimeCustomer();
+  mock.lookup.mockResolvedValueOnce({ status: 'missing' }).mockResolvedValueOnce({ status: 'found', customerId: 'cus_A' });
+  expect(await stageOrdinaryLiveCardSetup(binding, {})).not.toBeNull();
+  expect(mock.customerCreate).not.toHaveBeenCalled();
+});
+
+it('stops when Stripe returns the wrong mode or the saved link cannot be confirmed', async () => {
+  firstTimeCustomer();
+  mock.customerCreate.mockResolvedValueOnce({ ...newCustomer, livemode: false });
+  expect(await stageOrdinaryLiveCardSetup(binding, {})).toBeNull();
+  expect(mock.customerRetrieve).not.toHaveBeenCalled();
+  mock.store.mockResolvedValueOnce('conflict');
+  expect(await stageOrdinaryLiveCardSetup(binding, {})).toBeNull();
+  mock.customer.mockResolvedValueOnce({ customerId: 'cus_Other' });
+  expect(await stageOrdinaryLiveCardSetup(binding, {})).toBeNull();
+  expect(mock.create).not.toHaveBeenCalled();
 });
