@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Detect pending or orphaned test payment evidence
+The repeat-visit handoff passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48748282862) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48748282947). The new receipt status passed 76 focused backend and UI checks with mocked storage and provider evidence. No hosted or provider proof.
+
 ### 2026-12-11 · Carry a fresh visit preference from the receipt
 The prior tip withdrawal passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48743727192) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48743727251). The repeat visit handoff passed 37 focused storage and UI checks. No hosted submission or reservation was made.
 

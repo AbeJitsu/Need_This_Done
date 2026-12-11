@@ -314,3 +314,12 @@ it('hands off only the next date and time when the customer opens the new reques
   expect(takeRepeatVisitPreference()).toEqual({ date: future, preferredTime: '10:30' });
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('shows an ordinary test payment attempt as awaiting confirmation without offering a retry', async () => {
+  const request = vi.fn().mockResolvedValue(json({ ...initial, ordinaryTestPaymentStatus: 'awaiting_confirmation' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  expect(await screen.findByText('A test payment attempt is recorded, but Stripe has not confirmed it here. No real payment was taken.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /retry|approve|charge/i })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});

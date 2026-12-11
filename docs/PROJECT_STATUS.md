@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Detect pending or orphaned test payment evidence
+The normal private receipt now distinguishes a registered test payment awaiting confirmation from no payment attempt. Verified status requires the registered attempt, exact frozen scope and intent, and matching processed signed evidence. Conflicting evidence is not presented as paid. Read-only and default-off; no retry, provider action, or hosted change. Rollback: leave the reader disabled or use a reviewed forward revert.
+
 ### 2026-12-11 · Carry a fresh visit preference from the receipt
 Customers can enter an optional next date and time on an eligible private receipt. Only that preference moves once into the fresh request in the same browser tab; contact details, goals, references and payment data are not copied. It never auto-submits or reserves a slot. The form still works if browser storage is blocked. Rollback: reviewed forward revert.
 

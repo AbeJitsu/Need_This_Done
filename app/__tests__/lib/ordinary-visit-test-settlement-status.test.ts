@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({ from: vi.fn(), admin: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: mocks.admin }));
 
+import { attemptType, ordinaryTestSettlementAttemptKey } from '@/lib/ordinary-visit-test-settlement-attempt';
 import { loadOrdinaryVisitTestSettlementStatus } from '@/lib/ordinary-visit-test-settlement-status';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 
@@ -24,7 +25,12 @@ const proof = {
 const webhook = { provider: 'stripe', provider_event_id: proof.response_metadata.eventId, payload_sha256: proof.response_metadata.payloadSha256,
   signature_verified: true, status: 'processed', processed_at: '2026-12-11T00:00:00Z' };
 const query = () => ({ select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() });
-const operations = query(), receipts = query();
+const operations = query(), attempts = query(), receipts = query();
+const attempt = {
+  provider: 'stripe', operation_type: attemptType, idempotency_key: ordinaryTestSettlementAttemptKey(accountId, scope.visitId),
+  provider_reference: proof.provider_reference, status: 'pending',
+  request_metadata: { accountId, mode: 'test', scope, customerId: 'cus_Fictional', paymentMethodId: 'pm_Fictional' },
+};
 
 describe('ordinary receipt test settlement status', () => {
   beforeEach(() => {
@@ -39,11 +45,18 @@ describe('ordinary receipt test settlement status', () => {
     })) vi.stubEnv(key, value);
     mocks.admin.mockReturnValue({ from: mocks.from });
     mocks.from.mockImplementation((table: string) => {
-      if (table === 'provider_operations') return operations;
+      if (table === 'provider_operations') return { select: () => ({ eq: (_field: string, _provider: string) => ({
+        eq: (field: string, value: string) => {
+          if (field !== 'operation_type') throw new Error('Unexpected operation filter');
+          const q = value === attemptType ? attempts : operations;
+          q.eq('provider', _provider); q.eq(field, value); return q;
+        },
+      }) }) };
       if (table === 'provider_webhook_receipts') return receipts;
       throw new Error('Unexpected table');
     });
-    operations.maybeSingle.mockResolvedValue({ data: proof });
+    operations.maybeSingle.mockReset().mockResolvedValue({ data: proof });
+    attempts.maybeSingle.mockReset().mockResolvedValue({ data: attempt });
     receipts.maybeSingle.mockResolvedValue({ data: webhook });
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -57,6 +70,7 @@ describe('ordinary receipt test settlement status', () => {
       ['provider', 'stripe'], ['provider_event_id', webhook.provider_event_id], ['payload_sha256', webhook.payload_sha256],
     ]);
     expect(operations.maybeSingle).toHaveBeenCalledTimes(1);
+    expect(attempts.eq).toHaveBeenCalledWith('idempotency_key', attempt.idempotency_key);
     expect(receipts.maybeSingle).toHaveBeenCalledTimes(1);
   });
 
@@ -64,8 +78,21 @@ describe('ordinary receipt test settlement status', () => {
     operations.maybeSingle.mockResolvedValueOnce({ data: null })
       .mockResolvedValueOnce({ data: { ...proof, status: 'pending' } })
       .mockResolvedValueOnce({ data: null, error: { code: 'PGRST116' } });
+    attempts.maybeSingle.mockResolvedValueOnce({ data: null });
     expect(await loadOrdinaryVisitTestSettlementStatus(scope)).toBe('not_recorded');
     expect(await loadOrdinaryVisitTestSettlementStatus(scope)).toBe('needs_review');
+    expect(await loadOrdinaryVisitTestSettlementStatus(scope)).toBe('unavailable');
+    expect(receipts.maybeSingle).not.toHaveBeenCalled();
+  });
+
+  it('shows a matching attempt as awaiting confirmation, and rejects orphaned or mismatched proof', async () => {
+    operations.maybeSingle.mockResolvedValueOnce({ data: null });
+    expect(await loadOrdinaryVisitTestSettlementStatus(scope)).toBe('awaiting_confirmation');
+    attempts.maybeSingle.mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: { ...attempt, provider_reference: 'pi_Other' } })
+      .mockResolvedValueOnce({ data: { ...attempt, request_metadata: { ...attempt.request_metadata, scope: { ...scope, userId: uuid(6) } } } })
+      .mockResolvedValueOnce({ error: { code: 'PGRST116' } });
+    for (let i = 0; i < 3; i++) expect(await loadOrdinaryVisitTestSettlementStatus(scope)).toBe('needs_review');
     expect(await loadOrdinaryVisitTestSettlementStatus(scope)).toBe('unavailable');
     expect(receipts.maybeSingle).not.toHaveBeenCalled();
   });

@@ -18,7 +18,7 @@ const receiptFields = z.object({
   testPaymentApproval: z.enum(['required', 'approved']).optional(),
   rebookingDismissed: z.boolean().default(false),
 }).strict();
-const ordinaryTestPaymentStatus = z.enum(['verified', 'needs_review', 'not_recorded', 'unavailable']);
+const ordinaryTestPaymentStatus = z.enum(['verified', 'awaiting_confirmation', 'needs_review', 'not_recorded', 'unavailable']);
 const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional() }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
   && (!receipt.testPaymentApproval || (receipt.outcome === 'completed' && receipt.totalCents > 0))
@@ -57,6 +57,7 @@ type Receipt = z.infer<typeof receiptSchema> & {
   previewRebookingDate?: string | null;
 };
 const ordinaryTestPaymentCopy: Record<z.infer<typeof ordinaryTestPaymentStatus>, string> = {
+  awaiting_confirmation: 'A test payment attempt is recorded, but Stripe has not confirmed it here. No real payment was taken.',
   verified: 'Stripe test payment verified for this visit. No real payment was taken.',
   needs_review: 'Stripe test payment needs review. No real payment was taken.',
   not_recorded: 'No Stripe test payment was recorded for this visit. No real payment was taken.',

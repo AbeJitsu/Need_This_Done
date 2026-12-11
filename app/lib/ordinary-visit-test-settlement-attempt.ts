@@ -26,24 +26,35 @@ const savedRow = z.object({
   }).strict(),
 }).strict();
 
-/** Read independently recorded evidence; a signed Stripe event cannot create its own expected attempt. */
-export async function loadOrdinaryTestSettlementAttempt(visitId: string, accountId: string, ownerId: string) {
-  if (!z.uuid().safeParse(visitId).success || !z.uuid().safeParse(ownerId).success
-    || !/^acct_[A-Za-z0-9]{1,120}$/.test(accountId)) return null;
-  const db = getSupabaseAdmin();
+export async function readOrdinaryTestSettlementAttemptRow(
+  db: ReturnType<typeof getSupabaseAdmin>, visitId: string, accountId: string,
+) {
   const key = ordinaryTestSettlementAttemptKey(accountId, visitId);
   const result = await withTimeout(Promise.resolve(db.from('provider_operations')
     .select('provider,operation_type,idempotency_key,provider_reference,status,request_metadata')
     .eq('provider', 'stripe').eq('operation_type', attemptType).eq('idempotency_key', key).maybeSingle()),
   TIMEOUT_LIMITS.DATABASE, 'Read independently saved ordinary test attempt');
+  if (result.error) return { status: 'unavailable' } as const;
+  if (!result.data) return { status: 'missing' } as const;
   const saved = savedRow.safeParse(result.data);
-  if (result.error || !saved.success || saved.data.idempotency_key !== key) return null;
-  const { scope: expected, accountId: expectedAccount, customerId, paymentMethodId, mode } = saved.data.request_metadata;
-  if (expectedAccount !== accountId || expected.visitId !== visitId || expected.userId.toLowerCase() === ownerId.toLowerCase()) return null;
+  if (!saved.success || saved.data.idempotency_key !== key || saved.data.request_metadata.accountId !== accountId
+    || saved.data.request_metadata.scope.visitId !== visitId) return { status: 'invalid' } as const;
+  return { status: 'found', row: saved.data } as const;
+}
+
+/** Read independently recorded evidence; a signed Stripe event cannot create its own expected attempt. */
+export async function loadOrdinaryTestSettlementAttempt(visitId: string, accountId: string, ownerId: string) {
+  if (!z.uuid().safeParse(visitId).success || !z.uuid().safeParse(ownerId).success
+    || !/^acct_[A-Za-z0-9]{1,120}$/.test(accountId)) return null;
+  const db = getSupabaseAdmin();
+  const saved = await readOrdinaryTestSettlementAttemptRow(db, visitId, accountId);
+  if (saved.status !== 'found') return null;
+  const { scope: expected, customerId, paymentMethodId, mode } = saved.row.request_metadata;
+  if (expected.userId.toLowerCase() === ownerId.toLowerCase()) return null;
 
   const scope = await readPinnedOrdinaryCheckout(db, visitId, expected.userId, ownerId);
   const attempt = readMatchingOperationalVisitCheckoutAttempt(scope, {
-    scope: expected, intentId: saved.data.provider_reference, customerId, paymentMethodId,
+    scope: expected, intentId: saved.row.provider_reference, customerId, paymentMethodId,
   });
   return scope && attempt ? { scope, savedAttempt: { accountId, mode, attempt } } : null;
 }
