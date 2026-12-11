@@ -20,6 +20,7 @@ import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-vi
 import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConsentKey } from '@/lib/operational-visit-test-payment-consent';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
+import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkout-summary';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
@@ -136,6 +137,20 @@ describe('ordinary no-charge visit receipt', () => {
     const noAnswer = mockDb(fixture(true));
     expect((await post({ action: 'withdraw_tip', revision: 6 })).status).toBe(409);
     expect(noAnswer.update).not.toHaveBeenCalled();
+  });
+
+  it('derives the operator wrap-up from the same closed evidence without exposing feedback or payment data', () => {
+    const row = fixture();
+    expect(projectOwnerOperationalCheckout(row, ownerId, Date.now())).toEqual({
+      outcome: 'completed', travelMinutes: 8, onSiteMinutes: 12, travelCents: 800, onSiteCents: 1200, totalCents: 2000,
+    });
+    expect(projectOwnerOperationalCheckout(fixture(true), ownerId, Date.now())).toEqual({ outcome: 'no_answer' });
+    expect(projectOwnerOperationalCheckout(row, userId, Date.now())).toBeNull();
+    expect(projectOwnerOperationalCheckout({ ...row, intake_context: { ...row.intake_context,
+      operationalOrdinaryCardTestEligible: true } }, ownerId, Date.now())).toBeNull();
+    expect(projectOwnerOperationalCheckout({ ...row, intake_context: { ...row.intake_context,
+      workflow: { state: 'completed', revision: 7, events: [], endedAt: stamp(15) },
+    } }, ownerId, Date.now())).toBeNull();
   });
 
   it('projects existing ordinary test settlement evidence without changing the no-charge receipt', async () => {

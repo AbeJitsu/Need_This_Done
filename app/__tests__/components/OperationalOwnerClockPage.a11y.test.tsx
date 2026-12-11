@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/admin/operations/clock/[reference]/page';
 
-const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), travel: vi.fn(), readTravel: vi.fn(), hosted: vi.fn(), headers: vi.fn(), hostedProject: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
+const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), checkout: vi.fn(), checkoutSettings: vi.fn(), registration: vi.fn(), travel: vi.fn(), readTravel: vi.fn(), hosted: vi.fn(), headers: vi.fn(), hostedProject: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ headers: mocks.headers }));
 vi.mock('@/lib/operational-hosted-visit-clock', () => ({
@@ -17,6 +17,10 @@ vi.mock('@/lib/operational-visit-clock', async importOriginal => ({
   projectOperationalOwnerClock: mocks.project, localOperationalTravelCancellationSettings: mocks.travel,
 }));
 vi.mock('@/lib/operational-travel-cancellation-rehearsal', () => ({ readTravelRehearsal: mocks.readTravel }));
+vi.mock('@/lib/owner-operational-checkout-summary', () => ({
+  projectOwnerOperationalCheckout: mocks.checkout, operationalOwnerCheckoutSettings: mocks.checkoutSettings,
+}));
+vi.mock('@/lib/ordinary-visit-test-settlement-register', () => ({ ownerTestSettlementRegistrationScope: mocks.registration }));
 vi.mock('@/components/dashboard/OperationalLifecycleEmailPanel', () => ({
   default: () => <p>Hosted email controls</p>,
 }));
@@ -220,4 +224,43 @@ it('shows the saved breakdown only to the scoped fictional operator, without a p
   render(await Page(props()));
   expect(heading()).toBeNull();
   expect(mocks.readTravel).not.toHaveBeenCalled();
+});
+
+
+it('shows the exact saved ordinary checkout even after timer actions disappear', async () => {
+  const stamp = '2026-12-09T15:00:00.000Z';
+  const row = { id: visitId, user_id: userId, updated_at: stamp, visit_scheduled_start: stamp,
+    visit_scheduled_end: stamp, visit_change_request: null, intake_context: {} };
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data: row }) };
+  mocks.cloud.mockReturnValue({ origin: 'https://service.example', ownerId });
+  mocks.checkoutSettings.mockReturnValue({ ownerId });
+  mocks.operator.mockResolvedValue({ id: ownerId });
+  mocks.from.mockReturnValue(query);
+  mocks.project.mockReturnValue(null);
+  mocks.registration.mockReturnValue({ origin: 'https://service.example', visitId, ownerId });
+  mocks.checkout.mockReturnValueOnce({ outcome: 'completed', travelMinutes: 8, onSiteMinutes: 12,
+    travelCents: 800, onSiteCents: 1200, totalCents: 2000 });
+  render(await Page(props()));
+  expect(screen.getByRole('heading', { name: 'Saved checkout' })).toBeVisible();
+  expect(screen.getByText('8 min · $8')).toBeVisible();
+  expect(screen.getByText('12 min · $12')).toBeVisible();
+  expect(screen.getByText('The timer did not collect a payment.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Register existing test payment' })).toBeVisible();
+  expect(mocks.checkout).toHaveBeenCalledWith(row, ownerId, expect.any(Number));
+  expect(screen.queryByRole('button', { name: 'On my way' })).toBeNull();
+  cleanup();
+
+  mocks.checkout.mockReturnValueOnce({ outcome: 'no_answer' });
+  render(await Page(props()));
+  expect(screen.getByRole('heading', { name: 'Visit ended without contact' })).toBeVisible();
+  expect(screen.queryByText('Recorded visit total')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Register existing test payment' })).toBeNull();
+  cleanup();
+
+  mocks.checkoutSettings.mockReturnValue(null);
+  mocks.checkout.mockClear();
+  render(await Page(props()));
+  expect(screen.queryByRole('region', { name: 'Saved visit wrap-up' })).toBeNull();
+  expect(mocks.checkout).not.toHaveBeenCalled();
 });

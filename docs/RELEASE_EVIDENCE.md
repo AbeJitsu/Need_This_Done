@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Restore ordinary owner wrap-up after checkout
+The fictional owner cancellation summary passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48772080539) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48772080508). The ordinary owner wrap-up passed 25 focused API and UI checks, including exact saved evidence, missing action states, and the no-answer exclusion. No hosted or provider proof.
+
 ### 2026-12-11 · Show the fictional cancellation result to the owner
 The fictional confirmation controls passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48767228295) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48767228405). The owner result passed 20 focused receipt API and accessibility checks against mocked state, including a default-off and ordinary-lane check. No hosted or provider action.
 

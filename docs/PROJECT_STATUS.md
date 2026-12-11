@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Restore ordinary owner wrap-up after checkout
+The ordinary owner timer now shows a saved no-charge wrap-up after timer actions disappear. It derives itemized totals from the same verified receipt as the linked customer. No-answer has no total or payment action. An exact positive completed visit can show the existing separately gated test-attempt registration control. No provider call, hosted write, or deployment. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Show the fictional cancellation result to the owner
 The pinned owner timer can display the verified saved travel breakdown for its fictional cancellation rehearsal while the visit is en route. It uses the same frozen calculation as the customer and does not display the mailbox or add a payment action. The normal owner timer and hosted preview do not show the result. Rollback: keep the rehearsal off or use a reviewed forward revert.
 

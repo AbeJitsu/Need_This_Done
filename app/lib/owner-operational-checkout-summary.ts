@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
-import { readOperationalReceipt } from '@/lib/operational-visit-receipt';
+import { readOperationalReceipt, type ReceiptRow } from '@/lib/operational-visit-receipt';
 
 type SavedCheckout = {
   user_id: unknown;
@@ -27,6 +27,22 @@ export function operationalOwnerCheckoutSettings(env = process.env) {
   return env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'
     && env.STRIPE_INVOICE_PROVIDER === 'disabled'
     ? operationalVisitAccessSettings(env) : null;
+}
+
+// The clock action projection goes away after checkout. Derive the final
+// status from the saved receipt instead of looking for a terminal action.
+export function projectOwnerOperationalCheckout(
+  row: Pick<ReceiptRow, 'intake_context' | 'user_id' | 'visit_scheduled_start' | 'visit_scheduled_end' | 'visit_change_request'>,
+  ownerId: string, now: number,
+) {
+  if (row.user_id === ownerId || !z.uuid().safeParse(row.user_id).success || row.visit_change_request !== null
+    || row.intake_context.operationalOrdinaryCardTestEligible === true
+    || row.intake_context.operationalHostedCardTestFixture === true) return null;
+  const receipt = readOperationalReceipt(row, ownerId, now);
+  if (!receipt) return null;
+  return receipt.outcome === 'no_answer' ? { outcome: 'no_answer' as const }
+    : { outcome: 'completed' as const, travelMinutes: receipt.travelMinutes, onSiteMinutes: receipt.onSiteMinutes,
+      travelCents: receipt.travelCents, onSiteCents: receipt.onSiteCents, totalCents: receipt.totalCents };
 }
 
 /** Uses the same calculation as the linked customer's receipt, but only
