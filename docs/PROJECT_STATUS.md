@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Connect the customer’s prepare-payment control
+The private receipt now lets the customer explicitly prepare payment for their already approved itemized total. It checks each response against the displayed revision and amount, does not silently retry, and requires a reload before continuing an uncertain result. The button is only shown for an eligible saved review; booking activation, card charges, and payment confirmation remain off.
+
 ### 2026-12-11 · Show payment preparation on the private receipt
 An approved customer's private receipt now distinguishes not prepared, awaiting verification, prepared, and needs attention. Only a saved reference matching the exact staged visit and total is shown as prepared, and none of these states means paid. Reload reads only the saved application record; it does not call Stripe or retry a payment. The existing gated checkout remains disabled. Next: wire the customer's explicit prepare action to the existing guarded API.
 

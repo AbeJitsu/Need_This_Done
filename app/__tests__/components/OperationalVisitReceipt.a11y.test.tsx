@@ -356,3 +356,58 @@ it('shows preparation without marking the visit paid and reloads without a payme
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls.every(([, options]) => !options.method || options.method === 'GET')).toBe(true);
 });
+
+describe('explicit payment preparation', () => {
+  const review = { outcome: 'review_visit_total', revision: 4, currency: 'usd',
+    travelMinutes: 15, onSiteMinutes: 30, travelCents: 1500, onSiteCents: 3000,
+    totalCents: 4500, approval: 'approved', charge: 'disabled' };
+  const staged = { outcome: 'visit_payment_staged', revision: 4, totalCents: 4500, charge: 'disabled' };
+  const prepared = { ...staged, outcome: 'visit_stripe_payment_prepared' };
+  const body = (action: string) => ({ action, revision: 4, totalCents: 4500 });
+
+  it('stages and prepares the approved total only on an explicit click', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json({ ...review, preparation: 'not_prepared' }))
+      .mockResolvedValueOnce(json(staged, 201)).mockResolvedValueOnce(json(prepared, 201));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    const button = await screen.findByRole('button', { name: 'Prepare payment' });
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText('Payment prepared. No payment is recorded yet.')).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls.slice(1).map(([url, options]) => [url, options.method, JSON.parse(options.body)]))
+      .toEqual([[endpoint, 'POST', body('stage_visit_payment')], [endpoint, 'POST', body('prepare_visit_stripe_payment')]]);
+    expect(screen.queryByRole('button', { name: /charge|^pay|prepare/i })).not.toBeInTheDocument();
+  });
+
+  it('stops on a mismatched stage and waits for a reload and an explicit continuation', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json({ ...review, preparation: 'not_prepared' }))
+      .mockResolvedValueOnce(json({ ...staged, totalCents: 4501 }, 201))
+      .mockResolvedValueOnce(json({ ...review, preparation: 'preparation_pending' }))
+      .mockResolvedValueOnce(json(prepared));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare payment' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reload your summary');
+    expect(request).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+    const button = await screen.findByRole('button', { name: 'Continue preparing payment' });
+    expect(request).toHaveBeenCalledTimes(3);
+    fireEvent.click(button);
+    expect(await screen.findByText('Payment prepared. No payment is recorded yet.')).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(JSON.parse(request.mock.calls[3][1].body)).toEqual(body('prepare_visit_stripe_payment'));
+  });
+
+  it('never shows prepared if the provider handoff returns a different revision or a charge', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json({ ...review, preparation: 'preparation_pending' }))
+      .mockResolvedValueOnce(json({ ...prepared, revision: 5, charge: 'succeeded' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue preparing payment' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
+    expect(screen.queryByText('Payment prepared. No payment is recorded yet.')).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+});

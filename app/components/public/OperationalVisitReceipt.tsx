@@ -7,7 +7,7 @@ import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
-import { visitPaymentReviewSchema } from '@/lib/visit-payment-review';
+import { visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -226,6 +226,34 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     }
   }
 
+  async function preparePayment() {
+    if (!paymentReview || paymentReview.approval !== 'approved' || observationOnly || active.current || message
+      || (paymentReview.preparation !== 'not_prepared' && paymentReview.preparation !== 'preparation_pending')) return;
+    active.current = true;
+    setBusy(true);
+    const { revision, totalCents } = paymentReview;
+    const current = paymentReview;
+    const post = async (action: 'stage_visit_payment' | 'prepare_visit_stripe_payment',
+      expected: 'visit_payment_staged' | 'visit_stripe_payment_prepared') => {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, revision, totalCents }) });
+      const verified = visitPaymentPrepareResultSchema.safeParse(response.ok ? await response.json() : null);
+      if (!verified.success || verified.data.outcome !== expected || verified.data.revision !== revision
+        || verified.data.totalCents !== totalCents) throw new Error('Preparation not verified');
+    };
+    try {
+      if (current.preparation === 'not_prepared') await post('stage_visit_payment', 'visit_payment_staged');
+      await post('prepare_visit_stripe_payment', 'visit_stripe_payment_prepared');
+      setPaymentReview(value => value === current ? { ...current, preparation: 'prepared' } : value);
+    } catch {
+      setMessage('Could not verify payment preparation. Reload your summary before trying again.');
+    } finally {
+      setBusy(false);
+      active.current = false;
+    }
+  }
+
   function reloadSummary() {
     setMessage('');
     setReceipt(undefined);
@@ -256,6 +284,12 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       {paymentReview.approval === 'approved' ? <>
         <p role="status">{paymentReview.preparation ? paymentPreparationCopy[paymentReview.preparation]
           : 'Total approved. No payment was taken.'}</p>
+        {!message && (paymentReview.preparation === 'not_prepared' || paymentReview.preparation === 'preparation_pending') && <>
+          <p>This checks your saved card. It does not charge you.</p>
+          <button type="button" className="pf-button" disabled={busy} onClick={() => { void preparePayment(); }}>
+            {busy ? 'Preparing payment…' : paymentReview.preparation === 'preparation_pending' ? 'Continue preparing payment' : 'Prepare payment'}
+          </button>
+        </>}
         {!message && (paymentReview.preparation === 'preparation_pending' || paymentReview.preparation === 'needs_attention')
           && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
       </> : <>

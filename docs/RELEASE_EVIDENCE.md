@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Connect the customer’s prepare-payment control
+Both GitHub checks passed on the preceding private-receipt status commit. 34 receipt UI tests, 24 focused server tests and TypeScript passed. Mocked UI tests covered explicit staging and preparation, double clicks, mismatch/uncertainty handling and no payment confirmation. No live Stripe calls or deployment.
+
 ### 2026-12-11 · Show payment preparation on the private receipt
 Both GitHub checks passed on the preceding recovery commit. 57 focused server tests, 31 receipt UI tests, and TypeScript passed. Tests covered an exact locally recorded reference, mismatched state, safe reload, and no payment action or private provider identifiers in the customer response. No hosted action or deployment.
 

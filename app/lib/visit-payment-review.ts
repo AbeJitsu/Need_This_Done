@@ -23,6 +23,11 @@ export const ordinaryStripeRecoveryInput = ordinaryVisitPaymentApprovalInput.ext
   action: z.literal('recover_visit_stripe_payment'),
 });
 
+export const visitPaymentPrepareResultSchema = z.object({
+  outcome: z.enum(['visit_payment_staged', 'visit_stripe_payment_prepared']),
+  revision, totalCents: quantity.positive(), charge: z.literal('disabled'),
+}).strict();
+
 export const visitPaymentReviewSchema = z.object({
   outcome: z.literal('review_visit_total'), revision, currency: z.literal('usd'),
   travelMinutes: quantity, onSiteMinutes: quantity, travelCents: quantity, onSiteCents: quantity,
