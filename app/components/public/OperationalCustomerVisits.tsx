@@ -51,6 +51,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     : (!fixture || fixture.testCheckout === true) && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true');
   const clockEnabled = !ordinaryCardTest && (Boolean(noticeFixture)
     || (!fixture && !hostedCardFixture && process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true'));
+  const cancellationPreview = !noticeFixture && !isReceipt
+    && process.env.CALMER_OPERATIONAL_TRAVEL_CANCELLATION_PREVIEW_ENABLED === 'true';
   const now = Date.now();
   const visits = result?.data?.flatMap(row => {
     const c = row.intake_context;
@@ -64,7 +66,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
       || (isReceipt && state.data.state !== 'completed')
       || (hostedCardFixture && (c.operationalHostedCardTestFixture !== true
         || (isReceipt && (!receiptEnabled || receiptReference !== specificReference))))) return [];
-    const clock = clockEnabled ? projectOperationalSignedInVisitClock(c, row, auth.user.id, ownerId, now) : null;
+    const clock = clockEnabled ? projectOperationalSignedInVisitClock(c, row, auth.user.id, ownerId, now, { cancellationPreview }) : null;
     if (noticeFixture && (!clock || (isReceipt && clock.status !== 'visit_ended' && clock.status !== 'no_answer'))) return [];
     const quoteContext = bookingEnabled && row.visit_scheduled_start === null && row.visit_scheduled_end === null
       ? readOperationalBookingContext(c) : null;
@@ -95,7 +97,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
         {visit.hostedReservation && <p role="status">Test visit reserved. No payment was taken.</p>}
-        {visit.clock && <OperationalVisitClockStatus status={visit.clock.status} elapsedMinutes={visit.clock.elapsedMinutes} />}
+        {visit.clock && <OperationalVisitClockStatus status={visit.clock.status} elapsedMinutes={visit.clock.elapsedMinutes}
+          cancellationPreview={visit.clock.cancellationPreview} />}
         {visit.alternateRequested && <p>Your preferred time was saved for review. No appointment was booked.</p>}
         {!noticeFixture && !visit.alternateRequested && !visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} hostedTestCard={Boolean(hostedCardFixture)} />}

@@ -6,17 +6,22 @@ import { projectOperationalVisitArrival } from '@/lib/operational-visit-arrival'
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
 import { readVisitMeter, visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
+import { calculateMeteredVisit } from '@/lib/visit-pricing';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 const operationalClock = savedTestVisitMeter.extend({
   version: z.literal(1), bookingId: z.uuid(), approvalRevision: z.number().int().positive(),
 }).strict();
 
+type SignedInClock = NonNullable<ReturnType<typeof projectOperationalVisitArrival>> & {
+  cancellationPreview?: { travelMinutes: number; travelCents: number };
+};
+
 // Only the linked, signed-in page uses this projection. The guest status and
 // separate arrival-token contracts still require their existing capabilities.
 export function projectOperationalSignedInVisitClock(context: Record<string, unknown>, row: {
   user_id: unknown; visit_scheduled_start: unknown; visit_scheduled_end: unknown;
-}, customerId: string, ownerId: string, now: number, options?: { arrivalOnly?: boolean }) {
+}, customerId: string, ownerId: string, now: number, options?: { arrivalOnly?: boolean; cancellationPreview?: boolean }): SignedInClock | null {
   if (row.user_id !== customerId || customerId === ownerId || context.requestMode !== operationalVisitMode
     || context.kind !== 'visit_request') return null;
   const workflow = workflowSchema.safeParse(context.workflow);
@@ -45,5 +50,14 @@ export function projectOperationalSignedInVisitClock(context: Record<string, unk
   const meter = readVisitMeter(clock.data.events, now);
   if (!meter || meter.stage !== 'travel') return null;
   const status = visitCustomerMeterStatus(meter);
-  return status ? { status, elapsedMinutes: Math.floor(meter.elapsedSeconds / 60), testMode: false as const } : null;
+  if (!status) return null;
+  // Preview only: read completed travel from the owner's clock and cap it
+  // against the saved quote. No guessed remaining travel, work or charge.
+  const estimate = options?.cancellationPreview && context.operationalBookingPaymentMode === 'no_charge'
+    && context.operationalHostedCardTestFixture !== true && context.operationalOrdinaryCardTestEligible !== true
+    ? calculateMeteredVisit(agreement.rates, agreement.capMinutes, { travelSeconds: meter.travelSeconds, workSeconds: 0 })
+    : null;
+  return { status, elapsedMinutes: Math.floor(meter.elapsedSeconds / 60), testMode: false as const,
+    ...(estimate ? { cancellationPreview: { travelMinutes: estimate.minutes.travel, travelCents: estimate.travelCents } } : {}),
+  };
 }

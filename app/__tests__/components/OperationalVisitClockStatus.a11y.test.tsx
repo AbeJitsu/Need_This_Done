@@ -31,3 +31,14 @@ it('shows the final recorded time without asking the customer to refresh an ende
   expect(screen.queryByRole('button', { name: 'Check visit status' })).toBeNull();
   expect(refresh).not.toHaveBeenCalled();
 });
+
+it('shows the capped travel estimate only while en route and exposes no cancellation action', () => {
+  const cancellationPreview = { travelMinutes: 10, travelCents: 1000 };
+  const view = render(<OperationalVisitClockStatus status="on_my_way" elapsedMinutes={13} cancellationPreview={cancellationPreview} />);
+  fireEvent.click(screen.getByText('Preview travel if you cancel'));
+  expect(screen.getByText(/10 completed minutes within your quote’s travel limit · \$10/)).toBeVisible();
+  expect(screen.getByText('This is an estimate for travel so far. Nothing is canceled or charged here.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /cancel|charge/i })).toBeNull();
+  view.rerender(<OperationalVisitClockStatus status="arrived" elapsedMinutes={13} cancellationPreview={cancellationPreview} />);
+  expect(screen.queryByText('Preview travel if you cancel')).toBeNull();
+});

@@ -304,6 +304,20 @@ it('follows one fictional record through handoffs including a simulated account 
       const expectedMinutes = [0, 8, 9, 13, 13, 22][index];
       expect(projectOperationalSignedInVisitClock(context, persisted, customer, owner, Date.now()))
         .toEqual({ status: expectedStatus, elapsedMinutes: expectedMinutes, testMode: false });
+      const preview = { cancellationPreview: true };
+      if (step === 'depart') {
+        const at = Date.now();
+        expect(projectOperationalSignedInVisitClock(context, persisted, customer, owner, at + 2 * 60_000 + 59_999, preview))
+          .toMatchObject({ elapsedMinutes: 2, cancellationPreview: { travelMinutes: 2, travelCents: 200 } });
+        expect(projectOperationalSignedInVisitClock(context, persisted, customer, owner, at + 13 * 60_000, preview))
+          .toMatchObject({ elapsedMinutes: 13, cancellationPreview: { travelMinutes: 10, travelCents: 1000 } });
+        expect(projectOperationalSignedInVisitClock({ ...context, operationalHostedCardTestFixture: true },
+          persisted, customer, owner, at + 120_000, preview)).not.toHaveProperty('cancellationPreview');
+        expect(projectOperationalSignedInVisitClock(context, persisted, uid(4), owner, at + 120_000, preview)).toBeNull();
+      } else {
+        expect(projectOperationalSignedInVisitClock(context, persisted, customer, owner, Date.now(), preview))
+          .not.toHaveProperty('cancellationPreview');
+      }
       expect(projectOperationalSignedInVisitClock(context, persisted, uid(4), owner, Date.now())).toBeNull();
       expect(projectOperationalSignedInVisitClock(context, persisted, customer, uid(4), Date.now())).toBeNull();
     }

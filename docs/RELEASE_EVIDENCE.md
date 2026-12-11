@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Private travel-only cancellation estimate
+The prior test-settlement receipt passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48752908186) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48752908402). The travel estimate passed the mocked handoff and 19 focused UI checks; the handoff proves whole-minute rounding, the agreed cap, account isolation and no post-arrival preview. No hosted action or charging proof.
+
 ### 2026-12-11 · Detect pending or orphaned test payment evidence
 The repeat-visit handoff passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48748282862) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48748282947). The new receipt status passed 76 focused backend and UI checks with mocked storage and provider evidence. No hosted or provider proof.
 

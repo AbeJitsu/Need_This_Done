@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Private travel-only cancellation estimate
+The linked customer can preview completed travel minutes and their cost while the operator is en route, using the saved quote’s travel cap. The read-only control is off unless CALMER_OPERATIONAL_TRAVEL_CANCELLATION_PREVIEW_ENABLED is true and the existing signed-in clock is enabled. Guests, test-fixture links and visits after arrival do not get the preview. Nothing is canceled or charged. Rollback: leave the flag off or use a reviewed forward revert.
+
 ### 2026-12-11 · Detect pending or orphaned test payment evidence
 The normal private receipt now distinguishes a registered test payment awaiting confirmation from no payment attempt. Verified status requires the registered attempt, exact frozen scope and intent, and matching processed signed evidence. Conflicting evidence is not presented as paid. Read-only and default-off; no retry, provider action, or hosted change. Rollback: leave the reader disabled or use a reviewed forward revert.
 
