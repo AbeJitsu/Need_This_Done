@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Register the pinned expected Stripe test attempt
+The previous [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48701079652) passed; the previous [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48701079620) flagged the missing route inventory entry. The signed webhook now has an entry, and 76 focused local checks passed, including the route inventory and mocked registration. No live or hosted provider activity, database writes or deployment.
+
 ### 2026-12-10 · Signed test settlement endpoint
 The preceding ledger writer passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48694280441) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48694280402). The new endpoint passed 65 local signed-event and receipt checks with mocked storage, plus TypeScript. Real provider delivery, expected-attempt provisioning and hosted readback remain unproved.
 

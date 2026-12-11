@@ -7,7 +7,7 @@ import { closedOperationalVisitCheckoutScope, hostedBookedStripeTestCheckoutRow 
 import { operationalVisitCheckoutScope, readMatchingOperationalVisitCheckoutAttempt } from '@/lib/operational-visit-checkout-evidence';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
-const attemptType = 'ordinary_visit_stripe_test_expected_attempt_v1';
+export const attemptType = 'ordinary_visit_stripe_test_expected_attempt_v1';
 
 export function ordinaryTestSettlementAttemptKey(accountId: string, visitId: string) {
   return [attemptType, accountId, 'test', visitId].join(':');
@@ -41,19 +41,25 @@ export async function loadOrdinaryTestSettlementAttempt(visitId: string, account
   const { scope: expected, accountId: expectedAccount, customerId, paymentMethodId, mode } = saved.data.request_metadata;
   if (expectedAccount !== accountId || expected.visitId !== visitId || expected.userId.toLowerCase() === ownerId.toLowerCase()) return null;
 
-  const visit = await withTimeout(Promise.resolve(db.from('projects')
-    .select('id,user_id,updated_at,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request')
-    .eq('id', visitId).eq('user_id', expected.userId).eq('service', 'visit-request')
-    .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()),
-  TIMEOUT_LIMITS.DATABASE, 'Read pinned ordinary checkout');
-  const row = hostedBookedStripeTestCheckoutRow.safeParse(visit.data);
-  if (visit.error || !row.success || row.data.id !== visitId || row.data.user_id !== expected.userId
-    || row.data.intake_context.requestMode !== operationalVisitMode
-    || row.data.intake_context.operationalHostedCardTestFixture === true
-    || row.data.intake_context.operationalOrdinaryCardTestEligible === true) return null;
-  const scope = closedOperationalVisitCheckoutScope(row.data, ownerId, Date.now());
+  const scope = await readPinnedOrdinaryCheckout(db, visitId, expected.userId, ownerId);
   const attempt = readMatchingOperationalVisitCheckoutAttempt(scope, {
     scope: expected, intentId: saved.data.provider_reference, customerId, paymentMethodId,
   });
   return scope && attempt ? { scope, savedAttempt: { accountId, mode, attempt } } : null;
+}
+
+
+/** The same server-owned closed checkout is required for registration and webhook intake. */
+export async function readPinnedOrdinaryCheckout(db: ReturnType<typeof getSupabaseAdmin>, visitId: string, userId: string, ownerId: string) {
+  const visit = await withTimeout(Promise.resolve(db.from('projects')
+    .select('id,user_id,updated_at,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request')
+    .eq('id', visitId).eq('user_id', userId).eq('service', 'visit-request')
+    .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()),
+  TIMEOUT_LIMITS.DATABASE, 'Read pinned ordinary checkout');
+  const row = hostedBookedStripeTestCheckoutRow.safeParse(visit.data);
+  if (visit.error || !row.success || row.data.id !== visitId || row.data.user_id !== userId
+    || row.data.intake_context.requestMode !== operationalVisitMode
+    || row.data.intake_context.operationalHostedCardTestFixture === true
+    || row.data.intake_context.operationalOrdinaryCardTestEligible === true) return null;
+  return closedOperationalVisitCheckoutScope(row.data, ownerId, Date.now());
 }

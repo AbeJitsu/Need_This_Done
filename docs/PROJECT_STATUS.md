@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Register the pinned expected Stripe test attempt
+Built default-off server code to register one independently pinned, pre-existing unconfirmed test intent. The adapter only retrieves a test intent and checks the exact account, customer, card, amount and frozen visit details before insert-only persistence. No endpoint or public control invokes registration yet. Rollback: leave the register switch off or use a reviewed forward revert.
+
 ### 2026-12-10 · Signed test settlement endpoint
 Connected a default-off endpoint for one explicitly pinned regular visit. It rejects unsigned, live or mismatched-account events before any database read; then requires a separately saved test attempt and the current frozen checkout before invoking the existing receipt evidence writer. The legacy invoice webhook is untouched. A trusted path for provisioning the expected attempt is still needed. No provider setup, hosted write, payment or deployment. Rollback: leave the writer disabled or use a reviewed forward revert.
 
