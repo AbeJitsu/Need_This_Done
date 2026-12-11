@@ -55,7 +55,9 @@ export async function POST(request: Request) {
         console.warn('Owner request alert could not be scheduled.');
       }
     }
-    if (saved.status === 201 && saved.id === parsed.data.requestId && operationalCustomerIntakeNoticeSettings()) {
+    let confirmationEmailScheduled = false;
+    if (saved.status === 201 && saved.id === parsed.data.requestId
+      && !parsed.data.email.trim().toLowerCase().endsWith('.invalid') && operationalCustomerIntakeNoticeSettings()) {
       try {
         after(async () => {
           try {
@@ -67,11 +69,15 @@ export async function POST(request: Request) {
             console.warn('Customer request confirmation unavailable.');
           }
         });
+        confirmationEmailScheduled = true;
       } catch {
         console.warn('Customer request confirmation could not be scheduled.');
       }
     }
-    return respond({ reference: saved.id, status: 'received', appointmentConfirmed: false }, saved.status);
+    // Scheduling only records that this response registered a background
+    // attempt. Do not imply provider acceptance or reveal tracking tokens.
+    return respond({ reference: saved.id, status: 'received', appointmentConfirmed: false,
+      ...(confirmationEmailScheduled ? { confirmationEmailScheduled: true } : {}) }, saved.status);
   } catch {
     return respond({ error: 'Could not verify request. Retry the same draft.' }, 503);
   }

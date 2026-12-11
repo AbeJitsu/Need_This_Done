@@ -106,6 +106,7 @@ describe('CALMER inquiry and quote preview', () => {
     fireEvent.click(submit);
     expect(await view.findByText('Request received. You’re not booked yet.')).toBeVisible();
     expect(view.getByText('Nothing was booked or charged. Keep this reference for your records.')).toBeVisible();
+    expect(view.getByText('We haven’t confirmed a status email. There’s no need to send another request.')).toBeVisible();
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     const calls = fetchSpy.mock.calls.map(([url, init]) => {
       expect(url).toBe('/api/visit-requests/operational');
@@ -119,6 +120,22 @@ describe('CALMER inquiry and quote preview', () => {
       name: 'Fictional Customer', email: 'fictional@example.invalid',
     });
     expect(await axe(view.container)).toHaveNoViolations();
+  });
+
+
+  it('explains the private status email without claiming it was delivered or offering a token', async () => {
+    const reference = '12345678-1234-1234-1234-123456789123';
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+      status: 'received', reference, appointmentConfirmed: false, confirmationEmailScheduled: true,
+    }, { status: 201 }));
+    const view = render(<CalmerQuoteRequest operationalIntakeOpen />);
+    const form = view.getByRole('form', { name: 'Request a visit' });
+    fillFictionalDraft(form, '45 min work');
+    fireEvent.submit(form);
+    fireEvent.click(view.getByRole('button', { name: 'Send visit request' }));
+    expect(await view.findByText('Check your email for a private status link. It may take a few minutes.')).toBeVisible();
+    expect(view.getByText('Reference: ' + reference)).toBeVisible();
+    expect(view.queryByRole('link', { name: /status/i })).toBeNull();
   });
 
 });

@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · First customer request receipt
+The first request receipt distinguishes a scheduled private confirmation email from an unconfirmed email attempt. A scheduling failure or same-draft retry never changes a saved request into an error, implies delivery, or exposes the private link. Existing email and public-booking gates are unchanged. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Exact owner intake alert link
 Owner intake alerts and the online-request list now open the exact saved request. With only the private owner inbox enabled, the named operator can review received or under-review requests but cannot propose or change a booking. The existing send gates are unchanged; no real email or hosted action. Rollback: reviewed forward revert.
 

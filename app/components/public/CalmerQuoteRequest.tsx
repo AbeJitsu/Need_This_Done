@@ -20,7 +20,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [receipt, setReceipt] = useState<{ reference: string; estimatedLaborCents?: number; trackingPath?: string; simulatedClaimPath?: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ reference: string; confirmationEmailScheduled?: true; estimatedLaborCents?: number; trackingPath?: string; simulatedClaimPath?: string } | null>(null);
   const requestKey = useRef<string | null>(null);
   const submitting = useRef(false);
   const form = useRef<HTMLFormElement>(null);
@@ -82,7 +82,9 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           setError(typeof body?.error === 'string' ? body.error : 'Could not verify receipt. Retry the same draft.');
           return;
         }
-        setReceipt({ reference: body.reference });
+        setReceipt({ reference: body.reference,
+          ...(operationalIntakeOpen && result.status === 201 && body.confirmationEmailScheduled === true
+            ? { confirmationEmailScheduled: true } : {}) });
         return;
       }
       if (!result.ok || body?.testMode !== true || body.status !== 'received' || typeof body.reference !== 'string' || !Number.isInteger(body.estimatedLaborCents)
@@ -189,7 +191,11 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         </dl>
         {realIntakeOpen ? <>
           {receipt ? <div role="status"><strong>Request received. You’re not booked yet.</strong>
-            <p>{operationalIntakeOpen ? "Nothing was booked or charged. Keep this reference for your records." : "Abe will follow up by email. No payment was taken."}</p><p>Reference: {receipt.reference}</p>
+            <p>{operationalIntakeOpen ? "Nothing was booked or charged. Keep this reference for your records." : "Abe will follow up by email. No payment was taken."}</p>
+            {operationalIntakeOpen && (receipt.confirmationEmailScheduled
+              ? <p>Check your email for a private status link. It may take a few minutes.</p>
+              : <p>We haven’t confirmed a status email. There’s no need to send another request.</p>)}
+            <p>Reference: {receipt.reference}</p>
           </div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitRequest}>
             {busy ? "Sending…" : "Send visit request"}
           </button>}

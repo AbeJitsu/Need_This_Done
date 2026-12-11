@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · First customer request receipt
+The owner alert deep link passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48723507255) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48723507273). The customer receipt passed 18 focused intake and UI checks, using a mocked scheduler and no mail provider. Hosted delivery remains unproved.
+
 ### 2026-12-11 · Exact owner intake alert link
 The previous appointment link change passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48719754738) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48719754707). The owner link passed 39 focused checks covering payloads, saved request scope and access, and intake-only review without scheduling controls. No provider or hosted proof.
 

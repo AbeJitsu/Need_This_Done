@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  after: vi.fn(), alert: vi.fn(), quota: vi.fn(), from: vi.fn(), insert: vi.fn(), select: vi.fn(), eq: vi.fn(),
+  after: vi.fn(), alert: vi.fn(), customerNotice: vi.fn(), quota: vi.fn(), from: vi.fn(), insert: vi.fn(), select: vi.fn(), eq: vi.fn(),
   single: vi.fn(), maybeSingle: vi.fn(), verifyAdmin: vi.fn(),
 }));
 vi.mock('next/server', async importOriginal => ({ ...await importOriginal<typeof import('next/server')>(), after: mocks.after }));
 vi.mock('@/lib/operational-owner-intake-alert', () => ({ dispatchOperationalOwnerIntakeAlert: mocks.alert }));
+vi.mock('@/lib/operational-customer-intake-notice', () => ({ dispatchOperationalCustomerIntakeNotice: mocks.customerNotice }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.verifyAdmin }));
@@ -33,6 +34,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   for (const [key, value] of Object.entries({
     CALMER_OPERATIONAL_VISIT_OWNER_ALERT_ENABLED: 'false',
+    CALMER_OPERATIONAL_VISIT_CUSTOMER_NOTICE_ENABLED: 'false',
     CALMER_OPERATIONAL_VISIT_CONTACT_ENABLED: 'false',
     CALMER_OPERATIONAL_VISIT_INTAKE_ENABLED: 'true', CALMER_REQUEST_PILOT_ENABLED: 'false',
     CALMER_REQUEST_PILOT_OWNER_ID: ownerId,
@@ -187,4 +189,39 @@ it('schedules the owner alert only for the new saved request, not the same-draft
   expect((await send()).status).toBe(200);
   expect(mocks.after).toHaveBeenCalledTimes(1);
   expect(mocks.alert).toHaveBeenCalledTimes(1);
+});
+
+
+it('reports a queued customer confirmation only when the fresh request registers a callback', async () => {
+  for (const [key, value] of Object.entries({
+    CALMER_OPERATIONAL_VISIT_CUSTOMER_NOTICE_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true',
+    CALMER_STATUS_EMAIL_CLICK_TRACKING_VERIFIED_OFF: 'true', RESEND_API_KEY: 'mock-only', RESEND_FROM_EMAIL: 'from@example.org',
+    SKIP_EMAILS: 'false', TRANSACTIONAL_RESEND_PROVIDER: 'live', OFFLINE_ASSEMBLY_PROOF: 'false',
+  })) vi.stubEnv(key, value);
+  const eligible = { ...fixture, email: 'customer@example.org' };
+  expect(await (await send()).json()).not.toHaveProperty('confirmationEmailScheduled');
+  expect(mocks.after).not.toHaveBeenCalled();
+  expect(await (await send(eligible)).json()).toEqual({
+    reference, status: 'received', appointmentConfirmed: false, confirmationEmailScheduled: true,
+  });
+  expect(mocks.after).toHaveBeenCalledTimes(1);
+  expect(mocks.customerNotice).not.toHaveBeenCalled();
+  mocks.customerNotice.mockResolvedValue('provider_accepted');
+  await mocks.after.mock.calls[0][0]();
+  expect(mocks.customerNotice).toHaveBeenCalledExactlyOnceWith(reference);
+
+  mocks.after.mockImplementationOnce(() => { throw new Error('Scheduler unavailable'); });
+  const unscheduled = await send(eligible);
+  expect(unscheduled.status).toBe(201);
+  expect(await unscheduled.json()).toEqual({ reference, status: 'received', appointmentConfirmed: false });
+
+  mocks.single.mockResolvedValueOnce({ error: { code: '23505' } });
+  mocks.maybeSingle.mockImplementationOnce(async () => ({
+    data: { id: reference, fingerprint: mocks.insert.mock.lastCall?.[0].intake_context.submissionFingerprint },
+  }));
+  const retry = await send(eligible);
+  expect(retry.status).toBe(200);
+  expect(await retry.json()).not.toHaveProperty('confirmationEmailScheduled');
+  expect(mocks.after).toHaveBeenCalledTimes(2);
+  expect(mocks.customerNotice).toHaveBeenCalledTimes(1);
 });
