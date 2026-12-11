@@ -1,6 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { prepareOrdinaryLiveBookingCardSetup as plan, readOpenedOrdinaryLiveCardSetup, verifyReturnedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-plan';
 
+import { ordinaryLiveSetupKey, planStartedOrdinaryLiveCardRecord, planVerifiedOrdinaryLiveCardRecord,
+  readOrdinaryLiveCardRecord } from '@/lib/ordinary-stripe-live-card-record';
+
 vi.mock('server-only', () => ({}));
 
 const uid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
@@ -85,4 +88,28 @@ it('requires independently retrieved completed setup and an attached, current li
   expect(verify(sessionId, closed, { ...intent, id: 'seti_Other' }, method)).toBeNull();
   expect(verify(sessionId, closed, intent, { ...method, customer: null })).toBeNull();
   expect(verify(sessionId, closed, intent, { ...method, card: { exp_year: 2026, exp_month: 11 } })).toBeNull();
+});
+
+
+it('binds saved progress to the same quote without persisting a URL or payment details', () => {
+  const staged = planStartedOrdinaryLiveCardRecord(live, 'acct_A', { workflow: { revision: 1 } }, session);
+  expect(staged?.checkoutUrl).toBe(checkoutUrl);
+  expect(planStartedOrdinaryLiveCardRecord(live, 'acct_B', {}, session)).toBeNull();
+  const context = staged!.nextContext;
+  expect(JSON.stringify(context)).not.toContain(checkoutUrl);
+  expect(JSON.stringify(context)).not.toContain(link.customerId);
+  expect(JSON.stringify(context)).not.toContain(methodId);
+  expect(readOrdinaryLiveCardRecord(live, 'acct_A', context[ordinaryLiveSetupKey])).toMatchObject({ state: 'started', sessionId });
+  expect(readOrdinaryLiveCardRecord(live, 'acct_B', context[ordinaryLiveSetupKey])).toBeNull();
+  const replacement = plan({ ...binding, revision: 2 }, link, env)!;
+  expect(readOrdinaryLiveCardRecord(replacement, 'acct_A', context[ordinaryLiveSetupKey])).toBeNull();
+  expect(planStartedOrdinaryLiveCardRecord(live, 'acct_A', context, { ...session, id: 'cs_live_Other' })).toBeNull();
+
+  const evidence = { session: closed, intent, method };
+  expect(planVerifiedOrdinaryLiveCardRecord(live, 'acct_A', {}, evidence, now)).toBeNull();
+  const verified = planVerifiedOrdinaryLiveCardRecord(live, 'acct_A', context, evidence, now);
+  expect(verified?.workflow).toEqual({ revision: 1 });
+  expect(readOrdinaryLiveCardRecord(live, 'acct_A', verified?.[ordinaryLiveSetupKey])?.state).toBe('verified');
+  expect(planStartedOrdinaryLiveCardRecord(live, 'acct_A', verified!, session)).toBeNull();
+  expect(planVerifiedOrdinaryLiveCardRecord(live, 'acct_A', verified!, { ...evidence, method: null }, now)).toBeNull();
 });

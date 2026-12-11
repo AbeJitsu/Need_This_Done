@@ -40,10 +40,11 @@ export function prepareOrdinaryLiveBookingCardSetup(binding: unknown, trustedLin
     origin, link.data.stripeAccountId, tags.visit_id, tags.visit_customer_account_id,
     tags.visit_proposal_id, tags.visit_approval_revision, link.data.customerId,
   ])).digest('hex');
-  return prepareCanonicalCardSetup({
+  const plan = prepareCanonicalCardSetup({
     visitId: tags.visit_id, customerId: link.data.customerId, siteUrl: env.NEXT_PUBLIC_SITE_URL,
     tags, idempotencyKey,
   }, origin);
+  return plan ? { ...plan, accountId: link.data.stripeAccountId } : null;
 }
 
 

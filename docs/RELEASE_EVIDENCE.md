@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Bind regular card setup progress to the exact quote
+The previous card setup verifier passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48801052889) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48801052977). The private record and booking route passed 33 focused checks. No live or hosted proof.
+
 ### 2026-12-11 · Verify returned regular booking card setup
 The previous card setup planner passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48795860418) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48795860497). The shared session reader and live verifier passed 57 focused checks, including a changed quote, test mode, detached or expired cards, mismatched URL, and nonzero payment total. No live provider proof.
 

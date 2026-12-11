@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Bind regular card setup progress to the exact quote
+Built the private record for started or verified regular card setup, scoped to the exact customer, quote revision, account and Stripe session. Booking changes discard stale setup progress. The record contains neither the temporary URL nor payment card details. The app does not yet create or save live sessions. No provider call, hosted write or deployment. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Verify returned regular booking card setup
 Regular card setup now has shared Checkout session checks and a verifier for completed live-mode setup. The verifier requires the saved session for the exact customer and quote plus an independently checked current attached card; test, stale and charge-bearing sessions are rejected. No route calls it yet. There was no provider call, data write or deployment. Rollback: reviewed forward revert.
 
