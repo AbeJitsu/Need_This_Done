@@ -14,7 +14,7 @@ import {
 } from '@/lib/operational-pre-booking-stripe-test';
 import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettings, startOrdinaryStripeTestCardSetup,
   verifyOrdinaryStripeTestCardSetup } from '@/lib/ordinary-stripe-test-card-setup';
-import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
+import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordinaryLiveCardQuoteStatus, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -160,12 +160,17 @@ export async function GET(request: Request, { params }: Params) {
     const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, saved.context.operationalPreBookingStripeCard, stripe.lane) : null;
     const ordinaryAvailable = ordinary && await ordinaryStripeTestCardSetupAvailable(binding);
     const ordinaryCard = ordinaryAvailable ? savedOrdinarySetup(binding, saved.context[ordinarySetupKey]) : null;
+    const liveStatus = !exact && !ordinary && ordinaryLiveCardSetupEnabled(settings.origin)
+      ? await ordinaryLiveCardQuoteStatus(binding, saved.context) : null;
     const verified = ordinary ? ordinaryCard?.state === 'verified' : stripe ? stripeCard?.state === 'verified'
       : hasOfflinePreBookingCard(binding, saved.context.operationalPreBookingCard);
     return respond({ suggestionId: suggestion.id, revision: offer.approvalRevision, start: offer.startsAt, end: offer.endsAt,
       estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes, rates: offer.rates, scope: offer.scope, charge: 'disabled',
-      ...(ordinary || bookingCardSetupRequired() ? { cardSetup: verified ? 'test_verified' : 'required' } : {}),
-      ...(ordinaryAvailable ? { ordinaryStripeTestCardSetup: true,
+      ...(ordinary || bookingCardSetupRequired() ? { cardSetup: liveStatus === 'verified' ? 'verified' : verified ? 'test_verified' : 'required' } : {}),
+      ...(liveStatus ? { ordinaryLiveCardSetup: true,
+        ...(liveStatus === 'started' ? { ordinaryLiveCardStarted: true } : {}),
+        ...(ordinaryVerifiedCardReservationEnabled(settings.origin) ? { ordinaryLiveReservation: true } : {}) }
+      : ordinaryAvailable ? { ordinaryStripeTestCardSetup: true,
         ...(ordinaryCard?.state === 'started' ? { ordinaryStripeTestCardStarted: true } : {}),
         ...(ordinaryCard?.state === 'verified' && hasOrdinaryTestAcceptance(saved.context, suggestion.id, offer.approvalRevision, offer.rates.version)
           ? { ordinaryStripeTestAccepted: true } : {}) }

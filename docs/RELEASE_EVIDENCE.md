@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Connect customer card setup and separate reservation controls
+The previous reservation gate passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48823499508) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48823499481). The setup controls passed 50 focused route, adapter and browser-component tests. This is mocked code proof only; no hosted card enrollment, reservation or charging occurred.
+
 ### 2026-12-11 · Require current card proof before a regular reservation
 The previous setup endpoint passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48817796980) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48817796920). The reservation check passed 20 focused route and adapter tests, including missing proof, detached card, lack of acceptance and no charging. No hosted or live provider proof.
 

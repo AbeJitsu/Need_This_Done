@@ -14,16 +14,22 @@ const quoteSchema = z.object({
   estimateMinutes: minutes, capMinutes: minutes,
   rates: z.object({ version: z.literal(visitMeteredRateVersion),
     travelRateCentsPerMinute: z.number().int().nonnegative(), workRateCentsPerMinute: z.number().int().nonnegative() }).strict(),
-  charge: z.literal('disabled'), cardSetup: z.enum(['required', 'test_verified']).optional(),
+  charge: z.literal('disabled'), cardSetup: z.enum(['required', 'test_verified', 'verified']).optional(),
   cardSetupUnavailable: z.literal(true).optional(),
   simulateCardSetup: z.boolean().optional(),
   stripeTestCardSetup: z.boolean().optional(), stripeTestCardStarted: z.boolean().optional(),
   ordinaryStripeTestCardSetup: z.literal(true).optional(), ordinaryStripeTestCardStarted: z.literal(true).optional(),
   ordinaryStripeTestAccepted: z.literal(true).optional(),
+  ordinaryLiveCardSetup: z.literal(true).optional(), ordinaryLiveCardStarted: z.literal(true).optional(),
+  ordinaryLiveReservation: z.literal(true).optional(),
 }).strict().refine(q => Date.parse(q.start) < Date.parse(q.end) && q.estimateMinutes.travel <= q.capMinutes.travel
   && q.estimateMinutes.work <= q.capMinutes.work
   && (!q.cardSetupUnavailable || (q.cardSetup === 'required' && q.simulateCardSetup !== true
     && q.stripeTestCardSetup !== true && q.stripeTestCardStarted !== true && !q.ordinaryStripeTestCardSetup))
+  && (!(q.ordinaryLiveCardStarted || q.ordinaryLiveReservation || q.cardSetup === 'verified') || q.ordinaryLiveCardSetup)
+  && (!q.ordinaryLiveCardSetup || ((q.cardSetup === 'required' || q.cardSetup === 'verified') && !q.cardSetupUnavailable
+    && !q.ordinaryStripeTestCardSetup && !q.ordinaryStripeTestCardStarted && !q.ordinaryStripeTestAccepted
+    && !q.simulateCardSetup && !q.stripeTestCardSetup && !q.stripeTestCardStarted))
   && (!q.ordinaryStripeTestCardStarted || q.ordinaryStripeTestCardSetup)
   && (!q.ordinaryStripeTestAccepted || (q.ordinaryStripeTestCardSetup && q.cardSetup === 'test_verified'))
   && (!q.ordinaryStripeTestCardSetup || (Boolean(q.cardSetup) && !q.cardSetupUnavailable
@@ -32,6 +38,11 @@ const simulatedCardResponse = z.object({
   cardSetup: z.literal('test_verified'), revision: z.number().int().positive(), charge: z.literal('disabled'),
 }).strict();
 const startedStripeCard = z.object({ outcome: z.literal('card_setup_started'), checkoutUrl: z.string() }).strict();
+const startedLiveCard = startedStripeCard.extend({ charge: z.literal('disabled') });
+const verifiedLiveCard = z.object({
+  outcome: z.literal('card_setup_verified'), cardSetup: z.object({ status: z.literal('verified') }).strict(),
+  charge: z.literal('disabled'),
+}).strict();
 const verifiedStripeCard = z.object({
   outcome: z.literal('card_setup_verified'), cardSetup: z.object({ status: z.literal('test_verified') }).strict(),
 }).strict();
@@ -126,13 +137,15 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     }
   }
 
-  async function manageStripeTestCard(starting: boolean) {
+  async function manageStripeCard(starting: boolean) {
     if (!quote || quote.cardSetupUnavailable || quote.cardSetup !== 'required' || active.current) return;
+    const live = !hostedTestCard && quote.ordinaryLiveCardSetup === true;
     const ordinary = !hostedTestCard && quote.ordinaryStripeTestCardSetup === true;
-    const started = ordinary ? quote.ordinaryStripeTestCardStarted === true : quote.stripeTestCardStarted === true;
-    if ((!ordinary && quote.stripeTestCardSetup !== true) || (ordinary && ordinarySetupNeedsReload)
+    const started = live ? quote.ordinaryLiveCardStarted === true
+      : ordinary ? quote.ordinaryStripeTestCardStarted === true : quote.stripeTestCardStarted === true;
+    if ((!live && !ordinary && quote.stripeTestCardSetup !== true) || ((live || ordinary) && ordinarySetupNeedsReload)
       || (!starting && !started)) return;
-    const action = ordinary
+    const action = live ? (starting ? 'start_ordinary_live_card_setup' : 'verify_ordinary_live_card_setup') : ordinary
       ? (starting ? 'start_ordinary_stripe_test_card_setup' : 'verify_ordinary_stripe_test_card_setup')
       : (starting ? 'start_stripe_test_card_setup' : 'verify_stripe_test_card_setup');
     active.current = true;
@@ -148,28 +161,30 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       if (response.status !== 200) throw new Error('Setup unavailable');
       const payload: unknown = await response.json();
       if (starting) {
-        const parsed = startedStripeCard.safeParse(payload);
+        const parsed = (live ? startedLiveCard : startedStripeCard).safeParse(payload);
         const url = parsed.success ? visitSandboxCheckoutUrl(parsed.data.checkoutUrl) : null;
         if (!url) throw new Error('Setup link unverified');
         setStripeCheckout({ quoteId: quote.suggestionId, url });
-        setQuote({ ...quote, ...(ordinary ? { ordinaryStripeTestCardStarted: true } : { stripeTestCardStarted: true }) });
+        setQuote({ ...quote, ...(live ? { ordinaryLiveCardStarted: true }
+          : ordinary ? { ordinaryStripeTestCardStarted: true } : { stripeTestCardStarted: true }) });
         return;
       }
-      if (!verifiedStripeCard.safeParse(payload).success) throw new Error('Setup unverified');
+      if (!(live ? verifiedLiveCard : verifiedStripeCard).safeParse(payload).success) throw new Error('Setup unverified');
       setStripeCheckout(undefined);
-      setQuote({ ...quote, cardSetup: 'test_verified' });
-      setMessage({ text: ordinary ? 'Stripe test card verified. No appointment was reserved and no payment was authorized.'
+      setQuote({ ...quote, cardSetup: live ? 'verified' : 'test_verified' });
+      setMessage({ text: live ? 'Card verified. No payment was taken and the time is not reserved yet.'
+        : ordinary ? 'Stripe test card verified. No appointment was reserved and no payment was authorized.'
         : 'Stripe test card verified. This time has not been reserved.', error: false });
     } catch {
-      if (ordinary) {
+      if (ordinary || live) {
         setStripeCheckout(undefined);
         setOrdinarySetupNeedsReload(true);
       } else if (starting) {
         setStripeCheckout(undefined);
         if (quote.stripeTestCardStarted !== true) setQuote({ ...quote, stripeTestCardSetup: false });
       }
-      setMessage({ text: starting
-        ? 'Could not prepare Stripe test setup. Refresh before trying again. This time has not been reserved.'
+      setMessage({ text: live ? 'Could not finish card setup. Reload the quote to check your progress. This time has not been reserved.'
+        : starting ? 'Could not prepare Stripe test setup. Refresh before trying again. This time has not been reserved.'
         : hostedTestCard ? 'Could not verify Stripe test setup. Finish card setup and return here, or refresh to reload the quote.'
           : 'Could not verify Stripe test setup. Finish test checkout first or refresh to check for a changed quote. This time has not been reserved.',
       error: true });
@@ -182,7 +197,8 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
   async function decide(action: 'accept' | 'decline', requestedTime?: Alternate) {
     if (!quote || active.current
       || (hostedTestCard && (action !== 'accept' || quote.cardSetup !== 'test_verified' || quote.stripeTestCardSetup !== true))
-      || (action === 'accept' && (!accepted || quote.cardSetup === 'required' || quote.cardSetupUnavailable || quote.ordinaryStripeTestCardSetup))
+      || (action === 'accept' && (!accepted || quote.cardSetup === 'required' || quote.cardSetupUnavailable || quote.ordinaryStripeTestCardSetup
+        || (quote.ordinaryLiveCardSetup && !quote.ordinaryLiveReservation)))
       || (requestedTime && (!requestedTime.date || !requestedTime.time))) return;
     active.current = true;
     setBusy(true);
@@ -200,7 +216,8 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         const unavailable = !hostedTestCard && rejection?.code === 'card_setup_unavailable';
         setStripeCheckout(undefined);
         setQuote({ ...quote, cardSetup: 'required', simulateCardSetup: false, stripeTestCardSetup: false, stripeTestCardStarted: false,
-          ...(unavailable ? { cardSetupUnavailable: true as const } : {}),
+          ...(unavailable ? { cardSetupUnavailable: true as const, ordinaryLiveCardSetup: undefined,
+            ordinaryLiveCardStarted: undefined, ordinaryLiveReservation: undefined } : {}),
         });
         keepQuote = true;
         setMessage({ text: unavailable ? cardUnavailableCopy : 'A verified card is required. This time has not been reserved.', error: true });
@@ -241,6 +258,8 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
   }
 
   const ordinaryCardSetup = !hostedTestCard && quote?.ordinaryStripeTestCardSetup === true;
+  const liveCardSetup = !hostedTestCard && quote?.ordinaryLiveCardSetup === true;
+  const mayReserve = !liveCardSetup || quote?.ordinaryLiveReservation === true;
   const stripeSetup = ordinaryCardSetup || quote?.stripeTestCardSetup === true;
   const stripeStarted = ordinaryCardSetup ? quote?.ordinaryStripeTestCardStarted === true : quote?.stripeTestCardStarted === true;
   const result = quote && estimateMeteredVisit(quote.rates, quote.estimateMinutes);
@@ -254,7 +273,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       <p>Travel estimate: {quote.estimateMinutes.travel} min, {formatVisitPrice(result.travelCents)}. Work estimate: {quote.estimateMinutes.work} min, {formatVisitPrice(result.workCents)}.</p>
       <p>Estimated total {formatVisitPrice(result.totalCents)}. Agreed limit {formatVisitPrice(cap.totalCents)} ({quote.capMinutes.travel} min travel and {quote.capMinutes.work} min work). {(quote.cardSetupUnavailable || ordinaryCardSetup) ? 'This quote does not authorize a charge.' : 'This booking does not authorize a charge.'}</p>
       <p className="whitespace-pre-wrap break-words">Visit scope: {quote.scope}</p>
-      {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && <label className="block"><input type="checkbox" disabled={quote.cardSetup === 'required'} checked={accepted} onChange={event => setAccepted(event.target.checked)} /> {hostedTestCard ? 'I agree to reserve this test time and quote without authorizing payment.' : 'I agree to this time and quote without payment authorization.'}</label>}
+      {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve && <label className="block"><input type="checkbox" disabled={quote.cardSetup === 'required'} checked={accepted} onChange={event => setAccepted(event.target.checked)} /> {hostedTestCard ? 'I agree to reserve this test time and quote without authorizing payment.' : 'I agree to this time and quote without payment authorization.'}</label>}
       {quote.cardSetupUnavailable && <>
         {!message && <p role="status">{cardUnavailableCopy}</p>}
         <button className="pf-button" type="button" onClick={reloadQuote}>Reload quote</button>
@@ -279,14 +298,29 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
           {stripeCheckout?.quoteId === quote.suggestionId ? (!busy && <p>
             <a className="pf-text-link" href={stripeCheckout.url} rel="noreferrer">{hostedTestCard || ordinaryCardSetup ? 'Open Stripe test card setup' : 'Open Stripe test checkout'}</a>
           </p>) : <button className="pf-button" type="button"
-            onClick={() => { void manageStripeTestCard(true); }}>{hostedTestCard || ordinaryCardSetup ? 'Reopen Stripe test card setup' : 'Reopen Stripe test checkout'}</button>}
+            onClick={() => { void manageStripeCard(true); }}>{hostedTestCard || ordinaryCardSetup ? 'Reopen Stripe test card setup' : 'Reopen Stripe test checkout'}</button>}
           <p>{hostedTestCard || ordinaryCardSetup ? 'Return here after Stripe and check that test card setup was completed.' : 'After returning from Stripe, check card setup before reserving your visit.'}</p>
-          <button className="pf-button" type="button" onClick={() => { void manageStripeTestCard(false); }}>Check card setup</button>
+          <button className="pf-button" type="button" onClick={() => { void manageStripeCard(false); }}>Check card setup</button>
         </> : <button className="pf-button" type="button"
-          onClick={() => { void manageStripeTestCard(true); }}>Prepare Stripe test card setup</button>}
+          onClick={() => { void manageStripeCard(true); }}>Prepare Stripe test card setup</button>}
+      </>}
+      {liveCardSetup && <>
+        <p>Save your card on Stripe. Card setup does not take a payment or reserve the time.</p>
+        {!mayReserve && <p>Reservations aren’t open for this quote yet.</p>}
+        {ordinarySetupNeedsReload ? <button className="pf-button" type="button" onClick={reloadQuote}>Reload quote</button>
+          : quote.cardSetup === 'required' && <>
+            {stripeCheckout?.quoteId === quote.suggestionId ? <p><a className="pf-text-link" href={stripeCheckout.url}
+              rel="noreferrer">Open Stripe card setup</a></p>
+              : <button className="pf-button" type="button" onClick={() => { void manageStripeCard(true); }}>
+                {quote.ordinaryLiveCardStarted ? 'Reopen card setup' : 'Set up card'}
+              </button>}
+            {quote.ordinaryLiveCardStarted && <button className="pf-button" type="button"
+              onClick={() => { void manageStripeCard(false); }}>Check card setup</button>}
+          </>}
+        {quote.cardSetup === 'verified' && <p>Card setup verified. No payment was taken.</p>}
       </>}
       {quote.cardSetup === 'test_verified' && <p>Test card setup verified. You won’t be charged.</p>}
-      {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup
+      {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve
         && <button className="pf-button" type="button" disabled={!accepted || quote.cardSetup === 'required'}
           onClick={() => { void decide('accept'); }}>{hostedTestCard ? 'Reserve this test time' : 'Reserve this time'}</button>}{' '}
       {!hostedTestCard && <><button className="pf-button" type="button" onClick={() => { void decide('decline'); }}>Decline this time</button>{' '}

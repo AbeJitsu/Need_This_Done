@@ -35,9 +35,9 @@ vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
   ordinaryStripeTestCardSetupSettings: ordinary.settings, ordinaryStripeTestCardSetupAvailable: ordinary.available,
   startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
 }));
-const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn() }));
+const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
-  ordinaryLiveCardSetupEnabled: live.enabled, ordinaryLiveCardReadyForReservation: live.canReserve, stageOrdinaryLiveCardSetup: live.start,
+  ordinaryLiveCardSetupEnabled: live.enabled, ordinaryLiveCardReadyForReservation: live.canReserve, ordinaryLiveCardQuoteStatus: live.status, stageOrdinaryLiveCardSetup: live.start,
   stageVerifiedOrdinaryLiveCardSetup: live.verify,
 }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: ordinary.quota }));
@@ -749,4 +749,24 @@ it('reserves only after explicit no-charge acceptance and a fresh regular card c
   expect(patch.intake_context).not.toHaveProperty('operationalOrdinaryStripeLiveSetup');
   expect(sdk.pay).not.toHaveBeenCalled();
   expect(notices.send).not.toHaveBeenCalled();
+});
+
+it('only projects safe saved regular card status for the linked customer', async () => {
+  const proposal = await (await action(proposed)).json();
+  const offered = write.mock.calls.at(-1)?.[0].intake_context;
+  selectRow.mockResolvedValue({ data: { ...row(), intake_context: offered } });
+  vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
+  live.enabled.mockReturnValue(true);
+  live.status.mockResolvedValue('started');
+  const started = await (await GET(new Request(url), params)).json();
+  expect(started).toMatchObject({ suggestionId: proposal.suggestionId, cardSetup: 'required',
+    ordinaryLiveCardSetup: true, ordinaryLiveCardStarted: true });
+  expect(started).not.toHaveProperty('ordinaryLiveReservation');
+  expect(started).not.toHaveProperty('checkoutUrl');
+  live.status.mockResolvedValue('verified');
+  vi.stubEnv('CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED', 'true');
+  expect(await (await GET(new Request(url), params)).json()).toMatchObject({
+    cardSetup: 'verified', ordinaryLiveCardSetup: true, ordinaryLiveReservation: true,
+  });
+  expect(live.start).not.toHaveBeenCalled();
 });

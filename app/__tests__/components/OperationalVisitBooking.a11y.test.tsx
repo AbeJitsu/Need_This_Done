@@ -412,3 +412,34 @@ it('saves an explicit ordinary test acceptance without presenting it as a bookin
   expect(screen.queryByRole('button', { name: /reserve|accept test quote/i })).toBeNull();
   expect(refresh).not.toHaveBeenCalled();
 });
+
+it('connects regular setup to Stripe and requires a separate no-charge reservation click', async () => {
+  const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_live_Fictional';
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(json({ ...quote, cardSetup: 'required', ordinaryLiveCardSetup: true, ordinaryLiveReservation: true }))
+    .mockResolvedValueOnce(json({ outcome: 'card_setup_started', checkoutUrl, charge: 'disabled' }))
+    .mockResolvedValueOnce(json({ outcome: 'card_setup_verified', cardSetup: { status: 'verified' }, charge: 'disabled' }))
+    .mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Set up card' }));
+  expect(await screen.findByRole('link', { name: 'Open Stripe card setup' })).toHaveAttribute('href', checkoutUrl);
+  expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Check card setup' }));
+  expect(await screen.findByText('Card setup verified. No payment was taken.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Reserve this time' }));
+  expect(await screen.findByText('Visit reserved. No payment was taken.')).toBeVisible();
+  expect(fetcher.mock.calls.slice(1).map(([, options]) => JSON.parse(options.body).action)).toEqual([
+    'start_ordinary_live_card_setup', 'verify_ordinary_live_card_setup', 'accept',
+  ]);
+});
+
+it('does not offer a reservation when only regular card setup is enabled', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...quote, cardSetup: 'verified', ordinaryLiveCardSetup: true })));
+  render(<OperationalVisitBooking reference={reference} />);
+  expect(await screen.findByText('Reservations aren’t open for this quote yet.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Reserve this time' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request another time' })).toBeEnabled();
+});

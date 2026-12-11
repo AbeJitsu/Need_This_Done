@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Connect customer card setup and separate reservation controls
+Connected regular card setup, return verification and the separate no-charge reservation action on the signed-in quote. The page reads saved status without contacting Stripe. A quote with setup enabled but reservations disabled cannot offer a reservation. The path still requires a verified Stripe customer association, and both switches remain off. No hosted or provider action. Rollback: leave the switches off or use a reviewed forward revert.
+
 ### 2026-12-11 · Require current card proof before a regular reservation
 A separately disabled regular reservation path now requires an explicitly verified card setup and freshly matching evidence before looking for availability. Acceptance must still explicitly agree to no-charge terms. This does not authorize billing, and setup evidence is cleared on reservation. Customer controls still need wiring. No hosted write or deployment. Rollback: keep CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED off or use a reviewed forward revert.
 

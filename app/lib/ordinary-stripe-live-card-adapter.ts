@@ -45,9 +45,8 @@ async function prepare(binding: unknown) {
   if (!customer || !isDeepStrictEqual(settings, configuration())) return null;
   const plan = prepareOrdinaryLiveBookingCardSetup(binding, { ...scope, customerId: customer.customerId });
   if (!plan) return null;
-  const stripe = new Stripe(settings.key, { timeout: TIMEOUT_LIMITS.EXTERNAL_API, maxNetworkRetries: 0 });
   const options = { stripeAccount: settings.accountId };
-  return { settings, scope, plan, stripe, options };
+  return { settings, scope, plan, options };
 }
 
 function ordinaryContext(context: Context) {
@@ -64,7 +63,8 @@ export async function stageOrdinaryLiveCardSetup(binding: unknown, context: Cont
   try {
     const ready = await prepare(binding);
     if (!ready) return null;
-    const { settings, scope, plan, stripe, options } = ready;
+    const { settings, scope, plan, options } = ready;
+    const stripe = new Stripe(settings.key, { timeout: TIMEOUT_LIMITS.EXTERNAL_API, maxNetworkRetries: 0 });
     const raw = context[ordinaryLiveSetupKey];
     const previous = readOrdinaryLiveCardRecord(plan, settings.accountId, raw);
     if ((raw !== undefined && !previous) || previous?.state === 'verified') return null;
@@ -82,7 +82,8 @@ export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, conte
   try {
     const ready = await prepare(binding);
     if (!ready) return null;
-    const { settings, scope, plan, stripe, options } = ready;
+    const { settings, scope, plan, options } = ready;
+    const stripe = new Stripe(settings.key, { timeout: TIMEOUT_LIMITS.EXTERNAL_API, maxNetworkRetries: 0 });
     const past = readOrdinaryLiveCardRecord(plan, settings.accountId, context[ordinaryLiveSetupKey]);
     if (!past || (requirePreviouslyVerified && past.state !== 'verified')) return null;
     const session = readOrdinarySetupSession(await stripe.checkout.sessions.retrieve(past.sessionId, options), plan, 'live', past.sessionId);
@@ -102,4 +103,18 @@ export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, conte
 /** Recheck an explicitly verified setup at reservation time; never writes, charges or reserves. */
 export async function ordinaryLiveCardReadyForReservation(binding: unknown, context: Context) {
   return Boolean(await stageVerifiedOrdinaryLiveCardSetup(binding, context, true));
+}
+
+
+/** Safe state for the signed-in quote. Reads only the saved association, never Stripe. */
+export async function ordinaryLiveCardQuoteStatus(binding: unknown, context: Context) {
+  if (!ordinaryContext(context)) return null;
+  try {
+    const ready = await prepare(binding);
+    if (!ready) return null;
+    const raw = context[ordinaryLiveSetupKey];
+    const record = readOrdinaryLiveCardRecord(ready.plan, ready.settings.accountId, raw);
+    if (raw !== undefined && !record) return null;
+    return record?.state ?? 'not_started';
+  } catch { return null; }
 }
