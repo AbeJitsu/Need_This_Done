@@ -258,6 +258,38 @@ describe('ordinary visit booking', () => {
     expect((await action(accepted(suggestionId))).status).toBe(428);
   });
 
+  it('checks current test card and exact availability without booking or writing the quote', async () => {
+    expect((await action(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    const suggestionId = proposal.timeSuggestion.id;
+    const binding = { visitId: reference, userId: customer, suggestionId, revision: 1 };
+    const setup = { ...binding, sessionId: 'cs_test_Saved' };
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED', 'true');
+    ordinary.settings.mockReturnValue({ origin, ownerId: owner });
+    ordinary.quota.mockResolvedValue({ allowed: true });
+    const saved = (state: string) => ({ ...row(), intake_context: {
+      ...proposal, operationalOrdinaryCardTestEligible: true,
+      operationalOrdinaryStripeTestSetup: { ...setup, state },
+    } });
+    const check = { action: 'check_ordinary_stripe_test_availability', suggestionId, revision: 1 };
+    selectRow.mockResolvedValueOnce({ data: saved('started') }).mockResolvedValue({ data: saved('verified') });
+    expect((await action(check)).status).toBe(428);
+    expect(ordinary.verify).not.toHaveBeenCalled();
+    ordinary.verify.mockResolvedValueOnce(false).mockResolvedValue(true);
+    expect((await action(check)).status).toBe(428);
+    expect(checkVisitReservation).toHaveBeenCalledTimes(1);
+    expect(await (await action(check)).json()).toEqual({
+      outcome: 'test_availability_checked', revision: 1, reserved: false, charge: 'disabled',
+    });
+    expect(ordinary.verify).toHaveBeenLastCalledWith(binding, setup.sessionId);
+    checkVisitReservation.mockResolvedValueOnce({ ok: false, status: 409 });
+    expect((await action(check)).status).toBe(409);
+    selectRow.mockResolvedValueOnce({ data: saved('verified') }).mockResolvedValueOnce({ data: saved('started') });
+    expect((await action(check)).status).toBe(409);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect((await action(accepted(suggestionId))).status).toBe(428);
+  });
+
   it('leaves a regular quote unreserved when required secure card setup is unavailable', async () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
     vi.stubEnv('ENV_TARGET', 'cloud');

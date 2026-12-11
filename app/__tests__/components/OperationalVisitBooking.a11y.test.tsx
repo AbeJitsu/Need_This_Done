@@ -377,3 +377,20 @@ describe('Ordinary Stripe setup rehearsal', () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 });
+
+it('checks availability after ordinary test card verification without offering to reserve', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({
+    ...quote, cardSetup: 'test_verified', ordinaryStripeTestCardSetup: true,
+  })).mockResolvedValueOnce(json({
+    outcome: 'test_availability_checked', revision: 2, reserved: false, charge: 'disabled',
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check test availability' }));
+  expect(await screen.findByText('This time passed the availability check. It was not reserved and no payment was taken.')).toBeVisible();
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+    action: 'check_ordinary_stripe_test_availability', revision: 2, suggestionId,
+  });
+  expect(screen.queryByRole('button', { name: /reserve/i })).toBeNull();
+  expect(refresh).not.toHaveBeenCalled();
+});

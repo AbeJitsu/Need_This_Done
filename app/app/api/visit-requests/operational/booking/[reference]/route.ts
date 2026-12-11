@@ -173,7 +173,8 @@ export async function POST(request: Request, { params }: Params) {
     const input = parsed.data;
     if ((input.action === 'start_stripe_test_card_setup' || input.action === 'verify_stripe_test_card_setup') && !stripe) return unavailable();
     if (input.action === 'simulate_card_setup' && !local) return unavailable();
-    if ((input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup')
+    if ((input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
+      || input.action === 'check_ordinary_stripe_test_availability')
       && (!ordinary || /[?#]/.test(request.url))) return unavailable();
     const isOwner = input.action === 'propose';
     const auth = isOwner ? await verifyAdmin() : await verifyAuth();
@@ -258,7 +259,8 @@ export async function POST(request: Request, { params }: Params) {
       if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
       return respond(confirmed);
     }
-    if (input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup') {
+    if (input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
+      || input.action === 'check_ordinary_stripe_test_availability') {
       if (!ordinary) return unavailable();
       const proposal = readOperationalProposal(context, now);
       if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
@@ -270,6 +272,25 @@ export async function POST(request: Request, { params }: Params) {
         'ordinary Stripe test setup', { denyWhenUnavailable: true });
       if (quota.unavailable) return failed();
       if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
+      if (input.action === 'check_ordinary_stripe_test_availability') {
+        const invalidCard = () => respond({
+          error: 'Test card setup could not be verified. This time was not reserved.', code: 'card_setup_unverified',
+        }, 428);
+        if (previous?.state !== 'verified' || !await verifyOrdinaryStripeTestCardSetup(binding, previous.sessionId)) return invalidCard();
+        const checkedAt = Date.now();
+        const current = readOperationalProposal(context, checkedAt);
+        if (!current || !isDeepStrictEqual(ordinaryStripeTestCardSetupSettings(), ordinary)) return conflict();
+        const { suggestion, routeCheck } = current;
+        const check = await withTimeout(checkVisitReservation(db, { reference: reference.data,
+          date: suggestion.date, window: suggestion, now: checkedAt, driveMinutes: suggestion.driveMinutes }),
+        TIMEOUT_LIMITS.DATABASE, 'Check availability after ordinary test card setup');
+        if (!check.ok) return check.status === 503 ? failed() : conflict();
+        if (!sameOperationalBookingRoute(routeCheck, check.routeCheck)) return conflict();
+        const fresh = await readScopedBooking(reference.data, auth.user.id);
+        if (!fresh || !isDeepStrictEqual(fresh.row, row) || !readOperationalProposal(fresh.context, Date.now())
+          || !isDeepStrictEqual(ordinaryStripeTestCardSetupSettings(), ordinary)) return conflict();
+        return respond({ outcome: 'test_availability_checked', revision: input.revision, reserved: false, charge: 'disabled' });
+      }
       if (input.action === 'start_ordinary_stripe_test_card_setup') {
         if (previous?.state === 'verified') return conflict();
         const mayReplace = previous?.state === 'started' && !previous.replacedExpiredSession;

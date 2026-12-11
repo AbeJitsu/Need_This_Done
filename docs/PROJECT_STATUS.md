@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Test card and availability preflight
+After verifying its test card, a marked ordinary preview quote can now recheck its exact slot against the saved route, capacity, and current attached card. The action is read-only on appointment data and returns no payment details; it cannot reserve or charge. The existing preview gate stays off by default. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Recover an expired ordinary test card setup
 A marked ordinary quote in the protected Stripe test preview can now recover one expired setup session without replacing the quote. The server checks the exact expired session; concurrent retries share an idempotency key, and no replacement URL is returned until the saved appointment record confirms it. No real card, booking, charge, settings or hosted data changes. Rollback: reviewed forward revert.
 

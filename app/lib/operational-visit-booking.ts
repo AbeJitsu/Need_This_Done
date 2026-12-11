@@ -29,6 +29,7 @@ export const operationalBookingInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('verify_stripe_test_card_setup'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('start_ordinary_stripe_test_card_setup'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('verify_ordinary_stripe_test_card_setup'), revision, suggestionId: z.uuid() }).strict(),
+  z.object({ action: z.literal('check_ordinary_stripe_test_availability'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('decline'), revision, suggestionId: z.uuid(), alternate: alternateTime.optional() }).strict(),
 ]);
 

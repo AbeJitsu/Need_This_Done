@@ -33,6 +33,10 @@ const startedStripeCard = z.object({ outcome: z.literal('card_setup_started'), c
 const verifiedStripeCard = z.object({
   outcome: z.literal('card_setup_verified'), cardSetup: z.object({ status: z.literal('test_verified') }).strict(),
 }).strict();
+const testAvailabilityResponse = z.object({
+  outcome: z.literal('test_availability_checked'), revision: z.number().int().positive(),
+  reserved: z.literal(false), charge: z.literal('disabled'),
+}).strict();
 type Quote = z.infer<typeof quoteSchema>;
 type Alternate = { date: string; time: string };
 const cardUnavailableCopy = 'This time isn’t reserved. You can ask for another time while secure card setup is unavailable.';
@@ -70,6 +74,27 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     void load();
     return () => controller.abort();
   }, [endpoint, hostedTestCard, reload]);
+
+  async function checkTestAvailability() {
+    if (hostedTestCard || !quote?.ordinaryStripeTestCardSetup || quote.cardSetup !== 'test_verified' || active.current) return;
+    active.current = true;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'check_ordinary_stripe_test_availability', revision: quote.revision, suggestionId: quote.suggestionId }),
+      });
+      const result = response.ok ? testAvailabilityResponse.safeParse(await response.json()) : null;
+      if (!result?.success || result.data.revision !== quote.revision) throw new Error('Availability unconfirmed');
+      setMessage({ text: 'This time passed the availability check. It was not reserved and no payment was taken.', error: false });
+    } catch {
+      setMessage({ text: 'Could not verify the test card and this time together. Refresh to check the current quote.', error: true });
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
 
   async function verifyFictionalCard() {
     if (hostedTestCard || !quote || quote.cardSetupUnavailable || quote.cardSetup !== 'required' || quote.simulateCardSetup !== true || quote.stripeTestCardSetup === true || active.current) return;
@@ -234,6 +259,8 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         <button className="pf-button" type="button" onClick={() => { void verifyFictionalCard(); }}>Verify fictional card</button>
       </>}
       {ordinaryCardSetup && <p>This is a Stripe test only. Card setup won’t reserve an appointment or authorize a payment.</p>}
+      {ordinaryCardSetup && quote.cardSetup === 'test_verified' && <button className="pf-button" type="button"
+        disabled={busy} onClick={() => { void checkTestAvailability(); }}>Check test availability</button>}
       {ordinaryCardSetup && ordinarySetupNeedsReload && <button type="button" className="pf-button" onClick={reloadQuote}>Reload quote</button>}
       {quote.cardSetup === 'required' && stripeSetup && !ordinarySetupNeedsReload && <>
         <p>Use only Stripe test card details on Stripe’s page. No payment will be taken, and this will not reserve the time.</p>
