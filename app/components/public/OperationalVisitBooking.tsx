@@ -19,11 +19,13 @@ const quoteSchema = z.object({
   simulateCardSetup: z.boolean().optional(),
   stripeTestCardSetup: z.boolean().optional(), stripeTestCardStarted: z.boolean().optional(),
   ordinaryStripeTestCardSetup: z.literal(true).optional(), ordinaryStripeTestCardStarted: z.literal(true).optional(),
+  ordinaryStripeTestAccepted: z.literal(true).optional(),
 }).strict().refine(q => Date.parse(q.start) < Date.parse(q.end) && q.estimateMinutes.travel <= q.capMinutes.travel
   && q.estimateMinutes.work <= q.capMinutes.work
   && (!q.cardSetupUnavailable || (q.cardSetup === 'required' && q.simulateCardSetup !== true
     && q.stripeTestCardSetup !== true && q.stripeTestCardStarted !== true && !q.ordinaryStripeTestCardSetup))
   && (!q.ordinaryStripeTestCardStarted || q.ordinaryStripeTestCardSetup)
+  && (!q.ordinaryStripeTestAccepted || (q.ordinaryStripeTestCardSetup && q.cardSetup === 'test_verified'))
   && (!q.ordinaryStripeTestCardSetup || (Boolean(q.cardSetup) && !q.cardSetupUnavailable
     && q.simulateCardSetup !== true && q.stripeTestCardSetup !== true && q.stripeTestCardStarted !== true)));
 const simulatedCardResponse = z.object({
@@ -34,7 +36,7 @@ const verifiedStripeCard = z.object({
   outcome: z.literal('card_setup_verified'), cardSetup: z.object({ status: z.literal('test_verified') }).strict(),
 }).strict();
 const testAvailabilityResponse = z.object({
-  outcome: z.literal('test_availability_checked'), revision: z.number().int().positive(),
+  outcome: z.enum(['test_availability_checked', 'test_quote_accepted']), revision: z.number().int().positive(),
   reserved: z.literal(false), charge: z.literal('disabled'),
 }).strict();
 type Quote = z.infer<typeof quoteSchema>;
@@ -75,19 +77,23 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     return () => controller.abort();
   }, [endpoint, hostedTestCard, reload]);
 
-  async function checkTestAvailability() {
-    if (hostedTestCard || !quote?.ordinaryStripeTestCardSetup || quote.cardSetup !== 'test_verified' || active.current) return;
+  async function checkTestAvailability(acceptTest = false) {
+    if (hostedTestCard || !quote?.ordinaryStripeTestCardSetup || quote.cardSetup !== 'test_verified' || (acceptTest && quote.ordinaryStripeTestAccepted) || active.current) return;
     active.current = true;
     setBusy(true);
     setMessage(undefined);
     try {
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'check_ordinary_stripe_test_availability', revision: quote.revision, suggestionId: quote.suggestionId }),
+        body: JSON.stringify({ action: acceptTest ? 'accept_ordinary_stripe_test_quote' : 'check_ordinary_stripe_test_availability',
+          revision: quote.revision, suggestionId: quote.suggestionId,
+          ...(acceptTest ? { acceptNoChargeTerms: true, termsVersion: quote.rates.version } : {}) }),
       });
       const result = response.ok ? testAvailabilityResponse.safeParse(await response.json()) : null;
-      if (!result?.success || result.data.revision !== quote.revision) throw new Error('Availability unconfirmed');
-      setMessage({ text: 'This time passed the availability check. It was not reserved and no payment was taken.', error: false });
+      if (!result?.success || result.data.revision !== quote.revision
+        || result.data.outcome !== (acceptTest ? 'test_quote_accepted' : 'test_availability_checked')) throw new Error('Test result unconfirmed');
+      if (acceptTest) setQuote({ ...quote, ordinaryStripeTestAccepted: true });
+      else setMessage({ text: 'This time passed the availability check. It was not reserved and no payment was taken.', error: false });
     } catch {
       setMessage({ text: 'Could not verify the test card and this time together. Refresh to check the current quote.', error: true });
     } finally {
@@ -261,6 +267,11 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       {ordinaryCardSetup && <p>This is a Stripe test only. Card setup won’t reserve an appointment or authorize a payment.</p>}
       {ordinaryCardSetup && quote.cardSetup === 'test_verified' && <button className="pf-button" type="button"
         disabled={busy} onClick={() => { void checkTestAvailability(); }}>Check test availability</button>}
+      {ordinaryCardSetup && quote.cardSetup === 'test_verified' && (quote.ordinaryStripeTestAccepted
+        ? <p role="status">Test quote acceptance saved. No time was reserved and no payment was taken.</p>
+        : <button className="pf-button" type="button" disabled={busy} onClick={() => { void checkTestAvailability(true); }}>
+          Accept test quote without booking
+        </button>)}
       {ordinaryCardSetup && ordinarySetupNeedsReload && <button type="button" className="pf-button" onClick={reloadQuote}>Reload quote</button>}
       {quote.cardSetup === 'required' && stripeSetup && !ordinarySetupNeedsReload && <>
         <p>Use only Stripe test card details on Stripe’s page. No payment will be taken, and this will not reserve the time.</p>

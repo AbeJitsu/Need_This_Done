@@ -394,3 +394,21 @@ it('checks availability after ordinary test card verification without offering t
   expect(screen.queryByRole('button', { name: /reserve/i })).toBeNull();
   expect(refresh).not.toHaveBeenCalled();
 });
+
+it('saves an explicit ordinary test acceptance without presenting it as a booking', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({
+    ...quote, cardSetup: 'test_verified', ordinaryStripeTestCardSetup: true,
+  })).mockResolvedValueOnce(json({
+    outcome: 'test_quote_accepted', revision: 2, reserved: false, charge: 'disabled',
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Accept test quote without booking' }));
+  expect(await screen.findByText('Test quote acceptance saved. No time was reserved and no payment was taken.')).toBeVisible();
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+    action: 'accept_ordinary_stripe_test_quote', revision: 2, suggestionId,
+    acceptNoChargeTerms: true, termsVersion: quote.rates.version,
+  });
+  expect(screen.queryByRole('button', { name: /reserve|accept test quote/i })).toBeNull();
+  expect(refresh).not.toHaveBeenCalled();
+});

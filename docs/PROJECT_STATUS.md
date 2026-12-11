@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Save an isolated test quote acceptance
+In the protected default-off ordinary test preview, a customer can explicitly accept a quote after exact test card and slot revalidation. The decision is stored separately on the existing quote and survives reload, without changing workflow state or reserving capacity, staging a notice, or authorizing payment. A replaced or declined quote clears the rehearsal marker. Rollback: leave the preview off or use a reviewed forward revert.
+
 ### 2026-12-11 · Test card and availability preflight
 After verifying its test card, a marked ordinary preview quote can now recheck its exact slot against the saved route, capacity, and current attached card. The action is read-only on appointment data and returns no payment details; it cannot reserve or charge. The existing preview gate stays off by default. Rollback: reviewed forward revert.
 

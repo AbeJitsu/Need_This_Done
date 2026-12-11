@@ -40,6 +40,18 @@ const ordinaryCardSetupUnavailable = (protectedTest: boolean) =>
 const failed = () => respond({ error: 'Could not verify visit booking.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
 
+const ordinaryAcceptanceKey = 'operationalOrdinaryTestAcceptance';
+const ordinaryAcceptanceRecord = z.object({
+  suggestionId: z.uuid(), revision: z.number().int().positive(), acceptedAt: z.iso.datetime(),
+  termsVersion: z.string(), mode: z.literal('test_no_reservation'),
+}).strict();
+
+function hasOrdinaryTestAcceptance(context: Record<string, unknown>, suggestionId: string, revision: number, termsVersion: string) {
+  const record = ordinaryAcceptanceRecord.safeParse(context[ordinaryAcceptanceKey]);
+  return record.success && record.data.suggestionId === suggestionId && record.data.revision === revision
+    && record.data.termsVersion === termsVersion;
+}
+
 const ordinarySetupKey = 'operationalOrdinaryStripeTestSetup';
 const ordinarySetupRecord = z.object({
   visitId: z.uuid(), userId: z.uuid(), suggestionId: z.uuid(),
@@ -150,7 +162,9 @@ export async function GET(request: Request, { params }: Params) {
       estimateMinutes: offer.estimateMinutes, capMinutes: offer.capMinutes, rates: offer.rates, scope: offer.scope, charge: 'disabled',
       ...(ordinary || bookingCardSetupRequired() ? { cardSetup: verified ? 'test_verified' : 'required' } : {}),
       ...(ordinaryAvailable ? { ordinaryStripeTestCardSetup: true,
-        ...(ordinaryCard?.state === 'started' ? { ordinaryStripeTestCardStarted: true } : {}) }
+        ...(ordinaryCard?.state === 'started' ? { ordinaryStripeTestCardStarted: true } : {}),
+        ...(ordinaryCard?.state === 'verified' && hasOrdinaryTestAcceptance(saved.context, suggestion.id, offer.approvalRevision, offer.rates.version)
+          ? { ordinaryStripeTestAccepted: true } : {}) }
         : (ordinary || ordinaryCardSetupUnavailable(Boolean(exact))) ? { cardSetupUnavailable: true } : {}),
       ...(local ? { simulateCardSetup: true } : {}),
       ...(stripe ? { stripeTestCardSetup: true,
@@ -174,7 +188,7 @@ export async function POST(request: Request, { params }: Params) {
     if ((input.action === 'start_stripe_test_card_setup' || input.action === 'verify_stripe_test_card_setup') && !stripe) return unavailable();
     if (input.action === 'simulate_card_setup' && !local) return unavailable();
     if ((input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
-      || input.action === 'check_ordinary_stripe_test_availability')
+      || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote')
       && (!ordinary || /[?#]/.test(request.url))) return unavailable();
     const isOwner = input.action === 'propose';
     const auth = isOwner ? await verifyAdmin() : await verifyAuth();
@@ -260,7 +274,7 @@ export async function POST(request: Request, { params }: Params) {
       return respond(confirmed);
     }
     if (input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
-      || input.action === 'check_ordinary_stripe_test_availability') {
+      || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote') {
       if (!ordinary) return unavailable();
       const proposal = readOperationalProposal(context, now);
       if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
@@ -272,7 +286,16 @@ export async function POST(request: Request, { params }: Params) {
         'ordinary Stripe test setup', { denyWhenUnavailable: true });
       if (quota.unavailable) return failed();
       if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
-      if (input.action === 'check_ordinary_stripe_test_availability') {
+      if (input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote') {
+        const accepting = input.action === 'accept_ordinary_stripe_test_quote';
+        const testResult = { outcome: accepting ? 'test_quote_accepted' : 'test_availability_checked',
+          revision: input.revision, reserved: false, charge: 'disabled' };
+        if (accepting && input.termsVersion !== proposal.offer.rates.version) return conflict();
+        if (accepting && context[ordinaryAcceptanceKey] !== undefined) {
+          return previous?.state === 'verified'
+            && hasOrdinaryTestAcceptance(context, binding.suggestionId, binding.revision, input.termsVersion)
+            ? respond(testResult) : conflict();
+        }
         const invalidCard = () => respond({
           error: 'Test card setup could not be verified. This time was not reserved.', code: 'card_setup_unverified',
         }, 428);
@@ -289,7 +312,17 @@ export async function POST(request: Request, { params }: Params) {
         const fresh = await readScopedBooking(reference.data, auth.user.id);
         if (!fresh || !isDeepStrictEqual(fresh.row, row) || !readOperationalProposal(fresh.context, Date.now())
           || !isDeepStrictEqual(ordinaryStripeTestCardSetupSettings(), ordinary)) return conflict();
-        return respond({ outcome: 'test_availability_checked', revision: input.revision, reserved: false, charge: 'disabled' });
+        if (accepting) {
+          // Record only the rehearsal decision. Do not change workflow, reserve
+          // time, authorize payment, or stage any customer notice.
+          const witness = ordinaryAcceptanceRecord.parse({
+            suggestionId: binding.suggestionId, revision: binding.revision, acceptedAt: new Date().toISOString(),
+            termsVersion: input.termsVersion, mode: 'test_no_reservation',
+          });
+          const stored = await saveScopedStripeCard(fresh, { ...fresh.context, [ordinaryAcceptanceKey]: witness });
+          if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
+        }
+        return respond(testResult);
       }
       if (input.action === 'start_ordinary_stripe_test_card_setup') {
         if (previous?.state === 'verified') return conflict();
@@ -338,7 +371,7 @@ export async function POST(request: Request, { params }: Params) {
       TIMEOUT_LIMITS.DATABASE, 'Check operational proposal slot');
       if (!check.ok) return check.status === 503 ? failed() : conflict();
       const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, operationalPreBookingStripeCard: _oldStripe,
-        [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, ...prior } = context;
+        [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, ...prior } = context;
       patch = { intake_context: { ...prior, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
         offer, routeCheck: check.routeCheck }, ...protectedVisitNoticePatch(context, 'quote_ready', workflow.revision) } };
       result = { proposed: true, revision: workflow.revision, suggestionId: suggestion.id };
@@ -380,7 +413,7 @@ export async function POST(request: Request, { params }: Params) {
         workflow.state = 'accepted';
         workflow.events = [...workflow.events, { state: 'accepted', at: new Date(acceptedAt).toISOString(), actor: auth.user.id }];
         const { operationalPreBookingCard: _usedCard, operationalPreBookingStripeCard: _usedStripe,
-          [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, ...prior } = context;
+          [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, ...prior } = context;
         patch = { intake_context: { ...prior, workflow, timeSuggestion: { ...suggestion, reply: 'works' },
           operationalBookingOffer: null, customerBookedSuggestionId: suggestion.id, billingApprovalRevision: offer.approvalRevision,
           meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
@@ -393,7 +426,7 @@ export async function POST(request: Request, { params }: Params) {
           return respond({ error: 'Choose a valid future date and time (Eastern).' }, 400);
         }
         const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, operationalPreBookingStripeCard: _oldStripe,
-        [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, ...prior } = context;
+        [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, ...prior } = context;
         patch = { intake_context: { ...prior, workflow,
           timeSuggestion: { ...suggestion, reply: 'different' }, operationalBookingOffer: null,
           ...(alternate ? { operationalBookingAlternate: { ...alternate, suggestionId: suggestion.id, revision: workflow.revision } } : {}) } };

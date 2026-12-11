@@ -290,6 +290,39 @@ describe('ordinary visit booking', () => {
     expect((await action(accepted(suggestionId))).status).toBe(428);
   });
 
+  it('records a no-charge test acceptance once without touching workflow or availability', async () => {
+    expect((await action(proposed)).status).toBe(200);
+    const proposal = write.mock.calls[0][0].intake_context;
+    const suggestionId = proposal.timeSuggestion.id;
+    const setup = { visitId: reference, userId: customer, suggestionId, revision: 1,
+      sessionId: 'cs_test_Saved', state: 'verified' };
+    const quote = { ...proposal, operationalOrdinaryCardTestEligible: true, operationalOrdinaryStripeTestSetup: setup };
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED', 'true');
+    ordinary.settings.mockReturnValue({ origin, ownerId: owner });
+    ordinary.available.mockResolvedValue(true);
+    ordinary.quota.mockResolvedValue({ allowed: true });
+    ordinary.verify.mockResolvedValue(true);
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: quote } });
+    const accept = { ...accepted(suggestionId), action: 'accept_ordinary_stripe_test_quote' };
+    expect((await action({ ...accept, acceptNoChargeTerms: false })).status).toBe(400);
+    expect(await (await action(accept)).json()).toEqual({
+      outcome: 'test_quote_accepted', revision: 1, reserved: false, charge: 'disabled',
+    });
+    const saved = write.mock.calls.at(-1)?.[0];
+    expect(Object.keys(saved).sort()).toEqual(['intake_context', 'updated_at']);
+    expect(saved.intake_context).toEqual({ ...quote, operationalOrdinaryTestAcceptance: {
+      suggestionId, revision: 1, termsVersion: accept.termsVersion, mode: 'test_no_reservation', acceptedAt: expect.any(String),
+    } });
+    expect(ordinary.verify).toHaveBeenCalledTimes(1);
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: saved.intake_context } });
+    expect(await (await GET(new Request(url), params)).json()).toMatchObject({ ordinaryStripeTestAccepted: true });
+    expect((await action(accept)).status).toBe(200);
+    expect((await action(accepted(suggestionId))).status).toBe(428);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(ordinary.verify).toHaveBeenCalledTimes(1);
+    expect(notices.after).not.toHaveBeenCalled();
+  });
+
   it('leaves a regular quote unreserved when required secure card setup is unavailable', async () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'true');
     vi.stubEnv('ENV_TARGET', 'cloud');

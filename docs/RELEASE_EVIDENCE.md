@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Save an isolated test quote acceptance
+The availability check passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48735366740) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48735366735). The isolated acceptance passed 42 focused API and UI checks with mocked storage and Stripe. No hosted write, provider call, booking, or payment was made.
+
 ### 2026-12-11 · Test card and availability preflight
 The prior expired-session change passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48731253097) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48731253071). Availability preflight passed 40 focused API and UI checks with mocked providers. No real Stripe call, hosted proof, or reservation.
 
