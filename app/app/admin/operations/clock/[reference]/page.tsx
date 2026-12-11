@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import Link from 'next/link';
 import OperationalLifecycleEmailPanel from '@/components/dashboard/OperationalLifecycleEmailPanel';
 import { headers } from 'next/headers';
@@ -6,6 +7,9 @@ import { z } from 'zod';
 import OperationalGuestArrivalRehearsal from '@/components/dashboard/OperationalGuestArrivalRehearsal';
 import OperationalOwnerRegisterTestPayment from '@/components/dashboard/OperationalOwnerRegisterTestPayment';
 import { ownerTestSettlementRegistrationScope } from '@/lib/ordinary-visit-test-settlement-register';
+import { loadOrdinaryVisitTestSettlementStatus, ordinaryTestSettlementSettings } from '@/lib/ordinary-visit-test-settlement-status';
+import { closedOperationalVisitCheckoutScope } from '@/lib/operational-visit-booked-stripe-test-checkout';
+import { checkRateLimit } from '@/lib/rate-limit';
 import OperationalOwnerTestPayment from '@/components/dashboard/OperationalOwnerTestPayment';
 import OperationalOwnerVisitClock from '@/components/dashboard/OperationalOwnerVisitClock';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
@@ -23,20 +27,32 @@ export const metadata = { title: 'Private visit timer', robots: { index: false, 
 
 type HostedClockSettings = NonNullable<ReturnType<typeof hostedOperationalOwnerClockSettings>>;
 const wrongClockLane = Symbol('wrong-clock-lane');
+type TestSettlement = Awaited<ReturnType<typeof loadOrdinaryVisitTestSettlementStatus>>;
+const testSettlementCopy: Record<TestSettlement, string> = {
+  verified: 'Test payment verified for this saved total.',
+  awaiting_confirmation: 'Test payment awaiting confirmation.',
+  not_recorded: 'No test payment recorded.',
+  needs_review: 'Test payment records do not match. Review needed.',
+  unavailable: 'Test payment status unavailable.',
+};
 type ClockRead = {
   clock: ReturnType<typeof projectOperationalOwnerClock> | ReturnType<typeof projectHostedOperationalOwnerClock>;
   breakdown: NonNullable<ReturnType<typeof readTravelRehearsal>>['snapshot'] | undefined;
   checkout: ReturnType<typeof projectOwnerOperationalCheckout>;
+  testSettlement: TestSettlement | null;
 };
 
 async function readClock(reference: string, ownerId: string, pinnedCustomerId?: string, hosted?: HostedClockSettings,
   travel?: TravelRehearsalPin, showOrdinaryCheckout = false): Promise<ClockRead | null | typeof wrongClockLane> {
-  try {
+  const readVisit = () => {
     const query = getSupabaseAdmin().from('projects').select(travel ? `${operationalClockFields},email` as const : operationalClockFields)
       .eq('id', reference).eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode);
     if (pinnedCustomerId) query.eq('user_id', pinnedCustomerId);
     if (hosted) query.eq('intake_context->>operationalHostedCardTestFixture', 'true');
-    const visit = await withTimeout(Promise.resolve(query.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read private ordinary visit timer');
+    return withTimeout(Promise.resolve(query.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read private ordinary visit timer');
+  };
+  try {
+    const visit = await readVisit();
     if (visit.error) return null;
     const saved = operationalClockRow.safeParse(visit.data);
     if (!saved.success || saved.data.id !== reference || (pinnedCustomerId && saved.data.user_id !== pinnedCustomerId)) return null;
@@ -47,7 +63,29 @@ async function readClock(reference: string, ownerId: string, pinnedCustomerId?: 
     const email = visit.data && 'email' in visit.data ? visit.data.email : null;
     const breakdown = travel ? readTravelRehearsal({ ...saved.data, email }, travel, now)?.snapshot : null;
     const checkout = showOrdinaryCheckout && !clock ? projectOwnerOperationalCheckout(saved.data, ownerId, now) : null;
-    return { clock, breakdown, checkout };
+    let testSettlement: TestSettlement | null = null;
+    if (checkout?.outcome === 'completed' && checkout.totalCents > 0
+      && ordinaryTestSettlementSettings()?.ownerId === ownerId) {
+      const scope = closedOperationalVisitCheckoutScope(saved.data, ownerId, now);
+      if (scope) {
+        testSettlement = 'unavailable';
+        try {
+          const quota = await checkRateLimit('owner-ordinary-test-settlement-read:' + ownerId,
+            { maxAttempts: 8, windowSeconds: 60 }, 'read owner ordinary test settlement', { denyWhenUnavailable: true });
+          if (quota.allowed && !quota.unavailable) {
+            const result = await loadOrdinaryVisitTestSettlementStatus(scope);
+            if (result === 'verified') {
+              const fresh = await readVisit();
+              const latest = operationalClockRow.safeParse(fresh.data);
+              if (!fresh.error && latest.success && isDeepStrictEqual(latest.data, saved.data)) testSettlement = result;
+            } else testSettlement = result;
+          }
+        } catch {
+          // Keep the saved checkout visible if the separate evidence read fails.
+        }
+      }
+    }
+    return { clock, breakdown, checkout, testSettlement };
   } catch { return null; }
 }
 
@@ -97,6 +135,14 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
         <dt>Recorded visit total</dt><dd>{formatVisitPrice(checkout.totalCents)}</dd>
       </dl>}
       <p>The timer did not collect a payment.</p>
+      {loaded?.testSettlement && <div>
+        <h3>Test payment status</h3>
+        <p role="status">{testSettlementCopy[loaded.testSettlement]}</p>
+        <p>Test only. This does not confirm a real charge.</p>
+        <form method="get">
+          <button className="pf-button" type="submit">Refresh test payment status</button>
+        </form>
+      </div>}
     </section>}
     {hosted && clock?.stage === 'checked_out'
       && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true'

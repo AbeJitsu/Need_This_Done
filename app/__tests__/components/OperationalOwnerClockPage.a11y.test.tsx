@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/admin/operations/clock/[reference]/page';
 
-const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), checkout: vi.fn(), checkoutSettings: vi.fn(), registration: vi.fn(), travel: vi.fn(), readTravel: vi.fn(), hosted: vi.fn(), headers: vi.fn(), hostedProject: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
+const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), checkout: vi.fn(), checkoutSettings: vi.fn(), settlementSettings: vi.fn(), settlement: vi.fn(), scope: vi.fn(), quota: vi.fn(), registration: vi.fn(), travel: vi.fn(), readTravel: vi.fn(), hosted: vi.fn(), headers: vi.fn(), hostedProject: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ headers: mocks.headers }));
 vi.mock('@/lib/operational-hosted-visit-clock', () => ({
@@ -20,6 +20,11 @@ vi.mock('@/lib/operational-travel-cancellation-rehearsal', () => ({ readTravelRe
 vi.mock('@/lib/owner-operational-checkout-summary', () => ({
   projectOwnerOperationalCheckout: mocks.checkout, operationalOwnerCheckoutSettings: mocks.checkoutSettings,
 }));
+vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({
+  ordinaryTestSettlementSettings: mocks.settlementSettings, loadOrdinaryVisitTestSettlementStatus: mocks.settlement,
+}));
+vi.mock('@/lib/operational-visit-booked-stripe-test-checkout', () => ({ closedOperationalVisitCheckoutScope: mocks.scope }));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: mocks.quota }));
 vi.mock('@/lib/ordinary-visit-test-settlement-register', () => ({ ownerTestSettlementRegistrationScope: mocks.registration }));
 vi.mock('@/components/dashboard/OperationalLifecycleEmailPanel', () => ({
   default: () => <p>Hosted email controls</p>,
@@ -249,13 +254,16 @@ it('shows the exact saved ordinary checkout even after timer actions disappear',
   expect(screen.getByRole('button', { name: 'Register existing test payment' })).toBeVisible();
   expect(mocks.checkout).toHaveBeenCalledWith(row, ownerId, expect.any(Number));
   expect(screen.queryByRole('button', { name: 'On my way' })).toBeNull();
+  expect(mocks.settlement).not.toHaveBeenCalled();
   cleanup();
 
+  mocks.settlementSettings.mockReturnValue({ ownerId });
   mocks.checkout.mockReturnValueOnce({ outcome: 'no_answer' });
   render(await Page(props()));
   expect(screen.getByRole('heading', { name: 'Visit ended without contact' })).toBeVisible();
   expect(screen.queryByText('Recorded visit total')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Register existing test payment' })).toBeNull();
+  expect(mocks.scope).not.toHaveBeenCalled();
   cleanup();
 
   mocks.checkoutSettings.mockReturnValue(null);
@@ -263,4 +271,40 @@ it('shows the exact saved ordinary checkout even after timer actions disappear',
   render(await Page(props()));
   expect(screen.queryByRole('region', { name: 'Saved visit wrap-up' })).toBeNull();
   expect(mocks.checkout).not.toHaveBeenCalled();
+});
+
+
+it.each([
+  ['awaiting_confirmation', false, true, 'Test payment awaiting confirmation.'],
+  ['verified', false, true, 'Test payment verified for this saved total.'],
+  ['verified', true, true, 'Test payment status unavailable.'],
+  ['verified', false, false, 'Test payment status unavailable.'],
+] as const)('shows owner test settlement %s safely (changed=%s, quota=%s)', async (status, changed, allowed, copy) => {
+  const stamp = '2026-12-09T15:00:00.000Z';
+  const row = { id: visitId, user_id: userId, updated_at: stamp, visit_scheduled_start: stamp,
+    visit_scheduled_end: stamp, visit_change_request: null, intake_context: {} };
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValueOnce({ data: row }).mockResolvedValue({
+      data: changed ? { ...row, updated_at: '2026-12-09T16:00:00.000Z' } : row,
+    }) };
+  mocks.cloud.mockReturnValue({ ownerId });
+  mocks.checkoutSettings.mockReturnValue({ ownerId });
+  mocks.operator.mockResolvedValue({ id: ownerId });
+  mocks.from.mockReturnValue(query);
+  mocks.checkout.mockReturnValue({ outcome: 'completed', travelMinutes: 8, onSiteMinutes: 12,
+    travelCents: 800, onSiteCents: 1200, totalCents: 2000 });
+  mocks.settlementSettings.mockReturnValue({ ownerId });
+  const scope = { visitId, userId, totalCents: 2000 };
+  mocks.scope.mockReturnValue(scope);
+  mocks.quota.mockResolvedValue({ allowed });
+  mocks.settlement.mockResolvedValue(status);
+
+  render(await Page(props()));
+  expect(screen.getByRole('status')).toHaveTextContent(copy);
+  expect(screen.getByText('Test only. This does not confirm a real charge.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Refresh test payment status' }).closest('form')).toHaveAttribute('method', 'get');
+  expect(mocks.scope).toHaveBeenCalledWith(row, ownerId, expect.any(Number));
+  if (allowed) expect(mocks.settlement).toHaveBeenCalledWith(scope);
+  else expect(mocks.settlement).not.toHaveBeenCalled();
+  expect(query.maybeSingle).toHaveBeenCalledTimes(allowed && status === 'verified' ? 2 : 1);
 });

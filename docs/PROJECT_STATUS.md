@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Show test settlement on the ordinary owner checkout
+The ordinary owner checkout shows test payment status using the same frozen total and evidence reader as the customer. Before showing verified, it checks that the saved visit is unchanged. The status is read-only, under the existing test settlement switch, and never appears for a no-answer visit. No real payment, hosted write, or deployment. Rollback: leave the reader disabled or use a reviewed forward revert.
+
 ### 2026-12-11 · Restore ordinary owner wrap-up after checkout
 The ordinary owner timer now shows a saved no-charge wrap-up after timer actions disappear. It derives itemized totals from the same verified receipt as the linked customer. No-answer has no total or payment action. An exact positive completed visit can show the existing separately gated test-attempt registration control. No provider call, hosted write, or deployment. Rollback: reviewed forward revert.
 
