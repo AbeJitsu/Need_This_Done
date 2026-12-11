@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Recheck the booked card after exact total approval
+Added an explicit signed-in receipt API action that rechecks the exact booking card only after the customer approves the saved itemized total. It reuses the existing Stripe adapter and rejects missing, expired, detached, cross-account and test cards. CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED defaults off; loading the receipt and approving the total do not call the provider. The action is read-only and returns no card or account identifiers. No UI or collection is hooked to it yet. Next: reuse the fresh check to safely stage one payment attempt against that approved total.
+
 ### 2026-12-11 · Carry the verified booking card into the checkout handoff
 Only the final-total review booking path now binds the freshly verified Stripe account, customer, and payment method to the saved visit, reservation, and exact agreement. The record stays server-side; old quote setup is discarded, and no-charge bookings do not retain it. This is not permission to collect. Next: recheck the same attachment and bind it to a single payment attempt only after the customer approves the final total. No change to providers, deployment, or schema.
 

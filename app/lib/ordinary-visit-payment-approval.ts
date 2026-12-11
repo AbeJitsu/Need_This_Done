@@ -64,7 +64,7 @@ export function ordinaryVisitPaymentReview(row: ReceiptRow, ownerId: string, now
     travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
     approval: approved ? 'approved' : 'required', charge: 'disabled',
   } as const;
-  return { basis: basis.data, view };
+  return { basis: basis.data, terms: consent.data, view };
 }
 
 export function planOrdinaryVisitPaymentApproval(row: ReceiptRow, ownerId: string, now: number,

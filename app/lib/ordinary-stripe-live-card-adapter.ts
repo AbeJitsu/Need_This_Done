@@ -17,7 +17,7 @@ import { ordinaryLiveCardRecoveryKey, ordinaryLiveSetupKey, planRecoveredOrdinar
   readOrdinaryLiveCardRecord } from '@/lib/ordinary-stripe-live-card-record';
 import { readOrdinarySetupSession } from '@/lib/ordinary-stripe-setup-session';
 import { ordinaryLiveCardWitness } from '@/lib/ordinary-booked-live-card';
-import { verifiedSetupMethod } from '@/lib/visit-card-setup';
+import { isVerifiedAttachedSetupCard, verifiedSetupMethod } from '@/lib/visit-card-setup';
 
 type Context = Record<string, unknown>;
 
@@ -173,6 +173,28 @@ export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, conte
 /** Server-only witness from the same fresh verification, with no write or money movement. */
 export async function ordinaryLiveCardProofForReservation(binding: unknown, context: Context) {
   return (await verifyOrdinaryLiveCardSetup(binding, context, true))?.card ?? null;
+}
+
+/** Read only the exact booked live card, never a replacement or test card. */
+export async function recheckOrdinaryBookedLiveCard(userId: string, origin: string, witness: unknown) {
+  const settings = configuration();
+  const card = ordinaryLiveCardWitness.safeParse(witness);
+  if (!settings || settings.origin !== origin || !card.success || card.data.stripeAccountId !== settings.accountId
+    || process.env.CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED !== 'true'
+    || !z.uuid().safeParse(userId).success || userId.toLowerCase() === settings.ownerId.toLowerCase()) return false;
+  const scope = { userId, stripeAccountId: settings.accountId, mode: 'live' as const };
+  try {
+    if ((await loadOrdinaryStripeCustomerLink(scope))?.customerId !== card.data.stripeCustomerId
+      || !isDeepStrictEqual(settings, configuration())
+      || process.env.CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED !== 'true') return false;
+    const evidence = await createStripe(settings.key).customers.retrievePaymentMethod(
+      card.data.stripeCustomerId, card.data.paymentMethodId, { stripeAccount: settings.accountId });
+    return (await loadOrdinaryStripeCustomerLink(scope))?.customerId === card.data.stripeCustomerId
+      && isDeepStrictEqual(settings, configuration())
+      && process.env.CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED === 'true'
+      && isVerifiedAttachedSetupCard({ customerId: card.data.stripeCustomerId, methodId: card.data.paymentMethodId,
+        mode: 'live' }, evidence, Date.now());
+  } catch { return false; }
 }
 
 /** Recheck an explicitly verified setup at reservation time; never writes, charges or reserves. */

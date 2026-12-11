@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Recheck the booked card after exact total approval
+Both GitHub checks passed on the preceding card-binding commit. 53 focused booking, receipt and Stripe adapter tests plus TypeScript passed. Mocked tests covered no provider calls on page load or approval, mismatched/expired/detached cards, changed records during the check and the exact no-charge response. No live Stripe calls, payments or deployment.
+
 ### 2026-12-11 · Carry the verified booking card into the checkout handoff
 Both GitHub checks passed on the prior reservation-terms commit. This change passed 51 focused tests and TypeScript. Mocked tests blocked reservation without a fresh card and verified exact linkage without exposing card identifiers in the public response or issuing a charge. Hosted database access controls and live collection are not proven by this run.
 

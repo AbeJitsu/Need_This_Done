@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ordinaryLiveCardQuoteStatus, ordinaryLiveCardReadyForReservation, ordinaryLiveCardProofForReservation, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
+import { ordinaryLiveCardQuoteStatus, ordinaryLiveCardReadyForReservation, ordinaryLiveCardProofForReservation, recheckOrdinaryBookedLiveCard, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { ordinaryBookingCardSetupMetadata } from '@/lib/operational-ordinary-booking-card-evidence';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 
-const mock = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), intent: vi.fn(), card: vi.fn(), customer: vi.fn(), settings: vi.fn(), lookup: vi.fn(), customerCreate: vi.fn(), customerRetrieve: vi.fn(), claim: vi.fn(), store: vi.fn() }));
+const mock = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), intent: vi.fn(), card: vi.fn(), customer: vi.fn(), settings: vi.fn(), lookup: vi.fn(), customerCreate: vi.fn(), customerRetrieve: vi.fn(), customerCard: vi.fn(), claim: vi.fn(), store: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: class {
-  customers = { create: mock.customerCreate, retrieve: mock.customerRetrieve };
+  customers = { create: mock.customerCreate, retrieve: mock.customerRetrieve, retrievePaymentMethod: mock.customerCard };
   checkout = { sessions: { create: mock.create, retrieve: mock.retrieve } };
   setupIntents = { retrieve: mock.intent };
   paymentMethods = { retrieve: mock.card };
@@ -227,4 +227,31 @@ it.each([
   expect(await ordinaryLiveCardReadyForReservation(binding, reopened!.nextContext)).toBe(false);
   expect(mock.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'setup' }),
     { stripeAccount: 'acct_A', idempotencyKey: expect.stringMatching(/^ordinary-live-card-replace:/) });
+});
+
+it('reads only the booked live method and fails closed when attachment, account or customer link changes', async () => {
+  const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+  const attached = { id: 'pm_A', object: 'payment_method', livemode: true, type: 'card',
+    customer: 'cus_A', card: { exp_year: 2099, exp_month: 12 } };
+  mock.customerCard.mockResolvedValue(attached);
+  const check = (record: unknown = card) => recheckOrdinaryBookedLiveCard(binding.userId, origin, record);
+  expect(await check()).toBe(false);
+  vi.stubEnv('CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED', 'true');
+  expect(await check({ ...card, stripeAccountId: 'acct_B' })).toBe(false);
+  expect(await check({ ...card, mode: 'test' })).toBe(false);
+  mock.customer.mockResolvedValueOnce({ customerId: 'cus_B' });
+  expect(await check()).toBe(false);
+  expect(mock.customerCard).not.toHaveBeenCalled();
+  expect(await check()).toBe(true);
+  expect(mock.customerCard).toHaveBeenLastCalledWith('cus_A', 'pm_A', { stripeAccount: 'acct_A' });
+  mock.customer.mockResolvedValueOnce({ customerId: 'cus_A' }).mockResolvedValueOnce({ customerId: 'cus_B' });
+  expect(await check()).toBe(false);
+  for (const evidence of [{ ...attached, customer: null }, { ...attached, livemode: false },
+    { ...attached, card: { exp_year: 2020, exp_month: 1 } }, { ...attached, id: 'pm_B' }]) {
+    mock.customerCard.mockResolvedValueOnce(evidence);
+    expect(await check()).toBe(false);
+  }
+  expect(mock.create).not.toHaveBeenCalled();
+  expect(mock.retrieve).not.toHaveBeenCalled();
+  expect(mock.customerCreate).not.toHaveBeenCalled();
 });

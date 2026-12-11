@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn() }));
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
+  ordinaryLiveCardSetupEnabled: mocks.cardEnabled, recheckOrdinaryBookedLiveCard: mocks.checkCard,
+}));
 vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({ loadOrdinaryVisitTestSettlementStatus: mocks.ordinaryPayment }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/operational-pre-booking-stripe-test')>(),
@@ -23,6 +26,7 @@ import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkout-summary';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
+import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { ordinaryVisitPaymentApprovalKey } from '@/lib/ordinary-visit-payment-approval';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
@@ -148,6 +152,45 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).toHaveBeenCalledTimes(1);
     expect(mocks.ordinaryPayment).not.toHaveBeenCalled();
     expect(mocks.previewPayment).not.toHaveBeenCalled();
+  });
+
+  it('checks only the booked card on a separate action after exact approval, with no writes', async () => {
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'false');
+    vi.stubEnv('CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'true');
+    vi.stubEnv('CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED', 'false');
+    mocks.cardEnabled.mockReturnValue(true);
+    const row = fixture();
+    const choice = { action: 'check_visit_payment_card', revision: 7, totalCents: 2000 };
+    enableTotalReview(row);
+    const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+    const record = bindOrdinaryBookedLiveCard(row.intake_context[visitTotalReviewTermsKey], card);
+    row.intake_context[ordinaryBookedLiveCardKey] = record;
+    const db = mockDb(row);
+    expect((await post(choice)).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED', 'true');
+    expect((await get()).status).toBe(200);
+    expect((await post(choice)).status).toBe(409);
+    expect((await post({ ...choice, action: 'approve_visit_total' })).status).toBe(201);
+    db.update.mockClear();
+    expect((await post({ ...choice, totalCents: 2100 })).status).toBe(409);
+    expect((await post({ ...choice, revision: 6 })).status).toBe(409);
+    expect((await post({ ...choice, paymentMethodId: 'pm_B' })).status).toBe(400);
+    db.saved().intake_context[ordinaryBookedLiveCardKey] = null;
+    expect((await post(choice)).status).toBe(428);
+    expect(mocks.checkCard).not.toHaveBeenCalled();
+    db.saved().intake_context[ordinaryBookedLiveCardKey] = record;
+    mocks.checkCard.mockResolvedValueOnce(false).mockResolvedValue(true);
+    expect((await post(choice)).status).toBe(428);
+    const ready = await post(choice);
+    expect(ready.status).toBe(200);
+    expect(await ready.json()).toEqual({ outcome: 'visit_payment_card_ready', revision: 7, totalCents: 2000, charge: 'disabled' });
+    expect(mocks.checkCard).toHaveBeenLastCalledWith(userId, origin, card);
+    const saved = db.saved();
+    db.read.maybeSingle.mockResolvedValueOnce({ data: saved })
+      .mockResolvedValueOnce({ data: { ...saved, updated_at: stamp(33) } });
+    expect((await post(choice)).status).toBe(409);
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it('never upgrades no-charge bookings, excludes no-answer visits, and keeps default-off and race guards', async () => {
