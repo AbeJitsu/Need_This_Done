@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Save verified test settlement evidence
+The preceding signed verifier passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48692580521) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48692580561). The writer check covers exact save, readback, duplicate recovery, and rejection of conflicting evidence with locally signed samples and mocked storage; no hosted/provider proof. The existing CI job runs these tests on feature pushes.
+
 ### 2026-12-10 · Verify signed test settlement before ledger intake
 The previous receipt change passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48689192676) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48689192691). The new server verifier passed 56 focused local checks with locally signed sample events and mocked storage. Its CI step now includes the signature checks. Receipt persistence and provider/hosted proof remain open.
 

@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Save verified test settlement evidence
+Added a default-off server-only writer for signed regular test settlement evidence. It preserves the event digest and one receipt proof per visit, reads writes back, and marks the receipt processed only when the saved payment proof matches. Duplicate delivery cannot replace either record. No public handler invokes it yet. The handler still needs a trusted attempt and frozen checkout loader; no production policy, payments, provider calls, hosted writes or schema changes. Rollback: keep the writer off or use a reviewed forward revert.
+
 ### 2026-12-10 · Verify signed test settlement before ledger intake
 Built the server-only Stripe test settlement verifier. It authenticates the raw event, requires a separately saved account, intent, customer and card, and checks the exact closed visit and USD total before producing the same ledger evidence regular receipts expect. No route, persistence, provider call, payment or hosted changes. Next: connect a trusted attempt loader and idempotent ledger intake. Rollback: reviewed forward revert.
 

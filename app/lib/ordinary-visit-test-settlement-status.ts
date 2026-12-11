@@ -31,7 +31,7 @@ const webhookRow = z.object({
   processed_at: z.string().refine(value => Number.isFinite(Date.parse(value))),
 }).strict();
 
-function settings() {
+export function ordinaryTestSettlementSettings() {
   const env = process.env;
   if (env.CALMER_ORDINARY_TEST_SETTLEMENT_READ_ENABLED !== 'true'
     || env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true'
@@ -54,7 +54,7 @@ type Status = 'verified' | 'needs_review' | 'not_recorded' | 'unavailable';
  * proves processing and digest, not event contents or authorization to charge.
  */
 export async function loadOrdinaryVisitTestSettlementStatus(scope: unknown): Promise<Status> {
-  const gate = settings();
+  const gate = ordinaryTestSettlementSettings();
   const current = operationalVisitCheckoutScope.safeParse(scope);
   if (!gate || !current.success || current.data.userId.toLowerCase() === gate.ownerId.toLowerCase()
     || current.data.travelCents + current.data.onSiteCents !== current.data.totalCents) return 'unavailable';
@@ -84,7 +84,7 @@ export async function loadOrdinaryVisitTestSettlementStatus(scope: unknown): Pro
     const signed = webhookRow.safeParse(event.data);
     if (!signed.success || signed.data.provider_event_id !== eventId || signed.data.payload_sha256 !== payloadSha256
       || Date.parse(signed.data.processed_at) < expected.endedAtMs) return 'needs_review';
-    return isDeepStrictEqual(settings(), gate) ? 'verified' : 'unavailable';
+    return isDeepStrictEqual(ordinaryTestSettlementSettings(), gate) ? 'verified' : 'unavailable';
   } catch {
     return 'unavailable';
   }
