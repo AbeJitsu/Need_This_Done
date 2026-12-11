@@ -298,8 +298,10 @@ it('prepares a minimal owner alert for a saved ordinary intake and verified conf
   const email = await prepareOperationalOwnerRequestAlert(input, site);
   expect(email).toMatchObject({ to: 'owner@example.org', subject: 'A visit request needs review',
     operationKey: savedRequestNoticeKey(reference, 'owner') });
-  expect(email?.text).toContain(site + '/admin/operations/visit-requests?queue=operational');
+  expect(email?.text).toContain(site + '/admin/operations/visit-requests/' + reference);
+  expect(email?.html).toContain(site + '/admin/operations/visit-requests/' + reference);
   expect(email?.html).not.toContain('PRIVATE CUSTOMER DETAILS');
+  expect(await prepareOperationalOwnerRequestAlert({ ...input, reference: '../../outside' }, site)).toBeNull();
   expect(await prepareOperationalOwnerRequestAlert({ ...input, verifiedOwnerEmail: 'other@example.org' }, site)).toBeNull();
   expect(await prepareOperationalOwnerRequestAlert({ ...input, savedContext: { ...savedContext, requestMode: 'request_only_pilot' } }, site)).toBeNull();
   expect(await prepareOperationalOwnerRequestAlert({ ...input, savedContext: {

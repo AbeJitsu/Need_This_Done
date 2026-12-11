@@ -5,6 +5,7 @@ import OperationalLifecycleEmailPanel from '@/components/dashboard/OperationalLi
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { z } from 'zod';
+import { operationalOwnerInboxSettings } from '@/lib/owner-visit-request-queue';
 import { requireOperator } from '@/lib/operator-access';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
@@ -32,7 +33,8 @@ const savedOwnerContact = z.object({
 export default async function OperationalVisitProposalPage({ params }: { params: Promise<{ reference: string }> }) {
   const bookingSettings = operationalVisitBookingSettings();
   const changeSettings = operationalVisitChangeSettings();
-  const settings = bookingSettings ?? changeSettings;
+  const inboxOnly = !bookingSettings && !changeSettings;
+  const settings = bookingSettings ?? changeSettings ?? operationalOwnerInboxSettings();
   if (!settings) notFound();
   const owner = await requireOperator();
   if (owner.id !== settings.ownerId) notFound();
@@ -47,6 +49,8 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   if (!row.data || row.data.id !== ref.data) notFound();
   const data = row.data;
   const context = readOperationalBookingContext(data.intake_context);
+  // Intake-only access must not open other lifecycle rows or enable actions.
+  if (inboxOnly && !context) notFound();
   const parsedContact = isOperationalVisitContactEnabled() ? savedOwnerContact.safeParse(data.intake_context) : null;
   const contact = parsedContact?.success ? parsedContact.data : null;
   const allowedToText = contact?.smsConsent === true && contact.smsConsentVersion === operationalVisitTextConsentVersion
@@ -63,7 +67,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   const replacement = change ? readOperationalReplacement(change, now) : null;
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <Link className="pf-text-link" href="/admin/operations/visit-requests?queue=operational">Back to online requests</Link>
-    <h1>{canceled ? "Visit canceled" : change ? "Manage visit" : "Visit proposal"}</h1>
+    <h1>{canceled ? "Visit canceled" : change ? "Manage visit" : inboxOnly ? "Visit request" : "Visit proposal"}</h1>
     {context && <p className="whitespace-pre-wrap break-words">{context.goals}</p>}
     {contact && <section aria-label="Private visit contact">
       <h2>Visit contact</h2>
@@ -76,11 +80,12 @@ export default async function OperationalVisitProposalPage({ params }: { params:
     {alternate && <p>The customer requested another time. Their preference is filled in below. No time is reserved.</p>}
     {proposal && <p>Current proposal: {formatVisitStart(proposal.offer.startsAt)}. Not reserved.</p>}
     {canceled && <p>The reserved time was released. Canceling did not send an email or collect payment.</p>}
+    {inboxOnly && <p>Request received. This is not a confirmed appointment.</p>}
     {!canceled && bookingSettings && context && linked && data.visit_scheduled_start === null && data.visit_scheduled_end === null && data.visit_change_request === null
       ? <OperationalVisitProposal key={context.workflow.revision} reference={ref.data} revision={context.workflow.revision} estimatedWork={context.estimatedMinutes}
         preferredTime={alternate?.time ?? visitPreferredClockTime.safeParse(context.preferredTime).data}
         preferredDate={alternate?.date ?? (typeof context.preferredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(context.preferredDate) ? context.preferredDate : undefined)} />
-      : !change && !canceled && <p>{!linked ? 'The customer must link this visit to a verified account before you can propose a time.' : 'This request is not open for a new proposal.'}</p>}
+      : !inboxOnly && !change && !canceled && <p>{!linked ? 'The customer must link this visit to a verified account before you can propose a time.' : 'This request is not open for a new proposal.'}</p>}
     {change && <OperationalVisitOwnerChange key={change.workflow.revision}
       reference={ref.data} revision={change.workflow.revision} startsAt={change.current.start}
       estimatedWork={change.context.estimatedMinutes}

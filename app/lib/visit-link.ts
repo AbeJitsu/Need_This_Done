@@ -1,6 +1,9 @@
 // Safe to share between the client UI and the server's test email renderer.
 export const visitReferenceAndToken = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
 export const visitReference = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export function operationalOwnerRequestPath(reference: string) {
+  return visitReference.test(reference) ? '/admin/operations/visit-requests/' + reference : null;
+}
 export const visitRequestScheduleId = 'quote-date';
 export const visitRequestSchedulePath = '/booking#' + visitRequestScheduleId;
 export const repeatVisitQueryKey = 'next-visit';

@@ -1,5 +1,6 @@
 'use client';
 
+import { operationalOwnerRequestPath } from '@/lib/visit-link';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { formatVisitStart } from '@/lib/visit-scheduling';
@@ -118,31 +119,34 @@ export default function VisitRequestPilotInbox({ lane = 'pilot', proposalsEnable
       </select>
     </label>}
     {visible?.length === 0 && <p role="status">{filter === 'all' ? 'No requests yet.' : 'No requests match this filter.'}</p>}
-    {visible?.map(visit => <article key={visit.reference} className="calmer-request-panel">
-      <h2>{visit.name}</h2>
-      <p className="whitespace-pre-wrap break-words">{visit.goals}</p>
-      <p className="break-words">Reply email: {visit.replyEmail}</p>
-      <p>Requested: {visit.preferredDate || 'Flexible date'} · {visit.preferredBlock} · ZIP {visit.serviceZip}
-        {typeof visit.estimatedMinutes === 'number' && Number.isInteger(visit.estimatedMinutes) && visit.estimatedMinutes > 0
-          && <> · {visit.estimatedMinutes} min of work</>}
-      </p>
-      <p>Service area: {visit.serviceArea === 'eligible' ? 'ZIP is in configured coverage'
-        : visit.serviceArea === 'outside' ? 'Outside current coverage; review before replying'
-        : visit.serviceArea === 'unavailable' ? 'Coverage configuration needs attention'
-        : 'Verify coverage manually before quoting'}.</p>
-      <p>Reference: {visit.reference}</p>
-      {readOnly && invitationsEnabled && <OperationalInvitationControl key={refreshVersion} reference={visit.reference}
-        replyEmail={visit.replyEmail} accountLink={visit.accountLink} />}
-      {readOnly && visit.accountLink === 'linked' && visit.alternateTimeRequested === true
-        && <p>Customer requested another time</p>}
-      {readOnly && proposalsEnabled && <Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(visit.reference)}`}>Review and propose a time</Link>}
-      {!readOnly && <><ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
-      {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
-        <p>After you reply yourself, mark it here.</p>
-        <button type="button" className="pf-button" disabled={busy || Boolean(marking)}
-          onClick={() => { void markReplied(visit.reference); }}>{marking === visit.reference ? 'Marking…' : 'Mark as replied'}</button>
-      </>}</>}
-    </article>)}
+    {visible?.map(visit => {
+      const reviewPath = readOnly ? operationalOwnerRequestPath(visit.reference) : null;
+      return <article key={visit.reference} className="calmer-request-panel">
+        <h2>{visit.name}</h2>
+        <p className="whitespace-pre-wrap break-words">{visit.goals}</p>
+        <p className="break-words">Reply email: {visit.replyEmail}</p>
+        <p>Requested: {visit.preferredDate || 'Flexible date'} · {visit.preferredBlock} · ZIP {visit.serviceZip}
+          {typeof visit.estimatedMinutes === 'number' && Number.isInteger(visit.estimatedMinutes) && visit.estimatedMinutes > 0
+            && <> · {visit.estimatedMinutes} min of work</>}
+        </p>
+        <p>Service area: {visit.serviceArea === 'eligible' ? 'ZIP is in configured coverage'
+          : visit.serviceArea === 'outside' ? 'Outside current coverage; review before replying'
+          : visit.serviceArea === 'unavailable' ? 'Coverage configuration needs attention'
+          : 'Verify coverage manually before quoting'}.</p>
+        <p>Reference: {visit.reference}</p>
+        {readOnly && invitationsEnabled && <OperationalInvitationControl key={refreshVersion} reference={visit.reference}
+          replyEmail={visit.replyEmail} accountLink={visit.accountLink} />}
+        {readOnly && visit.accountLink === 'linked' && visit.alternateTimeRequested === true
+          && <p>Customer requested another time</p>}
+        {reviewPath && <Link className="pf-text-link" href={reviewPath}>{proposalsEnabled ? "Review and propose a time" : "Review request"}</Link>}
+        {!readOnly && <><ManualVisitProposal customerName={visit.name} requestedMinutes={visit.estimatedMinutes} replyEmail={visit.replyEmail} />
+        {visit.manualFollowUpAt ? <p>Replied: {formatVisitStart(visit.manualFollowUpAt)}.</p> : <>
+          <p>After you reply yourself, mark it here.</p>
+          <button type="button" className="pf-button" disabled={busy || Boolean(marking)}
+            onClick={() => { void markReplied(visit.reference); }}>{marking === visit.reference ? 'Marking…' : 'Mark as replied'}</button>
+        </>}</>}
+      </article>;
+    })}
     {nextCursor && <button type="button" className="pf-button" disabled={busy || Boolean(marking)}
       onClick={() => { setBusy(true); setFailed(false); void load(undefined, nextCursor); }}>Load older requests</button>}
   </main>;

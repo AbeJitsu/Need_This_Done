@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { requestOnlyPilotMode } from '@/lib/visit-request';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
+import { operationalOwnerRequestPath } from '@/lib/visit-link';
 import { workflowSchema } from '@/lib/visit-workflow';
 import { visitBillingConsentTestEnabled, visitMeteredConsentTestEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
 import { activeVisitTracking, issueTestTracking, verifiedVisitTrackingPath } from '@/lib/visit-tracking';
@@ -202,8 +203,7 @@ export function prepareSavedRequestOwnerNotice(input: {
   };
 }
 
-// Ordinary intake alert preparation only. The future dispatcher must load
-// the saved request and look up the pinned owner's verified account first.
+// The dispatcher supplies the saved request and verified pinned owner mailbox.
 export async function prepareOperationalOwnerRequestAlert(input: {
   reference: string; savedContext: unknown;
   verifiedOwnerEmail: string; configuredOwnerEmail: string | undefined;
@@ -216,7 +216,9 @@ export async function prepareOperationalOwnerRequestAlert(input: {
   if (!saved || saved.workflow.revision !== 0 || saved.workflow.state !== 'received'
     || !mailbox.success || !verified.success || mailbox.data !== verified.data
     || mailbox.data.endsWith('.invalid') || !links.review) return null;
-  const review = new URL('/admin/operations/visit-requests?queue=operational', links.review).href;
+  const requestPath = operationalOwnerRequestPath(input.reference);
+  if (!requestPath) return null;
+  const review = new URL(requestPath, links.review).href;
   const operationKey = savedRequestNoticeKey(input.reference, 'owner');
   return {
     ...await renderVisitEmail('owner_request', { review }, false),

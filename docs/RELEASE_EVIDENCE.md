@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Exact owner intake alert link
+The previous appointment link change passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48719754738) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48719754707). The owner link passed 39 focused checks covering payloads, saved request scope and access, and intake-only review without scheduling controls. No provider or hosted proof.
+
 ### 2026-12-11 · Exact link for ordinary appointment emails
 The earlier saved-change notification code passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48716036703) and the [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48716036803). The ordinary direct link passed 39 focused delivery, portal and access tests plus TypeScript. No hosted email delivery or sign-in was exercised.
 

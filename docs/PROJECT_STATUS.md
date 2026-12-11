@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Exact owner intake alert link
+Owner intake alerts and the online-request list now open the exact saved request. With only the private owner inbox enabled, the named operator can review received or under-review requests but cannot propose or change a booking. The existing send gates are unchanged; no real email or hosted action. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Exact link for ordinary appointment emails
 Ordinary appointment emails now link to one saved visit and preserve that destination through sign-in instead of losing the fragment. The private portal requires the linked verified customer, rejects ambiguous links and test-fixture rows, and preserves the separate receipt and guest-tracking paths. No email sends, provider activation or hosted data changes. Rollback: reviewed forward revert.
 

@@ -32,3 +32,12 @@ it('does not change the pilot queue when an alternate flag is present', async ()
   await screen.findByRole('heading', { name: requested.name });
   expect(screen.queryByText('Customer requested another time')).not.toBeInTheDocument();
 });
+
+
+it('links directly to request details even while proposals are off', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ visits: [requested], nextCursor: null })));
+  render(<VisitRequestPilotInbox lane="operational" />);
+  expect(await screen.findByRole('link', { name: 'Review request' })).toHaveAttribute(
+    'href', `/admin/operations/visit-requests/${requested.reference}`);
+  expect(screen.queryByRole('link', { name: 'Review and propose a time' })).not.toBeInTheDocument();
+});
