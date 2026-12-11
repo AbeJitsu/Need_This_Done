@@ -14,7 +14,9 @@ import {
 } from '@/lib/operational-pre-booking-stripe-test';
 import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettings, startOrdinaryStripeTestCardSetup,
   verifyOrdinaryStripeTestCardSetup } from '@/lib/ordinary-stripe-test-card-setup';
-import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordinaryLiveCardQuoteStatus, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
+import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordinaryLiveCardProofForReservation,
+  ordinaryLiveCardQuoteStatus, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
+import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -417,7 +419,8 @@ export async function POST(request: Request, { params }: Params) {
       TIMEOUT_LIMITS.DATABASE, 'Check operational proposal slot');
       if (!check.ok) return check.status === 503 ? failed() : conflict();
       const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, operationalPreBookingStripeCard: _oldStripe,
-        [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard, ...prior } = context;
+          [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard,
+          [ordinaryBookedLiveCardKey]: _oldLiveAssociation, [visitTotalReviewTermsKey]: _oldReviewTerms, ...prior } = context;
       patch = { intake_context: { ...prior, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
         offer, routeCheck: check.routeCheck }, ...protectedVisitNoticePatch(context, 'quote_ready', workflow.revision) } };
       result = { proposed: true, revision: workflow.revision, suggestionId: suggestion.id };
@@ -437,13 +440,17 @@ export async function POST(request: Request, { params }: Params) {
         const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard, stripe.lane) : null;
         const verified = stripe ? stripeCard?.state === 'verified' : hasOfflinePreBookingCard(binding, context.operationalPreBookingCard);
         const cardRequired = () => respond({ error: 'Card setup is required before you can book.', code: 'card_setup_required' }, 428);
+        let liveCardProof: Awaited<ReturnType<typeof ordinaryLiveCardProofForReservation>> = null;
         if (liveReservation) {
           if (context[ordinaryLiveSetupKey] === undefined) return cardRequired();
           const quota = await checkRateLimit('ordinary-live-card-reservation:' + auth.user.id,
             { maxAttempts: 5, windowSeconds: 60 }, 'check card before reservation', { denyWhenUnavailable: true });
           if (quota.unavailable) return failed();
           if (!quota.allowed) return respond({ error: 'Too many booking attempts. Try again shortly.' }, 429);
-          if (!await ordinaryLiveCardReadyForReservation(binding, context)) return cardRequired();
+          if (totalReview) {
+            liveCardProof = await ordinaryLiveCardProofForReservation(binding, context);
+            if (!liveCardProof) return cardRequired();
+          } else if (!await ordinaryLiveCardReadyForReservation(binding, context)) return cardRequired();
           if (!ordinaryVerifiedCardReservationEnabled(settings.origin) || !readOperationalProposal(context, Date.now())) return conflict();
         } else if (bookingCardSetupRequired() && !verified) return cardRequired();
         if (stripe?.lane === 'hosted-preview') {
@@ -475,15 +482,18 @@ export async function POST(request: Request, { params }: Params) {
           agreementId: agreement.agreementId, approvalRevision: agreement.approvalRevision,
           rateVersion: agreement.rates.version, acceptedAt: agreement.consentedAt,
         }) : null;
+        const bookedLiveCard = reviewTerms ? bindOrdinaryBookedLiveCard(reviewTerms, liveCardProof) : null;
+        if (reviewTerms && !bookedLiveCard) return cardRequired();
         workflow.state = 'accepted';
         workflow.events = [...workflow.events, { state: 'accepted', at: new Date(acceptedAt).toISOString(), actor: auth.user.id }];
         const { operationalPreBookingCard: _usedCard, operationalPreBookingStripeCard: _usedStripe,
-          [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard, ...prior } = context;
+            [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard,
+          [ordinaryBookedLiveCardKey]: _oldLiveAssociation, [visitTotalReviewTermsKey]: _oldReviewTerms, ...prior } = context;
         patch = { intake_context: { ...prior, workflow, timeSuggestion: { ...suggestion, reply: 'works' },
           operationalBookingOffer: null, customerBookedSuggestionId: suggestion.id, billingApprovalRevision: offer.approvalRevision,
           meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
           ...(bookedStripe ? { [operationalBookedStripeTestCardKey]: bookedStripe } : {}),
-          ...(reviewTerms ? { [visitTotalReviewTermsKey]: reviewTerms } : {}),
+          ...(reviewTerms && bookedLiveCard ? { [visitTotalReviewTermsKey]: reviewTerms, [ordinaryBookedLiveCardKey]: bookedLiveCard } : {}),
           operationalBookingPaymentMode: reviewTerms ? customerApprovedCheckoutMode : 'no_charge', ...protectedVisitNoticePatch(context, 'booked', workflow.revision) },
         visit_scheduled_start: suggestion.start, visit_scheduled_end: suggestion.end, visit_route_check: check.routeCheck };
       } else if (input.action === 'decline') {
@@ -492,7 +502,8 @@ export async function POST(request: Request, { params }: Params) {
           return respond({ error: 'Choose a valid future date and time (Eastern).' }, 400);
         }
         const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, operationalPreBookingStripeCard: _oldStripe,
-        [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard, ...prior } = context;
+          [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard,
+          [ordinaryBookedLiveCardKey]: _oldLiveAssociation, [visitTotalReviewTermsKey]: _oldReviewTerms, ...prior } = context;
         patch = { intake_context: { ...prior, workflow,
           timeSuggestion: { ...suggestion, reply: 'different' }, operationalBookingOffer: null,
           ...(alternate ? { operationalBookingAlternate: { ...alternate, suggestionId: suggestion.id, revision: workflow.revision } } : {}) } };

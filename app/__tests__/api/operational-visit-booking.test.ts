@@ -6,6 +6,7 @@ import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { readOperationalBookingAlternate, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
+import { ordinaryBookedLiveCardKey, readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const owner = '10000000-0000-4000-8000-000000000001';
@@ -37,10 +38,10 @@ vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
   ordinaryStripeTestCardSetupSettings: ordinary.settings, ordinaryStripeTestCardSetupAvailable: ordinary.available,
   startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
 }));
-const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), status: vi.fn() }));
+const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), proof: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: live.enabled, ordinaryLiveCardReadyForReservation: live.canReserve, ordinaryLiveCardQuoteStatus: live.status, stageOrdinaryLiveCardSetup: live.start,
-  stageVerifiedOrdinaryLiveCardSetup: live.verify,
+  stageVerifiedOrdinaryLiveCardSetup: live.verify, ordinaryLiveCardProofForReservation: live.proof,
 }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: ordinary.quota }));
 vi.mock('server-only', () => ({}));
@@ -749,6 +750,7 @@ it('reserves only after explicit no-charge acceptance and a fresh regular card c
   const patch = write.mock.calls.at(-1)?.[0];
   expect(patch).toMatchObject({ visit_scheduled_start: expect.any(String), intake_context: { operationalBookingPaymentMode: 'no_charge' } });
   expect(patch.intake_context).not.toHaveProperty('operationalOrdinaryStripeLiveSetup');
+  expect(patch.intake_context).not.toHaveProperty(ordinaryBookedLiveCardKey);
   expect(sdk.pay).not.toHaveBeenCalled();
   expect(notices.send).not.toHaveBeenCalled();
 });
@@ -797,13 +799,29 @@ it('saves paid-review eligibility only with separate terms and never takes a pay
   expect((await action(accepted(proposal.suggestionId))).status).toBe(409);
   expect((await action({ ...request, acceptTotalReviewTerms: false })).status).toBe(400);
   expect(write).not.toHaveBeenCalled();
+  live.proof.mockResolvedValueOnce(null);
+  expect((await action(request)).status).toBe(428);
+  expect(write).not.toHaveBeenCalled();
+  const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+  live.proof.mockResolvedValueOnce(card);
   const result = await action(request);
-  expect(await result.json()).toMatchObject({ booked: true, charge: 'disabled' });
+  const body = await result.json();
+  expect(body).toMatchObject({ booked: true, charge: 'disabled' });
+  expect(JSON.stringify(body)).not.toContain('pm_A');
+  expect(live.proof).toHaveBeenLastCalledWith({ visitId: reference, userId: customer, suggestionId: proposal.suggestionId, revision: 1 }, linked);
   const saved = write.mock.calls.at(-1)?.[0].intake_context;
   expect(saved).toMatchObject({ operationalBookingPaymentMode: 'customer_approved_checkout',
     operationalVisitTotalReviewTerms: { version: 'visit_total_review_v1', visitId: reference, userId: customer, bookingId: proposal.suggestionId,
       agreementId: saved.meteredBillingConsentHistory[0].agreementId, acceptedAt: saved.meteredBillingConsentHistory[0].consentedAt },
   });
+  const terms = saved.operationalVisitTotalReviewTerms;
+  expect(readOrdinaryBookedLiveCard(saved, terms)).toEqual(card);
+  expect(readOrdinaryBookedLiveCard(saved, { ...terms, approvalRevision: 2 })).toBeNull();
+  const wrongTermsOnRecord = { ...saved, [ordinaryBookedLiveCardKey]: { ...saved[ordinaryBookedLiveCardKey], terms: { ...terms, approvalRevision: 2 } } };
+  expect(readOrdinaryBookedLiveCard(wrongTermsOnRecord, terms)).toBeNull();
+  const testRecord = { ...saved, [ordinaryBookedLiveCardKey]: { ...saved[ordinaryBookedLiveCardKey], card: { ...card, mode: 'test' } } };
+  expect(readOrdinaryBookedLiveCard(testRecord, terms)).toBeNull();
+  expect(saved).not.toHaveProperty('operationalOrdinaryStripeLiveSetup');
   expect(saved).not.toHaveProperty('operationalOrdinaryVisitPaymentApproval');
   const { visit_scheduled_start, visit_scheduled_end } = write.mock.calls.at(-1)?.[0];
   const booked = { id: reference, user_id: customer, email, visit_scheduled_start, visit_scheduled_end, visit_change_request: null,

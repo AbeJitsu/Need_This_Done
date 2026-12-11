@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Carry the verified booking card into the checkout handoff
+Only the final-total review booking path now binds the freshly verified Stripe account, customer, and payment method to the saved visit, reservation, and exact agreement. The record stays server-side; old quote setup is discarded, and no-charge bookings do not retain it. This is not permission to collect. Next: recheck the same attachment and bind it to a single payment attempt only after the customer approves the final total. No change to providers, deployment, or schema.
+
 ### 2026-12-11 · Link eligible reservations to final-total review
 Added distinct booking terms for customers who will review an itemized final total. The booking requires the current quote, verified card, exact accepted terms and current availability. The saved terms bind the visit/customer/booking/agreed rates; final review rejects a missing or mismatched agreement. Existing no-charge visits are not upgraded. CALMER_ORDINARY_TOTAL_REVIEW_RESERVATION_ENABLED is off and requires the other consent, card and receipt switches. Collection and change workflows for this mode remain separate. No deployment, provider action or migration.
 

@@ -16,6 +16,7 @@ import { ordinaryLiveCardRecoveryKey, ordinaryLiveSetupKey, planRecoveredOrdinar
   planStartedOrdinaryLiveCardRecord, planVerifiedOrdinaryLiveCardRecord,
   readOrdinaryLiveCardRecord } from '@/lib/ordinary-stripe-live-card-record';
 import { readOrdinarySetupSession } from '@/lib/ordinary-stripe-setup-session';
+import { ordinaryLiveCardWitness } from '@/lib/ordinary-booked-live-card';
 import { verifiedSetupMethod } from '@/lib/visit-card-setup';
 
 type Context = Record<string, unknown>;
@@ -139,7 +140,7 @@ export async function stageOrdinaryLiveCardSetup(binding: unknown, context: Cont
 }
 
 /** Fresh evidence, exact saved session, and no payment call; the caller still owns persistence. */
-export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, context: Context, requirePreviouslyVerified = false) {
+async function verifyOrdinaryLiveCardSetup(binding: unknown, context: Context, requirePreviouslyVerified: boolean) {
   if (!ordinaryContext(context) || context[ordinaryLiveSetupKey] === undefined) return null;
   try {
     const ready = await prepare(binding);
@@ -157,14 +158,26 @@ export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, conte
     const method = await stripe.paymentMethods.retrieve(methodId, options);
     const fresh = await loadOrdinaryStripeCustomerLink(scope);
     if (fresh?.customerId !== plan.parameters.customer || !isDeepStrictEqual(configuration(), settings)) return null;
-    return planVerifiedOrdinaryLiveCardRecord(plan, settings.accountId, context, { session, intent, method }, Date.now());
+    const nextContext = planVerifiedOrdinaryLiveCardRecord(plan, settings.accountId, context, { session, intent, method }, Date.now());
+    const card = ordinaryLiveCardWitness.safeParse({ mode: 'live', stripeAccountId: settings.accountId,
+      stripeCustomerId: plan.parameters.customer, paymentMethodId: methodId });
+    return nextContext && card.success ? { nextContext, card: card.data } : null;
   } catch { return null; }
 }
 
 
+export async function stageVerifiedOrdinaryLiveCardSetup(binding: unknown, context: Context) {
+  return (await verifyOrdinaryLiveCardSetup(binding, context, false))?.nextContext ?? null;
+}
+
+/** Server-only witness from the same fresh verification, with no write or money movement. */
+export async function ordinaryLiveCardProofForReservation(binding: unknown, context: Context) {
+  return (await verifyOrdinaryLiveCardSetup(binding, context, true))?.card ?? null;
+}
+
 /** Recheck an explicitly verified setup at reservation time; never writes, charges or reserves. */
 export async function ordinaryLiveCardReadyForReservation(binding: unknown, context: Context) {
-  return Boolean(await stageVerifiedOrdinaryLiveCardSetup(binding, context, true));
+  return Boolean(await ordinaryLiveCardProofForReservation(binding, context));
 }
 
 

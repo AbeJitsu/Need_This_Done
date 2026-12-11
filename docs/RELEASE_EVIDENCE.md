@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Carry the verified booking card into the checkout handoff
+Both GitHub checks passed on the prior reservation-terms commit. This change passed 51 focused tests and TypeScript. Mocked tests blocked reservation without a fresh card and verified exact linkage without exposing card identifiers in the public response or issuing a charge. Hosted database access controls and live collection are not proven by this run.
+
 ### 2026-12-11 · Link eligible reservations to final-total review
 Both GitHub checks passed on the prior exact-approval commit. This change passed 52 focused server tests and 31 booking UI tests plus TypeScript, including a mocked newly reserved visit through the owner clock and exact total review. No live activation or charge.
 
