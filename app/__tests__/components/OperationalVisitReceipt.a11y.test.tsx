@@ -1,3 +1,4 @@
+import { takeRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import OperationalVisitReceipt from '@/components/public/OperationalVisitReceipt';
@@ -295,4 +296,21 @@ it('lets the customer remove an uncollected tip without reopening a dismissed re
   expect(request).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({
     body: JSON.stringify({ action: 'withdraw_tip', revision: 4 }),
   }));
+});
+
+
+it('hands off only the next date and time when the customer opens the new request', async () => {
+  const request = vi.fn().mockResolvedValue(json({ ...initial, tip: { percent: 0, cents: 0 } }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  fireEvent.click(await screen.findByText('Enter a preferred time now (optional)'));
+  const future = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  fireEvent.change(screen.getByLabelText('Next visit date'), { target: { value: future } });
+  fireEvent.change(screen.getByLabelText('Next visit time (Eastern)'), { target: { value: '10:30' } });
+  expect(takeRepeatVisitPreference()).toBeNull();
+  const link = screen.getByRole('link', { name: 'Choose a date and time' });
+  expect(link).toHaveAttribute('href', '/booking?next-visit=1#quote-date');
+  fireEvent.click(link);
+  expect(takeRepeatVisitPreference()).toEqual({ date: future, preferredTime: '10:30' });
+  expect(request).toHaveBeenCalledTimes(1);
 });

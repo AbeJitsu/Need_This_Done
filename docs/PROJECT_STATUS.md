@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Carry a fresh visit preference from the receipt
+Customers can enter an optional next date and time on an eligible private receipt. Only that preference moves once into the fresh request in the same browser tab; contact details, goals, references and payment data are not copied. It never auto-submits or reserves a slot. The form still works if browser storage is blocked. Rollback: reviewed forward revert.
+
 ### 2026-12-11 · Withdraw an uncollected visit tip choice
 The private no-charge receipt now lets the verified customer remove a previously saved optional tip. Withdrawal is revision-checked and idempotent, leaves the original visit total and rebooking choice unchanged, and never sends an email, calls a payment provider, or offers a tip on a no-answer visit. Rollback: reviewed forward revert.
 

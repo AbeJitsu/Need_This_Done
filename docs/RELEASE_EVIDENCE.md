@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Carry a fresh visit preference from the receipt
+The prior tip withdrawal passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48743727192) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48743727251). The repeat visit handoff passed 37 focused storage and UI checks. No hosted submission or reservation was made.
+
 ### 2026-12-11 · Withdraw an uncollected visit tip choice
 The isolated test acceptance passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48739439019) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48739439226). Tip withdrawal passed 42 focused API and UI checks with mocked storage. No hosted data change or provider proof.
 

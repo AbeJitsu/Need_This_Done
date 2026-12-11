@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
@@ -83,6 +84,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const [ordinaryStatusNeedsReload, setOrdinaryStatusNeedsReload] = useState(false);
   const [percent, setPercent] = useState<VisitTipChoice['percent'] | null>(null);
   const [previewDate, setPreviewDate] = useState<string>();
+  const [nextDate, setNextDate] = useState('');
+  const [nextTime, setNextTime] = useState('');
   const [comment, setComment] = useState('');
   const [share, setShare] = useState(false);
   const [named, setNamed] = useState(false);
@@ -300,8 +303,24 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         </>)}
       {receipt.outcome === 'completed' && receipt.tip && !receipt.rebookingDismissed && <div className="space-y-2 border-t pt-4">
         <p>Want to plan another visit?</p>
+        <details>
+          <summary>Enter a preferred time now (optional)</summary>
+          <label>Next visit date
+            <input type="date" min={easternVisitDate(new Date().toISOString()) ?? undefined} value={nextDate}
+              onChange={event => { setNextDate(event.target.value); setNextTime(''); }} />
+          </label>
+          {nextDate && <label>Next visit time (Eastern)
+            <input type="time" value={nextTime} onChange={event => setNextTime(event.target.value)} />
+          </label>}
+          <p>You can review or change it in the new request. It does not reserve a time.</p>
+        </details>
         <div className="pf-actions">
-          <Link className="pf-button pf-button--green" href={repeatVisitRequestPath}>Choose a date and time</Link>
+          <Link className="pf-button pf-button--green" href={repeatVisitRequestPath}
+            onClick={event => {
+              if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                saveRepeatVisitPreference({ date: nextDate, preferredTime: nextTime });
+              }
+            }}>Choose a date and time</Link>
           <button type="button" className="pf-button" disabled={busy || !!message}
             onClick={() => { void save({ action: 'dismiss_rebooking' }); }}>Not for now</button>
         </div>

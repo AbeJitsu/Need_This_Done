@@ -1,5 +1,6 @@
 "use client";
 
+import { takeRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { isVisitClaimPath, visitRequestScheduleId } from '@/lib/visit-link';
 import MeteredVisitEstimate from "@/components/public/MeteredVisitEstimate";
 import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
@@ -26,6 +27,13 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
   const form = useRef<HTMLFormElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
+  useEffect(() => {
+    if (!repeatVisit) return;
+    const choice = takeRepeatVisitPreference();
+    if (choice) setDraft(previous => previous.date ? previous : {
+      ...previous, date: choice.date, preferredTime: operationalIntakeOpen ? choice.preferredTime : '',
+    });
+  }, [repeatVisit, operationalIntakeOpen]);
   const metered = legacyTest ? null : estimateMeteredVisit(visitMeteredRates, { travel, work: draft.minutes });
   const estimate = legacyTest ? calculateCalmerLaborCents(draft.minutes * 60) : metered?.totalCents ?? null;
   const duration = Math.floor(draft.minutes / 60) + "h " + draft.minutes % 60 + "m";

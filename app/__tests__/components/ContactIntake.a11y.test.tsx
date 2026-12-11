@@ -1,3 +1,4 @@
+import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { fireEvent, render, within } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import ContactPage from '@/app/contact/page';
@@ -136,6 +137,21 @@ describe('CALMER inquiry and quote preview', () => {
     expect(await view.findByText('Check your email for a private status link. It may take a few minutes.')).toBeVisible();
     expect(view.getByText('Reference: ' + reference)).toBeVisible();
     expect(view.queryByRole('link', { name: /status/i })).toBeNull();
+  });
+
+  it('uses a chosen next-visit preference once without submitting or carrying old details', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const future = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    saveRepeatVisitPreference({ date: future, preferredTime: '10:30' });
+    const view = render(<CalmerQuoteRequest operationalIntakeOpen repeatVisit />);
+    expect(view.getByLabelText('Preferred date (optional)')).toHaveValue(future);
+    expect(view.getByLabelText('Specific time, if you have one (Eastern)')).toHaveValue('10:30');
+    expect(view.getByLabelText('Name')).toHaveValue('');
+    expect(view.getByLabelText('Your goals or tasks')).toHaveValue('');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    view.unmount();
+    const fresh = render(<CalmerQuoteRequest operationalIntakeOpen repeatVisit />);
+    expect(fresh.getByLabelText('Preferred date (optional)')).toHaveValue('');
   });
 
 });
