@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Replace an expired or detached card on the same quote
+Both GitHub checks passed on the preceding expired-link recovery commit. Card replacement passed 49 focused server tests, 30 booking UI tests and TypeScript. Provider evidence was mocked.
+
 ### 2026-12-11 · Recover an expired regular card setup link
 Build Verification and the fictional journey passed on the preceding first-time card setup commit. For expired-session recovery, 47 focused tests and TypeScript passed. Provider evidence was mocked; no Stripe or hosted database operation ran.
 

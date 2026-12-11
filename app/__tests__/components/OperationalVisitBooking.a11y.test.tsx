@@ -443,3 +443,19 @@ it('does not offer a reservation when only regular card setup is enabled', async
   expect(screen.queryByRole('button', { name: 'Reserve this time' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Request another time' })).toBeEnabled();
 });
+
+it('clears verified card status and disables reservation when replacing a card', async () => {
+  const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_live_Replacement';
+  const fetcher = vi.fn().mockResolvedValueOnce(json({
+    ...quote, cardSetup: 'verified', ordinaryLiveCardSetup: true, ordinaryLiveReservation: true,
+  })).mockResolvedValueOnce(json({ outcome: 'card_setup_started', checkoutUrl, charge: 'disabled' }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  const replace = await screen.findByRole('button', { name: 'Replace an expired or removed card' });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(replace);
+  expect(await screen.findByRole('link', { name: 'Open Stripe card setup' })).toHaveAttribute('href', checkoutUrl);
+  expect(screen.queryByText('Card setup verified. No payment was taken.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Reserve this time' })).toBeDisabled();
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({ action: 'start_ordinary_live_card_setup', suggestionId });
+});

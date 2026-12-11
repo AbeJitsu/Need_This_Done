@@ -138,8 +138,9 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
   }
 
   async function manageStripeCard(starting: boolean) {
-    if (!quote || quote.cardSetupUnavailable || quote.cardSetup !== 'required' || active.current) return;
+    if (!quote || quote.cardSetupUnavailable || active.current) return;
     const live = !hostedTestCard && quote.ordinaryLiveCardSetup === true;
+    if (quote.cardSetup !== 'required' && !(live && starting && quote.cardSetup === 'verified')) return;
     const ordinary = !hostedTestCard && quote.ordinaryStripeTestCardSetup === true;
     const started = live ? quote.ordinaryLiveCardStarted === true
       : ordinary ? quote.ordinaryStripeTestCardStarted === true : quote.stripeTestCardStarted === true;
@@ -165,7 +166,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         const url = parsed.success ? visitSandboxCheckoutUrl(parsed.data.checkoutUrl) : null;
         if (!url) throw new Error('Setup link unverified');
         setStripeCheckout({ quoteId: quote.suggestionId, url });
-        setQuote({ ...quote, ...(live ? { ordinaryLiveCardStarted: true }
+        setQuote({ ...quote, ...(live ? { ordinaryLiveCardStarted: true, cardSetup: 'required' as const }
           : ordinary ? { ordinaryStripeTestCardStarted: true } : { stripeTestCardStarted: true }) });
         return;
       }
@@ -317,7 +318,11 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
             {quote.ordinaryLiveCardStarted && <button className="pf-button" type="button"
               onClick={() => { void manageStripeCard(false); }}>Check card setup</button>}
           </>}
-        {quote.cardSetup === 'verified' && <p>Card setup verified. No payment was taken.</p>}
+        {quote.cardSetup === 'verified' && <>
+          <p>Card setup verified. No payment was taken.</p>
+          {!ordinarySetupNeedsReload && <button className="pf-button" type="button"
+            onClick={() => { void manageStripeCard(true); }}>Replace an expired or removed card</button>}
+        </>}
       </>}
       {quote.cardSetup === 'test_verified' && <p>Test card setup verified. You won’t be charged.</p>}
       {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve

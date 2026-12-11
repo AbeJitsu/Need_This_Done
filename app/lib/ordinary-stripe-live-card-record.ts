@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { readOpenedOrdinaryLiveCardSetup, verifyReturnedOrdinaryLiveCardSetup,
   type prepareOrdinaryLiveBookingCardSetup } from '@/lib/ordinary-stripe-live-card-plan';
 
+import { setupCardAttachmentStatus, verifiedSetupMethod } from '@/lib/visit-card-setup';
+
 export const ordinaryLiveSetupKey = 'operationalOrdinaryStripeLiveSetup';
 const record = z.object({
   visitId: z.uuid(), userId: z.uuid(), suggestionId: z.uuid(),
@@ -56,9 +58,28 @@ export function expiredOrdinaryLiveCardRecoveryKey(plan: Plan, accountId: string
     .update(JSON.stringify([plan.idempotencyKey, prior.sessionId])).digest('hex');
 }
 
+type RecoveryEvidence = { session: unknown; intent?: unknown; method?: unknown };
+
+export function ordinaryLiveCardRecoveryKey(plan: Plan, accountId: string, context: Context,
+  evidence: RecoveryEvidence, nowMs: number) {
+  const expiredSessionKey = expiredOrdinaryLiveCardRecoveryKey(plan, accountId, context, evidence.session);
+  if (expiredSessionKey) return expiredSessionKey;
+  const prior = readOrdinaryLiveCardRecord(plan, accountId, context[ordinaryLiveSetupKey]);
+  if (!prior) return null;
+  const old = readOrdinarySetupSession(evidence.session, plan, 'live', prior.sessionId);
+  if (old?.status !== 'complete' || old.payment_status !== 'no_payment_required' || !old.setup_intent) return null;
+  const methodId = verifiedSetupMethod({ customerId: plan.parameters.customer, expectedIntent: old.setup_intent,
+    tags: plan.parameters.metadata, mode: 'live', exactTags: true }, evidence.intent);
+  if (!methodId) return null;
+  const status = setupCardAttachmentStatus({ customerId: plan.parameters.customer, methodId, mode: 'live' }, evidence.method, nowMs);
+  if (status !== 'expired' && status !== 'detached') return null;
+  return 'ordinary-live-card-replace:' + createHash('sha256')
+    .update(JSON.stringify([plan.idempotencyKey, prior.sessionId, methodId])).digest('hex');
+}
+
 export function planRecoveredOrdinaryLiveCardRecord(plan: Plan, accountId: string, context: Context,
-  expiredSession: unknown, newSession: unknown) {
-  if (!expiredOrdinaryLiveCardRecoveryKey(plan, accountId, context, expiredSession)) return null;
+  evidence: RecoveryEvidence, newSession: unknown, nowMs: number) {
+  if (!ordinaryLiveCardRecoveryKey(plan, accountId, context, evidence, nowMs)) return null;
   const prior = readOrdinaryLiveCardRecord(plan, accountId, context[ordinaryLiveSetupKey]);
   const opened = readOpenedOrdinaryLiveCardSetup(plan, newSession);
   if (!prior || !opened || prior.sessionId === opened.sessionId) return null;

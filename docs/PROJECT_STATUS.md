@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Replace an expired or detached card on the same quote
+The signed-in quote can reopen card setup if Stripe proves the exact previous card expired or was detached. Unknown, mismatched and still-valid evidence cannot replace the card. Replacement resets verification and requires a fresh check before reservation. No refund, charge, live call or deployment.
+
 ### 2026-12-11 · Recover an expired regular card setup link
 Reopen card setup can replace an exact Stripe-confirmed expired session on the signed-in quote. Retries use the same key for that expired session; an open link is reused and a completed, mismatched or unknown session is not replaced. The new URL is returned only after the saved quote record is confirmed. Same quote and no booking or charge. Replacing an expired or detached payment card after completed setup remains separate. No hosted or provider changes.
 

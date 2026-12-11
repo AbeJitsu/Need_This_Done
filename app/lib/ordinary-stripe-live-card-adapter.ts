@@ -12,7 +12,7 @@ import { storeOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-c
 import { claimOrdinaryStripeLiveCustomer } from '@/lib/ordinary-stripe-live-customer-claim';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { prepareOrdinaryLiveBookingCardSetup } from '@/lib/ordinary-stripe-live-card-plan';
-import { expiredOrdinaryLiveCardRecoveryKey, ordinaryLiveSetupKey, planRecoveredOrdinaryLiveCardRecord,
+import { ordinaryLiveCardRecoveryKey, ordinaryLiveSetupKey, planRecoveredOrdinaryLiveCardRecord,
   planStartedOrdinaryLiveCardRecord, planVerifiedOrdinaryLiveCardRecord,
   readOrdinaryLiveCardRecord } from '@/lib/ordinary-stripe-live-card-record';
 import { readOrdinarySetupSession } from '@/lib/ordinary-stripe-setup-session';
@@ -115,17 +115,26 @@ export async function stageOrdinaryLiveCardSetup(binding: unknown, context: Cont
     const stripe = createStripe(settings.key);
     const raw = context[ordinaryLiveSetupKey];
     const previous = readOrdinaryLiveCardRecord(plan, settings.accountId, raw);
-    if ((raw !== undefined && !previous) || previous?.state === 'verified') return null;
+    if (raw !== undefined && !previous) return null;
     const session = previous ? await stripe.checkout.sessions.retrieve(previous.sessionId, options)
       : await stripe.checkout.sessions.create(plan.parameters, { ...options, idempotencyKey: plan.idempotencyKey });
+    const completed = previous && readOrdinarySetupSession(session, plan, 'live', previous.sessionId);
+    let evidence: { session: unknown; intent?: unknown; method?: unknown } = { session };
+    if (completed?.status === 'complete' && completed.payment_status === 'no_payment_required' && completed.setup_intent) {
+      const intent = await stripe.setupIntents.retrieve(completed.setup_intent, options);
+      const methodId = verifiedSetupMethod({ customerId: plan.parameters.customer, expectedIntent: completed.setup_intent,
+        mode: 'live', tags: plan.parameters.metadata, exactTags: true }, intent);
+      if (methodId) evidence = { session, intent, method: await stripe.paymentMethods.retrieve(methodId, options) };
+    }
     const fresh = await loadOrdinaryStripeCustomerLink(scope);
     if (fresh?.customerId !== plan.parameters.customer || !isDeepStrictEqual(configuration(), settings)) return null;
-    const recoveryKey = previous && expiredOrdinaryLiveCardRecoveryKey(plan, settings.accountId, context, session);
+    const now = Date.now();
+    const recoveryKey = previous && ordinaryLiveCardRecoveryKey(plan, settings.accountId, context, evidence, now);
     if (!recoveryKey) return planStartedOrdinaryLiveCardRecord(plan, settings.accountId, context, session);
     const replacement = await stripe.checkout.sessions.create(plan.parameters, { ...options, idempotencyKey: recoveryKey });
     const savedCustomer = await loadOrdinaryStripeCustomerLink(scope);
     if (savedCustomer?.customerId !== plan.parameters.customer || !isDeepStrictEqual(configuration(), settings)) return null;
-    return planRecoveredOrdinaryLiveCardRecord(plan, settings.accountId, context, session, replacement);
+    return planRecoveredOrdinaryLiveCardRecord(plan, settings.accountId, context, evidence, replacement, now);
   } catch { return null; }
 }
 

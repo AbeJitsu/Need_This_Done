@@ -193,3 +193,35 @@ it('will not hand back the old checkout link or a replacement for another custom
     url: 'https://checkout.stripe.com/c/pay/cs_live_Replacement' });
   expect(await stageOrdinaryLiveCardSetup(binding, context)).toBeNull();
 });
+
+it.each([
+  { customer: null, card: { exp_year: 2099, exp_month: 12 } },
+  { customer: 'cus_A', card: { exp_year: 2001, exp_month: 12 } },
+])('reopens setup on the same quote when the exact saved card is no longer usable', async (changed) => {
+  const started = await stageOrdinaryLiveCardSetup(binding, {});
+  mock.retrieve.mockResolvedValue({ ...session, status: 'complete', setup_intent: 'seti_A', url: null });
+  mock.intent.mockResolvedValue({ id: 'seti_A', object: 'setup_intent', livemode: true, status: 'succeeded',
+    usage: 'off_session', customer: 'cus_A', payment_method: 'pm_A', metadata: tags });
+  const method = { id: 'pm_A', object: 'payment_method', livemode: true, type: 'card',
+    customer: 'cus_A', card: { exp_year: 2099, exp_month: 12 } };
+  mock.card.mockResolvedValue(method);
+  const verified = await stageVerifiedOrdinaryLiveCardSetup(binding, started!.nextContext);
+  mock.create.mockClear();
+  expect(await stageOrdinaryLiveCardSetup(binding, verified!)).toBeNull();
+  expect(mock.create).not.toHaveBeenCalled();
+
+  const replacement = { ...session, id: 'cs_live_Replacement', url: 'https://checkout.stripe.com/c/pay/cs_live_Replacement' };
+  mock.create.mockResolvedValue(replacement);
+  for (const invalidEvidence of [null, { ...method, id: 'pm_Other', customer: null }, { ...method, customer: 'cus_Other' }]) {
+    mock.card.mockResolvedValueOnce(invalidEvidence);
+    expect(await stageOrdinaryLiveCardSetup(binding, verified!)).toBeNull();
+  }
+  expect(mock.create).not.toHaveBeenCalled();
+  mock.card.mockResolvedValue({ ...method, ...changed });
+  expect(await ordinaryLiveCardReadyForReservation(binding, verified!)).toBe(false);
+  const reopened = await stageOrdinaryLiveCardSetup(binding, verified!);
+  expect(reopened?.nextContext[ordinaryLiveSetupKey]).toMatchObject({ state: 'started', sessionId: replacement.id });
+  expect(await ordinaryLiveCardReadyForReservation(binding, reopened!.nextContext)).toBe(false);
+  expect(mock.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'setup' }),
+    { stripeAccount: 'acct_A', idempotencyKey: expect.stringMatching(/^ordinary-live-card-replace:/) });
+});

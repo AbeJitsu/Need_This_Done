@@ -102,19 +102,26 @@ export function verifiedTestSetupMethod(expected: {
 
 const attachedCard = z.object({
   id: z.string().regex(/^pm_[A-Za-z0-9]+$/), object: z.literal('payment_method'),
-  livemode: z.boolean(), type: z.literal('card'), customer: z.string(),
+  livemode: z.boolean(), type: z.literal('card'), customer: z.string().nullable(),
   card: z.object({ exp_month: z.number().int().min(1).max(12), exp_year: z.number().int().min(2000).max(9999) }),
 });
 
-/** Confirm the exact test/live method remains attached through this UTC month. */
-export function isVerifiedAttachedSetupCard(expected: {
-  customerId: string; methodId: string; mode: 'test' | 'live';
-}, evidence: unknown, nowMs: number): boolean {
-  if ((expected.mode !== 'test' && expected.mode !== 'live') || !Number.isSafeInteger(nowMs) || nowMs < 0) return false;
+type ExpectedSetupCard = { customerId: string; methodId: string; mode: 'test' | 'live' };
+
+/** Unknown evidence is neither valid nor proof the card needs replacement. */
+export function setupCardAttachmentStatus(expected: ExpectedSetupCard, evidence: unknown, nowMs: number) {
+  if ((expected.mode !== 'test' && expected.mode !== 'live') || !Number.isSafeInteger(nowMs) || nowMs < 0) return 'unknown';
   const now = new Date(nowMs);
-  if (!Number.isFinite(now.getTime())) return false;
+  if (!Number.isFinite(now.getTime())) return 'unknown';
   const card = attachedCard.safeParse(evidence);
-  return card.success && card.data.id === expected.methodId && card.data.customer === expected.customerId
-    && card.data.livemode === (expected.mode === 'live')
-    && card.data.card.exp_year * 12 + card.data.card.exp_month >= now.getUTCFullYear() * 12 + now.getUTCMonth() + 1;
+  if (!card.success || card.data.id !== expected.methodId || card.data.livemode !== (expected.mode === 'live')) return 'unknown';
+  if (card.data.customer === null) return 'detached';
+  if (card.data.customer !== expected.customerId) return 'unknown';
+  return card.data.card.exp_year * 12 + card.data.card.exp_month < now.getUTCFullYear() * 12 + now.getUTCMonth() + 1
+    ? 'expired' : 'valid';
+}
+
+/** Confirm the exact test/live method remains attached through this UTC month. */
+export function isVerifiedAttachedSetupCard(expected: ExpectedSetupCard, evidence: unknown, nowMs: number): boolean {
+  return setupCardAttachmentStatus(expected, evidence, nowMs) === 'valid';
 }
