@@ -15,6 +15,10 @@ export const ordinaryPaymentStageInput = ordinaryVisitPaymentApprovalInput.exten
   action: z.literal('stage_visit_payment'),
 });
 
+export const ordinaryUnconfirmedStripeInput = ordinaryVisitPaymentApprovalInput.extend({
+  action: z.literal('prepare_visit_stripe_payment'),
+});
+
 export const visitPaymentReviewSchema = z.object({
   outcome: z.literal('review_visit_total'), revision, currency: z.literal('usd'),
   travelMinutes: quantity, onSiteMinutes: quantity, travelCents: quantity, onSiteCents: quantity,

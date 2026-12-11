@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Connect one unconfirmed Stripe intent to the approved visit
+Both GitHub checks passed on the preceding private stage commit. 56 focused tests and TypeScript passed. Mocked cases verified exact staged receipt linkage, safe replay, bounded creation, matching provider response, and no confirm/capture or customer-facing provider identifiers. No live Stripe or database activity.
+
 ### 2026-12-11 · Stage one private attempt for the approved visit total
 Both GitHub checks passed on the preceding checkout card recheck. This pass passed 54 focused tests and TypeScript. Mocked cases covered disabled/unapproved requests, changed totals, stale cards, exact retries, conflicting claims, write races and a private no-charge response. No live payment or database write was made.
 

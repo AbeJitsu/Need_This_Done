@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Connect one unconfirmed Stripe intent to the approved visit
+The signed-in receipt API can now use a freshly rechecked card and exact private stage to prepare one explicitly unconfirmed Stripe intent and save only its verified reference. A stable per-visit key is reused for at most 20 hours, and an already recorded intent is read, not recreated. CALMER_ORDINARY_UNCONFIRMED_STRIPE_INTENT_ENABLED remains off. No customer UI, confirmation, capture, hosted action or deployment. Next: build read-only recovery for ambiguous results before any final payment action.
+
 ### 2026-12-11 · Stage one private attempt for the approved visit total
 A separate signed-in API action stages one private claim for the approved visit, exact total, booking agreement and verified card. It rechecks the card at Stripe, rereads the same receipt, and uses the existing compare-and-save guard to prevent overwrites. Exact retries keep the same claim; mismatches stop. CALMER_ORDINARY_PAYMENT_STAGE_ENABLED defaults off; there is no button, PaymentIntent, charge, or schema/deployment change. Next: wire the staged claim to a single provider attempt with bounded idempotency and a separate final payment action.
 

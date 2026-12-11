@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: mocks.cardEnabled, recheckOrdinaryBookedLiveCard: mocks.checkCard,
+}));
+vi.mock('@/lib/ordinary-visit-unconfirmed-stripe', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ordinary-visit-unconfirmed-stripe')>(),
+  ordinaryUnconfirmedStripeEnabled: mocks.intentEnabled, prepareOrdinaryUnconfirmedStripe: mocks.prepareIntent,
 }));
 vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({ loadOrdinaryVisitTestSettlementStatus: mocks.ordinaryPayment }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
@@ -27,6 +31,7 @@ import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkou
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
+import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { ordinaryPaymentStageKey } from '@/lib/ordinary-visit-payment-stage';
 import { ordinaryVisitPaymentApprovalKey } from '@/lib/ordinary-visit-payment-approval';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
@@ -229,6 +234,21 @@ describe('ordinary no-charge visit receipt', () => {
     expect((await post(choice)).status).toBe(200);
     expect(db.saved().intake_context[ordinaryPaymentStageKey]).toEqual(stored);
     expect(db.update).toHaveBeenCalledTimes(1);
+    const prepare = { ...choice, action: 'prepare_visit_stripe_payment' };
+    expect((await post(prepare)).status).toBe(404);
+    mocks.intentEnabled.mockReturnValue(true);
+    const attempt = { intentId: 'pi_A', stageDigest: 'a'.repeat(64) };
+    mocks.prepareIntent.mockResolvedValueOnce({ ...attempt, alreadyLinked: false }).mockResolvedValue({ ...attempt, alreadyLinked: true });
+    const prepared = await post(prepare);
+    expect(prepared.status).toBe(201);
+    expect(await prepared.json()).toEqual({ outcome: 'visit_stripe_payment_prepared', revision: 7, totalCents: 2000, charge: 'disabled' });
+    expect(mocks.prepareIntent).toHaveBeenCalledWith(origin, stored, expect.any(Object));
+    expect(db.saved().intake_context[ordinaryUnconfirmedStripeKey]).toEqual(attempt);
+    expect((await post(prepare)).status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(2);
+    const unstaged = mockDb(ready);
+    expect((await post(prepare)).status).toBe(409);
+    expect(unstaged.update).not.toHaveBeenCalled();
     const bad = mockDb({ ...ready, intake_context: { ...ready.intake_context, [ordinaryPaymentStageKey]: { ...stored as object, card: { ...card, paymentMethodId: 'pm_B' } } } });
     expect((await post(choice)).status).toBe(409);
     expect(bad.update).not.toHaveBeenCalled();

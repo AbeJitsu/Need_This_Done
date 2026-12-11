@@ -14,10 +14,11 @@ import {
   hasOperationalVisitTestPaymentConsent, localOperationalVisitTestPaymentConsentSettings,
   operationalVisitTestPaymentConsentKey, prepareOperationalVisitTestPaymentConsent,
 } from '@/lib/operational-visit-test-payment-consent';
+import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/lib/ordinary-stripe-live-card-adapter';
-import { ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
+import { ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
 import { ordinaryVisitPaymentApprovalSettings, ordinaryVisitPaymentReview,
   planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
 import { planOperationalReceiptFeedback, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
@@ -44,7 +45,7 @@ const testPaymentInput = z.object({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();
-const inputSchema = z.union([receiptInput, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput]);
+const inputSchema = z.union([receiptInput, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
   if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return null;
@@ -66,6 +67,10 @@ function mayCheckPaymentCard(config: NonNullable<ReturnType<typeof settings>>) {
 
 function mayStagePayment(config: NonNullable<ReturnType<typeof settings>>) {
   return process.env.CALMER_ORDINARY_PAYMENT_STAGE_ENABLED === 'true' && mayCheckPaymentCard(config);
+}
+
+function mayPrepareStripePayment(config: NonNullable<ReturnType<typeof settings>>) {
+  return mayStagePayment(config) && ordinaryUnconfirmedStripeEnabled(config.origin);
 }
 
 function readableReceipt(row: ReceiptRow, ownerId: string, now: number, pin: TestPaymentPin | null) {
@@ -336,6 +341,8 @@ export async function POST(request: Request, params: Params) {
     if ((input.data.action === 'check_visit_payment_card' || input.data.action === 'stage_visit_payment')
       && (!mayCheckPaymentCard(config) || /[?#]/.test(request.url))) return unavailable();
     if (input.data.action === 'stage_visit_payment' && !mayStagePayment(config)) return unavailable();
+    if (input.data.action === 'prepare_visit_stripe_payment'
+      && (!mayPrepareStripePayment(config) || /[?#]/.test(request.url))) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
     const { row } = saved;
@@ -344,9 +351,11 @@ export async function POST(request: Request, params: Params) {
     if (quota.unavailable) return failed();
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
     const now = Date.now();
-    if (input.data.action === 'check_visit_payment_card' || input.data.action === 'stage_visit_payment') {
+    if (input.data.action === 'check_visit_payment_card' || input.data.action === 'stage_visit_payment'
+      || input.data.action === 'prepare_visit_stripe_payment') {
       const staging = input.data.action === 'stage_visit_payment';
-      const enabled = () => staging ? mayStagePayment(config) : mayCheckPaymentCard(config);
+      const preparing = input.data.action === 'prepare_visit_stripe_payment';
+      const enabled = () => preparing ? mayPrepareStripePayment(config) : staging ? mayStagePayment(config) : mayCheckPaymentCard(config);
       const review = ordinaryVisitPaymentReview(row, config.ownerId, now);
       if (!review || review.view.approval !== 'approved' || review.view.revision !== input.data.revision
         || review.view.totalCents !== input.data.totalCents) return conflict();
@@ -358,6 +367,23 @@ export async function POST(request: Request, params: Params) {
       const fresh = await readOwned(params, config.ownerId, null);
       if (!enabled() || !fresh || !isDeepStrictEqual(fresh.row, row)
         || !isDeepStrictEqual(ordinaryVisitPaymentReview(fresh.row, config.ownerId, Date.now()), review)) return conflict();
+      if (preparing) {
+        const stage = planOrdinaryVisitPaymentStage(fresh.row, config.ownerId, Date.now(), input.data, card);
+        if (stage?.state !== 'unchanged') return conflict();
+        const prepared = await prepareOrdinaryUnconfirmedStripe(config.origin, stage.record, fresh.row.intake_context);
+        if (!prepared || !enabled()) return failed();
+        const response = { outcome: 'visit_stripe_payment_prepared', revision: review.view.revision,
+          totalCents: review.view.totalCents, charge: 'disabled' };
+        if (prepared.alreadyLinked) {
+          const latest = await readOwned(params, config.ownerId, null);
+          return enabled() && latest && isDeepStrictEqual(latest.row, fresh.row) ? reply(response) : conflict();
+        }
+        const { intentId, stageDigest } = prepared;
+        const next = { ...fresh.row.intake_context, [ordinaryUnconfirmedStripeKey]: { intentId, stageDigest } };
+        const committed = await persistPrivateReceiptChoice(fresh, next, Date.now());
+        if (committed.outcome === 'conflict') return conflict();
+        return committed.outcome === 'saved' && enabled() ? reply(response, 201) : failed();
+      }
       if (staging) {
         const checkedAt = Date.now();
         const plan = planOrdinaryVisitPaymentStage(fresh.row, config.ownerId, checkedAt, input.data, card);
