@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-10 · Saved replacement and cancellation notices
+The earlier quote and booking notification work passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48712331104) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48712331121). The new appointment-change handoff passed 43 local checks and TypeScript; provider delivery was not exercised.
+
 ### 2026-12-10 · Saved quote and booking notices
 The owner test payment registration passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48708585238) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48708585245). The new notification handoff passed local booking, timer and fake-delivery checks with test doubles. Hosted delivery, database persistence and provider proof remain open.
 

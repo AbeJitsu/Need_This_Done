@@ -17,7 +17,7 @@ const contextSchema = z.object({
 });
 const noticeInput = z.object({
   reference: z.uuid(), userId: z.uuid(), ownerId: z.uuid(), revision: z.number().int().nonnegative(),
-  event: z.enum(['depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'booked']),
+  event: z.enum(['depart', 'arrive', 'checkout', 'no_answer', 'quote_ready', 'booked', 'replacement_offered', 'rescheduled', 'canceled']),
 });
 const inboxSchema = z.email();
 
@@ -26,6 +26,12 @@ type Outcome = 'disabled' | 'needs_review' | 'simulated' | 'already_simulated';
 
 export function localOperationalBookingNoticeSettings() {
   return process.env.CALMER_OPERATIONAL_VISIT_BOOKING_NOTICE_SIMULATION_ENABLED === 'true'
+    ? localOperationalClockNoticeSettings() : null;
+}
+
+export function localOperationalChangeNoticeSettings() {
+  return process.env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
+    && process.env.CALMER_OPERATIONAL_VISIT_CHANGE_NOTICE_SIMULATION_ENABLED === 'true'
     ? localOperationalClockNoticeSettings() : null;
 }
 
@@ -41,8 +47,15 @@ export function simulateSavedOperationalBookingNotice(
   return simulateSavedNotice(input, 'booking');
 }
 
-async function simulateSavedNotice(input: NoticeInput, lane: 'clock' | 'booking'): Promise<Outcome> {
-  const readSettings = lane === 'clock' ? localOperationalClockNoticeSettings : localOperationalBookingNoticeSettings;
+export function simulateSavedOperationalChangeNotice(
+  input: Omit<NoticeInput, 'event'> & { event: 'replacement_offered' | 'rescheduled' | 'canceled' },
+): Promise<Outcome> {
+  return simulateSavedNotice(input, 'change');
+}
+
+async function simulateSavedNotice(input: NoticeInput, lane: 'clock' | 'booking' | 'change'): Promise<Outcome> {
+  const readSettings = lane === 'clock' ? localOperationalClockNoticeSettings
+    : lane === 'booking' ? localOperationalBookingNoticeSettings : localOperationalChangeNoticeSettings;
   const settings = readSettings();
   const parsed = noticeInput.safeParse(input);
   if (!settings || !visitTestCanSimulateEmail('test@example.invalid') || !parsed.success
@@ -80,7 +93,8 @@ async function simulateSavedNotice(input: NoticeInput, lane: 'clock' | 'booking'
       accountEmail: current.email,
       siteUrl: settings.origin,
       expectedEvent: input.event,
-      ...(input.event === 'quote_ready' || input.event === 'booked' ? {} : { clockMilestone: input.event }),
+      ...(input.event === 'depart' || input.event === 'arrive' || input.event === 'checkout' || input.event === 'no_answer'
+        ? { clockMilestone: input.event } : {}),
     }, {
       readLedger: async key => {
         const ledger = await withTimeout(Promise.resolve(db.from('provider_operations')

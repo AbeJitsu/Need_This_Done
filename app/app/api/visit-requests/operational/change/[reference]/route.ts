@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
@@ -10,7 +10,9 @@ import { operationalChangeFields, operationalChangeInput, operationalChangeRow, 
   operationalReschedulePreferenceKey, operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement,
   readOperationalReschedulePreference, validOperationalReschedulePreference } from '@/lib/operational-visit-change';
 import { testMeteredConsentHistory } from '@/lib/visit-billing-consent';
-import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
+import { localOperationalChangeNoticeSettings, simulateSavedOperationalChangeNotice } from '@/lib/operational-clock-notice-simulation';
+import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
+import { protectedVisitNoticeAtRevision, protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
@@ -38,23 +40,30 @@ async function read(reference: string, customerId?: string) {
   return { db, row: row.data };
 }
 
+function changeEmail(user: Parameters<typeof verifiedOperationalVisitEmail>[0], local: boolean) {
+  const email = local ? verifiedVisitTrackingEmail(user) : verifiedOperationalVisitEmail(user);
+  return local && !email?.endsWith('.invalid') ? null : email;
+}
+
 export async function GET(request: Request, { params }: Params) {
-  const config = operationalVisitChangeSettings();
+  const local = localOperationalChangeNoticeSettings();
+  const config = local ?? operationalVisitChangeSettings();
   if (!config) return unavailable();
   try {
     const url = new URL(request.url);
     if (url.origin !== config.origin || url.search || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))) return unavailable();
     const reference = z.uuid().safeParse((await params).reference);
-    if (!reference.success) return unavailable();
+    if (!reference.success || (local && reference.data !== local.visitId)) return unavailable();
     const auth = await verifyAuth();
-    if (auth.error || auth.user.id === config.ownerId) return unavailable();
-    const email = verifiedOperationalVisitEmail(auth.user);
+    if (auth.error || auth.user.id === config.ownerId || (local && local.userId !== auth.user.id)) return unavailable();
+    const email = changeEmail(auth.user, Boolean(local));
     if (!email) return unavailable();
     const loaded = await read(reference.data, auth.user.id);
     if (!loaded || loaded.row.email !== email) return unavailable();
     const now = Date.now();
     const saved = readOperationalChange(loaded.row, now);
-    if (!saved) return unavailable();
+    if (!saved || (local && (loaded.row.intake_context.operationalHostedCardTestFixture === true
+      || loaded.row.intake_context.operationalOrdinaryCardTestEligible === true))) return unavailable();
     const replacement = readOperationalReplacement(saved, now);
     const preferred = readOperationalReschedulePreference(saved);
     return respond({ revision: saved.workflow.revision, startsAt: saved.current.start, endsAt: saved.current.end,
@@ -66,12 +75,13 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  const config = operationalVisitChangeSettings();
+  const local = localOperationalChangeNoticeSettings();
+  const config = local ?? operationalVisitChangeSettings();
   if (!config || !matchesVisitRequestPilotOrigin(request, config.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return respond({ error: 'JSON is required.' }, 415);
   try {
     const reference = z.uuid().safeParse((await params).reference);
-    if (!reference.success) return unavailable();
+    if (!reference.success || (local && reference.data !== local.visitId)) return unavailable();
     const body = await readBoundedVisitJson(request, 1024);
     if (!body.ok) return respond({ error: body.error }, body.status);
     const parsed = operationalChangeInput.safeParse(body.data);
@@ -80,11 +90,15 @@ export async function POST(request: Request, { params }: Params) {
     const isOwner = input.action === 'suggest' || input.action === 'cancel' || input.action === 'dismiss';
     const auth = isOwner ? await verifyAdmin() : await verifyAuth();
     if (auth.error || (isOwner ? auth.user.id !== config.ownerId : auth.user.id === config.ownerId)) return unavailable();
-    const email = isOwner ? null : verifiedOperationalVisitEmail(auth.user);
+    if (local && !isOwner && auth.user.id !== local.userId) return unavailable();
+    const email = isOwner ? null : changeEmail(auth.user, Boolean(local));
     if (!isOwner && !email) return unavailable();
     const loaded = await read(reference.data, isOwner ? undefined : auth.user.id);
     if (!loaded || (!isOwner && loaded.row.email !== email) || loaded.row.user_id === config.ownerId) return unavailable();
     const { db, row } = loaded;
+    if (local && (row.user_id !== local.userId || !row.email.endsWith('.invalid')
+      || row.intake_context.operationalHostedCardTestFixture === true
+      || row.intake_context.operationalOrdinaryCardTestEligible === true)) return unavailable();
     const now = Date.now();
     const at = new Date(now).toISOString();
     const saved = readOperationalChange(row, now);
@@ -174,6 +188,20 @@ export async function POST(request: Request, { params }: Params) {
     if (written.data.id !== row.id || written.data.user_id !== row.user_id
       || !sameTime(written.data.visit_scheduled_start, start) || !sameTime(written.data.visit_scheduled_end, end)
       || !isDeepStrictEqual(written.data.intake_context, context) || !isDeepStrictEqual(written.data.visit_change_request, pending)) return failed();
+    if (local && (outcome === 'replacement_offered' || outcome === 'rescheduled' || outcome === 'canceled')
+      && written.data.email === row.email
+      && protectedVisitNoticeAtRevision(written.data.intake_context, workflow.revision)?.event === outcome) {
+      const event = outcome;
+      try {
+        after(async () => {
+          try {
+            await simulateSavedOperationalChangeNotice({
+              reference: local.visitId, userId: local.userId, ownerId: local.ownerId, event, revision: workflow.revision,
+            });
+          } catch { /* a failed test notification does not undo a saved change */ }
+        });
+      } catch { /* the appointment change has already committed */ }
+    }
     return respond({ outcome, revision: workflow.revision, charge: 'disabled' });
   } catch { return failed(); }
 }

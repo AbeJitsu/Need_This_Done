@@ -10,7 +10,7 @@ vi.mock('@/lib/operational-visit-lifecycle-simulation', () => ({ simulateOperati
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: mocks.send }));
 vi.mock('@/lib/visit-notifications', () => ({ visitTestCanSimulateEmail: (email: string) => email.endsWith('.invalid') }));
 
-import { simulateSavedOperationalBookingNotice, simulateSavedOperationalClockNotice } from '@/lib/operational-clock-notice-simulation';
+import { simulateSavedOperationalChangeNotice, simulateSavedOperationalBookingNotice, simulateSavedOperationalClockNotice } from '@/lib/operational-clock-notice-simulation';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
 
 const reference = '00000000-0000-4000-8000-000000000001';
@@ -59,6 +59,23 @@ describe('saved local clock notice', () => {
     expect(await simulateSavedOperationalBookingNotice(booked)).toBe('simulated');
     expect(mocks.fake.mock.calls[0][0]).toMatchObject({ expectedEvent: 'booked' });
     expect(mocks.fake.mock.calls[0][0]).not.toHaveProperty('clockMilestone');
+  });
+
+  it('checks its own local switch and rereads the canceled revision before delivery', async () => {
+    const canceled = { ...input, event: 'canceled' as const };
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_NOTICE_SIMULATION_ENABLED', 'true');
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED', '');
+    expect(await simulateSavedOperationalChangeNotice(canceled)).toBe('disabled');
+    expect(mocks.db).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED', 'true');
+    const canceledRow = { ...row, intake_context: {
+      ...context, protectedNoticeIntents: [{ revision: 3, event: 'canceled', template: 'customer_canceled', delivery: 'disabled' }],
+    } };
+    mocks.row.mockResolvedValueOnce({ data: canceledRow }).mockResolvedValueOnce({ data: row });
+    expect(await simulateSavedOperationalChangeNotice(canceled)).toBe('needs_review');
+    expect(mocks.send).not.toHaveBeenCalled();
+    mocks.row.mockResolvedValue({ data: canceledRow });
+    expect(await simulateSavedOperationalChangeNotice(canceled)).toBe('simulated');
   });
 
   it('does not read a visit when settings are unavailable or identify a different account', async () => {

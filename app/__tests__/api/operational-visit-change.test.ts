@@ -5,6 +5,11 @@ import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { operationalBookingAgreement, planOperationalProposal, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 
 const mocks = vi.hoisted(() => ({ verifyAdmin: vi.fn(), verifyAuth: vi.fn(), from: vi.fn(), check: vi.fn(), write: vi.fn(), cas: vi.fn() }));
+const notices = vi.hoisted(() => ({ settings: vi.fn(), send: vi.fn(), after: vi.fn() }));
+vi.mock('next/server', async original => ({ ...await original<typeof import('next/server')>(), after: notices.after }));
+vi.mock('@/lib/operational-clock-notice-simulation', () => ({
+  localOperationalChangeNoticeSettings: notices.settings, simulateSavedOperationalChangeNotice: notices.send,
+}));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.verifyAdmin, verifyAuth: mocks.verifyAuth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
@@ -176,6 +181,37 @@ describe('ordinary appointment changes', () => {
     expect(row.visit_scheduled_end).toBeNull();
     expect(row.visit_change_request).toBeNull();
     expect(row.intake_context.workflow.state).toBe('canceled');
+  });
+
+  it('uses saved fictional decisions for replacement, reschedule and cancellation emails, not requests or failed writes', async () => {
+    const fakeEmail = 'customer@example.invalid';
+    notices.settings.mockReturnValue({ origin, visitId: reference, ownerId: owner, userId: customer });
+    mocks.verifyAuth.mockResolvedValue({ user: { id: customer, email: fakeEmail, email_confirmed_at: now } });
+    row.email = fakeEmail;
+    expect((await requestChange('reschedule')).status).toBe(200);
+    expect(notices.after).not.toHaveBeenCalled();
+    const id = pending().id;
+    expect((await suggest(id)).status).toBe(200);
+    const snapshot = await (await get()).json();
+    conflict = true;
+    expect((await replace(id, snapshot.replacement.id)).status).toBe(409);
+    expect(notices.after).toHaveBeenCalledTimes(1);
+    conflict = false;
+    expect((await replace(id, snapshot.replacement.id)).status).toBe(200);
+    expect(notices.send).not.toHaveBeenCalled();
+    await notices.after.mock.calls[0][0]();
+    await notices.after.mock.calls[1][0]();
+    expect(notices.send.mock.calls.map(([entry]) => [entry.event, entry.revision])).toEqual([
+      ['replacement_offered', 4], ['rescheduled', 5],
+    ]);
+    expect((await post({ action: 'request', kind: 'cancel', revision: 5 })).status).toBe(200);
+    expect(notices.after).toHaveBeenCalledTimes(2);
+    const canceled = await post({ action: 'cancel', changeId: pending().id, revision: 6 });
+    expect(await canceled.json()).toEqual({ outcome: 'canceled', charge: 'disabled', revision: 7 });
+    notices.send.mockRejectedValueOnce(new Error('Fake transport unavailable'));
+    await expect(notices.after.mock.calls[2][0]()).resolves.toBeUndefined();
+    expect(notices.send).toHaveBeenLastCalledWith({ event: 'canceled', revision: 7, reference, userId: customer, ownerId: owner });
+    expect(row.visit_scheduled_start).toBeNull();
   });
 
   it('preserves the original on a stale neighbor or lost compare-and-swap', async () => {

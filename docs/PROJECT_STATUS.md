@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-10 · Saved replacement and cancellation notices
+One pinned fictional visit can now trigger a fake customer email for a replacement offer, accepted reschedule or confirmed cancellation, only after exact saved readback. A request by itself sends nothing. Recipients are verified fictional mailboxes, and delivery cannot change the committed appointment or charge a card. The local switch is off by default. No provider, hosted write or deployment. Rollback: leave the change-notice simulation switch off or use a reviewed forward revert.
+
 ### 2026-12-10 · Saved quote and booking notices
 Added a separately default-off, loopback-only handoff from a committed owner quote or customer reservation to the fake email adapter. Each notification requires the exact saved revision and confirmed fictional mailbox, and no email runs for a declined, failed, stale or unmatched action. It links to private account views and does not change the booking result when notice delivery fails. No live sends, provider settings or hosted data changes. Rollback: leave the booking-notice simulation switch off or use a reviewed feature-branch revert.
 
