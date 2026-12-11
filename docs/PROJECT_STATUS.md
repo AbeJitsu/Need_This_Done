@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Record exact customer approval of the final visit total
+The signed-in receipt can present final itemization and save explicit approval for the exact completed visit, customer, saved booking/rates, and amount. It rejects stale revisions, changed totals, no-answer visits and existing no-charge reservations. The separate customer_approved_checkout mode has no writer yet, and CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED defaults off. Approval only records the exact amount; it never contacts Stripe or starts collection. No deployment or migration.
+
 ### 2026-12-11 · Replace an expired or detached card on the same quote
 The signed-in quote can reopen card setup if Stripe proves the exact previous card expired or was detached. Unknown, mismatched and still-valid evidence cannot replace the card. Replacement resets verification and requires a fresh check before reservation. No refund, charge, live call or deployment.
 

@@ -21,7 +21,8 @@ import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConse
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkout-summary';
-import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { customerApprovedCheckoutMode, type ReceiptRow } from '@/lib/operational-visit-receipt';
+import { ordinaryVisitPaymentApprovalKey } from '@/lib/ordinary-visit-payment-approval';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
@@ -110,6 +111,57 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
     expect(db.read.eq).toHaveBeenCalledWith('email', email);
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('records approval only for the exact saved final total of a separately eligible visit', async () => {
+    vi.stubEnv('CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'true');
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'false');
+    const row = fixture();
+    row.intake_context.operationalBookingPaymentMode = customerApprovedCheckoutMode;
+    const db = mockDb(row);
+    const choice = { action: 'approve_visit_total', revision: 7, totalCents: 2000 };
+    expect(await (await get()).json()).toEqual({
+      outcome: 'review_visit_total', revision: 7, currency: 'usd', travelMinutes: 8, onSiteMinutes: 12,
+      travelCents: 800, onSiteCents: 1200, totalCents: 2000, approval: 'required', charge: 'disabled',
+    });
+    expect((await post({ ...choice, revision: 6 })).status).toBe(409);
+    expect((await post({ ...choice, totalCents: 1000 })).status).toBe(409);
+    expect((await post({ ...choice, userId })).status).toBe(400);
+    expect(db.update).not.toHaveBeenCalled();
+    const response = await post(choice);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ totalCents: 2000, approval: 'approved', charge: 'disabled' });
+    expect(db.saved().intake_context[ordinaryVisitPaymentApprovalKey]).toMatchObject({
+      kind: 'ordinary_exact_total_approval_v1', basis: { visitId: id, userId, bookingId, agreementId,
+        approvalRevision: 2, endedAtMs: base + 20 * 60_000, travelCents: 800, onSiteCents: 1200, totalCents: 2000 },
+    });
+    expect((await post(choice)).status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect(mocks.ordinaryPayment).not.toHaveBeenCalled();
+    expect(mocks.previewPayment).not.toHaveBeenCalled();
+  });
+
+  it('never upgrades no-charge bookings, excludes no-answer visits, and keeps default-off and race guards', async () => {
+    vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'false');
+    vi.stubEnv('CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'false');
+    const body = { action: 'approve_visit_total', revision: 7, totalCents: 2000 };
+    expect((await post(body)).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'true');
+    const ordinary = mockDb(fixture());
+    expect((await post(body)).status).toBe(409);
+    expect(ordinary.update).not.toHaveBeenCalled();
+    const noAnswer = fixture(true);
+    noAnswer.intake_context.operationalBookingPaymentMode = customerApprovedCheckoutMode;
+    const unavailableVisit = mockDb(noAnswer);
+    expect((await get()).status).toBe(404);
+    expect((await post(body)).status).toBe(409);
+    expect(unavailableVisit.update).not.toHaveBeenCalled();
+    const eligible = fixture();
+    eligible.intake_context.operationalBookingPaymentMode = customerApprovedCheckoutMode;
+    const changedVisit = mockDb(eligible, true);
+    expect((await post(body)).status).toBe(409);
+    expect(changedVisit.saved().intake_context[ordinaryVisitPaymentApprovalKey]).toBeUndefined();
   });
 
   it('withdraws an uncollected tip without changing the original visit, total or rebooking decision', async () => {

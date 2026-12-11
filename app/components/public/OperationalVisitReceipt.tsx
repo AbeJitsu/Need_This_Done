@@ -7,6 +7,7 @@ import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
+import { visitPaymentReviewSchema } from '@/lib/visit-payment-review';
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -18,6 +19,7 @@ const receiptFields = z.object({
   testPaymentApproval: z.enum(['required', 'approved']).optional(),
   rebookingDismissed: z.boolean().default(false),
 }).strict();
+type PaymentReview = z.infer<typeof visitPaymentReviewSchema>;
 const ordinaryTestPaymentStatus = z.enum(['verified', 'awaiting_confirmation', 'needs_review', 'not_recorded', 'unavailable']);
 const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional() }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
@@ -72,12 +74,21 @@ const previewDateSchema = z.iso.date();
 type Feedback = { action: 'plan_rebooking'; date: string } | { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'withdraw_tip' } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
+function VisitSummaryTotals({ totals }: { totals: Pick<PaymentReview, 'travelMinutes' | 'onSiteMinutes' | 'travelCents' | 'onSiteCents' | 'totalCents'> }) {
+  return <dl className="space-y-2">
+        <div className="flex justify-between gap-2"><dt>Travel · {totals.travelMinutes} min</dt><dd>{formatVisitPrice(totals.travelCents)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>On site · {totals.onSiteMinutes} min</dt><dd>{formatVisitPrice(totals.onSiteCents)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Visit total</dt><dd>{formatVisitPrice(totals.totalCents)}</dd></div>
+      </dl>;
+}
+
 export default function OperationalVisitReceipt({ reference, readOnly = false, hostedPreview = false, hostedFollowup = false }: {
   reference: string; readOnly?: boolean; hostedPreview?: boolean; hostedFollowup?: boolean;
 }) {
   const observationOnly = readOnly || hostedPreview;
   const endpoint = '/api/visit-requests/operational/receipt/' + encodeURIComponent(reference);
   const [receipt, setReceipt] = useState<Receipt>();
+  const [paymentReview, setPaymentReview] = useState<PaymentReview>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -101,9 +112,21 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       try {
         const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('Receipt unavailable');
-        const parsed = (hostedPreview ? hostedPreviewReceiptSchema : observationOnly ? readOnlyReceiptSchema : receiptSchema).safeParse(await response.json());
+        const body: unknown = await response.json();
+        const review = !observationOnly && visitPaymentReviewSchema.safeParse(body);
+        if (review && review.success) {
+          if (!controller.signal.aborted) {
+            setReceipt(undefined);
+            setPaymentReview(review.data);
+          }
+          return;
+        }
+        const parsed = (hostedPreview ? hostedPreviewReceiptSchema : observationOnly ? readOnlyReceiptSchema : receiptSchema).safeParse(body);
         if (!parsed.success) throw new Error('Unverified receipt');
-        if (!controller.signal.aborted) setReceipt(parsed.data);
+        if (!controller.signal.aborted) {
+          setPaymentReview(undefined);
+          setReceipt(parsed.data);
+        }
       } catch {
         if (!controller.signal.aborted) setMessage('Could not verify your visit summary.');
       } finally {
@@ -173,9 +196,33 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     }
   }
 
+  async function approveTotal() {
+    if (!paymentReview || paymentReview.approval !== 'required' || observationOnly || active.current || message) return;
+    active.current = true;
+    setBusy(true);
+    try {
+      const { revision, totalCents } = paymentReview;
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve_visit_total', revision, totalCents }) });
+      const confirmed = visitPaymentReviewSchema.safeParse(response.ok ? await response.json() : null);
+      if (!confirmed.success || confirmed.data.approval !== 'approved' || confirmed.data.revision !== revision
+        || confirmed.data.totalCents !== totalCents || confirmed.data.travelCents !== paymentReview.travelCents
+        || confirmed.data.onSiteCents !== paymentReview.onSiteCents || confirmed.data.travelMinutes !== paymentReview.travelMinutes
+        || confirmed.data.onSiteMinutes !== paymentReview.onSiteMinutes) throw new Error('Approval not verified');
+      setPaymentReview(confirmed.data);
+    } catch {
+      setMessage('Could not confirm your approval. Reload before trying again.');
+    } finally {
+      setBusy(false);
+      active.current = false;
+    }
+  }
+
   function reloadSummary() {
     setMessage('');
     setReceipt(undefined);
+    setPaymentReview(undefined);
     setOrdinaryStatusNeedsReload(false);
     setPreviewDate(undefined);
     setLoading(true);
@@ -196,13 +243,18 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       <p role="alert">{message}</p>
       <button type="button" className="pf-button" onClick={reloadSummary}>Reload summary</button>
     </>}
+    {paymentReview && !observationOnly && <>
+      <h3>Review your visit total</h3>
+      <VisitSummaryTotals totals={paymentReview} />
+      {paymentReview.approval === 'approved' ? <p role="status">Total approved. No payment was taken.</p> : <>
+        <p>Approving the total saves your choice. It does not charge your card.</p>
+        <button type="button" className="pf-button" disabled={busy || !!message}
+          onClick={() => { void approveTotal(); }}>Approve {formatVisitPrice(paymentReview.totalCents)} total</button>
+      </>}
+    </>}
     {receipt && <>
       <h3>{receipt.outcome === 'no_answer' ? 'Visit ended without contact' : 'Your visit is complete'}</h3>
-      <dl className="space-y-2">
-        <div className="flex justify-between gap-2"><dt>Travel · {receipt.travelMinutes} min</dt><dd>{formatVisitPrice(receipt.travelCents)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>On site · {receipt.onSiteMinutes} min</dt><dd>{formatVisitPrice(receipt.onSiteCents)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>Visit total</dt><dd>{formatVisitPrice(receipt.totalCents)}</dd></div>
-      </dl>
+      <VisitSummaryTotals totals={receipt} />
       {hostedPreview && receipt.previewPaymentStatus ? <>
         <p role="status">{previewPaymentCopy[receipt.previewPaymentStatus]}</p>
         {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}

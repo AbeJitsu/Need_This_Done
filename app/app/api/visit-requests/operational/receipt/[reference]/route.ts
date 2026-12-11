@@ -14,6 +14,9 @@ import {
   hasOperationalVisitTestPaymentConsent, localOperationalVisitTestPaymentConsentSettings,
   operationalVisitTestPaymentConsentKey, prepareOperationalVisitTestPaymentConsent,
 } from '@/lib/operational-visit-test-payment-consent';
+import { ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
+import { ordinaryVisitPaymentApprovalSettings, ordinaryVisitPaymentReview,
+  planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
 import { planOperationalReceiptFeedback, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
@@ -38,7 +41,7 @@ const testPaymentInput = z.object({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();
-const inputSchema = z.union([receiptInput, testPaymentInput]);
+const inputSchema = z.union([receiptInput, testPaymentInput, ordinaryVisitPaymentApprovalInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
   if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return null;
@@ -46,6 +49,11 @@ function settings(): { ownerId: string; origin: string; testPayment: TestPayment
   if (testPayment) return { ownerId: testPayment.ownerId, origin: testPayment.origin, testPayment };
   const ordinary = operationalVisitAccessSettings();
   return ordinary ? { ...ordinary, testPayment: null } : null;
+}
+
+function mayReviewPayment(config: NonNullable<ReturnType<typeof settings>>) {
+  const approval = ordinaryVisitPaymentApprovalSettings();
+  return !config.testPayment && approval?.origin === config.origin && approval?.ownerId === config.ownerId;
 }
 
 function readableReceipt(row: ReceiptRow, ownerId: string, now: number, pin: TestPaymentPin | null) {
@@ -168,8 +176,13 @@ export async function GET(request: Request, params: Params) {
     }
     if (!('testPayment' in config)) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
-    const receipt = saved && readableReceipt(saved.row, config.ownerId, Date.now(), config.testPayment);
-    if (!saved || !receipt) return unavailable();
+    if (!saved) return unavailable();
+    if (mayReviewPayment(config)) {
+      const review = ordinaryVisitPaymentReview(saved.row, config.ownerId, Date.now());
+      if (review) return reply(review.view);
+    }
+    const receipt = readableReceipt(saved.row, config.ownerId, Date.now(), config.testPayment);
+    if (!receipt) return unavailable();
     if (!config.testPayment && process.env.CALMER_ORDINARY_TEST_SETTLEMENT_READ_ENABLED === 'true') {
       const checkout = closedOperationalVisitCheckoutScope(saved.row, config.ownerId, Date.now());
       if (checkout) {
@@ -307,6 +320,7 @@ export async function POST(request: Request, params: Params) {
     const input = inputSchema.safeParse(json.data);
     if (!input.success) return reply({ error: 'Invalid receipt choice.' }, 400);
     if (input.data.action === 'approve_test_payment' && !config.testPayment) return unavailable();
+    if (input.data.action === 'approve_visit_total' && !mayReviewPayment(config)) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
     const { row } = saved;
@@ -315,6 +329,17 @@ export async function POST(request: Request, params: Params) {
     if (quota.unavailable) return failed();
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
     const now = Date.now();
+    if (input.data.action === 'approve_visit_total') {
+      if (!mayReviewPayment(config)) return unavailable();
+      const plan = planOrdinaryVisitPaymentApproval(row, config.ownerId, now, input.data);
+      if (!plan) return conflict();
+      if (plan.state === 'unchanged') return reply(plan.view);
+      const committed = await persistPrivateReceiptChoice(saved, plan.next, now);
+      if (committed.outcome === 'conflict') return conflict();
+      if (committed.outcome !== 'saved' || !mayReviewPayment(config)) return failed();
+      const review = ordinaryVisitPaymentReview(committed.row, config.ownerId, now);
+      return review?.view.approval === 'approved' ? reply(review.view, 201) : failed();
+    }
     let next: Record<string, unknown>;
     if (input.data.action === 'approve_test_payment') {
       const receipt = readableReceipt(row, config.ownerId, now, config.testPayment);

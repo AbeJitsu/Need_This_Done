@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Record exact customer approval of the final visit total
+38 focused route and journey tests, 30 receipt UI tests and TypeScript passed. The new approval flow was proven with an eligible fictional fixture and mocked writes; no hosted payment, approval, or change to an existing reservation.
+
 ### 2026-12-11 · Replace an expired or detached card on the same quote
 Both GitHub checks passed on the preceding expired-link recovery commit. Card replacement passed 49 focused server tests, 30 booking UI tests and TypeScript. Provider evidence was mocked.
 

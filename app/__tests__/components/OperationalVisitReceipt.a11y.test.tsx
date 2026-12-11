@@ -323,3 +323,20 @@ it('shows an ordinary test payment attempt as awaiting confirmation without offe
   expect(screen.queryByRole('button', { name: /retry|approve|charge/i })).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('shows and records only an explicit approval for the exact itemized amount, not a paid receipt', async () => {
+  const review = { outcome: 'review_visit_total', revision: 4, currency: 'usd',
+    travelMinutes: 15, onSiteMinutes: 30, travelCents: 1500, onSiteCents: 3000,
+    totalCents: 4500, approval: 'required', charge: 'disabled' };
+  const request = vi.fn().mockResolvedValueOnce(json(review))
+    .mockResolvedValueOnce(json({ ...review, approval: 'approved' }, 201));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  const approve = await screen.findByRole('button', { name: /Approve .*45.* total/ });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('On site · 30 min')).toBeVisible();
+  fireEvent.click(approve);
+  expect(await screen.findByText('Total approved. No payment was taken.')).toBeVisible();
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'approve_visit_total', revision: 4, totalCents: 4500 });
+  expect(screen.queryByRole('button', { name: /approve|tip/i })).not.toBeInTheDocument();
+});

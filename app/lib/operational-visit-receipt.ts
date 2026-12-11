@@ -33,11 +33,14 @@ export type ReceiptRow = z.infer<typeof receiptRow>;
 
 type ReceiptCalculationInput = Pick<ReceiptRow, 'user_id' | 'intake_context' | 'visit_scheduled_start' | 'visit_scheduled_end'>;
 
-export function readOperationalReceipt(row: ReceiptCalculationInput, ownerId: string, now: number) {
+export const customerApprovedCheckoutMode = 'customer_approved_checkout';
+
+export function readFrozenOperationalVisitCheckout(row: ReceiptCalculationInput, ownerId: string, now: number,
+  mode: 'no_charge' | typeof customerApprovedCheckoutMode) {
   const context = row.intake_context;
   const workflow = workflowSchema.safeParse(context.workflow);
   if (context.kind !== 'visit_request' || context.requestMode !== operationalVisitMode
-    || context.operationalBookingPaymentMode !== 'no_charge' || !workflow.success || workflow.data.state !== 'completed'
+    || context.operationalBookingPaymentMode !== mode || !workflow.success || workflow.data.state !== 'completed'
     || !revision.safeParse(workflow.data.revision).success
     || workflow.data.simulatedArrivalCents !== undefined || workflow.data.simulatedFinalCents !== undefined) return null;
   const offer = readTestMeteredOffer(context, row.visit_scheduled_start, row.visit_scheduled_end);
@@ -53,7 +56,14 @@ export function readOperationalReceipt(row: ReceiptCalculationInput, ownerId: st
   const meter = readVisitMeter(clock.data.events, now);
   if (!meter || meter.endedAtMs !== Date.parse(workflow.data.endedAt ?? '')) return null;
   const checkout = buildTestMeteredCheckout(agreement, meter);
-  if (!checkout) return null;
+  return checkout ? { checkout, agreement, booking, end: meter.endedAtMs, revision: workflow.data.revision } : null;
+}
+
+export function readOperationalReceipt(row: ReceiptCalculationInput, ownerId: string, now: number) {
+  const frozen = readFrozenOperationalVisitCheckout(row, ownerId, now, 'no_charge');
+  if (!frozen) return null;
+  const { checkout } = frozen;
+  const context = row.intake_context;
   const rating = readVisitRating(context.operationalVisitFeedback);
   const review = readSavedVisitReview(context.operationalVisitReview);
   const noAnswer = checkout.outcome === 'no_answer';
@@ -64,7 +74,7 @@ export function readOperationalReceipt(row: ReceiptCalculationInput, ownerId: st
     || (context.operationalVisitTip !== undefined && tip === null)
     || (context.operationalRebookingPromptDismissed !== undefined && (!rebookingDismissed || noAnswer || !tip))) return null;
   return {
-    revision: workflow.data.revision, outcome: noAnswer ? 'no_answer' : 'completed',
+    revision: frozen.revision, outcome: noAnswer ? 'no_answer' : 'completed',
     travelMinutes: checkout.travelMinutes, onSiteMinutes: checkout.onSiteMinutes,
     travelCents: checkout.travelCents, onSiteCents: checkout.onSiteCents, totalCents: checkout.totalCents,
     payment: 'not_collected', tipAllowed: !noAnswer, rating, review, tip, rebookingDismissed,
