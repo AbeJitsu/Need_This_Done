@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Save separate authorization for the exact prepared payment
+Both GitHub checks passed on the previous prepare-payment UI commit. 57 focused server tests and TypeScript passed. An authenticated fixture could save the exact authorization without exposing the provider reference or calling Stripe; consent missing, changed totals, missing preparation, injected intent IDs, and duplicate writes were rejected or safely handled.
+
 ### 2026-12-11 · Connect the customer’s prepare-payment control
 Both GitHub checks passed on the preceding private-receipt status commit. 34 receipt UI tests, 24 focused server tests and TypeScript passed. Mocked UI tests covered explicit staging and preparation, double clicks, mismatch/uncertainty handling and no payment confirmation. No live Stripe calls or deployment.
 

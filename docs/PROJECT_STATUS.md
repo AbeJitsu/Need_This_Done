@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Save separate authorization for the exact prepared payment
+The private receipt API can now save a separate, explicit authorization for the exact approved amount and already prepared intent. It reuses the saved visit, agreement, card, and verified preparation binding; rejects changed amounts and mismatched attempts; and makes exact repeat requests read-only. CALMER_ORDINARY_FINAL_PAYMENT_AUTHORIZATION_ENABLED defaults off. No customer control, provider call, charge or deployment. Next: use this saved authorization to confirm the single intent and handle issuer verification separately.
+
 ### 2026-12-11 · Connect the customer’s prepare-payment control
 The private receipt now lets the customer explicitly prepare payment for their already approved itemized total. It checks each response against the displayed revision and amount, does not silently retry, and requires a reload before continuing an uncertain result. The button is only shown for an eligible saved review; booking activation, card charges, and payment confirmation remain off.
 
