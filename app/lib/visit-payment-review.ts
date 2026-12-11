@@ -7,9 +7,13 @@ export const ordinaryVisitPaymentApprovalInput = z.object({
   action: z.literal('approve_visit_total'), revision, totalCents: quantity.positive(),
 }).strict();
 
-export const ordinaryCheckoutCardPreflightInput = z.object({
-  action: z.literal('check_visit_payment_card'), revision, totalCents: quantity.positive(),
-}).strict();
+export const ordinaryCheckoutCardPreflightInput = ordinaryVisitPaymentApprovalInput.extend({
+  action: z.literal('check_visit_payment_card'),
+});
+
+export const ordinaryPaymentStageInput = ordinaryVisitPaymentApprovalInput.extend({
+  action: z.literal('stage_visit_payment'),
+});
 
 export const visitPaymentReviewSchema = z.object({
   outcome: z.literal('review_visit_total'), revision, currency: z.literal('usd'),

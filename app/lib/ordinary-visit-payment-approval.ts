@@ -9,7 +9,7 @@ import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/opera
 
 const cents = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
-const approvalBasis = z.object({
+export const ordinaryVisitPaymentApprovalBasis = z.object({
   visitId: z.uuid(), userId: z.uuid(), bookingId: z.uuid(), agreementId: z.uuid(),
   approvalRevision: revision.positive(), rateVersion: z.string().min(1),
   endedAtMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -19,7 +19,7 @@ const approvalBasis = z.object({
 
 const approval = z.object({
   kind: z.literal('ordinary_exact_total_approval_v1'),
-  basis: approvalBasis,
+  basis: ordinaryVisitPaymentApprovalBasis,
   approvedAt: z.iso.datetime(),
 }).strict();
 export const ordinaryVisitPaymentApprovalKey = 'operationalOrdinaryVisitPaymentApproval';
@@ -47,7 +47,7 @@ export function ordinaryVisitPaymentReview(row: ReceiptRow, ownerId: string, now
     || consent.data.acceptedAt !== frozen.agreement.consentedAt) return null;
   const { travelCents, onSiteCents, totalCents, travelMinutes, onSiteMinutes } = frozen.checkout;
   if (travelCents + onSiteCents !== totalCents) return null;
-  const basis = approvalBasis.safeParse({
+  const basis = ordinaryVisitPaymentApprovalBasis.safeParse({
     visitId: row.id, userId: row.user_id, bookingId: frozen.booking.id, agreementId: frozen.agreement.agreementId,
     approvalRevision: frozen.agreement.approvalRevision, rateVersion: frozen.agreement.rates.version,
     endedAtMs: frozen.end, currency: 'usd', travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
@@ -64,7 +64,7 @@ export function ordinaryVisitPaymentReview(row: ReceiptRow, ownerId: string, now
     travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
     approval: approved ? 'approved' : 'required', charge: 'disabled',
   } as const;
-  return { basis: basis.data, terms: consent.data, view };
+  return { basis: basis.data, terms: consent.data, approvedAt: approved ? stored.data.approvedAt : null, view };
 }
 
 export function planOrdinaryVisitPaymentApproval(row: ReceiptRow, ownerId: string, now: number,

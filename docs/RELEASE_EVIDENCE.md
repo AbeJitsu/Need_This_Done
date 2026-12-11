@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Stage one private attempt for the approved visit total
+Both GitHub checks passed on the preceding checkout card recheck. This pass passed 54 focused tests and TypeScript. Mocked cases covered disabled/unapproved requests, changed totals, stale cards, exact retries, conflicting claims, write races and a private no-charge response. No live payment or database write was made.
+
 ### 2026-12-11 · Recheck the booked card after exact total approval
 Both GitHub checks passed on the preceding card-binding commit. 53 focused booking, receipt and Stripe adapter tests plus TypeScript passed. Mocked tests covered no provider calls on page load or approval, mismatched/expired/detached cards, changed records during the check and the exact no-charge response. No live Stripe calls, payments or deployment.
 

@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Stage one private attempt for the approved visit total
+A separate signed-in API action stages one private claim for the approved visit, exact total, booking agreement and verified card. It rechecks the card at Stripe, rereads the same receipt, and uses the existing compare-and-save guard to prevent overwrites. Exact retries keep the same claim; mismatches stop. CALMER_ORDINARY_PAYMENT_STAGE_ENABLED defaults off; there is no button, PaymentIntent, charge, or schema/deployment change. Next: wire the staged claim to a single provider attempt with bounded idempotency and a separate final payment action.
+
 ### 2026-12-11 · Recheck the booked card after exact total approval
 Added an explicit signed-in receipt API action that rechecks the exact booking card only after the customer approves the saved itemized total. It reuses the existing Stripe adapter and rejects missing, expired, detached, cross-account and test cards. CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED defaults off; loading the receipt and approving the total do not call the provider. The action is read-only and returns no card or account identifiers. No UI or collection is hooked to it yet. Next: reuse the fresh check to safely stage one payment attempt against that approved total.
 

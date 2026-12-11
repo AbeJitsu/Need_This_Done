@@ -27,6 +27,7 @@ import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkou
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
+import { ordinaryPaymentStageKey } from '@/lib/ordinary-visit-payment-stage';
 import { ordinaryVisitPaymentApprovalKey } from '@/lib/ordinary-visit-payment-approval';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
@@ -191,6 +192,51 @@ describe('ordinary no-charge visit receipt', () => {
       .mockResolvedValueOnce({ data: { ...saved, updated_at: stamp(33) } });
     expect((await post(choice)).status).toBe(409);
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('stages exactly one private attempt after a fresh card check, without initiating payment', async () => {
+    for (const [key, value] of Object.entries({
+      OFFLINE_ASSEMBLY_PROOF: 'false', CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED: 'true',
+      CALMER_ORDINARY_CHECKOUT_CARD_PREFLIGHT_ENABLED: 'true', CALMER_ORDINARY_PAYMENT_STAGE_ENABLED: 'false',
+    })) vi.stubEnv(key, value);
+    mocks.cardEnabled.mockReturnValue(true);
+    const row = fixture();
+    enableTotalReview(row);
+    const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+    row.intake_context[ordinaryBookedLiveCardKey] = bindOrdinaryBookedLiveCard(row.intake_context[visitTotalReviewTermsKey], card);
+    const db = mockDb(row);
+    const choice = { action: 'stage_visit_payment', revision: 7, totalCents: 2000 };
+    expect((await post(choice)).status).toBe(404);
+    expect(mocks.from).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_PAYMENT_STAGE_ENABLED', 'true');
+    expect((await post(choice)).status).toBe(409);
+    expect(mocks.checkCard).not.toHaveBeenCalled();
+    expect((await post({ ...choice, action: 'approve_visit_total' })).status).toBe(201);
+    const ready = db.saved();
+    db.update.mockClear();
+    expect((await post({ ...choice, totalCents: 2001 })).status).toBe(409);
+    mocks.checkCard.mockResolvedValueOnce(false).mockResolvedValue(true);
+    expect((await post(choice)).status).toBe(428);
+    expect(db.update).not.toHaveBeenCalled();
+    const first = await post(choice);
+    expect(first.status).toBe(201);
+    expect(await first.json()).toEqual({ outcome: 'visit_payment_staged', revision: 7, totalCents: 2000, charge: 'disabled' });
+    const stored = db.saved().intake_context[ordinaryPaymentStageKey];
+    expect(stored).toMatchObject({ kind: 'ordinary_visit_payment_stage_v1', card, approvedAt: stamp(32), stagedAt: stamp(32),
+      basis: { visitId: id, userId, bookingId, agreementId, totalCents: 2000, currency: 'usd' } });
+    expect(db.write.eq).toHaveBeenCalledWith('intake_context', JSON.stringify(ready.intake_context));
+    vi.setSystemTime(base + 33 * 60_000);
+    expect((await post(choice)).status).toBe(200);
+    expect(db.saved().intake_context[ordinaryPaymentStageKey]).toEqual(stored);
+    expect(db.update).toHaveBeenCalledTimes(1);
+    const bad = mockDb({ ...ready, intake_context: { ...ready.intake_context, [ordinaryPaymentStageKey]: { ...stored as object, card: { ...card, paymentMethodId: 'pm_B' } } } });
+    expect((await post(choice)).status).toBe(409);
+    expect(bad.update).not.toHaveBeenCalled();
+    const raced = mockDb(ready, true);
+    expect((await post(choice)).status).toBe(409);
+    expect(raced.saved().intake_context).not.toHaveProperty(ordinaryPaymentStageKey);
+    expect(mocks.ordinaryPayment).not.toHaveBeenCalled();
+    expect(mocks.previewPayment).not.toHaveBeenCalled();
   });
 
   it('never upgrades no-charge bookings, excludes no-answer visits, and keeps default-off and race guards', async () => {
