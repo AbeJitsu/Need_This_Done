@@ -3,8 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
-import { workflowSchema } from '@/lib/visit-workflow';
+import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRehearsalSaved, type TravelRehearsalPin } from '@/lib/operational-travel-cancellation-rehearsal';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { hostedStripeTestPreBookingCardSettings, readHostedPreviewBookedStripeTestPayment } from '@/lib/operational-pre-booking-stripe-test';
 import { localOperationalClockNoticeSettings, localOperationalTravelCancellationSettings } from '@/lib/operational-visit-clock';
@@ -39,36 +38,6 @@ const testPaymentInput = z.object({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();
-const travelRehearsalKey = 'operationalTravelCancellationRehearsal';
-const travelAmount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const travelRehearsalQuote = z.object({ revision: travelAmount, travelMinutes: travelAmount, travelCents: travelAmount }).strict();
-const travelRehearsalInput = travelRehearsalQuote.extend({
-  action: z.literal('simulate_travel_cancellation'), confirmNoCharge: z.literal(true),
-}).strict();
-const travelRehearsalSaved = travelRehearsalQuote.extend({
-  kind: z.literal('simulated_travel_cancellation'), capturedAt: z.iso.datetime(),
-}).strict();
-type LocalClock = NonNullable<ReturnType<typeof localOperationalClockNoticeSettings>>;
-
-function readTravelRehearsal(row: ReceiptRow, pin: LocalClock, now: number) {
-  if (!row.email.endsWith('.invalid')) return null;
-  const workflow = workflowSchema.safeParse(row.intake_context.workflow);
-  const clock = projectOperationalSignedInVisitClock(row.intake_context, row, pin.userId, pin.ownerId, now,
-    { cancellationPreview: true });
-  if (!workflow.success || !clock?.cancellationPreview) return null;
-  const quote = travelRehearsalQuote.safeParse({ revision: workflow.data.revision, ...clock.cancellationPreview });
-  if (!quote.success) return null;
-  const raw = row.intake_context[travelRehearsalKey];
-  if (raw === undefined) return { quote: quote.data, snapshot: null };
-  const snapshot = travelRehearsalSaved.safeParse(raw);
-  if (!snapshot.success || snapshot.data.revision !== quote.data.revision || Date.parse(snapshot.data.capturedAt) > now) return null;
-  // Derive even the saved rehearsal snapshot against the authoritative clock.
-  const frozen = projectOperationalSignedInVisitClock(row.intake_context, row, pin.userId, pin.ownerId,
-    Date.parse(snapshot.data.capturedAt), { cancellationPreview: true })?.cancellationPreview;
-  return frozen?.travelMinutes === snapshot.data.travelMinutes && frozen.travelCents === snapshot.data.travelCents
-    ? { quote: quote.data, snapshot: snapshot.data } : null;
-}
-
 const inputSchema = z.union([receiptInput, testPaymentInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
@@ -295,7 +264,7 @@ async function saveHostedReceiptChoice(request: Request, params: Params) {
   } catch { return failed(); }
 }
 
-async function saveTravelCancellationRehearsal(request: Request, params: Params, pin: LocalClock) {
+async function saveTravelCancellationRehearsal(request: Request, params: Params, pin: TravelRehearsalPin) {
   if (!isDeepStrictEqual(localOperationalTravelCancellationSettings(), pin) || /[?#]/.test(request.url)
     || !matchesVisitRequestPilotOrigin(request, pin.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);

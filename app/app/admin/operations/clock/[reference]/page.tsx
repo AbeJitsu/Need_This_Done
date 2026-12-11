@@ -12,7 +12,9 @@ import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { requireOperator } from '@/lib/operator-access';
 import { hostedOperationalOwnerClockSettings, projectHostedOperationalOwnerClock } from '@/lib/operational-hosted-visit-clock';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
-import { localOperationalClockNoticeSettings, operationalClockFields, operationalClockRow, operationalGuestArrivalRehearsalEnabled, operationalOwnerClockSettings, projectOperationalOwnerClock } from '@/lib/operational-visit-clock';
+import { localOperationalClockNoticeSettings, localOperationalTravelCancellationSettings, operationalClockFields, operationalClockRow, operationalGuestArrivalRehearsalEnabled, operationalOwnerClockSettings, projectOperationalOwnerClock } from '@/lib/operational-visit-clock';
+import { readTravelRehearsal, type TravelRehearsalPin } from '@/lib/operational-travel-cancellation-rehearsal';
+import { formatVisitPrice } from '@/lib/visit-pricing';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -20,11 +22,15 @@ export const metadata = { title: 'Private visit timer', robots: { index: false, 
 
 type HostedClockSettings = NonNullable<ReturnType<typeof hostedOperationalOwnerClockSettings>>;
 const wrongClockLane = Symbol('wrong-clock-lane');
+type ClockRead = {
+  clock: ReturnType<typeof projectOperationalOwnerClock> | ReturnType<typeof projectHostedOperationalOwnerClock>;
+  breakdown: NonNullable<ReturnType<typeof readTravelRehearsal>>['snapshot'] | undefined;
+};
 
-async function readClock(reference: string, ownerId: string, pinnedCustomerId?: string, hosted?: HostedClockSettings):
-Promise<ReturnType<typeof projectOperationalOwnerClock> | ReturnType<typeof projectHostedOperationalOwnerClock> | typeof wrongClockLane> {
+async function readClock(reference: string, ownerId: string, pinnedCustomerId?: string, hosted?: HostedClockSettings,
+  travel?: TravelRehearsalPin): Promise<ClockRead | null | typeof wrongClockLane> {
   try {
-    const query = getSupabaseAdmin().from('projects').select(operationalClockFields)
+    const query = getSupabaseAdmin().from('projects').select(travel ? `${operationalClockFields},email` as const : operationalClockFields)
       .eq('id', reference).eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode);
     if (pinnedCustomerId) query.eq('user_id', pinnedCustomerId);
     if (hosted) query.eq('intake_context->>operationalHostedCardTestFixture', 'true');
@@ -33,8 +39,12 @@ Promise<ReturnType<typeof projectOperationalOwnerClock> | ReturnType<typeof proj
     const saved = operationalClockRow.safeParse(visit.data);
     if (!saved.success || saved.data.id !== reference || (pinnedCustomerId && saved.data.user_id !== pinnedCustomerId)) return null;
     if ((saved.data.intake_context.operationalHostedCardTestFixture === true) !== Boolean(hosted)) return wrongClockLane;
-    return hosted ? projectHostedOperationalOwnerClock(saved.data, hosted, Date.now())
-      : projectOperationalOwnerClock(saved.data, ownerId, Date.now());
+    const now = Date.now();
+    const clock = hosted ? projectHostedOperationalOwnerClock(saved.data, hosted, now)
+      : projectOperationalOwnerClock(saved.data, ownerId, now);
+    const email = visit.data && 'email' in visit.data ? visit.data.email : null;
+    const breakdown = travel ? readTravelRehearsal({ ...saved.data, email }, travel, now)?.snapshot : null;
+    return { clock, breakdown };
   } catch { return null; }
 }
 
@@ -53,8 +63,13 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
   if (!reference.success || (pinned && reference.data !== pinned.visitId)) notFound();
   const operator = await requireOperator();
   if (operator.id !== settings.ownerId) notFound();
-  const clock = await readClock(reference.data, operator.id, pinned?.userId, hosted ?? undefined);
-  if (clock === wrongClockLane) notFound();
+  const travel = local ? localOperationalTravelCancellationSettings() : null;
+  const scopedTravel = local && travel?.visitId === reference.data && travel.ownerId === operator.id
+    && travel.userId === local.userId && travel.origin === local.origin ? travel : undefined;
+  const loaded = await readClock(reference.data, operator.id, pinned?.userId, hosted ?? undefined, scopedTravel);
+  if (loaded === wrongClockLane) notFound();
+  const clock = loaded?.clock;
+  const breakdown = loaded?.breakdown;
   const guestArrivalRehearsal = local && operationalGuestArrivalRehearsalEnabled()
     && (clock?.stage === 'waiting' || clock?.stage === 'with_customer');
   const registration = cloud && clock?.stage === 'checked_out' ? ownerTestSettlementRegistrationScope() : null;
@@ -73,6 +88,16 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
       && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_RECEIPT_ENABLED === 'true'
       && process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_OWNER_PAYMENT_STATUS_ENABLED === 'true'
       && <OperationalOwnerTestPayment key={'test-payment-' + clock.revision} reference={reference.data} />}
+    {scopedTravel && clock?.stage === 'travel' && <section aria-label="Fictional cancellation result" className="space-y-2">
+      <h2>Fictional cancellation result</h2>
+      {breakdown ? <>
+        <p>{breakdown.travelMinutes} completed travel {breakdown.travelMinutes === 1 ? 'minute' : 'minutes'} · {formatVisitPrice(breakdown.travelCents)}</p>
+        <p>The appointment was not canceled and no payment was taken.</p>
+      </> : <p>No matching test cancellation is recorded.</p>}
+      <form method="get">
+        <button className="pf-button" type="submit">Refresh test cancellation result</button>
+      </form>
+    </section>}
     {canRegister && <OperationalOwnerRegisterTestPayment reference={reference.data} />}
     {guestArrivalRehearsal && <OperationalGuestArrivalRehearsal reference={reference.data} />}
     {!local && !hosted && <OperationalLifecycleEmailPanel reference={reference.data} owner={operator.id} section="clock" />}

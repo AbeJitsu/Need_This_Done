@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Page from '@/app/admin/operations/clock/[reference]/page';
 
-const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), hosted: vi.fn(), headers: vi.fn(), hostedProject: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
+const mocks = vi.hoisted(() => ({ cloud: vi.fn(), local: vi.fn(), travel: vi.fn(), readTravel: vi.fn(), hosted: vi.fn(), headers: vi.fn(), hostedProject: vi.fn(), operator: vi.fn(), from: vi.fn(), project: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({ headers: mocks.headers }));
 vi.mock('@/lib/operational-hosted-visit-clock', () => ({
@@ -14,8 +14,9 @@ vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }
 vi.mock('@/lib/operational-visit-clock', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/operational-visit-clock')>(),
   operationalOwnerClockSettings: mocks.cloud, localOperationalClockNoticeSettings: mocks.local,
-  projectOperationalOwnerClock: mocks.project,
+  projectOperationalOwnerClock: mocks.project, localOperationalTravelCancellationSettings: mocks.travel,
 }));
+vi.mock('@/lib/operational-travel-cancellation-rehearsal', () => ({ readTravelRehearsal: mocks.readTravel }));
 vi.mock('@/components/dashboard/OperationalLifecycleEmailPanel', () => ({
   default: () => <p>Hosted email controls</p>,
 }));
@@ -177,4 +178,46 @@ it('opens only the exact hosted preview clock for its pinned operator and never 
   mocks.project.mockReturnValue({ revision: 3 });
   await expect(Page(props())).rejects.toThrow('not found');
   expect(mocks.project).not.toHaveBeenCalled();
+});
+
+
+it('shows the saved breakdown only to the scoped fictional operator, without a payment action', async () => {
+  const pin = { origin: 'http://localhost:3000', visitId, ownerId, userId };
+  const stamp = '2026-12-09T15:00:00.000Z';
+  const row = { id: visitId, user_id: userId, email: 'fictional@example.invalid', updated_at: stamp,
+    visit_scheduled_start: stamp, visit_scheduled_end: stamp, visit_change_request: null, intake_context: {} };
+  const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data: row }) };
+  mocks.from.mockReturnValue(query);
+  mocks.local.mockReturnValue(pin);
+  mocks.operator.mockResolvedValue({ id: ownerId });
+  mocks.project.mockReturnValue({ revision: 4, stage: 'travel' });
+  const heading = () => screen.queryByRole('heading', { name: 'Fictional cancellation result' });
+
+  render(await Page(props()));
+  expect(heading()).toBeNull();
+  expect(mocks.readTravel).not.toHaveBeenCalled();
+  expect(query.select.mock.lastCall?.[0]).not.toContain(',email');
+  cleanup();
+
+  mocks.travel.mockReturnValue(pin);
+  mocks.readTravel.mockReturnValueOnce(null).mockReturnValue({ snapshot: { travelMinutes: 3, travelCents: 300 } });
+  render(await Page(props()));
+  expect(screen.getByText('No matching test cancellation is recorded.')).toBeVisible();
+  cleanup();
+
+  render(await Page(props()));
+  expect(heading()).toBeVisible();
+  expect(screen.getByText('3 completed travel minutes · $3')).toBeVisible();
+  expect(screen.getByText('The appointment was not canceled and no payment was taken.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Refresh test cancellation result' }).closest('form')).toHaveAttribute('method', 'get');
+  expect(screen.queryByText(row.email)).toBeNull();
+  expect(mocks.readTravel).toHaveBeenLastCalledWith(row, pin, expect.any(Number));
+  cleanup();
+
+  mocks.cloud.mockReturnValue({ origin: 'https://ordinary.example', ownerId });
+  mocks.readTravel.mockClear();
+  render(await Page(props()));
+  expect(heading()).toBeNull();
+  expect(mocks.readTravel).not.toHaveBeenCalled();
 });

@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-11 · Show the fictional cancellation result to the owner
+The pinned owner timer can display the verified saved travel breakdown for its fictional cancellation rehearsal while the visit is en route. It uses the same frozen calculation as the customer and does not display the mailbox or add a payment action. The normal owner timer and hosted preview do not show the result. Rollback: keep the rehearsal off or use a reviewed forward revert.
+
 ### 2026-12-11 · Connect fictional cancellation confirmation controls
 The pinned fictional customer now has a test cancellation control while the clock is en route. Keep my appointment does not make a write; explicit confirmation posts only the currently displayed amount. A stale quote requires a fresh review. The same loopback, account and off-by-default guards apply to the UI and backend. No real cancellation, notice or charge. Rollback: leave the rehearsal off or use a reviewed forward revert.
 

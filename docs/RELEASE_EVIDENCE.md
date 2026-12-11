@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-11 · Show the fictional cancellation result to the owner
+The fictional confirmation controls passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48767228295) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48767228405). The owner result passed 20 focused receipt API and accessibility checks against mocked state, including a default-off and ordinary-lane check. No hosted or provider action.
+
 ### 2026-12-11 · Connect fictional cancellation confirmation controls
 The cancellation rehearsal backend passed [Build Verification](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48762494675) and [fictional journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/48762494848). The linked controls passed 38 focused API and accessibility tests for exact ownership, voluntary confirmation and stale amount recovery. No hosted/provider action.
 
