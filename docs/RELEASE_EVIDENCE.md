@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Build guarded Stripe confirmation and receipt status
+Both GitHub checks passed on the previous authorization commit. 27 focused server tests and TypeScript passed. Mocked provider checks covered wrong totals, the same confirmation key on retry, issuer verification without a paid result, partial payment rejection, and no confirmation without the fresh guard. No Stripe was contacted and nothing was deployed.
+
 ### 2026-12-11 · Save separate authorization for the exact prepared payment
 Both GitHub checks passed on the previous prepare-payment UI commit. 57 focused server tests and TypeScript passed. An authenticated fixture could save the exact authorization without exposing the provider reference or calling Stripe; consent missing, changed totals, missing preparation, injected intent IDs, and duplicate writes were rejected or safely handled.
 

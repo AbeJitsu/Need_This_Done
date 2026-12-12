@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Build guarded Stripe confirmation and receipt status
+Added the off-by-default server adapter for Stripe confirmation of the one intent tied to a saved authorization. It reads the exact intent, requires a fresh caller guard, uses a stable confirmation key, and distinguishes issuer verification, processing, decline, and exact paid evidence without returning provider credentials. No receipt route calls it yet. Next: wire the exact owned receipt, fresh card and one-time dispatch guard, then the bank verification handoff.
+
 ### 2026-12-11 · Save separate authorization for the exact prepared payment
 The private receipt API can now save a separate, explicit authorization for the exact approved amount and already prepared intent. It reuses the saved visit, agreement, card, and verified preparation binding; rejects changed amounts and mismatched attempts; and makes exact repeat requests read-only. CALMER_ORDINARY_FINAL_PAYMENT_AUTHORIZATION_ENABLED defaults off. No customer control, provider call, charge or deployment. Next: use this saved authorization to confirm the single intent and handle issuer verification separately.
 
