@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
-  type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+  type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip,
+  planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldTipBase, ordinaryTestHoldCaptureDispatchSchema, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
@@ -209,7 +210,7 @@ describe('test-only capture of the exact booking hold', () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it('prepares only a separately chosen exact test tip after verifying base payment; never confirms it', async () => {
+  it('prepares a separate test tip and verifies settlement only with an exact confirmation claim and paid charge', async () => {
     vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ENABLED', 'true');
     vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_PAYMENT_ENABLED', 'true');
     const baseDispatch = stageOrdinaryTestHoldCapture({ ...linked, checkout, now: Date.now() });
@@ -254,6 +255,39 @@ describe('test-only capture of the exact booking hold', () => {
     expect(mocks.list).toHaveBeenLastCalledWith({ customer: 'cus_A', created: { gte: created, lte: created + 60 }, limit: 20 },
       { stripeAccount: 'acct_A' });
     expect(mocks.create).toHaveBeenCalledOnce();
+    const stored = { dispatch, tipIntentId: 'pi_Tip' };
+    const explicit = { confirmExactTestTip: true, percent: 7, tipCents: 140 };
+    const plan = (request: unknown, prepared: unknown = stored) =>
+      planOrdinaryStripeTestHoldTipConfirmation(linked, started, verifiedBase, choice, prepared, request);
+    expect(plan(explicit)).toBeNull(); // Separate switch is off by default.
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_CONFIRMATION_ENABLED', 'true');
+    expect(plan({ ...explicit, confirmExactTestTip: false })).toBeNull();
+    expect(plan({ ...explicit, tipCents: 141 })).toBeNull();
+    expect(plan(explicit, { ...stored, tipIntentId: 'pi_Hold' })).toBeNull();
+    const claim = plan(explicit);
+    if (!claim) throw new Error('Missing exact confirmation claim');
+    expect(claim).toMatchObject({ tipCents: 140, tipIntentId: 'pi_Tip', preparationKey: metadata.calmer_hold_tip_key });
+    const verify = (evidence: unknown = claim) => readSettledOrdinaryStripeTestHoldTip(linked, started, verifiedBase, choice, stored, evidence);
+    mocks.read.mockClear();
+    expect(await verify({ ...claim, tipIntentId: 'pi_Other' })).toBeNull();
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(await verify()).toBeNull(); // Still needs confirmation at the provider.
+    const paid = { ...pending, status: 'succeeded', amount_received: 140, latest_charge: {
+      id: 'ch_Tip', object: 'charge', livemode: false, payment_intent: 'pi_Tip', payment_method: 'pm_A', customer: 'cus_A',
+      amount: 140, amount_captured: 140, currency: 'usd', captured: true, paid: true, refunded: false, amount_refunded: 0,
+      status: 'succeeded', disputed: false, created,
+    } };
+    for (const patch of [{ amount_captured: 100 }, { amount_refunded: 1 }, { disputed: true },
+      { livemode: true }, { customer: 'cus_Foreign' }, { created: created - 1 }]) {
+      mocks.read.mockImplementation(async id => id === 'pi_Tip' ? { ...paid, latest_charge: { ...paid.latest_charge, ...patch } } : captured);
+      expect(await verify()).toBeNull();
+    }
+    mocks.read.mockImplementation(async id => id === 'pi_Tip' ? paid : captured);
+    expect(await verify()).toEqual({ outcome: 'test_hold_tip_settlement_verified', tipCents: 140 });
+    expect(mocks.read).toHaveBeenLastCalledWith('pi_Tip', { expand: ['latest_charge'] }, { stripeAccount: 'acct_A' });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.capture).not.toHaveBeenCalled();
+    expect(mocks.cancel).not.toHaveBeenCalled();
 
   });
 

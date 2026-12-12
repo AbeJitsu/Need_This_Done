@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Verify exact settled test tips without charging
+A default-off helper binds a separate explicit confirmation to the prepared tip and validates readback against the same test customer, card, amount, base payment and successful unrefunded charge. Unconfirmed, disputed, foreign, or partial results cannot appear paid. No route can save the confirmation or collect a tip yet. Next: wire the private confirmation and recovery flow without enabling production payments, then finish completion email.
+
 ### 2026-12-12 · Connect private test-tip preparation to the receipt
 After the base test payment is verified and a nonzero tip is explicitly saved, the private receipt can prepare the exact amount as a separate, unconfirmed test payment. An interrupted response switches the UI to checking only; reloading and verifying the existing base payment uses the saved attempt to restore that restriction. No tip is collected and no public booking is enabled. Next: separate test-tip confirmation and appointment completion email.
 
