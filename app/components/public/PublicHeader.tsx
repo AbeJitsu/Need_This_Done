@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   CALMER_BRAND,
   CALMER_MARK_URL,
@@ -14,10 +14,15 @@ import {
 import { isPublicRouteCurrent } from "@/lib/public-journey";
 
 const links = CALMER_NAVIGATION;
+const subscribeToHydration = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 
 export default function PublicHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  // Avoid losing the first tap while server-rendered controls are hydrating.
+  const interactive = useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
 
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -80,6 +85,7 @@ export default function PublicHeader() {
             type="button"
             className="grid h-11 w-11 place-items-center rounded-lg transition hover:bg-[var(--public-sand)] focus-visible:ring-[#d0a94f] lg:hidden"
             aria-label={open ? "Close navigation menu" : "Open navigation menu"}
+            disabled={!interactive}
             aria-expanded={open}
             aria-controls="public-mobile-navigation"
             onClick={() => setOpen((value) => !value)}

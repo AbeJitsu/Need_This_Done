@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Repair mobile menu readiness and fictional tip walkthrough
+The public mobile-menu button waits for its click handler before becoming interactive, so a short viewport can open the menu on the first enabled tap. The existing browser check still tests fit, scrollability, and navigation. Updated both fictional walkthrough drivers to use the new tip options, including an assertion that 7% is initially selected. Public bookings and all payment settings are unchanged. Next: the Stripe test booking hold.
+
 ### 2026-12-12 · Update optional tip choices
 Abe chose No tip, 7%, 15%, and 25%. Suggest 7% when it rounds above zero, with no tip added without the customer's explicit choice. Use on-site labor alone, never travel or expenses. Previous saved percentages remain readable and cannot be submitted as new choices. No payment behavior is enabled. Also updated the stale checkout-email assertion to reflect the reviewed email copy.
 

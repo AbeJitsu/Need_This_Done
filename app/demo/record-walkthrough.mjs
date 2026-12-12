@@ -78,7 +78,7 @@ try {
   await click('Continue to feedback');
   await click('Happy');
   await click('Continue to optional tip');
-  await click('10% · $3');
+  await click('15% · $4.5');
   await click('Confirm sample tip');
   await click('Book another visit');
   await page.getByLabel('Preferred date').fill('2026-12-22');

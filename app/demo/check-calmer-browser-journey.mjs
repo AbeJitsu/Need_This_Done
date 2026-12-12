@@ -116,9 +116,10 @@ try {
     await click('Continue to feedback');
     await click('Happy');
     await click('Continue to optional tip');
-    await click('10% · $3');
+    assert.equal(await page.getByRole('button', { name: '7% · $2.1', exact: true }).getAttribute('aria-pressed'), 'true');
+    await click('15% · $4.5');
     await click('Confirm sample tip');
-    await text('Thank you for choosing a $3 sample tip. Nothing was charged.');
+    await text('Thank you for choosing a $4.5 sample tip. Nothing was charged.');
   });
   await step('06 Customer previews a new request, then declines', async () => {
     await click('Book another visit');

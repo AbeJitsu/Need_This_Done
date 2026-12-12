@@ -1,3 +1,4 @@
+import { renderToString } from 'react-dom/server';
 import { fireEvent, render } from '@testing-library/react';
 import { axe, toHaveNoViolations } from 'jest-axe';
 import PublicHeader from '@/components/public/PublicHeader';
@@ -24,4 +25,12 @@ it('marks the current route, returns focus on Escape, and closes on route change
   expect(view.queryByRole('navigation', { name: 'Mobile navigation' })).toBeNull();
   expect(view.getByRole('link', { name: 'Pricing' })).toHaveAttribute('aria-current', 'page');
   expect(await axe(view.container)).toHaveNoViolations();
+});
+
+
+it('keeps the server-rendered menu button disabled until its click handler is interactive', () => {
+  const document = new DOMParser().parseFromString(renderToString(<PublicHeader />), 'text/html');
+  expect(document.querySelector('button[aria-label="Open navigation menu"]')?.hasAttribute('disabled')).toBe(true);
+  const view = render(<PublicHeader />);
+  expect(view.getByRole('button', { name: 'Open navigation menu' })).toBeEnabled();
 });

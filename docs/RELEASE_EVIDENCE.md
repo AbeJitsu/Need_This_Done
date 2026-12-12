@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Repair mobile menu readiness and fictional tip walkthrough
+Two public-header tests, a demo receipt test, and TypeScript passed. The new header regression checks the server-rendered and interactive states; the demo test exercises the new 7%, 15%, 25%, and No tip choices through the no-charge result. Local Chromium could not start and the test-browser download was unavailable, so the full browser rerun is left to GitHub CI.
+
 ### 2026-12-12 · Update optional tip choices
 37 focused server tests and 54 UI tests passed, including the new 7% suggestion, explicit No tip, correct labor-only calculations, historical receipt readback, and the updated checkout-email assertion. TypeScript passed. Hosted browser and release CI are separate; no charges, emails, or production changes.
 

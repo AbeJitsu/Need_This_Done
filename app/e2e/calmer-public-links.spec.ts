@@ -205,7 +205,10 @@ test('the public menu stays usable on a short mobile viewport', async ({ page })
   const viewport = { width: 667, height: 300 };
   await page.setViewportSize(viewport);
   await page.goto('/services');
-  await page.getByRole('button', { name: 'Open navigation menu' }).click();
+  const trigger = page.getByRole('button', { name: 'Open navigation menu' });
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expect(page.getByRole('button', { name: 'Close navigation menu' })).toHaveAttribute('aria-expanded', 'true');
 
   const menu = page.getByRole('navigation', { name: 'Mobile navigation' });
   const bounds = await menu.boundingBox();
