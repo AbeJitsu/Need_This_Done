@@ -14,6 +14,7 @@ const labels = {
   replacement_offered: { noun: 'the alternate time proposal', title: 'Send alternate time email' },
   rescheduled: { noun: 'the reschedule confirmation', title: 'Send reschedule confirmation' },
   canceled: { noun: 'the cancellation confirmation', title: 'Send cancellation confirmation' },
+  declined: { noun: 'the request-declined update', title: 'Send request-declined email' },
   depart: { noun: 'the on-the-way update', title: 'Send on-the-way email' },
   no_answer: { noun: 'the visit-ended update', title: 'Send visit-ended email' },
   arrive: { noun: 'the arrival update', title: 'Send arrival email' },

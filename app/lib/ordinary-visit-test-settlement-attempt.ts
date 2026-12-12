@@ -26,6 +26,13 @@ const savedRow = z.object({
   }).strict(),
 }).strict();
 
+export function parseOrdinaryTestSettlementAttemptRow(data: unknown, visitId: string, accountId: string) {
+  const key = ordinaryTestSettlementAttemptKey(accountId, visitId);
+  const saved = savedRow.safeParse(data);
+  return saved.success && saved.data.idempotency_key === key && saved.data.request_metadata.accountId === accountId
+    && saved.data.request_metadata.scope.visitId === visitId ? saved.data : null;
+}
+
 export async function readOrdinaryTestSettlementAttemptRow(
   db: ReturnType<typeof getSupabaseAdmin>, visitId: string, accountId: string,
 ) {
@@ -36,10 +43,8 @@ export async function readOrdinaryTestSettlementAttemptRow(
   TIMEOUT_LIMITS.DATABASE, 'Read independently saved ordinary test attempt');
   if (result.error) return { status: 'unavailable' } as const;
   if (!result.data) return { status: 'missing' } as const;
-  const saved = savedRow.safeParse(result.data);
-  if (!saved.success || saved.data.idempotency_key !== key || saved.data.request_metadata.accountId !== accountId
-    || saved.data.request_metadata.scope.visitId !== visitId) return { status: 'invalid' } as const;
-  return { status: 'found', row: saved.data } as const;
+  const saved = parseOrdinaryTestSettlementAttemptRow(result.data, visitId, accountId);
+  return saved ? { status: 'found', row: saved } as const : { status: 'invalid' } as const;
 }
 
 /** Read independently recorded evidence; a signed Stripe event cannot create its own expected attempt. */

@@ -2,7 +2,8 @@ import 'server-only';
 
 import { z } from 'zod';
 import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
-import { readOperationalReceipt, type ReceiptRow } from '@/lib/operational-visit-receipt';
+import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
+import { readFrozenOperationalVisitCheckout, readOperationalReceipt, type ReceiptRow } from '@/lib/operational-visit-receipt';
 
 type SavedCheckout = {
   user_id: unknown;
@@ -21,6 +22,8 @@ type SavedCheckout = {
   workflow_state: unknown;
   operational_clock: unknown;
   payment_mode: unknown;
+  test_card_fixture?: unknown;
+  hosted_card_fixture?: unknown;
 };
 
 export function operationalOwnerCheckoutSettings(env = process.env) {
@@ -38,6 +41,15 @@ export function projectOwnerOperationalCheckout(
   if (row.user_id === ownerId || !z.uuid().safeParse(row.user_id).success || row.visit_change_request !== null
     || row.intake_context.operationalOrdinaryCardTestEligible === true
     || row.intake_context.operationalHostedCardTestFixture === true) return null;
+  if (row.intake_context.operationalBookingPaymentMode === customerApprovedCheckoutMode) {
+    const closed = readFrozenOperationalVisitCheckout(row, ownerId, now, customerApprovedCheckoutMode);
+    if (!closed) return null;
+    const { checkout } = closed;
+    if (checkout.outcome === 'no_answer') return { outcome: 'no_answer' as const };
+    return { outcome: 'payment_review' as const,
+      travelMinutes: checkout.travelMinutes, onSiteMinutes: checkout.onSiteMinutes,
+      travelCents: checkout.travelCents, onSiteCents: checkout.onSiteCents, totalCents: checkout.totalCents };
+  }
   const receipt = readOperationalReceipt(row, ownerId, now);
   if (!receipt) return null;
   return receipt.outcome === 'no_answer' ? { outcome: 'no_answer' as const }
@@ -48,13 +60,15 @@ export function projectOwnerOperationalCheckout(
 /** Uses the same calculation as the linked customer's receipt, but only
  * returns totals/counters. No checkout here represents collected revenue. */
 export function summarizeOwnerOperationalCheckouts(rows: readonly SavedCheckout[], ownerId: string, now: number) {
-  const summary = { completed: 0, noAnswer: 0, needsReview: 0, travelCents: 0, onSiteCents: 0, totalCents: 0 };
+  const summary = { completed: 0, noAnswer: 0, needsReview: 0, travelCents: 0, onSiteCents: 0, totalCents: 0,
+    paymentReview: { completed: 0, travelCents: 0, onSiteCents: 0, totalCents: 0 } };
   for (const row of rows) {
-    if (row.request_mode !== operationalVisitMode || row.workflow_state !== 'completed') continue;
+    if (row.request_mode !== operationalVisitMode || row.workflow_state !== 'completed'
+      || row.test_card_fixture === true || row.hosted_card_fixture === true) continue;
     const customer = z.uuid().safeParse(row.user_id);
     const receipt = row.visit_change_request === null && customer.success && customer.data !== ownerId
-      ? readOperationalReceipt({
-        user_id: customer.data,
+      ? projectOwnerOperationalCheckout({
+        user_id: customer.data, visit_change_request: row.visit_change_request,
         visit_scheduled_start: row.visit_scheduled_start,
         visit_scheduled_end: row.visit_scheduled_end,
         intake_context: {
@@ -68,10 +82,11 @@ export function summarizeOwnerOperationalCheckouts(rows: readonly SavedCheckout[
     if (!receipt) summary.needsReview++;
     else if (receipt.outcome === 'no_answer') summary.noAnswer++;
     else {
-      summary.completed++;
-      summary.travelCents += receipt.travelCents;
-      summary.onSiteCents += receipt.onSiteCents;
-      summary.totalCents += receipt.totalCents;
+      const totals = receipt.outcome === 'payment_review' ? summary.paymentReview : summary;
+      totals.completed++;
+      totals.travelCents += receipt.travelCents;
+      totals.onSiteCents += receipt.onSiteCents;
+      totals.totalCents += receipt.totalCents;
     }
   }
   return summary;

@@ -90,11 +90,11 @@ describe('owner lifecycle delivery readiness', () => {
     expect(await response.json()).toEqual({ readiness: 'needs_review', revision: 3, delivery: 'disabled' });
     expect(prepare).not.toHaveBeenCalled();
     expect(getUserById).not.toHaveBeenCalled();
-    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+    expect(await readOperationalLifecycleReadiness(reference, owner, 'checkout')).toEqual({
       readiness: 'needs_review', revision: 3, delivery: 'disabled',
     });
     project.maybeSingle.mockResolvedValue({ data: { email, user_id: customer, intake_context: intake } });
-    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toBeNull();
+    expect(await readOperationalLifecycleReadiness(reference, owner, 'checkout')).toBeNull();
   });
 
   it('does not prepare for an unpinned owner or an unverified linked account', async () => {

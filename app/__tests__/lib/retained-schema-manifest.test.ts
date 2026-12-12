@@ -27,6 +27,7 @@ const retainedTables = [
   'content_schedules',
   'customer_accounts',
   'customer_memberships',
+  'general_inquiries',
   'google_calendar_tokens',
   'growth_profiles',
   'health_check',
@@ -574,6 +575,20 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       { role_name: 'anon', can_use: false, can_read: false },
       { role_name: 'authenticated', can_use: false, can_read: false },
       { role_name: 'service_role', can_use: true, can_read: true },
+    ]);
+  });
+
+  it('grants general inquiry rows only to the server service role for read and insert', async () => {
+    const grants = await getPool().query(
+      `select role_name, privilege
+       from unnest(array['anon','authenticated','service_role']) roles(role_name)
+       cross join unnest(array['SELECT','INSERT','UPDATE','DELETE']) privileges(privilege)
+       where has_table_privilege(role_name::name, 'public.general_inquiries', privilege)
+       order by role_name, privilege`,
+    );
+    expect(grants.rows).toEqual([
+      { role_name: 'service_role', privilege: 'INSERT' },
+      { role_name: 'service_role', privilege: 'SELECT' },
     ]);
   });
 

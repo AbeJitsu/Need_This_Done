@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { operationalVisitBookingSettings, ordinaryVisitReceiptPageSettings } from '@/lib/operational-visit-booking';
 import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
 import { isOperationalClockNotice, type OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle-notice-kind';
+import { workflowSchema } from '@/lib/visit-workflow';
 import { operationalVisitAccessSettings } from '@/lib/operational-visit-access';
 
 import { ordinaryVisitPaymentApprovalSettings, ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
@@ -18,6 +19,23 @@ export function operationalCheckoutNoticeReadable(raw: unknown, reference: strin
     || row.intake_context.operationalOrdinaryCardTestEligible === true) return false;
   return readOperationalReceipt(row, ownerId, now)?.outcome === 'completed'
     || (ordinaryVisitPaymentApprovalSettings()?.ownerId === ownerId && !!ordinaryVisitPaymentReview(row, ownerId, now));
+}
+
+const declinedNoticeRow = z.object({ id: z.uuid(), user_id: z.uuid(),
+  visit_scheduled_start: z.null(), visit_scheduled_end: z.null(), visit_change_request: z.null(),
+  intake_context: z.object({ workflow: workflowSchema,
+    operationalHostedCardTestFixture: z.unknown().optional(), operationalOrdinaryCardTestEligible: z.unknown().optional() }),
+});
+
+export function operationalDeclineNoticeReadable(raw: unknown, reference: string, ownerId: string, revision: number) {
+  const saved = declinedNoticeRow.safeParse(raw);
+  if (!saved.success || saved.data.id !== reference || saved.data.user_id === ownerId) return false;
+  const context = saved.data.intake_context;
+  const workflow = context.workflow;
+  const last = workflow.events.at(-1);
+  return context.operationalHostedCardTestFixture !== true && context.operationalOrdinaryCardTestEligible !== true
+    && workflow.revision === revision && workflow.state === 'declined'
+    && last?.state === 'declined' && last.action === 'decline' && last.actor === ownerId && Number.isFinite(Date.parse(last.at));
 }
 
 export function operationalLifecycleDeliverySettings(env = process.env) {

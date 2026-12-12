@@ -3,9 +3,10 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { isOperationalVisitHelperPreferenceEnabled } from '@/lib/operational-visit-helper-preference';
 import { isOperationalVisitContactEnabled } from '@/lib/operational-visit-contact-settings';
 import {
-  buildVisitRequestContext, operationalVisitContactRequestSchema, operationalVisitTextConsentVersion,
+  buildVisitRequestContext, operationalRequestedVisitHelper, operationalVisitContactRequestSchema, operationalVisitTextConsentVersion,
   requestOnlyPilotMode, type OperationalVisitRequest, type VisitRequest,
 } from '@/lib/visit-request';
 import { existingVisitRehearsalEmail, existingVisitRehearsalMode } from '@/lib/existing-visit-rehearsal-guard.mjs';
@@ -57,7 +58,12 @@ export async function saveOperationalVisitRequest(value: OperationalVisitRequest
   } else if (value.phone || value.serviceAddress || value.smsConsent) {
     return { error: 'Contact details are not supported.', status: 409 };
   }
+  if (value.providerPreference !== undefined && (!isOperationalVisitHelperPreferenceEnabled()
+    || !operationalRequestedVisitHelper.safeParse(value.providerPreference).success)) {
+    return { error: 'Helper preference is not supported.', status: 409 };
+  }
   const context = { ...buildVisitRequestContext(value, true, operationalVisitTextConsentVersion),
+    ...(value.providerPreference ? { providerPreference: { version: 1, helper: value.providerPreference } } : {}),
     ...(value.preferredTime ? { preferredTime: value.preferredTime } : {}), requestMode: operationalVisitMode };
   return persistVisitRequest(value, context, undefined, undefined, null);
 }

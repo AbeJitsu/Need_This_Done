@@ -30,3 +30,22 @@ it('preserves the draft and reports an error for an ambiguous reply', async () =
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify the fictional inquiry.');
   expect(screen.getByLabelText('Your question')).toHaveValue('A fictional question.');
 });
+
+it('only acknowledges its own durable reference and retries an unchanged draft', async () => {
+  const fetch = vi.fn().mockRejectedValueOnce(new Error('lost reply')).mockImplementationOnce(async (_url, init) => {
+    const { reference } = JSON.parse(init.body);
+    return Response.json({ outcome: 'inquiry_received', reference, saved: true, sent: false, booked: false });
+  });
+  vi.stubGlobal('fetch', fetch);
+  render(<GeneralInquiryRehearsal operational />);
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Reader' } });
+  fireEvent.change(screen.getByLabelText('Email you check'), { target: { value: 'reader@example.org' } });
+  fireEvent.change(screen.getByLabelText('Your question'), { target: { value: 'A question for review.' } });
+  fireEvent.submit(screen.getByRole('form'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Retry the original inquiry');
+  expect(screen.getByLabelText('Your question')).toBeDisabled();
+  fireEvent.submit(screen.getByRole('form'));
+  expect(await screen.findByRole('status')).toHaveTextContent('No visit was requested.');
+  expect(fetch.mock.calls[0][1].body).toEqual(fetch.mock.calls[1][1].body);
+  expect(screen.queryByRole('button')).toBeNull();
+});

@@ -16,7 +16,7 @@ vi.mock('@/lib/operational-visit-clock', async importOriginal => ({
   operationalOwnerClockSettings: mocks.cloud, localOperationalClockNoticeSettings: mocks.local,
   projectOperationalOwnerClock: mocks.project, localOperationalTravelCancellationSettings: mocks.travel,
 }));
-vi.mock('@/lib/operational-travel-cancellation-rehearsal', () => ({ readTravelRehearsal: mocks.readTravel }));
+vi.mock('@/lib/operational-travel-cancellation-rehearsal', () => ({ readSavedTravelRehearsalForOwner: mocks.readTravel }));
 vi.mock('@/lib/owner-operational-checkout-summary', () => ({
   projectOwnerOperationalCheckout: mocks.checkout, operationalOwnerCheckoutSettings: mocks.checkoutSettings,
 }));
@@ -210,7 +210,7 @@ it('shows the saved breakdown only to the scoped fictional operator, without a p
   cleanup();
 
   mocks.travel.mockReturnValue(pin);
-  mocks.readTravel.mockReturnValueOnce(null).mockReturnValue({ snapshot: { travelMinutes: 3, travelCents: 300 } });
+  mocks.readTravel.mockReturnValueOnce(null).mockReturnValue({ travelMinutes: 3, travelCents: 300 });
   render(await Page(props()));
   expect(screen.getByText('No matching test cancellation is recorded.')).toBeVisible();
   cleanup();
@@ -222,6 +222,12 @@ it('shows the saved breakdown only to the scoped fictional operator, without a p
   expect(screen.getByRole('button', { name: 'Refresh test cancellation result' }).closest('form')).toHaveAttribute('method', 'get');
   expect(screen.queryByText(row.email)).toBeNull();
   expect(mocks.readTravel).toHaveBeenLastCalledWith(row, pin, expect.any(Number));
+  cleanup();
+
+  mocks.project.mockReturnValue(null);
+  render(await Page(props()));
+  expect(heading()).toBeVisible();
+  expect(screen.getByText('3 completed travel minutes · $3')).toBeVisible();
   cleanup();
 
   mocks.cloud.mockReturnValue({ origin: 'https://ordinary.example', ownerId });
@@ -264,6 +270,17 @@ it('shows the exact saved ordinary checkout even after timer actions disappear',
   expect(screen.queryByText('Recorded visit total')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Register existing test payment' })).toBeNull();
   expect(mocks.scope).not.toHaveBeenCalled();
+  cleanup();
+
+  mocks.checkout.mockReturnValueOnce({ outcome: 'payment_review', travelMinutes: 8, onSiteMinutes: 12,
+    travelCents: 800, onSiteCents: 1200, totalCents: 2000 });
+  render(await Page(props()));
+  expect(screen.getByRole('heading', { name: 'Saved total for payment review' })).toBeVisible();
+  expect(screen.getByText('This shows the recorded visit amount, not payment approval or collection.')).toBeVisible();
+  expect(screen.getByText('Recorded visit total')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Register existing test payment' })).toBeNull();
+  expect(mocks.scope).not.toHaveBeenCalled();
+  expect(mocks.settlement).not.toHaveBeenCalled();
   cleanup();
 
   mocks.checkoutSettings.mockReturnValue(null);

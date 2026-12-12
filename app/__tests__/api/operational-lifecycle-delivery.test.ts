@@ -1,3 +1,4 @@
+import Stripe from 'stripe';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,9 +10,16 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: db }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 
-vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({
+vi.mock('@/lib/ordinary-visit-test-settlement-status', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ordinary-visit-test-settlement-status')>(),
   ordinaryTestSettlementSettings: settlementSettings, loadOrdinaryVisitTestSettlementStatus: readSettlement,
 }));
+import { simulateSavedOperationalPaidReceipt } from '@/lib/operational-paid-receipt-simulation';
+import { closedOperationalVisitCheckoutScope } from '@/lib/operational-visit-booked-stripe-test-checkout';
+import { ordinaryTestSettlementMetadata, planOrdinaryTestSettlement } from '@/lib/ordinary-visit-test-settlement-event';
+import { attemptType, ordinaryTestSettlementAttemptKey } from '@/lib/ordinary-visit-test-settlement-attempt';
+import { transactionalEmailAdapter } from '@/lib/provider-adapters';
+import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { readOperationalPaidReceiptReadiness } from '@/lib/operational-paid-receipt-readiness';
 import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
 import { POST } from '@/app/api/visit-requests/owner/lifecycle-delivery/[reference]/send/route';
@@ -22,7 +30,7 @@ import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { planOperationalReceiptFeedback, type ReceiptRow } from '@/lib/operational-visit-receipt';
-import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { advanceTestVisit, initialVisitWorkflow } from '@/lib/visit-workflow';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 
 const owner = '00000000-0000-4000-8000-000000000002';
@@ -147,15 +155,56 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     vi.stubEnv('SKIP_EMAILS', 'true');
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
     vi.stubEnv('CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED', 'true');
-    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+    expect(await readOperationalLifecycleReadiness(reference, owner, 'checkout')).toEqual({
       readiness: 'disabled', revision: 7, delivery: 'disabled',
     });
     expect(operations.limit).not.toHaveBeenCalled();
     vi.stubEnv(flag, 'false');
-    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+    expect(await readOperationalLifecycleReadiness(reference, owner, 'checkout')).toEqual({
       readiness: 'prepared', revision: 7, delivery: 'disabled',
     });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('prepares owner-declined customer email only for the exact linked, unreserved closure', async () => {
+    const at = '2026-12-09T18:00:00Z';
+    const workflow = advanceTestVisit(initialVisitWorkflow(at), 'decline', at, owner);
+    if (!workflow) throw Error('Expected decline');
+    const row = { id: reference, user_id: customer, email, updated_at: at,
+      visit_scheduled_start: null, visit_scheduled_end: null, visit_change_request: null,
+      intake_context: { workflow, ...protectedVisitNoticePatch({}, 'declined', 1) } };
+    const declined = () => POST(input('"declined:1"'), context);
+    project.maybeSingle.mockResolvedValueOnce({ data: { ...row, user_id: null } })
+      .mockResolvedValueOnce({ data: { ...row, visit_scheduled_start: at } })
+      .mockResolvedValueOnce({ data: { ...row, intake_context: { ...row.intake_context,
+        workflow: { ...workflow, state: 'accepted' } } } }).mockResolvedValue({ data: row });
+    expect((await declined()).status).toBe(404);
+    expect((await declined()).status).toBe(409);
+    expect((await declined()).status).toBe(409);
+    expect((await POST(input('"declined:2"'), context)).status).toBe(409);
+    expect(getUserById).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    vi.stubEnv('SKIP_EMAILS', 'true');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    vi.stubEnv('CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED', 'true');
+    expect(await readOperationalLifecycleReadiness(reference, owner, 'declined')).toEqual({
+      readiness: 'prepared', revision: 1, delivery: 'disabled',
+    });
+    expect((await declined()).status).toBe(404);
+    vi.stubEnv('SKIP_EMAILS', 'false');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
+    const key = 'visit-v2:' + reference + ':1:declined:customer';
+    operations.limit.mockResolvedValueOnce({ data: [] }).mockResolvedValue({ data: [{
+      idempotency_key: key, status: 'succeeded', provider_reference: providerId,
+      request_metadata: { domain_reference: key, subject: 'We couldn’t confirm your request',
+        recipient_hash: createHash('sha256').update(email).digest('hex') },
+    }] });
+    expect(await (await declined()).json()).toEqual({ outcome: 'accepted', delivery: 'provider_accepted' });
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: email, operationKey: key, text: expect.stringContaining(origin + '/visit'),
+    }));
+    expect(await (await declined()).json()).toEqual({ outcome: 'already_accepted', delivery: 'provider_accepted' });
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it('keeps the original completion email and idempotency key after private feedback', async () => {
@@ -180,9 +229,78 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     vi.stubEnv('SKIP_EMAILS', 'true');
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
     vi.stubEnv('CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED', 'true');
-    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+    expect(await readOperationalLifecycleReadiness(reference, owner, 'checkout')).toEqual({
       readiness: 'already_accepted', revision: 7, delivery: 'disabled',
     });
+  });
+
+  it('hands the exact signed-test paid receipt to the existing fake adapter and verifies durable replay', async () => {
+    const loopback = 'http://127.0.0.1:3000';
+    for (const [name, value] of Object.entries({
+      ENV_TARGET: 'local', VERCEL_ENV: 'development', NEXT_PUBLIC_SITE_URL: loopback,
+      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', VISIT_REQUEST_TEST_MODE: 'true',
+      CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true', CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference,
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer, CALMER_PAID_RECEIPT_EMAIL_SIMULATION_ENABLED: 'true',
+      SKIP_EMAILS: 'true', OFFLINE_ASSEMBLY_PROOF: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'fake',
+    })) vi.stubEnv(name, value);
+    const accountId = 'acct_Fictional';
+    const row = { ...checkoutRow(), email: 'customer@example.invalid' };
+    const scope = closedOperationalVisitCheckoutScope(row, owner, Date.now());
+    if (!scope) throw Error('Expected exact finished receipt');
+    const attempt = { scope, intentId: 'pi_Fictional', customerId: 'cus_Fictional', paymentMethodId: 'pm_Fictional' };
+    const rawBody = Buffer.from(JSON.stringify({
+      id: 'evt_Fictional', object: 'event', account: accountId, livemode: false,
+      type: 'payment_intent.succeeded', created: Math.floor(Date.now() / 1000),
+      data: { object: { id: attempt.intentId, object: 'payment_intent', livemode: false, status: 'succeeded',
+        customer: attempt.customerId, payment_method: attempt.paymentMethodId,
+        amount: scope.totalCents, amount_received: scope.totalCents, currency: 'usd', metadata: ordinaryTestSettlementMetadata(scope) } },
+    }));
+    const signingSecret = 'whsec_FictionalFixture';
+    const signature = Stripe.webhooks.generateTestHeaderString({ payload: rawBody.toString(), secret: signingSecret });
+    const recorded = planOrdinaryTestSettlement({
+      rawBody, signature, signingSecret, accountId, scope, savedAttempt: { accountId, mode: 'test', attempt },
+    });
+    if (!recorded) throw Error('Expected signed fixture verification');
+    const witness = {
+      attempt: { provider: 'stripe', operation_type: attemptType, idempotency_key: ordinaryTestSettlementAttemptKey(accountId, reference),
+        provider_reference: attempt.intentId, status: 'pending',
+        request_metadata: { scope, accountId, customerId: attempt.customerId, paymentMethodId: attempt.paymentMethodId, mode: 'test' } },
+      operation: recorded.operation,
+      webhookReceipt: { ...recorded.verifiedReceiptIdentity, status: 'processed', processed_at: new Date().toISOString() },
+    };
+    const fixture = { row, accountId, verifiedAccount: { id: customer, email: row.email, emailConfirmed: true, anonymous: false }, settlement: witness };
+    const adapter = transactionalEmailAdapter();
+    if (adapter.mode !== 'fake' || !adapter.adapter) throw Error('Expected fake adapter');
+    const ledger = new Map<string, Array<{ idempotency_key: string; status: string; provider_reference: string; request_metadata: unknown }>>();
+    const sendFake = vi.fn(async (message: DurableTransactionalEmail) => {
+      const sent = await adapter.adapter!.send({ ...message, from: 'sender@example.invalid', idempotencyKey: message.operationKey });
+      ledger.set(message.operationKey, [{ idempotency_key: message.operationKey, status: 'succeeded',
+        provider_reference: sent.providerMessageId, request_metadata: { domain_reference: message.domainReference, subject: message.subject,
+          recipient_hash: createHash('sha256').update(message.to).digest('hex') } }]);
+      return sent.providerMessageId;
+    });
+    const readFixture = vi.fn().mockResolvedValue(fixture);
+    const run = () => simulateSavedOperationalPaidReceipt(reference, owner, {
+      readFixture, readLedger: async key => ledger.get(key) ?? [], sendFake,
+    });
+    readFixture.mockResolvedValueOnce({ ...fixture, settlement: { ...witness, webhookReceipt: { ...witness.webhookReceipt, signature_verified: false } } });
+    expect(await run()).toBe('needs_review');
+    readFixture.mockResolvedValueOnce(fixture).mockResolvedValueOnce({ ...fixture, row: { ...row, email: 'changed@example.invalid' } });
+    expect(await run()).toBe('needs_review');
+    expect(sendFake).not.toHaveBeenCalled();
+    expect(await run()).toBe('simulated');
+    expect(sendFake).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      subject: '[Test] Your receipt is ready', to: row.email, text: expect.stringContaining(loopback + '/my-visits?receipt=' + reference),
+    }));
+    const feedback = planOperationalReceiptFeedback(row, owner, Date.now(), { action: 'rating', revision: 7, rating: 'happy' });
+    if (!feedback || feedback.unchanged) throw Error('Expected new feedback');
+    readFixture.mockResolvedValue({ ...fixture, row: { ...row, intake_context: feedback.next } });
+    expect(await run()).toBe('already_simulated');
+    expect(sendFake).toHaveBeenCalledOnce();
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
+    expect(await run()).toBe('disabled');
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('stages a test-paid receipt email only from exact signed settlement evidence, never sending', async () => {

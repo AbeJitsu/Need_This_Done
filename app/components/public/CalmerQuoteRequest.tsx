@@ -2,6 +2,7 @@
 
 import { takeRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { isVisitClaimPath, visitRequestScheduleId } from '@/lib/visit-link';
+import { defaultVisitHelperPreference, isVisitHelperPreference, visitHelperPreferences, type VisitHelperPreference } from '@/lib/visit-helper-preference';
 import MeteredVisitEstimate from "@/components/public/MeteredVisitEstimate";
 import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
 import { useEffect, useRef, useState } from "react";
@@ -11,9 +12,13 @@ const initial = { categories: [] as string[], goals: "", minutes: Number(CALMER_
 type Draft = typeof initial;
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 
-export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false, operationalIntakeOpen = false, operationalContactEnabled = false, repeatVisit = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean; operationalIntakeOpen?: boolean; operationalContactEnabled?: boolean; repeatVisit?: boolean }) {
+export default function CalmerQuoteRequest({ testSubmissionEnabled = false, meteredTestSubmission = false, requestOnlyRehearsal = false, requestPilotOpen = false, operationalIntakeOpen = false, operationalContactEnabled = false, operationalHelperPreferenceEnabled = false, repeatVisit = false }: { testSubmissionEnabled?: boolean; meteredTestSubmission?: boolean; requestOnlyRehearsal?: boolean; requestPilotOpen?: boolean; operationalIntakeOpen?: boolean; operationalContactEnabled?: boolean; operationalHelperPreferenceEnabled?: boolean; repeatVisit?: boolean }) {
   const realIntakeOpen = operationalIntakeOpen || requestPilotOpen;
   const collectOperationalContact = operationalIntakeOpen && operationalContactEnabled;
+  const collectOperationalHelperPreference = operationalIntakeOpen && operationalHelperPreferenceEnabled;
+  const showFictionalHelper = testSubmissionEnabled && requestOnlyRehearsal && !realIntakeOpen;
+  const showHelperPreference = collectOperationalHelperPreference || showFictionalHelper;
+  const [helperPreference, setHelperPreference] = useState<VisitHelperPreference>(defaultVisitHelperPreference);
   const legacyTest = !realIntakeOpen && testSubmissionEnabled && !meteredTestSubmission;
   const previewDraft = { ...initial, minutes: legacyTest ? initial.minutes : visitEstimateSettings.defaultWorkMinutes };
   const [draft, setDraft] = useState<Draft>(previewDraft);
@@ -73,6 +78,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
       const payload = requestOnlyRehearsal || realIntakeOpen
         ? { requestId: requestKey.current, categories, goals, minutes, date, block, participation, zip, name, email,
             ...(operationalIntakeOpen && date && preferredTime ? { preferredTime } : {}),
+            ...(collectOperationalHelperPreference && helperPreference !== 'No preference' ? { providerPreference: helperPreference } : {}),
             ...(collectOperationalContact ? {
               serviceAddress: draft.serviceAddress.trim(), phone: draft.phone.trim(), smsConsent: draft.smsConsent,
             } : {}) }
@@ -169,6 +175,17 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
               onChange={event => change("serviceAddress", event.target.value)} />
           </div>}
           {testSubmissionEnabled && !requestOnlyRehearsal && !realIntakeOpen && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
+          {showHelperPreference && <div>
+            <label htmlFor="quote-helper">Preferred helper (optional)</label>
+            <select id="quote-helper" aria-describedby="quote-helper-note" value={helperPreference} onChange={event => {
+              const option = event.target.value;
+              if (isVisitHelperPreference(option)) { setHelperPreference(option); setReview(false); }
+            }}>
+              {visitHelperPreferences.map(helper => <option key={helper}>{helper}</option>)}
+            </select>
+            <p id="quote-helper-note">{showFictionalHelper ? 'Preview only. This choice isn’t sent or saved. ' : ''}
+              A preference doesn’t guarantee a helper or change your estimate.</p>
+          </div>}
           <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
         </fieldset>
         <fieldset disabled={busy || receipt !== null || submissionUncertain}>
@@ -191,7 +208,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         </fieldset>
         {!review && error && <p role="alert">{error}</p>}
         <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
-        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null || submissionUncertain}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy || submissionUncertain} onClick={() => { setDraft(previewDraft); setTravel(visitEstimateSettings.defaultTravelMinutes); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
+        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null || submissionUncertain}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy || submissionUncertain} onClick={() => { setHelperPreference(defaultVisitHelperPreference); setDraft(previewDraft); setTravel(visitEstimateSettings.defaultTravelMinutes); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
       </form>
       <section className="calmer-request-review" aria-labelledby="quote-review-heading" hidden={!review}>
         <h3 id="quote-review-heading" ref={reviewHeading} tabIndex={-1}>5. Review your draft</h3>
@@ -199,6 +216,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           <dt>Categories</dt><dd>{CALMER_OUTCOMES.filter(outcome => draft.categories.includes(outcome.id)).map(outcome => outcome.name).join(", ") || "No category selected"}</dd>
           <dt>Goals</dt><dd className="whitespace-pre-wrap break-words">{draft.goals}</dd>
           <dt>Participation</dt><dd>{draft.participation}</dd>
+          {showHelperPreference && <><dt>{showFictionalHelper ? "Helper preference (preview only)" : "Helper preference"}</dt><dd>{helperPreference}</dd></>}
           {metered ? <>
             <dt>Example travel</dt><dd>{travel} min · {money(metered.travelCents)}</dd>
             <dt>Estimated work</dt><dd>{draft.minutes} min · {money(metered.workCents)}</dd>

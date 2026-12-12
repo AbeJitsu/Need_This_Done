@@ -7,7 +7,7 @@ import { isOperationalClockNotice, operationalLifecycleNoticeKinds } from '@/lib
 import { readOperationalPaidReceiptReadiness } from '@/lib/operational-paid-receipt-readiness';
 import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
-import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalCheckoutNoticeReadable, operationalDeclineNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
@@ -22,9 +22,18 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
   const review = <p role="status">Could not verify the visit email status. Refresh the visit to review it.</p>;
   try {
     if (!settings) {
-      if (section !== 'clock') return null;
+      if (section === 'booking') {
+        const decline = await readOperationalLifecycleReadiness(reference, owner, 'declined');
+        if (!decline || decline.readiness === 'disabled') return null;
+        return <section aria-label="Request-declined email" className="space-y-2">
+          <h2>Request-declined email</h2>
+          <p role="status">{decline.readiness === 'prepared' ? 'The request-declined email passed its readiness check. Sending is off.'
+            : decline.readiness === 'already_accepted' ? 'An earlier send was accepted. Sending is off.'
+              : 'The closed request or delivery record needs review. Sending is off.'}</p>
+        </section>;
+      }
       const [result, paidReceipt] = await Promise.all([
-        readOperationalLifecycleReadiness(reference, owner, true),
+        readOperationalLifecycleReadiness(reference, owner, 'checkout'),
         readOperationalPaidReceiptReadiness(reference, owner),
       ]);
       return <>
@@ -60,6 +69,7 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     if ((section === 'clock') !== isOperationalClockNotice(event)
       || !operationalLifecycleDestinationEnabled(event)) return null;
     if (event === 'checkout' && !operationalCheckoutNoticeReadable(saved, reference, owner, Date.now())) return null;
+    if (event === 'declined' && !operationalDeclineNoticeReadable(saved, reference, owner, revision)) return null;
     if (event === 'quote_ready') {
       const booking = readOperationalBookingContext(saved.intake_context);
       if (!booking || !readOperationalProposal(booking, Date.now())) return null;

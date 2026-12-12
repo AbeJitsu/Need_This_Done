@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalCheckoutNoticeReadable, operationalDeclineNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
@@ -23,7 +23,7 @@ export function operationalLifecycleReadinessSettings() {
 
 type Readiness = { readiness: 'disabled' | 'needs_review' | 'prepared' | 'already_accepted'; revision: number; delivery: 'disabled' };
 
-export async function readOperationalLifecycleReadiness(reference: string, owner: string, checkoutOnly = false): Promise<Readiness | null> {
+export async function readOperationalLifecycleReadiness(reference: string, owner: string, only?: 'checkout' | 'declined'): Promise<Readiness | null> {
   const settings = operationalLifecycleReadinessSettings();
   if (settings?.ownerId !== owner || !z.uuid().safeParse(reference).success) return null;
   const db = getSupabaseAdmin();
@@ -34,7 +34,7 @@ export async function readOperationalLifecycleReadiness(reference: string, owner
   const saved = row.data;
   if (!saved?.user_id || saved.user_id === owner || !saved.email) return null;
   const notice = currentProtectedVisitDeliveryNotice(saved.intake_context);
-  if (!notice || (checkoutOnly && notice.event !== 'checkout')) return null;
+  if (!notice || (only && notice.event !== only)) return null;
   const { revision, event } = notice;
   const result = (readiness: Readiness['readiness']): Readiness => ({ readiness, revision, delivery: 'disabled' });
   if (event === 'checkout') {
@@ -42,6 +42,10 @@ export async function readOperationalLifecycleReadiness(reference: string, owner
     if (!operationalLifecycleDestinationEnabled(event)) return result('disabled');
   }
 
+  if (event === 'declined') {
+    if (!operationalDeclineNoticeReadable(saved, reference, owner, revision)) return result('needs_review');
+    if (!operationalLifecycleDestinationEnabled(event)) return result('disabled');
+  }
   const linked = await withTimeout(db.auth.admin.getUserById(saved.user_id), TIMEOUT_LIMITS.DATABASE, 'Verify lifecycle notice account');
   if (linked.error) throw new Error('Notice account unavailable.');
   const user = linked.data.user;
@@ -52,6 +56,6 @@ export async function readOperationalLifecycleReadiness(reference: string, owner
   }, { siteUrl: settings.origin, readOperations: key => readOperationalLifecycleLedger(db, key) });
   const fresh = operationalLifecycleReadinessSettings();
   if (fresh?.ownerId !== settings.ownerId || fresh.origin !== settings.origin) return null;
-  if (event === 'checkout' && !operationalLifecycleDestinationEnabled(event)) return result('disabled');
+  if ((event === 'checkout' || event === 'declined') && !operationalLifecycleDestinationEnabled(event)) return result('disabled');
   return result(prepared.outcome);
 }

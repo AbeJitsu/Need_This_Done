@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitAccessSettings } from '@/lib/operational-visit-access';
-import { readOrdinaryTestSettlementAttemptRow } from '@/lib/ordinary-visit-test-settlement-attempt';
+import { parseOrdinaryTestSettlementAttemptRow, readOrdinaryTestSettlementAttemptRow } from '@/lib/ordinary-visit-test-settlement-attempt';
 import { operationalVisitCheckoutScope } from '@/lib/operational-visit-checkout-evidence';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
@@ -31,6 +31,39 @@ const webhookRow = z.object({
   signature_verified: z.literal(true), status: z.literal('processed'),
   processed_at: z.string().refine(value => Number.isFinite(Date.parse(value))),
 }).strict();
+
+type CheckoutScope = z.infer<typeof operationalVisitCheckoutScope>;
+function readExactSettlementProof(raw: unknown, expected: CheckoutScope, accountId: string) {
+  const proof = proofRow.safeParse(raw);
+  return proof.success && proof.data.idempotency_key === ordinaryTestSettlementKey(accountId, expected.visitId)
+    && proof.data.request_metadata.accountId === accountId && isDeepStrictEqual(proof.data.request_metadata.scope, expected)
+    && proof.data.response_metadata.intentId === proof.data.provider_reference
+    && proof.data.response_metadata.amountCents === expected.totalCents
+    && proof.data.response_metadata.amountReceivedCents === expected.totalCents ? proof.data : null;
+}
+
+function readExactProcessedReceipt(raw: unknown, expected: CheckoutScope, proof: z.infer<typeof proofRow>) {
+  const signed = webhookRow.safeParse(raw);
+  return signed.success && signed.data.provider_event_id === proof.response_metadata.eventId
+    && signed.data.payload_sha256 === proof.response_metadata.payloadSha256
+    && Date.parse(signed.data.processed_at) >= expected.endedAtMs ? signed.data : null;
+}
+
+/** These rows must come from the trusted signed intake/writer and independent
+ * attempt store. Never call this with settlement metadata from a browser. */
+export function readOrdinaryTestSettlementWitness(scope: unknown, accountId: string, saved: {
+  attempt: unknown; operation: unknown; webhookReceipt: unknown;
+}) {
+  const expected = operationalVisitCheckoutScope.safeParse(scope);
+  if (!expected.success || !stripeAccount.safeParse(accountId).success
+    || expected.data.travelCents + expected.data.onSiteCents !== expected.data.totalCents) return null;
+  const proof = readExactSettlementProof(saved.operation, expected.data, accountId);
+  const attempt = parseOrdinaryTestSettlementAttemptRow(saved.attempt, expected.data.visitId, accountId);
+  if (!proof || !attempt || attempt.provider_reference !== proof.provider_reference
+    || !isDeepStrictEqual(attempt.request_metadata.scope, expected.data)) return null;
+  const receipt = readExactProcessedReceipt(saved.webhookReceipt, expected.data, proof);
+  return receipt ? { scope: expected.data, proof, attempt, receipt } : null;
+}
 
 export function ordinaryTestSettlementSettings() {
   const env = process.env;
@@ -68,12 +101,8 @@ export async function loadOrdinaryVisitTestSettlementStatus(scope: unknown): Pro
       .eq('provider', 'stripe').eq('operation_type', operationType).eq('idempotency_key', key).maybeSingle()),
     TIMEOUT_LIMITS.DATABASE, 'Read ordinary test settlement evidence');
     if (found.error) return 'unavailable';
-    const proof = found.data === null ? null : proofRow.safeParse(found.data);
-    if (proof && (!proof.success || proof.data.idempotency_key !== key || proof.data.request_metadata.accountId !== gate.accountId
-      || !isDeepStrictEqual(proof.data.request_metadata.scope, expected)
-      || proof.data.response_metadata.intentId !== proof.data.provider_reference
-      || proof.data.response_metadata.amountCents !== expected.totalCents
-      || proof.data.response_metadata.amountReceivedCents !== expected.totalCents)) return 'needs_review';
+    const proof = found.data === null ? null : readExactSettlementProof(found.data, expected, gate.accountId);
+    if (found.data !== null && !proof) return 'needs_review';
 
     const attempt = await readOrdinaryTestSettlementAttemptRow(db, expected.visitId, gate.accountId);
     if (attempt.status === 'unavailable' || !isDeepStrictEqual(ordinaryTestSettlementSettings(), gate)) return 'unavailable';
@@ -81,17 +110,15 @@ export async function loadOrdinaryVisitTestSettlementStatus(scope: unknown): Pro
     if (attempt.status === 'missing') return proof ? 'needs_review' : 'not_recorded';
     if (!isDeepStrictEqual(attempt.row.request_metadata.scope, expected)) return 'needs_review';
     if (!proof) return 'awaiting_confirmation';
-    if (!proof.success || attempt.row.provider_reference !== proof.data.provider_reference) return 'needs_review';
+    if (attempt.row.provider_reference !== proof.provider_reference) return 'needs_review';
 
-    const { eventId, payloadSha256 } = proof.data.response_metadata;
+    const { eventId, payloadSha256 } = proof.response_metadata;
     const event = await withTimeout(Promise.resolve(db.from('provider_webhook_receipts')
       .select('provider,provider_event_id,payload_sha256,signature_verified,status,processed_at')
       .eq('provider', 'stripe').eq('provider_event_id', eventId).eq('payload_sha256', payloadSha256).maybeSingle()),
     TIMEOUT_LIMITS.DATABASE, 'Read signed ordinary test settlement receipt');
     if (event.error) return 'unavailable';
-    const signed = webhookRow.safeParse(event.data);
-    if (!signed.success || signed.data.provider_event_id !== eventId || signed.data.payload_sha256 !== payloadSha256
-      || Date.parse(signed.data.processed_at) < expected.endedAtMs) return 'needs_review';
+    if (!readExactProcessedReceipt(event.data, expected, proof)) return 'needs_review';
     return isDeepStrictEqual(ordinaryTestSettlementSettings(), gate) ? 'verified' : 'unavailable';
   } catch {
     return 'unavailable';

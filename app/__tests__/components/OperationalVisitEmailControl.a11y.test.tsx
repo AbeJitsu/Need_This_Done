@@ -34,3 +34,18 @@ it('shows no retry control for an uncertain result or accepted receipt read from
   expect(screen.queryByRole('button')).toBeNull();
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it('confirms the exact declined revision only after the owner clicks Confirm send', async () => {
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    outcome: 'accepted', delivery: 'provider_accepted',
+  }));
+  render(<OperationalVisitEmailControl reference={reference} recipient={recipient} readiness="ready"
+    kind={{ type: 'declined', revision: 1 }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Send request-declined email' }));
+  expect(screen.getByText('Send the request-declined update to customer@example.org?')).toBeVisible();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm send' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Inbox delivery isn’t confirmed.');
+  expect(send).toHaveBeenCalledExactlyOnceWith('/api/visit-requests/owner/lifecycle-delivery/' + reference + '/send',
+    expect.objectContaining({ method: 'POST', headers: { 'If-Match': '"declined:1"' } }));
+});

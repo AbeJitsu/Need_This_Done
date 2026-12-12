@@ -1,7 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MyVisitsPage from '@/app/my-visits/page';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
+import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 
 const stub = vi.hoisted(() => {
   const limit = vi.fn();
@@ -51,7 +52,7 @@ beforeEach(() => {
   vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
   stub.auth.mockResolvedValue({ user: customer });
 });
-afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 it('opens just the linked completed visit from the email', async () => {
   stub.limit.mockResolvedValue({ data: [row, { ...row, id: other, intake_context: { ...row.intake_context, goals: 'Other visit' } }] });
@@ -318,4 +319,32 @@ it('only forwards the cancellation rehearsal control for the named fictional cus
   stub.clock.mockReturnValue({ status: 'arrived', elapsedMinutes: 8 });
   render(await OperationalCustomerVisits({ ownerId: owner, noticeFixture }));
   expect(screen.queryByText(/Cancellation rehearsal:/)).toBeNull();
+});
+
+it('opens a renewed status-only link from the signed-in appointment, not from a receipt or an active link', async () => {
+  for (const [key, value] of Object.entries({
+    CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true', ENV_TARGET: 'cloud', VERCEL_ENV: 'production',
+    NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL, NEXT_PUBLIC_SITE_URL: 'https://preview.example.test',
+    CALMER_REQUEST_PILOT_OWNER_ID: owner, SKIP_CACHE: 'false', REDIS_URL: 'redis://fixture.invalid',
+  })) vi.stubEnv(key, value);
+  const tokenPath = '/visit#' + reference + '.' + 'A'.repeat(43);
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ trackingPath: tokenPath, expiresAt: '2099-01-02T00:00:00Z' }));
+  vi.stubGlobal('fetch', fetchMock);
+  stub.limit.mockResolvedValue({ data: [row] });
+  render(await OperationalCustomerVisits({ ownerId: owner, visitReference: reference }));
+  fireEvent.click(screen.getByRole('button', { name: 'Get a new status link' }));
+  const link = await screen.findByRole('link', { name: 'Open new status link' });
+  expect(link.getAttribute('href')).toBe(tokenPath);
+  expect(link.getAttribute('rel')).toBe('noreferrer');
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/visit-status/renew', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ reference }),
+  }));
+  cleanup();
+  render(await OperationalCustomerVisits({ ownerId: owner, receiptReference: reference }));
+  expect(screen.queryByRole('button', { name: 'Get a new status link' })).toBeNull();
+  cleanup();
+  stub.limit.mockResolvedValue({ data: [{ ...row, intake_context: { ...row.intake_context,
+    tracking: { digest: 'a'.repeat(64), expiresAt: '2099-01-02T00:00:00Z' } } }] });
+  render(await OperationalCustomerVisits({ ownerId: owner, visitReference: reference }));
+  expect(screen.queryByRole('button', { name: 'Get a new status link' })).toBeNull();
 });

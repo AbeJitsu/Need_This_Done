@@ -9,6 +9,7 @@ import { operationalOwnerInboxSettings } from '@/lib/owner-visit-request-queue';
 import { requireOperator } from '@/lib/operator-access';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
+import { readOperationalVisitHelperPreference } from '@/lib/operational-visit-helper-preference';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { isOperationalVisitContactEnabled, operationalVisitTextConsentVersion } from '@/lib/operational-visit-contact-settings';
 import { operationalVisitBookingSettings, readOperationalBookingAlternate, readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
@@ -53,6 +54,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   if (!row.data || row.data.id !== ref.data) notFound();
   const data = row.data;
   const context = readOperationalBookingContext(data.intake_context);
+  const helper = readOperationalVisitHelperPreference(data.intake_context);
   const parsedContact = isOperationalVisitContactEnabled() ? savedOwnerContact.safeParse(data.intake_context) : null;
   const contact = parsedContact?.success ? parsedContact.data : null;
   const allowedToText = contact?.smsConsent === true && contact.smsConsentVersion === operationalVisitTextConsentVersion
@@ -85,6 +87,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
         : inboxOnly ? "Visit request" : "Visit proposal"}</h1>
     {showClock && <p><Link className="pf-text-link" href={'/admin/operations/clock/' + ref.data}>Open timer and checkout</Link></p>}
     {context && <p className="whitespace-pre-wrap break-words">{context.goals}</p>}
+    {helper && <p>Preferred helper: <strong>{helper}</strong>. Preference only; no helper assigned.</p>}
     {contact && <section aria-label="Private visit contact">
       <h2>Visit contact</h2>
       <dl>

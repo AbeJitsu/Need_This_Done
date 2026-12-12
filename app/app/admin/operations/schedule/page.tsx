@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: 'Private visit schedule', robots: { i
 async function daySchedule(bounds: { start: string; end: string }, checkoutOwnerId: string | null) {
   try {
     const rows = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-      .select('id,visit_scheduled_start,visit_scheduled_end,user_id,request_mode:intake_context->>requestMode,kind:intake_context->>kind,goals:intake_context->>goals,approval_revision:intake_context->billingApprovalRevision,offer:intake_context->meteredBillingOffer,booking_id:intake_context->>customerBookedSuggestionId,suggestion:intake_context->timeSuggestion,consent_history:intake_context->meteredBillingConsentHistory,clock:intake_context->meteredVisitClock,checkout:intake_context->meteredCheckoutPreview,handoff:intake_context->protectedCheckoutHandoff,workflow_revision:intake_context->workflow->revision,visit_change_request,workflow:intake_context->workflow,workflow_state:intake_context->workflow->>state,operational_clock:intake_context->operationalVisitClock,payment_mode:intake_context->>operationalBookingPaymentMode')
+      .select('id,visit_scheduled_start,visit_scheduled_end,user_id,request_mode:intake_context->>requestMode,kind:intake_context->>kind,goals:intake_context->>goals,approval_revision:intake_context->billingApprovalRevision,offer:intake_context->meteredBillingOffer,booking_id:intake_context->>customerBookedSuggestionId,suggestion:intake_context->timeSuggestion,consent_history:intake_context->meteredBillingConsentHistory,clock:intake_context->meteredVisitClock,checkout:intake_context->meteredCheckoutPreview,handoff:intake_context->protectedCheckoutHandoff,workflow_revision:intake_context->workflow->revision,visit_change_request,workflow:intake_context->workflow,workflow_state:intake_context->workflow->>state,operational_clock:intake_context->operationalVisitClock,payment_mode:intake_context->>operationalBookingPaymentMode,test_card_fixture:intake_context->operationalOrdinaryCardTestEligible,hosted_card_fixture:intake_context->operationalHostedCardTestFixture')
       .eq('service', 'visit-request')
       .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end)
       .order('visit_scheduled_start').limit(MAX_VISITS_PER_DAY + 1)), TIMEOUT_LIMITS.DATABASE, 'Read private visit schedule');
@@ -125,15 +125,21 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
         </section>
         {schedule.ordinaryCheckout && <section aria-label="Ordinary checkout evidence" className="mt-6">
           <h2>Ordinary visit checkout evidence</h2>
-          <p>These are visit summaries, not revenue. No payments were collected for verified visits shown here.</p>
+          <p>These are recorded visit amounts, not collected revenue.</p>
           {schedule.ordinaryCheckout.completed > 0 && <>
             <p>Verified completed visits: {schedule.ordinaryCheckout.completed}.</p>
             <p>Visit totals, not collected: {formatVisitPrice(schedule.ordinaryCheckout.totalCents)}
               {' '}({formatVisitPrice(schedule.ordinaryCheckout.travelCents)} travel + {formatVisitPrice(schedule.ordinaryCheckout.onSiteCents)} on site).</p>
           </>}
+          {schedule.ordinaryCheckout.paymentReview.completed > 0 && <>
+            <p>Completed visits with payment review: {schedule.ordinaryCheckout.paymentReview.completed}.</p>
+            <p>Payment-review totals: {formatVisitPrice(schedule.ordinaryCheckout.paymentReview.totalCents)}
+              {' '}({formatVisitPrice(schedule.ordinaryCheckout.paymentReview.travelCents)} travel + {formatVisitPrice(schedule.ordinaryCheckout.paymentReview.onSiteCents)} on site).
+              {' '}These amounts don’t verify payment.</p>
+          </>}
           {schedule.ordinaryCheckout.noAnswer > 0 && <p>No-answer visits excluded from totals: {schedule.ordinaryCheckout.noAnswer}.</p>}
           {schedule.ordinaryCheckout.needsReview > 0 && <p>Completed visits needing verification: {schedule.ordinaryCheckout.needsReview}. Excluded from totals.</p>}
-          {schedule.ordinaryCheckout.completed + schedule.ordinaryCheckout.noAnswer + schedule.ordinaryCheckout.needsReview === 0
+          {schedule.ordinaryCheckout.completed + schedule.ordinaryCheckout.paymentReview.completed + schedule.ordinaryCheckout.noAnswer + schedule.ordinaryCheckout.needsReview === 0
             && <p>No completed ordinary checkouts were found for these reservations.</p>}
         </section>}
         <section aria-label="Fictional checkout summary" className="mt-6">

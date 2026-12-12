@@ -7,6 +7,7 @@ import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 import DashboardWorkspace from '@/components/dashboard/DashboardWorkspace';
 import VisitTestWorkspace from '@/components/dashboard/VisitTestWorkspace';
 import { visitRequestOnlyRehearsalEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { generalInquirySettings } from '@/lib/general-inquiries';
 import { ownerExpensePreviewOwner } from '@/lib/owner-expense-preview';
 import { requireOperator } from '@/lib/operator-access';
 import OperationalRequestStatusRehearsal from '@/components/dashboard/OperationalRequestStatusRehearsal';
@@ -53,10 +54,12 @@ export default async function OperationsPage() {
     ? <nav className="pf-wrap" aria-label="Expense operations">
       <Link className="pf-text-link" href="/admin/operations/expenses">Open expense receipts preview</Link>
     </nav> : null;
+  const inquiries = generalInquirySettings();
   const pilot = visitRequestPilotSettings();
   if (pilot?.ownerId === operator.id) return <>
     <nav className="pf-wrap" aria-label="Visit operations">
       <Link className="pf-text-link" href="/admin/operations/visit-requests">Open private visit requests</Link>
+      {inquiries?.ownerId === operator.id && <Link className="pf-text-link" href="/admin/operations/inquiries" prefetch={false}>Open private general inquiries</Link>}
     </nav>
     {expenses}
     <DashboardWorkspace />

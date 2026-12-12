@@ -90,12 +90,21 @@ export function planBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
     quoteRevision: agreement.approvalRevision, startsAtMs: Date.parse(booking.start), card };
   const { travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents } = checkout;
   const saved = stored.data;
+  const hasSavedCheckout = Object.prototype.hasOwnProperty.call(context, bookingHoldCheckoutRehearsalKey);
+  const old = context[bookingHoldCheckoutRehearsalKey];
+  const hasRecordedTime = old !== null && typeof old === 'object' && Object.prototype.hasOwnProperty.call(old, 'simulatedAtMs');
+  const recorded = z.object({ simulatedAtMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).safeParse(old);
+  if (hasRecordedTime && (!recorded.success || recorded.data.simulatedAtMs < end || recorded.data.simulatedAtMs > now)) return null;
+  // The provider is a fixture, but the original active window is still
+  // enforced. On replay validate the frozen record at the time it was
+  // settled, not against the current time when a held amount may have expired.
+  const checkedAt = recorded.success ? recorded.data.simulatedAtMs : now;
   const plan = planOrdinaryBookingHoldCheckout({
-    currentBooking, savedConsent: consent, savedAttempt: saved, now,
-    providerHold: { bindingDigest: saved.bindingDigest, generation: saved.generation, intentId: saved.intentId, card, readAtMs: now,
+    currentBooking, savedConsent: consent, savedAttempt: saved, now: checkedAt,
+    providerHold: { bindingDigest: saved.bindingDigest, generation: saved.generation, intentId: saved.intentId, card, readAtMs: checkedAt,
       captureMethod: 'manual', amountCents: policy.amountCents, currency: policy.currency, status: 'requires_capture',
       captureBeforeMs: saved.captureBeforeMs, amountCapturable: policy.amountCents, amountReceived: 0, cancellationReason: null, canceledAtMs: null },
-    checkout: { approvedAtMs: now, authorizedTotalCents: input.totalCents, settlementState: 'none',
+    checkout: { approvedAtMs: checkedAt, authorizedTotalCents: input.totalCents, settlementState: 'none',
       approvedBasis: { visitId: row.id, userId: row.user_id, bookingId: booking.id, agreementId: agreement.agreementId,
         approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version, endedAtMs: end, currency: policy.currency,
         travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents } },
@@ -103,7 +112,6 @@ export function planBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
   if (plan.outcome === 'needs_review') return null;
   const replacing = plan.outcome === 'authorize_replacement';
   if (!replacing && input.acknowledgeTemporaryOverlap) return null;
-  const hasSavedCheckout = Object.prototype.hasOwnProperty.call(context, bookingHoldCheckoutRehearsalKey);
   if (replacing && !hasSavedCheckout && !input.acknowledgeTemporaryOverlap) {
     return { state: 'replacement_required', view: { outcome: 'test_hold_replacement_required', revision: current.revision,
       totalCents, charge: 'disabled' } } as const;
@@ -114,14 +122,15 @@ export function planBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
     ? { kind: 'fictional_hold_replacement_checkout_v1', revision: current.revision, ...plan,
       acknowledgedTemporaryOverlap: true, original: 'released_without_payment', replacement: 'full_amount_settled' } as const
     : { kind: 'fictional_hold_checkout_v1', revision: current.revision, ...plan } as const;
+  const persistedRecord = { ...record, simulatedAtMs: checkedAt };
   const view = replacing
     ? { outcome: 'test_hold_replacement_checkout_simulated', revision: current.revision, totalCents, charge: 'disabled' } as const
     : { outcome: 'test_hold_capture_simulated', revision: current.revision, totalCents,
       releasedCents: plan.releaseRemainderCents, charge: 'disabled' } as const;
   if (hasSavedCheckout) {
-    return isDeepStrictEqual(context[bookingHoldCheckoutRehearsalKey], record) ? { state: 'unchanged', view } as const : null;
+    return isDeepStrictEqual(old, hasRecordedTime ? persistedRecord : record) ? { state: 'unchanged', view } as const : null;
   }
-  return { state: 'new', view, next: { ...context, [bookingHoldCheckoutRehearsalKey]: record } } as const;
+  return { state: 'new', view, next: { ...context, [bookingHoldCheckoutRehearsalKey]: persistedRecord } } as const;
 }
 
 

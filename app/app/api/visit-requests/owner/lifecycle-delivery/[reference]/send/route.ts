@@ -4,7 +4,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
-import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalCheckoutNoticeReadable, operationalDeclineNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -46,6 +46,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (notice?.event !== event.data || notice.revision !== revision) return review();
 
     if (event.data === 'checkout' && !operationalCheckoutNoticeReadable(row, reference.data, settings.ownerId, Date.now())) return review();
+    if (event.data === 'declined' && !operationalDeclineNoticeReadable(row, reference.data, settings.ownerId, revision)) return review();
 
     const accountEmail = async () => {
       const linked = await withTimeout(db.auth.admin.getUserById(row.user_id!),
@@ -76,7 +77,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (current.error || !current.data || freshSettings?.ownerId !== settings.ownerId || freshSettings.origin !== settings.origin
       || currentNotice?.event !== event.data || currentNotice.revision !== revision
       || !operationalLifecycleDestinationEnabled(event.data)
-      || (event.data === 'checkout' && !operationalCheckoutNoticeReadable(current.data, reference.data, settings.ownerId, Date.now()))) return review();
+      || (event.data === 'checkout' && !operationalCheckoutNoticeReadable(current.data, reference.data, settings.ownerId, Date.now()))
+      || (event.data === 'declined' && !operationalDeclineNoticeReadable(current.data, reference.data, settings.ownerId, revision))) return review();
     const providerReceipt = await sendDurableTransactionalEmail({ ...prepared.email, redactProviderFailure: true });
     if (!providerReceipt || !z.uuid().safeParse(providerReceipt).success) return review();
     expectedReceipt = providerReceipt;

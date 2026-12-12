@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { requestedVisitHelpers } from '@/lib/visit-helper-preference';
 import { CALMER_OUTCOMES, CALMER_RATES, calculateCalmerLaborCents } from '@/lib/calmer-public';
 import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from '@/lib/visit-pricing';
 
@@ -36,17 +37,19 @@ export const requestOnlyVisitRequestSchema = requestOnlyFields.transform(value =
 }));
 
 export const visitPreferredClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const optionalPreferredTime = { preferredTime: visitPreferredClockTime.optional() };
+export const operationalRequestedVisitHelper = z.enum(requestedVisitHelpers);
+const optionalOperationalPreferences = { preferredTime: visitPreferredClockTime.optional(),
+  providerPreference: operationalRequestedVisitHelper.optional() };
 const hasValidPreferredTime = (value: { preferredTime?: string; date: string }) =>
   value.preferredTime === undefined || Boolean(value.date);
 const preferredTimeIssue = { path: ['preferredTime'], message: 'Choose a date with a specific time.' };
 
-export const operationalVisitRequestSchema = requestOnlyFields.extend(optionalPreferredTime)
+export const operationalVisitRequestSchema = requestOnlyFields.extend(optionalOperationalPreferences)
   .refine(hasValidPreferredTime, preferredTimeIssue)
   .transform(value => ({ ...value, serviceAddress: undefined, phone: '', smsConsent: false }));
 
 export const operationalVisitContactRequestSchema = visitRequestFields.extend({
-  ...optionalPreferredTime,
+  ...optionalOperationalPreferences,
   serviceAddress: z.string().trim().min(3).max(200),
   phone: visitRequestFields.shape.phone.optional().default(''),
   smsConsent: z.boolean().optional().default(false),

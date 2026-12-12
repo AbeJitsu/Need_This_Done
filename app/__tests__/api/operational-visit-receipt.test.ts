@@ -970,6 +970,14 @@ describe('ordinary no-charge visit receipt', () => {
     expect((await nextVisit()).status).toBe(409);
     expect(db.update).toHaveBeenCalledTimes(3);
     expect(db.saved().visit_scheduled_start).toBe(row.visit_scheduled_start);
+    const beforeExpiry = Date.now();
+    vi.setSystemTime(new Date(stamp(121)));
+    expect((await get()).fictionalHoldCheckout).toMatchObject({ stage: 'tip_saved', nextVisit: preferred });
+    expect((await confirm()).status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(3);
+    db.saved().intake_context[bookingHoldCheckoutRehearsalKey] = { ...(recordedBase as object), simulatedAtMs: Date.parse(stamp(120)) };
+    expect((await get()).fictionalHoldCheckout).toBeUndefined();
+    vi.setSystemTime(beforeExpiry);
     const noTipDb = mockDb(baseOnly);
     expect(await (await tip({ percent: 0, tipCents: 0 })).json()).toEqual({ outcome: 'test_hold_no_tip',
       revision: 7, totalCents: 2000, percent: 0, tipCents: 0, charge: 'disabled' });

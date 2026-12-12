@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { operationalVisitContactRequestSchema, operationalVisitRequestSchema } from '@/lib/visit-request';
+import { isOperationalVisitHelperPreferenceEnabled } from '@/lib/operational-visit-helper-preference';
 import { isOperationalVisitContactEnabled } from '@/lib/operational-visit-contact-settings';
 import { operationalCustomerIntakeNoticeSettings } from '@/lib/operational-customer-intake-notice-settings';
 import { operationalOwnerIntakeAlertSettings } from '@/lib/operational-owner-intake-alert-settings';
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
     if (!body.ok) return respond({ error: body.error }, body.status);
     const schema = isOperationalVisitContactEnabled() ? operationalVisitContactRequestSchema : operationalVisitRequestSchema;
     const parsed = schema.safeParse(body.data);
-    if (!parsed.success) return respond({ error: 'Check your request details and try again.' }, 400);
+    if (!parsed.success || (parsed.data.providerPreference && !isOperationalVisitHelperPreferenceEnabled())) return respond({ error: 'Check your request details and try again.' }, 400);
     const area = pilotServiceAreaDecision(parsed.data.zip);
     if (area === 'unavailable') return respond({ error: 'Requests are temporarily unavailable. Retry the same draft shortly.' }, 503);
     // Outside the usual area is a request for owner review, not a booking.

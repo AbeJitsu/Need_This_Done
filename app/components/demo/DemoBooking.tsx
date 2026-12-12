@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimateSettings } from '@/lib/visit-pricing';
 
 import { CALMER_OUTCOMES } from '@/lib/calmer-public';
+import { defaultVisitHelperPreference, isVisitHelperPreference, visitHelperPreferences, type VisitHelperPreference } from '@/lib/visit-helper-preference';
 
 const example = {
   name: 'Jamie Morgan',
@@ -49,7 +50,7 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
   const [stage, setStage] = useState<Stage>('request');
   const [preferredTime, setPreferredTime] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [provider, setProvider] = useState('No preference');
+  const [provider, setProvider] = useState<VisitHelperPreference>(defaultVisitHelperPreference);
   const [name, setName] = useState<string>(example.name);
   const [email, setEmail] = useState<string>(example.email);
   const [address, setAddress] = useState('Sample service address');
@@ -87,8 +88,8 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
           <label className="flex items-start gap-2"><input type="checkbox" checked={textOkay} onChange={event => setTextOkay(event.target.checked)} />It’s okay to text this number about my appointment (optional).</label>
           <label className="flex items-start gap-2"><input type="checkbox" checked={marketingOkay} onChange={event => setMarketingOkay(event.target.checked)} />Send me occasional business news and updates (optional).</label>
           <label className="grid gap-1">Preferred helper (optional)
-            <select className="min-h-11 rounded border p-2" value={provider} onChange={event => setProvider(event.target.value)}>
-              <option>No preference</option><option>Abe</option><option>Andrea</option><option>Both</option>
+            <select className="min-h-11 rounded border p-2" value={provider} onChange={event => { const option = event.target.value; if (isVisitHelperPreference(option)) setProvider(option); }}>
+              {visitHelperPreferences.map(helper => <option key={helper}>{helper}</option>)}
             </select>
           </label>
           <details className="demo-helper-profiles"><summary>Meet the helpers</summary><div className="grid gap-2" aria-label="Sample helper profiles">

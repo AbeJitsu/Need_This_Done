@@ -1,3 +1,4 @@
+import { generalInquirySettings } from '@/lib/general-inquiries';
 import GeneralInquiryRehearsal from '@/components/public/GeneralInquiryRehearsal';
 import { generalInquiryRehearsalOrigin } from '@/lib/general-inquiry-rehearsal';
 import { calmerPageMetadata } from '@/lib/seo-config';
@@ -11,15 +12,16 @@ export const metadata = calmerPageMetadata("/contact", title, description);
 
 export default function ContactPage() {
   const showFictionalInquiry = Boolean(generalInquiryRehearsalOrigin());
+  const inquiryOpen = !showFictionalInquiry && Boolean(generalInquirySettings());
   return (
     <main id="main-content" className="pf-page">
       <section className="pf-page-intro pf-wrap">
         <p className="pf-eyebrow">Start here / {CALMER_BRAND.area}</p>
         <h1>Find the right<br /><em>next step.</em></h1>
         <p className="pf-lead">Get an estimate, see what kind of help fits, or find out how to check a visit.</p>
-        <p>{CALMER_BOOKING_COMING_SOON} This page doesn’t send a message.</p>
+        <p>{CALMER_BOOKING_COMING_SOON} {!inquiryOpen && 'This page doesn’t send a message.'}</p>
       </section>
-      {showFictionalInquiry && <GeneralInquiryRehearsal />}
+      {(showFictionalInquiry || inquiryOpen) && <GeneralInquiryRehearsal operational={inquiryOpen} />}
       <section className="pf-feature-section pf-wrap" aria-labelledby="contact-options">
         <h2 id="contact-options">Choose your next step</h2>
         <div className="pf-example-cards">

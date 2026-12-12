@@ -5,12 +5,12 @@ import { redirect } from 'next/navigation';
 import { verifyAuth } from '@/lib/api-auth';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { localOperationalTravelCancellationSettings } from '@/lib/operational-visit-clock';
 import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
-import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
+import { activeVisitTracking, verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import { customerVisitLoginPath, visitReceiptPath, visitStatusPath } from '@/lib/visit-receipt-link';
 import { visitPanelId } from '@/lib/visit-link';
 import { formatVisitStart } from '@/lib/visit-scheduling';
@@ -18,6 +18,7 @@ import OperationalVisitBooking from './OperationalVisitBooking';
 import OperationalVisitChange from './OperationalVisitChange';
 import OperationalVisitReceipt from './OperationalVisitReceipt';
 import OperationalVisitClockStatus from './OperationalVisitClockStatus';
+import RenewVisitStatusLink from './RenewVisitStatusLink';
 
 export default async function OperationalCustomerVisits({ ownerId, receiptReference, visitReference, fixture, noticeFixture, hostedCardFixture, ordinaryCardTest = false }: {
   ownerId: string; receiptReference?: string; visitReference?: string; fixture?: { reference: string; userId: string; testCheckout?: boolean };
@@ -47,6 +48,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
       : query.order('created_at', { ascending: false }).limit(100)), TIMEOUT_LIMITS.DATABASE, 'Read linked ordinary visits').catch(() => null)
     : undefined;
   const bookingEnabled = !noticeFixture && (Boolean(fixture || hostedCardFixture || ordinaryCardTest) || operationalVisitBookingSettings()?.ownerId === ownerId);
+  const statusRenewal = !ordinaryCardTest && !pinned && !isReceipt && operationalVisitAccessSettings()?.ownerId === ownerId;
   const changeEnabled = !ordinaryCardTest && !pinned && Boolean(operationalVisitChangeSettings());
   const receiptEnabled = !ordinaryCardTest && (hostedCardFixture ? hostedCardFixture.receiptEnabled === true
     : (!fixture || fixture.testCheckout === true) && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true');
@@ -84,7 +86,9 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     const alternateRequested = !!(quoteContext && readOperationalBookingAlternate(quoteContext));
     return [{ id: row.id, revision: state.data.revision, state: state.data.state, goals: c.goals,
       alternateRequested, startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
-      clock, hostedReservation, hostedCompletion }];
+      clock, hostedReservation, hostedCompletion,
+      canRenewStatus: statusRenewal && c.operationalHostedCardTestFixture !== true
+        && c.billingArrivalClaim === undefined && !activeVisitTracking(c.tracking, now) }];
   }) ?? [];
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <h1>{ordinaryCardTest ? 'Private test card setup' : hostedCardFixture ? (isReceipt || visits.some(visit => visit.hostedCompletion) ? 'Stripe test visit summary' : 'Stripe card setup preview') : fixture ? 'Fictional booking rehearsal' : isReceipt ? 'Visit summary' : noticeFixture || visitReference ? 'Visit status' : 'My appointments'}</h1>
@@ -110,6 +114,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} hostedTestCard={Boolean(hostedCardFixture)} />}
         {changeEnabled && visit.state === 'accepted' && visit.startsAt && Date.parse(visit.startsAt) > Date.now()
           && <OperationalVisitChange reference={visit.id} />}
+        {visit.canRenewStatus && <RenewVisitStatusLink key={visit.revision} reference={visit.id} operational />}
         {receiptEnabled && visit.state === 'completed' && (!noticeFixture || isReceipt)
           && <OperationalVisitReceipt reference={visit.id} readOnly={Boolean(noticeFixture || hostedCardFixture)}
             hostedPreview={Boolean(hostedCardFixture)}

@@ -78,6 +78,28 @@ describe('ordinary visit intake', () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
+  it('gates a versioned helper preference and fingerprints it without assigning anyone', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_HELPER_PREFERENCE_ENABLED', 'false');
+    expect((await send({ ...fixture, providerPreference: 'Both' })).status).toBe(400);
+    expect(mocks.insert).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_HELPER_PREFERENCE_ENABLED', 'true');
+    expect((await send({ ...fixture, providerPreference: 'Someone else' })).status).toBe(400);
+    expect((await send({ ...fixture, providerPreference: { helper: 'Abe', version: 1 } })).status).toBe(400);
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect((await send({ ...fixture, providerPreference: 'Both' })).status).toBe(201);
+    const written = mocks.insert.mock.calls[0][0];
+    expect(written.intake_context).toMatchObject({
+      providerPreference: { version: 1, helper: 'Both' }, estimatedMinutes: 25, workflow: { state: 'received' },
+    });
+    expect(written).not.toHaveProperty('visit_scheduled_start');
+    expect(written.intake_context).not.toHaveProperty('assignedProvider');
+    expect(mocks.after).not.toHaveBeenCalled();
+    mocks.single.mockResolvedValue({ error: { code: '23505' } });
+    mocks.maybeSingle.mockResolvedValue({ data: { id: reference, fingerprint: written.intake_context.submissionFingerprint } });
+    expect((await send({ ...fixture, providerPreference: 'Both' })).status).toBe(200);
+    expect((await send({ ...fixture, providerPreference: 'Andrea' })).status).toBe(409);
+  });
+
   it('writes only intake and disabled notice intent, with a minimal unconfirmed receipt', async () => {
     const response = await send();
     expect(response.status).toBe(201);
