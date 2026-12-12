@@ -490,3 +490,27 @@ describe('explicit visit payment and bank verification', () => {
     expect(JSON.parse(request.mock.calls[2][1].body).action).toBe('read_authorized_visit_payment');
   });
 });
+
+it('switches a lost test-hold reply to an exact read-only check after reload', async () => {
+  const summary = { ...initial, tipAllowed: false };
+  const fetchMock = vi.fn().mockResolvedValueOnce(json({ ...summary, testHoldCheckout: 'ready_to_confirm' }))
+    .mockRejectedValueOnce(new Error('Network reply lost'))
+    .mockResolvedValueOnce(json({ ...summary, testHoldCheckout: 'check_payment' }))
+    .mockResolvedValueOnce(json({ outcome: 'test_hold_capture_verified', revision: 4, totalCents: 4500,
+      releasedRemainderCents: 500, charge: 'disabled' }));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm $45 test payment' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Test payment not verified');
+  expect(screen.queryByRole('button', { name: /confirm/i })).toBeNull();
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    action: 'capture_test_booking_hold', revision: 4, totalCents: 4500, confirmExactTestTotal: true,
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Check test payment' }));
+  expect(await screen.findByText('Test payment verified. The remaining $5 of the test hold was released.')).toBeVisible();
+  expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({
+    action: 'check_test_booking_hold_capture', revision: 4, totalCents: 4500,
+  });
+  expect(screen.queryByText(/How was your visit/i)).toBeNull();
+});

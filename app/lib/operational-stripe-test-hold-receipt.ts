@@ -44,13 +44,14 @@ export function stripeTestHoldReceiptScope(row: ReceiptRow, pin: Pin, now: numbe
   const currentBooking = { visitId: row.id, userId: row.user_id, proposalId: booking.id, startsAtMs: Date.parse(booking.start),
     quoteRevision: agreement.approvalRevision, card: consent.booking.card };
   const savedAttempt = context[ordinaryBookingHoldAttemptKey];
-  if (!readExactOrdinaryBookingHoldClaim(currentBooking, consent, savedAttempt, now, 'checkout')?.attempt.intentId) return null;
+  const claim = readExactOrdinaryBookingHoldClaim(currentBooking, consent, savedAttempt, now, 'checkout');
+  if (!claim?.attempt.intentId || !claim.attempt.captureBeforeMs) return null;
   const hasDispatch = Object.prototype.hasOwnProperty.call(context, ordinaryTestHoldCaptureDispatchKey);
   const dispatch = ordinaryTestHoldCaptureDispatchSchema.safeParse(context[ordinaryTestHoldCaptureDispatchKey]);
   if (hasDispatch && !dispatch.success) return null;
 
   return { input: { origin: pin.origin, ownerId: pin.ownerId, currentBooking, savedConsent: consent, savedAttempt },
-    dispatch: dispatch.success ? dispatch.data : null,
+    dispatch: dispatch.success ? dispatch.data : null, captureBeforeMs: claim.attempt.captureBeforeMs,
     checkout: { approvedBasis: { visitId: row.id, userId: row.user_id, bookingId: booking.id, agreementId: agreement.agreementId,
       approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version, currency: 'usd', endedAtMs: end,
       travelMinutes: checkout.travelMinutes, onSiteMinutes: checkout.onSiteMinutes, travelCents: checkout.travelCents,

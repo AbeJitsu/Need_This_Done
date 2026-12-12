@@ -9,7 +9,7 @@ import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabe
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
 import { stripeIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
-import { formatVisitPrice } from '@/lib/visit-pricing';
+import { formatVisitPrice, visitBookingHoldPolicy } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const receiptFields = z.object({
@@ -56,6 +56,17 @@ const safeReadOnlyReceipt = (receipt: z.infer<typeof receiptFields>) =>
   && receipt.tip === null && receipt.rating === null && receipt.review === null && !receipt.rebookingDismissed
   && !receipt.testPaymentStatus && !receipt.testPaymentApproval;
 const readOnlyReceiptSchema = receiptFields.refine(safeReadOnlyReceipt);
+const testHoldPreviewReceiptSchema = receiptFields.extend({
+  testHoldCheckout: z.enum(['ready_to_confirm', 'check_payment', 'replacement_required', 'hold_expired']),
+}).strict().refine(receipt => safeReadOnlyReceipt(receipt) && receipt.outcome === 'completed' && receipt.totalCents > 0
+  && (receipt.testHoldCheckout === 'replacement_required' ? receipt.totalCents > visitBookingHoldPolicy.amountCents
+    : receipt.totalCents <= visitBookingHoldPolicy.amountCents));
+type TestHoldReceipt = z.infer<typeof testHoldPreviewReceiptSchema>;
+const testHoldResultFields = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled') });
+const testHoldResult = z.discriminatedUnion('outcome', [
+  testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_unverified') }).strict(),
+  testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_verified'), releasedRemainderCents: amount }).strict(),
+]);
 const previewPaymentStatus = z.enum(['verified', 'unverified', 'unavailable']);
 const hostedPreviewFields = receiptFields.extend({
   previewFollowupEnabled: z.literal(true).optional(),
@@ -101,12 +112,14 @@ function VisitSummaryTotals({ totals }: { totals: Pick<PaymentReview, 'travelMin
       </dl>;
 }
 
-export default function OperationalVisitReceipt({ reference, readOnly = false, hostedPreview = false, hostedFollowup = false }: {
-  reference: string; readOnly?: boolean; hostedPreview?: boolean; hostedFollowup?: boolean;
+export default function OperationalVisitReceipt({ reference, readOnly = false, hostedPreview = false, hostedFollowup = false, testHoldPreview = false }: {
+  reference: string; readOnly?: boolean; hostedPreview?: boolean; hostedFollowup?: boolean; testHoldPreview?: boolean;
 }) {
-  const observationOnly = readOnly || hostedPreview;
+  const observationOnly = readOnly || hostedPreview || testHoldPreview;
   const endpoint = '/api/visit-requests/operational/receipt/' + encodeURIComponent(reference);
   const [receipt, setReceipt] = useState<Receipt>();
+  const [holdReceipt, setHoldReceipt] = useState<TestHoldReceipt>();
+  const [holdVerified, setHoldVerified] = useState<number>();
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>();
   const [paymentReview, setPaymentReview] = useState<PaymentReview>();
   const [loading, setLoading] = useState(true);
@@ -133,6 +146,12 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('Receipt unavailable');
         const body: unknown = await response.json();
+        if (testHoldPreview) {
+          const result = testHoldPreviewReceiptSchema.safeParse(body);
+          if (!result.success) throw new Error('Unverified test receipt');
+          if (!controller.signal.aborted) setHoldReceipt(result.data);
+          return;
+        }
         const review = !observationOnly && visitPaymentReviewSchema.safeParse(body);
         if (review && review.success) {
           if (!controller.signal.aborted) {
@@ -155,7 +174,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     }
     void read();
     return () => controller.abort();
-  }, [endpoint, hostedPreview, observationOnly, recheck]);
+  }, [endpoint, hostedPreview, observationOnly, recheck, testHoldPreview]);
 
   const followupEnabled = hostedPreview && hostedFollowup && receipt?.previewFollowupEnabled === true;
 
@@ -305,8 +324,36 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     }
   }
 
+  async function testHoldCheckout(check: boolean) {
+    if (!testHoldPreview || !holdReceipt || active.current || message || holdVerified !== undefined
+      || holdReceipt.testHoldCheckout !== (check ? 'check_payment' : 'ready_to_confirm')) return;
+    active.current = true;
+    setBusy(true);
+    const { revision, totalCents } = holdReceipt;
+    try {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(check ? { action: 'check_test_booking_hold_capture', revision, totalCents }
+          : { action: 'capture_test_booking_hold', confirmExactTestTotal: true, revision, totalCents }) });
+      const parsed = testHoldResult.safeParse(response.ok ? await response.json() : null);
+      if (!parsed.success || parsed.data.revision !== revision || parsed.data.totalCents !== totalCents
+        || parsed.data.outcome !== 'test_hold_capture_verified'
+        || parsed.data.releasedRemainderCents !== visitBookingHoldPolicy.amountCents - totalCents) {
+        throw new Error('Test payment unverified');
+      }
+      setHoldVerified(parsed.data.releasedRemainderCents);
+    } catch {
+      setMessage('Test payment not verified. Reload your summary to see whether an attempt was recorded.');
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
+
   function reloadSummary() {
     setMessage('');
+    setHoldReceipt(undefined);
+    setHoldVerified(undefined);
     setReceipt(undefined);
     setPaymentReview(undefined);
     setPaymentStatus(undefined);
@@ -330,6 +377,21 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     {message && <>
       <p role="alert">{message}</p>
       <button type="button" className="pf-button" onClick={reloadSummary}>Reload summary</button>
+    </>}
+    {testHoldPreview && holdReceipt && <>
+      <h3>Test visit total</h3>
+      <p>This uses a Stripe test card. No real money will be collected.</p>
+      <VisitSummaryTotals totals={holdReceipt} />
+      {holdVerified !== undefined ? <p role="status">Test payment verified.{holdVerified > 0
+        ? ' The remaining ' + formatVisitPrice(holdVerified) + ' of the test hold was released.' : ''}</p>
+        : holdReceipt.testHoldCheckout === 'replacement_required'
+          ? <p>This total is above the {formatVisitPrice(visitBookingHoldPolicy.amountCents)} test hold. A replacement authorization is not available here.</p>
+          : holdReceipt.testHoldCheckout === 'hold_expired' ? <p>The test hold window ended. This screen cannot confirm payment.</p>
+            : !message && <button type="button" className="pf-button" disabled={busy}
+              onClick={() => { void testHoldCheckout(holdReceipt.testHoldCheckout === 'check_payment'); }}>
+              {busy ? 'Checking test payment…' : holdReceipt.testHoldCheckout === 'check_payment' ? 'Check test payment'
+                : 'Confirm ' + formatVisitPrice(holdReceipt.totalCents) + ' test payment'}
+            </button>}
     </>}
     {paymentReview && !observationOnly && <>
       <h3>Review your visit total</h3>

@@ -608,6 +608,13 @@ describe('ordinary no-charge visit receipt', () => {
       body: JSON.stringify({ action, revision: 7, totalCents: 2000,
         ...(action === 'capture_test_booking_hold' ? { confirmExactTestTotal: true } : {}), ...override }),
     }), params);
+    const read = () => GET(new Request(url.replace(origin, preview)), params);
+    const view = await (await read()).json();
+    expect(view).toMatchObject({ totalCents: 2000, tipAllowed: false, testHoldCheckout: 'ready_to_confirm' });
+    expect(JSON.stringify(view)).not.toMatch(/pi_Test|pm_Fake|cus_Fake|acct_Fake/);
+    mocks.auth.mockResolvedValueOnce({ user: { ...identity.user, id: ownerId } });
+    expect((await read()).status).toBe(404);
+    expect((await GET(new Request(url.replace(origin, preview) + '?action=capture'), params)).status).toBe(404);
     expect((await request('check_test_booking_hold_capture')).status).toBe(200);
     expect(mockHold.check).not.toHaveBeenCalled();
     expect(mockHold.capture).not.toHaveBeenCalled();
@@ -623,6 +630,9 @@ describe('ordinary no-charge visit receipt', () => {
     expect(await (await request()).json()).toMatchObject({ outcome: 'test_hold_capture_unverified', charge: 'disabled' });
     expect(db.update).toHaveBeenCalledOnce();
     expect(db.saved().intake_context[ordinaryTestHoldCaptureDispatchKey]).toMatchObject({ intentId: 'pi_Test' });
+    expect(await (await read()).json()).toMatchObject({ testHoldCheckout: 'check_payment' });
+    expect(mockHold.check).not.toHaveBeenCalled();
+
     mockHold.check.mockResolvedValue({ outcome: 'test_hold_capture_verified', totalCents: 2000, releasedRemainderCents: 3000 });
     expect(await (await request()).json()).toEqual({ outcome: 'test_hold_capture_verified', revision: 7, totalCents: 2000,
       releasedRemainderCents: 3000, charge: 'disabled' });

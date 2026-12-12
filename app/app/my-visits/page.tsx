@@ -2,6 +2,9 @@ import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clo
 import { localOperationalVisitTestPaymentConsentSettings } from '@/lib/operational-visit-test-payment-consent';
 import { hostedStripeTestPreBookingCardSettings, localStripeTestPreBookingCardSettings } from '@/lib/operational-pre-booking-stripe-test';
 import { localPreBookingCardSettings } from '@/lib/operational-booking-card-gate';
+import OperationalVisitReceipt from '@/components/public/OperationalVisitReceipt';
+import { stripeTestHoldReceiptSettings } from '@/lib/operational-stripe-test-hold-receipt';
+import { verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
 import TestMeteredSummary from '@/components/public/TestMeteredSummary';
@@ -47,6 +50,22 @@ type Query = Record<string, string | string[] | undefined>;
 export default async function MyVisitsPage({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams;
   const { receipt, visit } = query;
+  if (receipt !== undefined && process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_RECEIPT_ENABLED === 'true') {
+    const hold = stripeTestHoldReceiptSettings();
+    if (hold && Object.keys(query).length === 1 && parseVisitReceiptReference(receipt) === hold.visitId
+      && (await headers()).get('host') === new URL(hold.origin).host) {
+      const auth = await verifyAuth();
+      if (auth.error) redirect('/login?next=' + encodeURIComponent('/my-visits?receipt=' + hold.visitId));
+      if (auth.user.id === hold.userId && verifiedOperationalVisitEmail(auth.user)) {
+        return <main id="main-content" className="pf-wrap pf-feature-section">
+          <h1>Private test visit summary</h1><OperationalVisitReceipt reference={hold.visitId} testHoldPreview />
+        </main>;
+      }
+    }
+    return <main id="main-content" className="pf-wrap pf-feature-section">
+      <h1>Visit summary</h1><p>This preview link isn’t available.</p>
+    </main>;
+  }
   if (process.env.CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED === 'true') {
     const ordinary = ordinaryStripeTestCardSetupSettings();
     if (!ordinary || Object.keys(query).length !== 0

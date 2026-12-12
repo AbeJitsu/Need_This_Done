@@ -35,6 +35,7 @@ import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { matchesVisitRequestPilotOrigin } from '@/lib/visit-request-pilot';
 import { visitPreferenceDateAllowed } from '@/lib/visit-scheduling';
+import { visitBookingHoldPolicy } from '@/lib/visit-pricing';
 import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 
 export const dynamic = 'force-dynamic';
@@ -195,6 +196,28 @@ async function readHostedReceipt(params: Params, hosted: Hosted) {
 
 export async function GET(request: Request, params: Params) {
   if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return unavailable();
+  const hold = stripeTestHoldReceiptSettings();
+  if (hold && (await params.params).reference === hold.visitId) {
+    try {
+      const url = new URL(request.url);
+      if (url.origin !== hold.origin || /[?#]/.test(request.url)
+        || ![null, 'same-origin', 'none'].includes(request.headers.get('sec-fetch-site'))
+        || (request.headers.has('origin') && request.headers.get('origin') !== hold.origin)) return unavailable();
+      const saved = await readOwned(params, hold.ownerId, hold, false, false, true);
+      if (!saved || !isDeepStrictEqual(stripeTestHoldReceiptSettings(), hold)) return unavailable();
+      const now = Date.now();
+      const receipt = readOperationalReceipt(saved.row, hold.ownerId, now);
+      if (!receipt || receipt.outcome !== 'completed' || receipt.totalCents <= 0) return unavailable();
+      const exact = stripeTestHoldReceiptScope(saved.row, hold, now, {
+        action: 'check_test_booking_hold_capture', revision: receipt.revision, totalCents: receipt.totalCents,
+      });
+      if (!exact) return unavailable();
+      if (exact.dispatch && !readOrdinaryTestHoldCaptureDispatch({ ...exact.input, checkout: exact.checkout, now }, exact.dispatch)) return conflict();
+      return reply({ ...readOnlyReceipt(receipt), testHoldCheckout: exact.dispatch ? 'check_payment'
+        : receipt.totalCents > visitBookingHoldPolicy.amountCents ? 'replacement_required'
+          : exact.captureBeforeMs <= now ? 'hold_expired' : 'ready_to_confirm' });
+    } catch { return failed(); }
+  }
   const hostingPreview = process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true';
   const hosted = hostingPreview ? hostedReceiptSettings() : null;
   if (hostingPreview && !hosted) return unavailable();
