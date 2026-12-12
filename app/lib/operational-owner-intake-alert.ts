@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
@@ -9,9 +10,8 @@ import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/opera
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendDurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { prepareOperationalOwnerRequestAlert } from '@/lib/visit-notifications';
+import { readVisitEmailLedgerStatus } from '@/lib/visit-lifecycle-delivery';
 import { workflowSchema } from '@/lib/visit-workflow';
-
-const evidence = z.object({ domain_reference: z.string(), recipient_hash: z.string(), subject: z.string() });
 
 const recoveryGraceMs = 2 * 60_000;
 
@@ -21,28 +21,26 @@ export async function dispatchOperationalOwnerIntakeAlert(reference: string, opt
     || (options?.recovery && process.env.CALMER_OPERATIONAL_INTAKE_NOTICE_RECOVERY_ENABLED !== 'true')) return 'disabled';
   try {
     const db = getSupabaseAdmin();
-    const saved = await withTimeout(Promise.resolve(db.from('projects').select('id,intake_context')
+    const scoped = () => db.from('projects').select('id,updated_at,intake_context')
       .eq('id', reference).eq('service', 'visit-request').eq('status', 'submitted')
-      .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()),
-    TIMEOUT_LIMITS.DATABASE, 'Read saved request for owner alert');
-    if (saved.error || saved.data?.id !== reference) return 'needs_review';
-    const linked = await withTimeout(db.auth.admin.getUserById(settings.ownerId), TIMEOUT_LIMITS.DATABASE, 'Verify owner alert mailbox');
-    if (linked.error || linked.data.user?.id !== settings.ownerId) return 'needs_review';
-    const verifiedOwnerEmail = verifiedOperationalVisitEmail(linked.data.user);
+      .eq('intake_context->>requestMode', operationalVisitMode);
+    const mailbox = async () => {
+      const linked = await withTimeout(db.auth.admin.getUserById(settings.ownerId), TIMEOUT_LIMITS.DATABASE, 'Verify owner alert mailbox');
+      return !linked.error && linked.data.user?.id === settings.ownerId ? verifiedOperationalVisitEmail(linked.data.user) : null;
+    };
+    const saved = await withTimeout(Promise.resolve(scoped().maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read saved request for owner alert');
+    if (saved.error || saved.data?.id !== reference || !saved.data.updated_at) return 'needs_review';
+    const verifiedOwnerEmail = await mailbox();
     if (!verifiedOwnerEmail) return 'needs_review';
     const envelope = await prepareOperationalOwnerRequestAlert({
       reference, savedContext: saved.data.intake_context, verifiedOwnerEmail, configuredOwnerEmail: settings.mailbox,
     }, settings.origin);
     if (!envelope) return 'needs_review';
 
-    const matches = (row: Awaited<ReturnType<typeof readOperationalLifecycleLedger>>[number]) => {
-      const meta = evidence.safeParse(row.request_metadata);
-      return row.idempotency_key === envelope.operationKey && ['succeeded', 'reconciled'].includes(row.status)
-        && meta.success && meta.data.domain_reference === envelope.operationKey && meta.data.subject === envelope.subject
-        && meta.data.recipient_hash === createHash('sha256').update(envelope.to).digest('hex');
-    };
-    const prior = await readOperationalLifecycleLedger(db, envelope.operationKey);
-    if (prior.length) return prior.length === 1 && matches(prior[0]) ? 'already_accepted' : 'needs_review';
+    const ledgerStatus = (accepted?: string) => readVisitEmailLedgerStatus(envelope.to, envelope.operationKey, envelope.subject,
+      key => readOperationalLifecycleLedger(db, key, accepted));
+    const prior = await ledgerStatus();
+    if (prior !== 'missing') return prior;
     if (options?.recovery) {
       const workflow = workflowSchema.safeParse(saved.data.intake_context?.workflow);
       const createdAt = workflow.success ? Date.parse(workflow.data.events[0]?.at ?? '') : NaN;
@@ -62,10 +60,17 @@ export async function dispatchOperationalOwnerIntakeAlert(reference: string, opt
       },
     }).select('id').single()), TIMEOUT_LIMITS.DATABASE, 'Claim first owner alert send');
     if (claim.error || !claim.data?.id) return 'needs_review';
+    // Re-read the same request and mailbox after the claim. An owner might
+    // have already reviewed the request or changed the recipient in parallel.
+    if (await mailbox() !== verifiedOwnerEmail) return 'needs_review';
+    const fresh = await withTimeout(Promise.resolve(scoped().eq('updated_at', saved.data.updated_at)
+      .eq('intake_context', JSON.stringify(saved.data.intake_context)).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Recheck owner alert before delivery');
+    if (fresh.error || !isDeepStrictEqual(fresh.data, saved.data)
+      || !isDeepStrictEqual(operationalOwnerIntakeAlertSettings(), settings)
+      || (options?.recovery && process.env.CALMER_OPERATIONAL_INTAKE_NOTICE_RECOVERY_ENABLED !== 'true')) return 'needs_review';
     const accepted = await sendDurableTransactionalEmail({ ...envelope, redactProviderFailure: true });
     if (!accepted) return 'needs_review';
-    const recorded = await readOperationalLifecycleLedger(db, envelope.operationKey, accepted);
-    return matches(recorded[0]) ? 'provider_accepted' : 'needs_review';
+    return await ledgerStatus(accepted) === 'already_accepted' ? 'provider_accepted' : 'needs_review';
   } catch {
     return 'needs_review';
   }

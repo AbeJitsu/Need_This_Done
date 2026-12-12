@@ -1,16 +1,17 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   after: vi.fn(), alert: vi.fn(), customerNotice: vi.fn(), quota: vi.fn(), from: vi.fn(), insert: vi.fn(), select: vi.fn(), eq: vi.fn(),
-  single: vi.fn(), maybeSingle: vi.fn(), verifyAdmin: vi.fn(),
+  single: vi.fn(), maybeSingle: vi.fn(), verifyAdmin: vi.fn(), getUserById: vi.fn(), sendMail: vi.fn(),
 }));
 vi.mock('next/server', async importOriginal => ({ ...await importOriginal<typeof import('next/server')>(), after: mocks.after }));
 vi.mock('@/lib/operational-owner-intake-alert', () => ({ dispatchOperationalOwnerIntakeAlert: mocks.alert }));
 vi.mock('@/lib/operational-customer-intake-notice', () => ({ dispatchOperationalCustomerIntakeNotice: mocks.customerNotice }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
+vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from, auth: { admin: { getUserById: mocks.getUserById } } }) }));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.verifyAdmin }));
-vi.mock('@/lib/visit-notifications', () => ({}));
+vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: mocks.sendMail }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: mocks.quota, RATE_LIMITS: { API_GENERAL: {} } }));
 
 import { GET as readInbox } from '@/app/api/visit-requests/operational/owner/route';
@@ -179,6 +180,52 @@ describe('ordinary visit intake', () => {
       })]);
     }
     expect(queue.eq).toHaveBeenCalledWith('intake_context->>requestMode', saved.intake_context.requestMode);
+  });
+
+  it('hands a newly saved inquiry to the real owner alert through a mocked inbox ledger', async () => {
+    const mailbox = 'owner@example.org';
+    const providerId = '7448665b-6227-4643-8d67-355bfd7a4e9b';
+    const operationKey = 'visit-v2:' + reference + ':request_received:owner';
+    for (const [name, value] of Object.entries({
+      CALMER_OPERATIONAL_VISIT_OWNER_ALERT_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_OWNER_INBOX_ENABLED: 'true',
+      SKIP_EMAILS: 'false', TRANSACTIONAL_RESEND_PROVIDER: 'live', OFFLINE_ASSEMBLY_PROOF: 'false',
+      RESEND_API_KEY: 'mock-only', RESEND_FROM_EMAIL: 'sender@example.org', RESEND_ADMIN_EMAIL: mailbox,
+    })) vi.stubEnv(name, value);
+    const alert = await vi.importActual<typeof import('@/lib/operational-owner-intake-alert')>('@/lib/operational-owner-intake-alert');
+    mocks.alert.mockImplementation(alert.dispatchOperationalOwnerIntakeAlert);
+
+    expect((await send()).status).toBe(201);
+    expect(mocks.after).toHaveBeenCalledOnce();
+    expect(mocks.sendMail).not.toHaveBeenCalled();
+    const written = mocks.insert.mock.calls[0][0];
+    const saved = { id: written.id, updated_at: new Date().toISOString(), intake_context: written.intake_context };
+    mocks.getUserById.mockResolvedValue({ data: { user: { id: ownerId, email: mailbox, email_confirmed_at: 'verified' } } });
+    mocks.maybeSingle.mockResolvedValue({ data: saved });
+    const operations = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue({ data: [] }),
+      insert: vi.fn().mockReturnThis(), single: vi.fn().mockResolvedValue({ data: { id: providerId } }) };
+    mocks.from.mockImplementation(table => table === 'provider_operations' ? operations : { insert: mocks.insert, select: mocks.select });
+    mocks.sendMail.mockImplementation(async message => {
+      operations.limit.mockResolvedValue({ data: [{
+        idempotency_key: operationKey, status: 'succeeded', provider_reference: providerId,
+        request_metadata: { domain_reference: operationKey, subject: message.subject,
+          recipient_hash: createHash('sha256').update(mailbox).digest('hex') },
+      }] });
+      return providerId;
+    });
+    await mocks.after.mock.calls[0][0]();
+    expect(operations.insert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'pending', idempotency_key: operationKey }));
+    expect(mocks.sendMail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      operationKey, to: mailbox, text: expect.stringContaining(origin + '/admin/operations/visit-requests/' + reference),
+    }));
+    const mailed = mocks.sendMail.mock.calls[0][0];
+    expect(JSON.stringify(mailed)).not.toContain(fixture.goals);
+    expect(JSON.stringify(mailed)).not.toContain('customer@example.invalid');
+
+    mocks.single.mockResolvedValue({ error: { code: '23505' } });
+    mocks.maybeSingle.mockResolvedValue({ data: { id: reference, fingerprint: saved.intake_context.submissionFingerprint } });
+    expect((await send()).status).toBe(200);
+    expect(mocks.after).toHaveBeenCalledOnce();
+    expect(mocks.sendMail).toHaveBeenCalledOnce();
   });
 
   it('reconciles an identical scoped retry and rejects a conflicting request key', async () => {
