@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Save and reconcile test tip preparation on the private receipt
+The private receipt API can save and read back one unconfirmed tip payment attempt after a distinct explicit request, against the exact already-saved choice. A missing provider response triggers a bounded read-only search of the linked test customer and original attempt window. Ambiguous results stop; a verified intent stays private and is never called paid. Next: wire the receipt controls and exact test-tip confirmation, then completion delivery. Public bookings remain closed.
+
+
 ### 2026-12-12 · Prepare a separate payment for an explicitly chosen test tip
 The disabled-by-default Stripe test adapter checks the exact base payment, saved tip choice, on-site labor amount and linked test card before preparing one separate unconfirmed intent. The adapter requires a saved dispatch before creation and independently verifies the new intent; it never confirms, captures, resends, or marks the tip paid. No tip cannot create an intent. Next: connect receipt persistence and the separate explicit tip payment action, and finish the completion email. Public bookings stay closed.
 

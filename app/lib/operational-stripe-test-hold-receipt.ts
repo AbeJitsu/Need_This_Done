@@ -3,7 +3,7 @@ import 'server-only';
 import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
 import { z } from 'zod';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
-import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep } from '@/lib/ordinary-stripe-test-booking-hold';
+import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep, testHoldTipPaymentRecord, type TestHoldBase } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, ordinaryTestHoldCaptureDispatchKey,
   ordinaryTestHoldCaptureDispatchSchema, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementDispatchSchema, readExactOrdinaryBookingHoldClaim,
   readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement, readOrdinaryTestHoldCaptureDispatch,
@@ -23,6 +23,9 @@ export const stripeTestHoldReceiptInput = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('check_test_hold_replacement_settlement') }).strict(),
   request.extend({ action: z.literal('save_test_hold_tip_choice'), confirmChoice: z.literal(true),
     percent: visitTipPercent, tipCents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict(),
+  request.extend({ action: z.literal('prepare_test_hold_tip_payment'), confirmPreparation: z.literal(true),
+    percent: visitTipPercent, tipCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict(),
+  request.extend({ action: z.literal('check_test_hold_tip_payment') }).strict(),
 ]);
 
 export function stripeTestHoldReceiptSettings() {
@@ -127,4 +130,25 @@ export function testHoldTipReview(row: ReceiptRow, scope: ReceiptScope, now: num
   }
   return { base, choices, saved,
     view: { saved: saved ? { percent: saved.percent, cents: saved.cents } : null } };
+}
+
+
+export const testHoldTipPaymentKey = 'operationalOrdinaryTestHoldTipPayment';
+
+export function readTestHoldTipPayment(row: ReceiptRow, scope: ReceiptScope, now: number) {
+  const tip = testHoldTipReview(row, scope, now);
+  const steps = readTestHoldSettlementSteps(row, scope, now);
+  if (!tip?.saved?.cents || !tip.saved.percent || !steps) return null;
+  const proof: TestHoldBase | null = scope.dispatch ? { kind: 'original', capture: scope.dispatch }
+    : scope.replacement && steps.capture ? { kind: 'replacement', replacement: scope.replacement, capture: steps.capture } : null;
+  const expectedId = scope.dispatch?.intentId ?? scope.replacement?.replacementIntentId;
+  if (!proof || !expectedId) return null;
+  if (!Object.prototype.hasOwnProperty.call(row.intake_context, testHoldTipPaymentKey)) return { tip: tip.saved, proof, payment: null };
+  const record = testHoldTipPaymentRecord.safeParse(row.intake_context[testHoldTipPaymentKey]);
+  if (!record.success) return null;
+  const { dispatch, tipIntentId } = record.data;
+  if (dispatch.base !== tip.base || dispatch.baseIntentId !== expectedId || tipIntentId === expectedId
+    || tipIntentId === scope.replacement?.intentId || dispatch.percent !== tip.saved.percent || dispatch.cents !== tip.saved.cents
+    || dispatch.dispatchMs > now || dispatch.dispatchMs < scope.checkout.approvedAtMs) return null;
+  return { tip: tip.saved, proof, payment: record.data };
 }

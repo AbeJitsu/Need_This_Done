@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
-  type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+  type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldTipBase, ordinaryTestHoldCaptureDispatchSchema, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
@@ -218,7 +218,7 @@ describe('test-only capture of the exact booking hold', () => {
     const verifiedBase = { kind: 'original', capture: baseDispatch } as const;
     const base = ordinaryTestHoldTipBase(checkout.approvedBasis, checkout.approvedAtMs, ordinaryTestHoldCaptureDispatchSchema.parse(baseDispatch));
     const choice = { base, percent: 7, cents: 140 };
-    const durable = vi.fn(async () => true);
+    const durable = vi.fn(async (_dispatch: unknown) => true);
     expect(await prepareOrdinaryStripeTestHoldTip(linked, started, verifiedBase, { ...choice, percent: 0, cents: 0 }, durable)).toBeNull();
     expect(await prepareOrdinaryStripeTestHoldTip(linked, started, verifiedBase, { ...choice, cents: 175 }, durable)).toBeNull();
     expect(mocks.read).not.toHaveBeenCalled();
@@ -239,6 +239,22 @@ describe('test-only capture of the exact booking hold', () => {
     expect(mocks.read).toHaveBeenLastCalledWith('pi_Tip', { stripeAccount: 'acct_A' });
     expect(mocks.capture).not.toHaveBeenCalled();
     expect(mocks.cancel).not.toHaveBeenCalled();
+    const dispatch = durable.mock.calls[0][0];
+    const metadata = mocks.create.mock.calls[0][0].metadata;
+    const created = checkoutAt / 1000;
+    const candidate = { id: 'pi_Tip', created, metadata, livemode: false };
+    const pending = { ...stripe, ...candidate, amount: 140, amount_capturable: 0, status: 'requires_confirmation',
+      capture_method: 'automatic', latest_charge: null };
+    mocks.list.mockResolvedValueOnce({ object: 'list', has_more: false, data: [candidate, { ...candidate, id: 'pi_Ambiguous' }] });
+    expect(await readPreparedOrdinaryStripeTestHoldTip(linked, started, verifiedBase, choice, { dispatch, tipIntentId: null })).toBeNull();
+    mocks.list.mockResolvedValueOnce({ object: 'list', has_more: false, data: [candidate] });
+    mocks.read.mockImplementation(async id => id === 'pi_Tip' ? pending : captured);
+    expect(await readPreparedOrdinaryStripeTestHoldTip(linked, started, verifiedBase, choice, { dispatch, tipIntentId: null }))
+      .toMatchObject({ tipIntentId: 'pi_Tip' });
+    expect(mocks.list).toHaveBeenLastCalledWith({ customer: 'cus_A', created: { gte: created, lte: created + 60 }, limit: 20 },
+      { stripeAccount: 'acct_A' });
+    expect(mocks.create).toHaveBeenCalledOnce();
+
   });
 
   it('does not trust a capture response or a partial/mismatched settled amount', async () => {
