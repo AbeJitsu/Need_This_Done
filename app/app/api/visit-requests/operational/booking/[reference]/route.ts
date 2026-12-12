@@ -603,6 +603,12 @@ export async function POST(request: Request, { params }: Params) {
     let patch: Record<string, unknown>;
     let result: Record<string, unknown>;
     if (input.action === 'propose') {
+      // An attempt without a provider ID may still have reached Stripe.
+      // Leave both the quote and its evidence intact until that hold is reconciled.
+      if (Object.prototype.hasOwnProperty.call(context, holdAttemptKey)) return respond({
+        error: 'The earlier card hold must be reconciled before replacing this quote.',
+        code: 'booking_hold_needs_review',
+      }, 409);
       const proposal = planOperationalProposal(context, input, randomUUID(), auth.user.id, now);
       if (!proposal) return respond({ error: 'Choose a valid time and minutes within the quote limits.' }, 400);
       const { suggestion, offer, workflow } = proposal;
@@ -612,7 +618,8 @@ export async function POST(request: Request, { params }: Params) {
       if (!check.ok) return check.status === 503 ? failed() : conflict();
       const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, operationalPreBookingStripeCard: _oldStripe,
           [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard,
-          [ordinaryBookedLiveCardKey]: _oldLiveAssociation, [visitTotalReviewTermsKey]: _oldReviewTerms, ...prior } = context;
+          [ordinaryBookedLiveCardKey]: _oldLiveAssociation, [visitTotalReviewTermsKey]: _oldReviewTerms,
+          [holdConsentKey]: _oldHoldConsent, ...prior } = context;
       patch = { intake_context: { ...prior, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
         offer, routeCheck: check.routeCheck }, ...protectedVisitNoticePatch(context, 'quote_ready', workflow.revision) } };
       result = { proposed: true, revision: workflow.revision, suggestionId: suggestion.id };

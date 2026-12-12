@@ -7,6 +7,7 @@ import { readOperationalBookingAlternate, readOperationalBookingContext } from '
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
 import { ordinaryBookedLiveCardKey, readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
+import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey } from '@/lib/ordinary-visit-booking-hold';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const owner = '10000000-0000-4000-8000-000000000001';
@@ -335,6 +336,34 @@ describe('ordinary visit booking', () => {
     expect(write).toHaveBeenCalledTimes(2);
     expect(ordinary.verify).toHaveBeenCalledTimes(1);
     expect(notices.after).not.toHaveBeenCalled();
+  });
+
+  it('does not replace a quote while a hold attempt is unresolved, including lost Stripe replies', async () => {
+    expect((await action(proposed)).status).toBe(200);
+    const original = write.mock.calls[0][0].intake_context;
+    const replacement = { ...proposed, revision: 1, time: '14:30' };
+    checkVisitReservation.mockClear();
+    write.mockClear();
+    for (const intentId of [null, 'pi_Existing']) {
+      selectRow.mockResolvedValue({ data: { ...row(), intake_context: { ...original,
+        [ordinaryBookingHoldConsentKey]: { policy: 'visit_booking_hold_v1' },
+        [ordinaryBookingHoldAttemptKey]: { intentId, bindingDigest: 'a'.repeat(64), generation: 1, claimedAtMs: Date.now() },
+      } } });
+      const refused = await action(replacement);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: 'booking_hold_needs_review' });
+    }
+    expect(write).not.toHaveBeenCalled();
+    expect(checkVisitReservation).not.toHaveBeenCalled();
+    expect(holds.start).not.toHaveBeenCalled();
+    expect(holds.read).not.toHaveBeenCalled();
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: {
+      ...original, [ordinaryBookingHoldConsentKey]: { policy: 'visit_booking_hold_v1' },
+    } } });
+    expect((await action(replacement)).status).toBe(200);
+    const updated = write.mock.calls[0][0].intake_context;
+    expect(updated.timeSuggestion.id).not.toBe(original.timeSuggestion.id);
+    expect(updated[ordinaryBookingHoldConsentKey]).toBeUndefined();
   });
 
   it('records exact booking-hold consent and dispatches once before allowing a fake quote acceptance', async () => {

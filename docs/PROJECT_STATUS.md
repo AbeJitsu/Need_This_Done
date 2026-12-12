@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Keep unresolved booking holds attached to the original quote
+Operations cannot replace a quote with a recorded hold attempt, including an interrupted attempt without a Stripe reference. The quote stays unchanged and the owner sees why. A quote with consent but no attempt may be replaced, but that consent does not carry forward. No Stripe call, payment, or booking was enabled.
+
 ### 2026-12-12 · Connect completion email readiness to Operations with sending disabled
 The owner clock screen can show a read-only completion email status when hosted sending is off and readiness is explicitly enabled. The panel and API use the same exact receipt gate as the send path, the verified linked account and the existing delivery ledger. An unreadable summary is held for review and no send control appears in this mode. Hosted proof and actual tip collection remain open.
 

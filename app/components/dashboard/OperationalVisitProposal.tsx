@@ -28,8 +28,10 @@ export default function OperationalVisitProposal({ reference, revision, estimate
       const expected = !changeId ? body?.proposed === true : body?.outcome === (dismiss ? 'original_unchanged' : 'replacement_offered');
       if (!response.ok || !expected || body?.revision !== revision + 1 || body?.charge !== 'disabled') {
         if (response.status !== 400) setLocked(true);
-        setMessage({ text: response.status === 400 ? 'Check the time and make sure the caps cover the estimates.'
-          : 'Proposal not verified. Refresh and check the request before retrying.', error: true });
+        setMessage({ text: !changeId && response.status === 409 && body?.code === 'booking_hold_needs_review'
+          ? 'The previous card hold needs review before you can replace this quote. The original quote was not changed.'
+          : response.status === 400 ? 'Check the time and make sure the caps cover the estimates.'
+            : 'Proposal not verified. Refresh and check the request before retrying.', error: true });
         return;
       }
       setLocked(true);
