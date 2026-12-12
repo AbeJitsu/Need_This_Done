@@ -40,3 +40,8 @@ export function readSavedTestVisitTip(value: unknown, laborCents: number): Visit
 export function previewVisitTip(laborCents: number, percent: typeof visitTipRates[number]) {
   return Math.round(laborCents * percent / 100);
 }
+
+/** A display suggestion, never a saved choice or an authorization. */
+export function suggestedVisitTipPercent(laborCents: number): 0 | 5 {
+  return previewVisitTip(laborCents, 5) > 0 ? 5 : 0;
+}

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { visitRequestSchedulePath } from '@/lib/visit-link';
 import {
-  previewVisitTip, visitRatingLabels, visitRatings, visitTipChoice, visitTipRates, type VisitRating, type VisitTipChoice,
+  previewVisitTip, suggestedVisitTipPercent, visitRatingLabels, visitRatings, visitTipChoice, visitTipRates, type VisitRating, type VisitTipChoice,
 } from '@/lib/visit-feedback';
 
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
@@ -17,7 +17,7 @@ export default function VisitFeedback({ reference, initialRating, initialTip, la
   const [rating, setRating] = useState(initialRating);
   const [busy, setBusy] = useState(false);
   const [tip, setTip] = useState(initialTip);
-  const [percent, setPercent] = useState<VisitTipChoice['percent']>(initialTip?.percent ?? 0);
+  const [percent, setPercent] = useState<VisitTipChoice['percent']>(initialTip?.percent ?? suggestedVisitTipPercent(laborCents));
   const [savedRevision, setSavedRevision] = useState(0);
   const revision = rehearsalRevision === undefined ? undefined : Math.max(rehearsalRevision, savedRevision);
   const [message, setMessage] = useState('');

@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Suggest 5% on the optional tip screen
+Four tip-review tests, 37 receipt UI tests and TypeScript passed. The UI test verifies 5% without a save, then explicitly selects No tip and saves zero. Updated the no-charge journey assertions for the new default. No live payment, provider call or production change.
+
 ### 2026-12-12 · Repair checkout notice readiness and connect private payment UI
 GitHub Build Verification, the fictional journey, and the Vercel status reported through GitHub passed on the preceding commit. On this change, 66 focused server tests, 36 UI tests and TypeScript passed. Mocked checks span a dead checkout receipt, gate change before dispatch, exact authorization, bank verification, exact server payment readback and tip eligibility. No live provider calls, real charges, email dispatch, or production changes.
 

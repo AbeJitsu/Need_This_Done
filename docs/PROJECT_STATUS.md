@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Suggest 5% on the optional tip screen
+Abe chose No tip, 5%, 10%, and 20%, with 5% suggested on on-site labor only when it rounds above zero. The private receipt, no-charge rehearsal, demo and future paid-tip review share the suggestion. Opening a screen never saves, adds, or authorizes a tip; No tip is available to choose explicitly. Live tip collection remains unwired and off. Public bookings stay closed.
+
 ### 2026-12-12 · Repair checkout notice readiness and connect private payment UI
 Checkout notice controls and delivery now verify that the exact signed-in visit summary can open before presenting or dispatching the email. The checkout copy points to the summary without promising a tip screen. The customer’s gated Pay button now sends exact separate authorization, confirms the existing intent, and offers the bank challenge only on a verified requires-action result. Browser results never mark paid. Optional tip review now calculates no-tip/5/10/20 on on-site labor only after exact base settlement; it is not yet exposed or collected. Customer payment and tip review flags default off. Next: connect explicitly approved optional tip collection and finish post-payment completion/notification wiring; then verify the existing hosted Supabase, Stripe and Resend in one protected journey before opening bookings.
 

@@ -38,6 +38,24 @@ describe('Customer visit summary', () => {
     }));
   });
 
+  it('suggests 5% without saving anything and lets the customer explicitly select No tip', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json(initial))
+      .mockResolvedValueOnce(json({ ...initial, revision: 5, tip: { percent: 0, cents: 0 } }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    fireEvent.click(await screen.findByText('Optional tip', { exact: true }));
+    expect(screen.getByRole('radio', { name: /^5%/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /^10%/ })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: /^20%/ })).not.toBeChecked();
+    const none = screen.getByRole('radio', { name: 'No tip' });
+    expect(none).not.toBeChecked();
+    fireEvent.click(none);
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save tip choice' }));
+    expect(await screen.findByText('No tip selected. No payment was collected.')).toBeVisible();
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'tip', percent: 0, revision: 4 });
+  });
+
   it('keeps public sharing unchecked and saves an anonymous review only with permission', async () => {
     const review = { permission: 'anonymous', comment: 'Very helpful' };
     const request = vi.fn().mockResolvedValueOnce(json({ ...initial, rating: 'happy' }))

@@ -3,7 +3,7 @@ import 'server-only';
 import { readOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
 import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
-import { previewVisitTip, visitTipRates } from '@/lib/visit-feedback';
+import { previewVisitTip, suggestedVisitTipPercent, visitTipRates } from '@/lib/visit-feedback';
 
 /** Caller must pass the exact owned receipt and recheck it after this read.
  * An estimate is not approval to charge, and no rehearsal tip is promoted.
@@ -21,5 +21,5 @@ export async function readOrdinaryVisitTipReview(row: ReceiptRow, ownerId: strin
   const choices = visitTipRates.map(percent => ({ percent, cents: previewVisitTip(reviewed.basis.onSiteCents, percent) }))
     .filter(choice => choice.percent === 0 || choice.cents > 0);
   if (choices.length < 2) return null;
-  return { outcome: 'review_optional_tip', revision, currency: 'usd', choices, defaultPercent: 0 } as const;
+  return { outcome: 'review_optional_tip', revision, currency: 'usd', choices, defaultPercent: suggestedVisitTipPercent(reviewed.basis.onSiteCents) } as const;
 }

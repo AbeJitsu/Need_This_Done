@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { previewVisitTip, visitRatingLabels, visitRatings, visitTipRates, type VisitRating } from '@/lib/visit-feedback';
+import { previewVisitTip, suggestedVisitTipPercent, visitRatingLabels, visitRatings, visitTipRates, type VisitRating } from '@/lib/visit-feedback';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates } from '@/lib/visit-pricing';
 
 import type {DemoVisitCost} from './demoJourney';
@@ -28,7 +28,8 @@ export default function DemoReceipt({ onRestart, cost }: { onRestart: () => void
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [screen]);
 
   if (!estimate) return <p>The sample checkout is unavailable.</p>;
-  const tipCents = tip === null ? 0 : previewVisitTip(estimate.workCents, tip);
+  const selectedTip = tip ?? suggestedVisitTipPercent(estimate.workCents);
+  const tipCents = previewVisitTip(estimate.workCents, selectedTip);
   const title: Record<Screen, string> = {
     checkout: 'Your visit is complete',
     rating: 'How did your visit go?',
@@ -79,13 +80,13 @@ export default function DemoReceipt({ onRestart, cost }: { onRestart: () => void
       <p>Tips are never required and are always appreciated. These choices are based on the {formatVisitPrice(estimate.workCents)} on-site work, not travel.</p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Optional tip choices">
         {visitTipRates.filter(value => value !== 0).map(value => <button key={value} type="button"
-          className="pf-button" aria-pressed={tip === value} onClick={() => setTip(value)}>
+          className="pf-button" aria-pressed={selectedTip === value} onClick={() => setTip(value)}>
           {value}% · {formatVisitPrice(previewVisitTip(estimate.workCents, value))}
         </button>)}
       </div>
-      {tip !== null && <p role="status">Sample total with tip: {formatVisitPrice(estimate.totalCents + tipCents)}. No payment will be taken.</p>}
+      <p role="status">Sample total with tip: {formatVisitPrice(estimate.totalCents + tipCents)}. No payment will be taken.</p>
       <div className="flex flex-wrap gap-2">
-        {tip !== null && <button type="button" className="pf-button pf-button--green" onClick={() => setScreen('thanks')}>Confirm sample tip</button>}
+        <button type="button" className="pf-button pf-button--green" onClick={() => { setTip(selectedTip); setScreen('thanks'); }}>Confirm sample tip</button>
         <button type="button" className="pf-button" onClick={() => { setTip(0); setScreen('thanks'); }}>No tip</button>
       </div>
     </>}

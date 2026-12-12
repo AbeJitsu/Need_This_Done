@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
-import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
+import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
 import { stripeIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
@@ -317,6 +317,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   }
 
   const selectedPreviewDate = previewDate ?? receipt?.previewRebookingDate ?? '';
+  const selectedTip = percent ?? suggestedVisitTipPercent(receipt?.onSiteCents ?? 0);
   const ratingControl = receipt?.rating ? <p role="status">Thanks for your feedback: {visitRatingLabels[receipt.rating]}.</p>
     : <fieldset disabled={busy || !!message}>
       <legend>How was your visit? (Optional)</legend>
@@ -454,12 +455,12 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
             <p>Tips are never required and are always appreciated. The amount is based on on-site time, not travel. Saving a choice does not charge you.</p>
             <fieldset disabled={busy || !!message}>
               <legend>Choose a tip amount</legend>
-              {visitTipRates.filter(rate => rate !== 0).map(rate => <label key={rate} className="flex min-h-11 items-center gap-2">
-                <input type="radio" name={'ordinary-tip-' + reference} checked={rate === percent} onChange={() => setPercent(rate)} />
-                {rate + '% (' + formatVisitPrice(previewVisitTip(receipt.onSiteCents, rate)) + ')'}
+              {visitTipRates.map(rate => <label key={rate} className="flex min-h-11 items-center gap-2">
+                <input type="radio" name={'ordinary-tip-' + reference} checked={rate === selectedTip} onChange={() => setPercent(rate)} />
+                {rate === 0 ? 'No tip' : rate + '% (' + formatVisitPrice(previewVisitTip(receipt.onSiteCents, rate)) + ')'}
               </label>)}
-              <button type="button" className="pf-button" disabled={percent === null}
-                onClick={() => { if (percent !== null) void save({ action: 'tip', percent }); }}>Save tip choice</button>
+              <button type="button" className="pf-button"
+                onClick={() => { void save({ action: 'tip', percent: selectedTip }); }}>Save tip choice</button>
             </fieldset>
           </details>
           <button type="button" className="pf-button" disabled={busy || !!message}
