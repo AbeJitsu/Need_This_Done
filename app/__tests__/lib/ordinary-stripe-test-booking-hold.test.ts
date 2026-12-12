@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
   type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip,
-  planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+  planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, recoverOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldTipBase, ordinaryTestHoldCaptureDispatchSchema, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
@@ -112,6 +112,38 @@ it('uses an exact linked read for bank checks and expiration, never to submit ag
     { stripeAccount: 'acct_A', idempotencyKey: renewal.idempotencyKey });
   expect(mocks.create).toHaveBeenCalledOnce();
   expect(mocks.capture).not.toHaveBeenCalled();
+});
+
+it('recovers an interrupted hold only from one exact generation and a separate Stripe test read', async () => {
+  const listed = { id: stripe.id, created: now / 1000, livemode: false, metadata };
+  const older = { ...listed, id: 'pi_Older', metadata: { ...metadata, calmer_hold_generation: '0' } };
+  mocks.list.mockResolvedValue({ object: 'list', has_more: false, data: [listed, older] });
+  mocks.read.mockResolvedValue({ ...stripe, created: listed.created });
+  const observed = await recoverOrdinaryStripeTestBookingHold(input);
+  expect(observed).toMatchObject({ intentId: stripe.id, status: 'requires_capture', captureBeforeMs: expiry });
+  expect(JSON.stringify(observed)).not.toContain('never-return-this');
+  expect(mocks.list).toHaveBeenCalledWith({ customer: 'cus_A', limit: 20,
+    created: { gte: listed.created, lte: listed.created } }, { stripeAccount: 'acct_A' });
+  expect(mocks.read).toHaveBeenCalledExactlyOnceWith(stripe.id, { expand: ['latest_charge'] }, { stripeAccount: 'acct_A' });
+  for (const page of [
+    { object: 'list', has_more: true, data: [listed] },
+    { object: 'list', has_more: false, data: [listed, { ...listed, id: 'pi_Duplicate', livemode: true }] },
+    { object: 'list', has_more: false, data: [{ ...listed, created: listed.created - 1 }] },
+    { object: 'list', has_more: false, data: [older] },
+  ]) {
+    mocks.list.mockResolvedValueOnce(page);
+    expect(await recoverOrdinaryStripeTestBookingHold(input)).toBeNull();
+  }
+  expect(mocks.read).toHaveBeenCalledOnce();
+  mocks.read.mockResolvedValueOnce({ ...stripe, created: listed.created, customer: 'cus_Other' });
+  expect(await recoverOrdinaryStripeTestBookingHold(input)).toBeNull();
+  mocks.link.mockResolvedValueOnce({ customerId: 'cus_Other' });
+  const calls = mocks.list.mock.calls.length;
+  expect(await recoverOrdinaryStripeTestBookingHold(input)).toBeNull();
+  expect(mocks.list).toHaveBeenCalledTimes(calls);
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.capture).not.toHaveBeenCalled();
+  expect(mocks.cancel).not.toHaveBeenCalled();
 });
 
 it('hands only the exact pending test challenge to Stripe.js, without creating or capturing', async () => {

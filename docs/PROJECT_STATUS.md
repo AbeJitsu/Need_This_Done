@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Reconcile an interrupted test booking hold without retrying
+The private status action can recover a missing Stripe test hold reference after a saved dispatch. It searches only the matching test account/customer and claim window, requires one exact quote-and-generation match, independently verifies the result, and saves it only if the original quote is unchanged. Missing, ambiguous or inactive evidence stays in review. No new authorization, reservation, charge, or hosted verification occurred.
+
 ### 2026-12-12 · Keep unresolved booking holds attached to the original quote
 Operations cannot replace a quote with a recorded hold attempt, including an interrupted attempt without a Stripe reference. The quote stays unchanged and the owner sees why. A quote with consent but no attempt may be replaced, but that consent does not carry forward. No Stripe call, payment, or booking was enabled.
 

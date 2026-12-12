@@ -40,10 +40,10 @@ vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
   startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
   ordinaryStripeTestCardProofForHold: ordinary.proof,
 }));
-const holds = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), read: vi.fn(), handoff: vi.fn() }));
+const holds = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), read: vi.fn(), handoff: vi.fn(), recover: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-test-booking-hold', () => ({
   ordinaryStripeTestBookingHoldEnabled: holds.enabled, startOrdinaryStripeTestBookingHold: holds.start,
-  readOrdinaryStripeTestBookingHold: holds.read, readOrdinaryStripeTestBookingHoldIssuerHandoff: holds.handoff,
+  readOrdinaryStripeTestBookingHold: holds.read, recoverOrdinaryStripeTestBookingHold: holds.recover, readOrdinaryStripeTestBookingHoldIssuerHandoff: holds.handoff,
 }));
 const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), proof: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
@@ -415,6 +415,7 @@ describe('ordinary visit booking', () => {
     expect(JSON.stringify(consentView)).not.toMatch(/pm_A|cus_A|bindingDigest/);
     expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_needs_review' });
     expect(holds.start).not.toHaveBeenCalled();
+    expect(holds.recover).not.toHaveBeenCalled();
 
     const evidence = { ...claimed, intentId: 'pi_Test', captureBeforeMs: Date.now() + 86_400_000,
       card, readAtMs: Date.now(), captureMethod: 'manual', amountCents: 5000, currency: 'usd',
@@ -488,6 +489,24 @@ describe('ordinary visit booking', () => {
     expect(rowAfterRenewal.operationalOrdinaryStripeTestHoldDispatch.generation).toBe(2);
     expect((await action(renewal)).status).toBe(409);
     expect(await (await action(start)).json()).toMatchObject({ outcome: 'test_hold_needs_review' });
+    expect(holds.start).toHaveBeenCalledTimes(2);
+    expect(holds.recover).not.toHaveBeenCalled();
+    const writeCountAfterRenewal = write.mock.calls.length;
+    expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_needs_review' });
+    expect(write).toHaveBeenCalledTimes(writeCountAfterRenewal);
+    const recovered = { ...evidence, intentId: 'pi_Recovered', generation: 2, readAtMs: Date.now(),
+      captureBeforeMs: Date.now() + 86_400_000 };
+    holds.recover.mockResolvedValueOnce(recovered);
+    const recovery = await action(read);
+    expect(await recovery.json()).toEqual({ outcome: 'test_hold_verified', revision: 1,
+      amountCents: 5000, reserved: false, charge: 'disabled' });
+    expect(write.mock.calls.at(-1)?.[0].intake_context.operationalOrdinaryStripeTestHoldAttempt).toMatchObject({
+      intentId: recovered.intentId, generation: 2, captureBeforeMs: recovered.captureBeforeMs,
+    });
+    holds.read.mockResolvedValue(recovered);
+    expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_verified' });
+    expect(write).toHaveBeenCalledTimes(writeCountAfterRenewal + 1);
+    expect(holds.recover).toHaveBeenCalledTimes(2);
     expect(holds.start).toHaveBeenCalledTimes(2);
     expect(write.mock.calls.every(([patch]) => !('visit_scheduled_start' in patch))).toBe(true);
     expect(notices.after).not.toHaveBeenCalled();

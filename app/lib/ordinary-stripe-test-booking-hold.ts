@@ -124,6 +124,29 @@ export async function readOrdinaryStripeTestBookingHold(input: Input) {
   } catch { return null; }
 }
 
+/** Reconcile an interrupted test hold after the caller verifies the saved
+ * dispatch marker. The original claim is never replayed or changed here. */
+export async function recoverOrdinaryStripeTestBookingHold(input: Input) {
+  const now = Date.now();
+  const target = scope(input, now);
+  if (!target || target.attempt.intentId !== null || target.attempt.captureBeforeMs !== null) return null;
+  const { stripeAccountId: stripeAccount, stripeCustomerId } = target.booking.card;
+  const created = { gte: Math.floor(target.attempt.claimedAtMs / 1000),
+    lte: Math.floor(Math.min(now, target.attempt.claimedAtMs + maxClaimAge) / 1000) };
+  const fresh = () => isDeepStrictEqual(scope(input, Date.now()), target);
+  try {
+    const link = await loadOrdinaryStripeCustomerLink({ userId: target.booking.userId, stripeAccountId: stripeAccount, mode: 'test' },
+      'ordinary-test-preview');
+    if (link?.customerId !== stripeCustomerId || !fresh()) return null;
+    const stripe = stripeClient(target.config);
+    const selected = await findExactlyOneTestIntent(stripe, target, created, target.metadata);
+    if (!selected || !fresh()) return null;
+    const raw = await stripe.paymentIntents.retrieve(selected.id, { expand: ['latest_charge'] }, { stripeAccount });
+    if (!fresh() || raw.id !== selected.id || raw.created !== selected.created) return null;
+    return evidence(raw, target, Date.now());
+  } catch { return null; }
+}
+
 /** Never create an authorization here or expose secrets through status reads. */
 export async function readOrdinaryStripeTestBookingHoldIssuerHandoff(input: Input, revision: number) {
   const key = process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_PUBLISHABLE_KEY;
@@ -312,7 +335,7 @@ const boundedReplacementList = z.object({
 const replacementLookupTag = z.object({ metadata: z.record(z.string(), z.string()) });
 const replacementLookupCandidate = z.object({ id: intentId, created: seconds, livemode: z.literal(false) });
 
-async function findExactlyOneTestIntent(stripe: Stripe, target: Scope, created: { gte: number; lte: number }, name: string, tag: string) {
+async function findExactlyOneTestIntent(stripe: Stripe, target: Scope, created: { gte: number; lte: number }, tags: Record<string, string>) {
   const options = { stripeAccount: target.config.stripeAccountId };
   const listing = boundedReplacementList.safeParse(await stripe.paymentIntents.list({
     customer: target.booking.card.stripeCustomerId, created, limit: replacementLookupLimit,
@@ -320,7 +343,7 @@ async function findExactlyOneTestIntent(stripe: Stripe, target: Scope, created: 
   if (!listing.success) return null;
   const matches = listing.data.data.filter(item => {
     const parsed = replacementLookupTag.safeParse(item);
-    return parsed.success && parsed.data.metadata[name] === tag;
+    return parsed.success && Object.entries(tags).every(([name, value]) => parsed.data.metadata[name] === value);
   });
   const candidate = matches.length === 1 ? replacementLookupCandidate.safeParse(matches[0]) : null;
   return candidate?.success && candidate.data.created >= created.gte && candidate.data.created <= created.lte ? candidate.data : null;
@@ -345,7 +368,7 @@ export async function recoverOrdinaryStripeTestBookingHoldReplacement(input: Inp
     const link = await loadOrdinaryStripeCustomerLink({ userId: target.booking.userId, stripeAccountId: stripeAccount, mode: 'test' },
       'ordinary-test-preview');
     if (!fresh() || link?.customerId !== stripeCustomerId) return null;
-    const selected = await findExactlyOneTestIntent(stripe, target, created, 'calmer_hold_replacement_key', metadata.calmer_hold_replacement_key);
+    const selected = await findExactlyOneTestIntent(stripe, target, created, { calmer_hold_replacement_key: metadata.calmer_hold_replacement_key });
     if (!selected || !fresh() || selected.id === dispatch.intentId) return null;
     const raw = await stripe.paymentIntents.retrieve(selected.id, { expand: ['latest_charge'] }, { stripeAccount });
     if (!fresh() || raw.created !== selected.created) return null;
@@ -587,7 +610,7 @@ export async function readPreparedOrdinaryStripeTestHoldTip(input: Input, checko
       'ordinary-test-preview');
     if (association?.customerId !== stripeCustomerId || !fresh()) return null;
     const created = { gte: Math.floor(dispatch.dispatchMs / 1000), lte: Math.floor((dispatch.dispatchMs + 60_000) / 1000) };
-    const candidate = !tipIntentId ? await findExactlyOneTestIntent(stripe, target, created, 'calmer_hold_tip_key', metadata.calmer_hold_tip_key) : null;
+    const candidate = !tipIntentId ? await findExactlyOneTestIntent(stripe, target, created, { calmer_hold_tip_key: metadata.calmer_hold_tip_key }) : null;
     const id = tipIntentId ?? candidate?.id;
     if (!id || id === baseIntentId || id === target.attempt.intentId || !fresh()) return null;
     const raw = await stripe.paymentIntents.retrieve(id, { stripeAccount });

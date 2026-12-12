@@ -32,7 +32,7 @@ import { customerApprovedCheckoutMode, savedVisitTotalReviewTerms, visitTotalRev
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold, readExactOrdinaryBookingHoldClaim,
   readOrdinaryBookingHoldConsent, ordinaryBookingHoldConsentKey as holdConsentKey,
   ordinaryBookingHoldAttemptKey as holdAttemptKey } from '@/lib/ordinary-visit-booking-hold';
-import { ordinaryStripeTestBookingHoldEnabled, readOrdinaryStripeTestBookingHold,
+import { ordinaryStripeTestBookingHoldEnabled, readOrdinaryStripeTestBookingHold, recoverOrdinaryStripeTestBookingHold,
   readOrdinaryStripeTestBookingHoldIssuerHandoff, startOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
 import { visitBookingHoldPolicy } from '@/lib/visit-pricing';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
@@ -223,6 +223,24 @@ async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, s
   const renewing = action === 'renew_ordinary_stripe_test_booking_hold';
   if (renewing && (!hold.alreadyDispatched || !hold.claim.attempt.intentId
     || hold.claim.attempt.generation !== expiredGeneration)) return conflict();
+  if (action === 'read_ordinary_stripe_test_booking_hold' && hold.alreadyDispatched && !hold.claim.attempt.intentId) {
+    const evidence = await recoverOrdinaryStripeTestBookingHold(hold.input);
+    const current = await refreshed(saved);
+    if (!current) return conflict();
+    if (!evidence) return holdView('test_hold_needs_review', revision);
+    const linked = { ...hold.claim.attempt, intentId: evidence.intentId,
+      captureBeforeMs: evidence.status === 'requires_capture' ? evidence.captureBeforeMs : null };
+    const reviewed = planOrdinaryVisitBookingHold({ ...hold.input, savedAttempt: linked, providerHold: evidence,
+      now: Date.now(), bookingState: 'pending' });
+    if (reviewed.outcome !== 'held' && reviewed.outcome !== 'bank_verification_required') {
+      return holdView('test_hold_needs_review', revision);
+    }
+    const stored = await saveScopedStripeCard(current, { ...current.context, [holdAttemptKey]: linked });
+    if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
+    if (!ordinaryStripeTestBookingHoldEnabled(settings.origin) ||
+      (reviewed.outcome === 'held' && reviewed.captureBeforeMs <= Date.now())) return holdUnavailable();
+    return holdView(reviewed.outcome === 'held' ? 'test_hold_verified' : 'test_hold_bank_verification_required', revision);
+  }
   if (!renewing && (hold.alreadyDispatched || action === 'read_ordinary_stripe_test_booking_hold')) {
     const checked = await readExactTestHold(saved, proposal, settings);
     const current = await refreshed(saved);
