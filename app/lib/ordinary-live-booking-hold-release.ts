@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
-import { ordinaryLiveCancelHoldReleaseKey, ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey }
+import { ordinaryLiveCancelHoldReleaseKey, ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey, ordinaryPaidRescheduleSwapKey }
   from '@/lib/ordinary-live-booking-hold-gate';
 import { ordinaryLiveHoldRenewalHistoryKey } from '@/lib/ordinary-live-booking-hold-renewal';
 import { cancelExactOrdinaryStripeLiveBookingHold, ordinaryLiveBookingHoldReleaseEnabled, readOrdinaryStripeLiveBookingHold }
@@ -46,7 +46,7 @@ function scoped(row: Row, owner: Owner, requested: unknown, now: number) {
   const input = cancellationInput.safeParse(requested);
   const ctx = row.intake_context;
   const workflow = workflowSchema.safeParse(ctx.workflow);
-  if (!input.success || !ordinaryLiveBookingHoldReleaseEnabled(owner.origin) || owner.authenticatedOwnerId !== owner.ownerId
+  if (!input.success || Object.prototype.hasOwnProperty.call(ctx, ordinaryPaidRescheduleSwapKey) || !ordinaryLiveBookingHoldReleaseEnabled(owner.origin) || owner.authenticatedOwnerId !== owner.ownerId
     || owner.ownerId === row.user_id || ctx.requestMode !== operationalVisitMode || ctx.kind !== 'visit_request'
     || ctx.operationalVisitClock !== undefined || ctx.meteredVisitClock !== undefined || ctx.billingArrivalClaim !== undefined
     || ctx.operationalBookingOffer !== null || ctx.operationalVisitReplacement != null || ctx.operationalBookingHoldCheckoutFixture === true

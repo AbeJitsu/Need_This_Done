@@ -13,6 +13,8 @@ export const ordinaryLiveBookingHoldConsentKey = 'operationalOrdinaryLiveHoldCon
 export const ordinaryLiveBookingHoldAttemptKey = 'operationalOrdinaryLiveHoldAttempt';
 export const ordinaryLiveBookingHoldDispatchKey = 'operationalOrdinaryLiveHoldDispatch';
 export const ordinaryLiveCancelHoldReleaseKey = 'operationalOrdinaryLiveCancelHoldRelease';
+export const ordinaryLiveHoldRenewalHistoryKey = 'operationalOrdinaryLiveHoldRenewalHistory';
+export const ordinaryPaidRescheduleSwapKey = 'operationalOrdinaryPaidRescheduleHoldSwap';
 export const ordinaryLivePendingHoldReleaseKey = 'operationalOrdinaryLivePendingHoldRelease';
 
 /** A missing or malformed provider reference may still represent an active
@@ -70,6 +72,7 @@ export function ordinaryLiveBookingHoldAllowsDeparture(row: {
   id: string; user_id: string; visit_scheduled_start: string; intake_context: Record<string, unknown>;
 }, agreement: { agreementId: string; approvalRevision: number }, now: number) {
   const context = row.intake_context;
+  if (Object.prototype.hasOwnProperty.call(context, ordinaryPaidRescheduleSwapKey)) return false;
   if (!hasUnresolvedOrdinaryLiveBookingHold(context)) return true;
   if (context.operationalBookingPaymentMode !== customerApprovedCheckoutMode
     || Object.prototype.hasOwnProperty.call(context, ordinaryLiveCancelHoldReleaseKey)) return false;

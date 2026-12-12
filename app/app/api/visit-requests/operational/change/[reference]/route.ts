@@ -8,6 +8,8 @@ import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-bookin
 import { ordinaryLiveBookingHoldReleaseEnabled } from '@/lib/ordinary-stripe-live-booking-hold';
 import { readOrdinaryCancellationHoldRelease, releaseOrdinaryUnusedBookingHoldForCancellation } from '@/lib/ordinary-live-booking-hold-release';
 import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
+import { hasUnresolvedOrdinaryPaidReschedule, ordinaryPaidRescheduleAcceptance, planOrdinaryPaidRescheduleReservation } from '@/lib/ordinary-paid-reschedule';
+import { advanceOrdinaryPaidRescheduleSwap, ordinaryPaidRescheduleSwapEnabled } from '@/lib/ordinary-paid-reschedule-saga';
 import { receiptRow } from '@/lib/operational-visit-receipt';
 import { operationalTravelCancellationInput, operationalTravelCancellationSettings,
   planOperationalTravelCancellation, readOperationalTravelCancellationQuote } from '@/lib/operational-travel-cancellation';
@@ -33,8 +35,94 @@ const respond = (body: object, status = 200) => NextResponse.json(body, { status
 } });
 const unavailable = () => respond({ error: 'Appointment change unavailable.' }, 404);
 const conflict = () => respond({ error: 'The appointment or availability changed. Refresh before trying again.' }, 409);
+// Separately gated from requesting a plain cancellation. Until a complete
+// paid replacement transaction is available, this never frees the old slot.
+const mayOfferPaidReschedule = (origin: string) =>
+  process.env.CALMER_ORDINARY_PAID_RESCHEDULE_ENABLED === 'true' && ordinaryPaidRescheduleSwapEnabled(origin);
+const paidReplacementInput = ordinaryPaidRescheduleAcceptance.extend({
+  operation: z.enum(['continue', 'check', 'verify_with_bank', 'reserve']),
+}).strict();
 const failed = () => respond({ error: 'Could not verify the appointment change. Refresh before trying again.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
+
+async function handlePaidReplacement(reference: string, config: { ownerId: string; origin: string },
+  input: z.infer<typeof paidReplacementInput>) {
+  if (!mayOfferPaidReschedule(config.origin)) return unavailable();
+  const auth = await verifyAuth();
+  if (auth.error || auth.user.id === config.ownerId) return unavailable();
+  const email = verifiedOperationalVisitEmail(auth.user);
+  if (!email) return unavailable();
+  const quota = await checkRateLimit('ordinary-paid-reschedule:' + auth.user.id, { maxAttempts: 8, windowSeconds: 60 },
+    'paid appointment change', { denyWhenUnavailable: true });
+  if (quota.unavailable) return failed();
+  if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
+  const owned = async () => {
+    if (!mayOfferPaidReschedule(config.origin)) return null;
+    const entry = await read(reference, auth.user.id);
+    return entry?.row.email === email && entry.row.intake_context.operationalBookingPaymentMode === customerApprovedCheckoutMode ? entry : null;
+  };
+  const original = await owned();
+  if (!original) return unavailable();
+  const { db } = original;
+  const principal = { ...config, customerId: auth.user.id };
+  const { operation, ...exact } = input;
+  const readCurrent = async () => (await owned())?.row ?? null;
+  const persist = async (current: typeof original.row, patch: Record<string, unknown>) => {
+    if (!mayOfferPaidReschedule(config.origin)) return null;
+    let update = db.from('projects').update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', reference).eq('service', 'visit-request').eq('status', 'submitted').eq('user_id', auth.user.id)
+      .eq('email', email).eq('intake_context->>requestMode', operationalVisitMode).eq('updated_at', current.updated_at)
+      .eq('intake_context', JSON.stringify(current.intake_context))
+      .eq('visit_scheduled_start', current.visit_scheduled_start).eq('visit_scheduled_end', current.visit_scheduled_end)
+      .gt('visit_scheduled_start', new Date().toISOString());
+    update = current.visit_change_request === null ? update.is('visit_change_request', null)
+      : update.eq('visit_change_request', JSON.stringify(current.visit_change_request));
+    const result = await withTimeout(Promise.resolve(update.select(operationalChangeFields).maybeSingle()),
+      TIMEOUT_LIMITS.DATABASE, 'Save paid appointment change against original reservation');
+    if (result.error) return null;
+    return result.data;
+  };
+  const compareAndSave = async (current: typeof original.row, next: typeof original.row.intake_context) => {
+    const saved = await persist(current, { intake_context: next });
+    return Boolean(saved?.id === current.id && saved.user_id === current.user_id && saved.email === email
+      && saved.visit_scheduled_start === current.visit_scheduled_start && saved.visit_scheduled_end === current.visit_scheduled_end
+      && isDeepStrictEqual(saved.visit_change_request, current.visit_change_request) && isDeepStrictEqual(saved.intake_context, next));
+  };
+  const current = readOperationalChange(original.row, Date.now());
+  const replacement = current && readOperationalReplacement(current, Date.now());
+  if (!current || !replacement || current.workflow.revision !== exact.revision || current.pending?.id !== exact.changeId
+    || current.pending.kind !== 'reschedule' || replacement.suggestion.id !== exact.suggestionId) return conflict();
+  const checkSlot = () => withTimeout(checkVisitReservation(db, { reference, date: replacement.suggestion.date,
+    window: replacement.suggestion, now: Date.now(), driveMinutes: replacement.suggestion.driveMinutes }),
+  TIMEOUT_LIMITS.DATABASE, 'Check the exact proposed replacement before moving the reservation');
+  // Never start a hold swap for a known-invalid destination slot.
+  if (operation === 'continue') {
+    const available = await checkSlot();
+    if (!available.ok || !sameOperationalBookingRoute(replacement.routeCheck, available.routeCheck)) return conflict();
+  }
+  const result = await advanceOrdinaryPaidRescheduleSwap(original.row, principal, exact,
+    operation === 'reserve' ? 'check' : operation, { readCurrent, compareAndSave });
+  if (result.outcome === 'swap_unavailable') return unavailable();
+  if (result.outcome === 'swap_record_changed') return conflict();
+  if (result.outcome === 'verify_live_hold_with_bank') return respond(result);
+  if (result.outcome !== 'ready_to_reserve') {
+    return respond({ outcome: result.outcome, revision: input.revision, reservationUnchanged: true });
+  }
+  if (operation !== 'reserve') return respond({ outcome: result.outcome, revision: input.revision, reservationUnchanged: true });
+  const available = await checkSlot();
+  const latest = await readCurrent();
+  if (!available.ok || !latest || !isDeepStrictEqual(latest, result.row)) return conflict();
+  const plan = planOrdinaryPaidRescheduleReservation(latest, principal, exact, Date.now(),
+    result.providerHold, available.routeCheck, randomUUID());
+  if (!plan) return conflict();
+  const saved = await persist(latest, plan);
+  if (!saved || saved.id !== reference || saved.user_id !== auth.user.id || saved.email !== email
+    || saved.visit_scheduled_start === null || saved.visit_scheduled_end === null
+    || Date.parse(saved.visit_scheduled_start) !== Date.parse(plan.visit_scheduled_start)
+    || Date.parse(saved.visit_scheduled_end) !== Date.parse(plan.visit_scheduled_end)
+    || saved.visit_change_request !== null || !isDeepStrictEqual(saved.intake_context, plan.intake_context)) return conflict();
+  return respond({ outcome: 'rescheduled', revision: input.revision + 1, charge: 'disabled' });
+}
 
 async function readTravel(reference: string, customerId: string, verifiedEmail: string) {
   const db = getSupabaseAdmin();
@@ -126,12 +214,14 @@ export async function GET(request: Request, { params }: Params) {
     const saved = readOperationalChange(loaded.row, now);
     if (!saved || (local && (loaded.row.intake_context.operationalHostedCardTestFixture === true
       || loaded.row.intake_context.operationalOrdinaryCardTestEligible === true))) return unavailable();
-    const cancelOnly = saved.context.operationalBookingPaymentMode === customerApprovedCheckoutMode;
-    if (cancelOnly && (local || !ordinaryLiveBookingHoldReleaseEnabled(config.origin)
-      || !hasUnresolvedOrdinaryLiveBookingHold(saved.context) || saved.pending?.kind === 'reschedule')) return unavailable();
+    const paidAppointment = saved.context.operationalBookingPaymentMode === customerApprovedCheckoutMode;
+    const cancelOnly = paidAppointment && !mayOfferPaidReschedule(config.origin);
+    if (paidAppointment && (local || !ordinaryLiveBookingHoldReleaseEnabled(config.origin)
+      || !hasUnresolvedOrdinaryLiveBookingHold(saved.context) || (cancelOnly && saved.pending?.kind === 'reschedule'))) return unavailable();
     const replacement = cancelOnly ? null : readOperationalReplacement(saved, now);
     const preferred = readOperationalReschedulePreference(saved);
-    return respond({ ...(cancelOnly ? { cancelOnly: true } : {}), revision: saved.workflow.revision, startsAt: saved.current.start, endsAt: saved.current.end,
+    return respond({ ...(cancelOnly ? { cancelOnly: true } : paidAppointment ? { paidReplacement: true,
+      ...(hasUnresolvedOrdinaryPaidReschedule(saved.context) ? { swapInProgress: true } : {}) } : {}), revision: saved.workflow.revision, startsAt: saved.current.start, endsAt: saved.current.end,
       pending: saved.pending && { id: saved.pending.id, kind: saved.pending.kind, ...(preferred ? { preferred } : {}) },
       replacement: replacement && { id: replacement.suggestion.id, startsAt: replacement.offer.startsAt,
         endsAt: replacement.offer.endsAt, rates: replacement.offer.rates, estimateMinutes: replacement.offer.estimateMinutes,
@@ -151,6 +241,8 @@ export async function POST(request: Request, { params }: Params) {
     if (!body.ok) return respond({ error: body.error }, body.status);
     const travel = operationalTravelCancellationInput.safeParse(body.data);
     if (travel.success) return local || /[?#]/.test(request.url) ? unavailable() : await postTravelCancellation(reference.data, config, travel.data);
+    const paid = paidReplacementInput.safeParse(body.data);
+    if (paid.success) return local || /[?#]/.test(request.url) ? unavailable() : await handlePaidReplacement(reference.data, config, paid.data);
     const parsed = operationalChangeInput.safeParse(body.data);
     if (!parsed.success) return respond({ error: 'Invalid appointment change.' }, 400);
     const input = parsed.data;
@@ -172,9 +264,15 @@ export async function POST(request: Request, { params }: Params) {
     let saved = readOperationalChange(row, now);
     if (!saved || saved.workflow.revision !== input.revision) return conflict();
     const paidMode = saved.context.operationalBookingPaymentMode === customerApprovedCheckoutMode;
+    if (hasUnresolvedOrdinaryPaidReschedule(saved.context)) return conflict();
     const cancellation = input.action === 'cancel' || input.action === 'cancel_before_departure';
+    const canOfferPaidTime = mayOfferPaidReschedule(config.origin)
+      && ((input.action === 'request' && input.kind === 'reschedule') || input.action === 'suggest'
+        || input.action === 'keep_original' || input.action === 'dismiss');
     if (paidMode && (local || !ordinaryLiveBookingHoldReleaseEnabled(config.origin) || !hasUnresolvedOrdinaryLiveBookingHold(saved.context)
-      || (!cancellation && !(input.action === 'request' && input.kind === 'cancel')))) return unavailable();
+      || (!cancellation && !canOfferPaidTime && !(input.action === 'request' && input.kind === 'cancel')))) return unavailable();
+    // The no-charge acceptance cannot move a paid reservation.
+    if (paidMode && input.action === 'replace') return unavailable();
     const canHandleHold = { authenticatedOwnerId: auth.user.id, ownerId: config.ownerId, origin: config.origin };
     if (paidMode && cancellation) {
       const readCurrent = async () => {

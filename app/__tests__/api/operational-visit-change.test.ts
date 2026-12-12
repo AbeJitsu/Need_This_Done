@@ -11,11 +11,11 @@ import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 
 const mocks = vi.hoisted(() => ({ verifyAdmin: vi.fn(), verifyAuth: vi.fn(), from: vi.fn(), check: vi.fn(), write: vi.fn(), cas: vi.fn() }));
-const holds = vi.hoisted(() => ({ enabled: vi.fn(), read: vi.fn(), cancel: vi.fn() }));
+const holds = vi.hoisted(() => ({ enabled: vi.fn(), read: vi.fn(), cancel: vi.fn(), start: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-booking-hold', async original => ({
   ...await original<typeof import('@/lib/ordinary-stripe-live-booking-hold')>(),
   ordinaryLiveBookingHoldReleaseEnabled: holds.enabled, readOrdinaryStripeLiveBookingHold: holds.read,
-  cancelExactOrdinaryStripeLiveBookingHold: holds.cancel,
+  cancelExactOrdinaryStripeLiveBookingHold: holds.cancel, startOrdinaryStripeLiveBookingHold: holds.start,
 }));
 const notices = vi.hoisted(() => ({ settings: vi.fn(), send: vi.fn(), after: vi.fn() }));
 vi.mock('next/server', async original => ({ ...await original<typeof import('next/server')>(), after: notices.after }));
@@ -26,6 +26,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin: mocks.verifyAdmin, verifyAuth: mocks.verifyAuth }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: () => ({ from: mocks.from }) }));
 vi.mock('@/lib/visit-reservation-check', () => ({ checkVisitReservation: mocks.check }));
+vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/operational-visit-access', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/operational-visit-access')>(),
   operationalVisitAccessSettings: () => ({ ownerId: owner, origin }),
@@ -355,4 +356,54 @@ describe('ordinary appointment changes', () => {
     expect(row.visit_scheduled_start).toBe(start);
     expect(pending().id).toBe(id);
   });
+});
+
+it('changes a paid slot only after explicit consent, releasing the old hold, and exact new verification', async () => {
+  const oldHold = paidHold();
+  const priorSlot = row.visit_scheduled_start;
+  for (const key of ['CALMER_ORDINARY_PAID_RESCHEDULE_ENABLED', 'CALMER_ORDINARY_PAID_RESCHEDULE_HOLD_SWAP_ENABLED']) vi.stubEnv(key, 'true');
+  expect((await requestChange('reschedule')).status).toBe(200);
+  const changeId = pending().id;
+  expect((await suggest(changeId)).status).toBe(200);
+  const offered = (await (await get()).json()).replacement;
+  const selection = { action: 'accept_paid_replacement', revision: 4, changeId, suggestionId: offered.id,
+    termsVersion: visitMeteredRates.version, reviewTermsVersion: visitTotalReviewTermsVersion, acceptTotalReviewTerms: true,
+    holdConsent: { amountCents: 5000, policyVersion: 'visit_booking_hold_v1', renewAfterExpiry: true } };
+  expect((await post({ ...selection, operation: 'check' })).status).toBe(404);
+  expect((await replace(changeId, offered.id)).status).toBe(404);
+  expect(row.visit_scheduled_start).toBe(priorSlot);
+  const released = { ...oldHold, amountCapturable: 0, captureBeforeMs: null,
+    status: 'canceled', cancellationReason: 'requested_by_customer', canceledAtMs: Date.now() };
+  holds.read.mockResolvedValue(oldHold);
+  holds.cancel.mockImplementationOnce(async (_payload, claim) => {
+    expect(row.visit_scheduled_start).toBe(priorSlot);
+    expect(holds.start).not.toHaveBeenCalled();
+    expect(await claim()).toBe(true);
+    return released;
+  });
+  holds.start.mockImplementationOnce(async (payload, claim) => {
+    expect(row.visit_scheduled_start).toBe(priorSlot);
+    const dispatch = { bindingDigest: payload.savedAttempt.bindingDigest, generation: 1 };
+    expect(await claim(dispatch)).toEqual(dispatch);
+    const next = { ...oldHold, ...dispatch, intentId: 'pi_Replacement', readAtMs: Date.now() };
+    holds.read.mockResolvedValue(next);
+    return next;
+  });
+  const authorized = await post({ ...selection, operation: 'continue' });
+  expect(authorized.status).toBe(200);
+  expect(await authorized.json()).toEqual({ outcome: 'ready_to_reserve', revision: 4, reservationUnchanged: true });
+  expect(row.visit_scheduled_start).toBe(priorSlot);
+  mocks.check.mockResolvedValueOnce({ ok: false, status: 409 });
+  expect((await post({ ...selection, operation: 'reserve' })).status).toBe(409);
+  expect(row.visit_scheduled_start).toBe(priorSlot);
+  const moved = await post({ ...selection, operation: 'reserve' });
+  expect(await moved.json()).toEqual({ outcome: 'rescheduled', revision: 5, charge: 'disabled' });
+  expect(row.visit_scheduled_start).toBe(offered.startsAt);
+  expect(row.visit_change_request).toBeNull();
+  expect(row.intake_context).toMatchObject({
+    customerBookedSuggestionId: offered.id, [ordinaryLiveBookingHoldAttemptKey]: { intentId: 'pi_Replacement' },
+    protectedNoticeIntents: expect.arrayContaining([expect.objectContaining({ event: 'rescheduled', revision: 5, delivery: 'disabled' })]),
+  });
+  expect(holds.cancel).toHaveBeenCalledTimes(1);
+  expect(holds.start).toHaveBeenCalledTimes(1);
 });

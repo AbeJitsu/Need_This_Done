@@ -98,3 +98,29 @@ it('keeps the proposed date and time editable when the server rejects the prefer
   expect(date).toHaveValue('2026-12-10');
   expect(time).toHaveValue('10:00');
 });
+
+it('keeps the original paid slot until exact acceptance, verified hold, and explicit confirmation', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ ...proposed, paidReplacement: true }))
+    .mockResolvedValueOnce(Response.json({ outcome: 'ready_to_reserve', revision: 2, reservationUnchanged: true }))
+    .mockResolvedValueOnce(Response.json({ outcome: 'rescheduled', revision: 3, charge: 'disabled' }))
+    .mockResolvedValueOnce(Response.json({ ...base, revision: 3, startsAt: proposed.replacement.startsAt, endsAt: proposed.replacement.endsAt }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitChange reference={reference} />);
+  const start = await screen.findByRole('button', { name: 'Start changing my appointment' });
+  expect(start).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Accept new time' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: /agree to the proposed time/i }));
+  fireEvent.click(start);
+  const reserve = await screen.findByRole('button', { name: 'Confirm the new appointment time' });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Keep original time' })).toBeNull();
+  fireEvent.click(reserve);
+  expect(await screen.findByText(/Your appointment moved to the new time/)).toBeVisible();
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(fetcher.mock.calls.slice(1, 3).map(([, options]) => JSON.parse(options.body))).toEqual(['continue', 'reserve'].map(operation => ({
+    action: 'accept_paid_replacement', operation, revision: 2, changeId: id, suggestionId: offer,
+    termsVersion: visitMeteredRates.version, reviewTermsVersion: 'visit_total_review_v1', acceptTotalReviewTerms: true,
+    holdConsent: { amountCents: 5000, policyVersion: 'visit_booking_hold_v1', renewAfterExpiry: true },
+  })));
+});

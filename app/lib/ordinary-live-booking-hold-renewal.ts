@@ -6,7 +6,7 @@ import { operationalVisitMode } from '@/lib/operational-visit-access';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import {
-  ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey, ordinaryLiveCancelHoldReleaseKey,
+  ordinaryPaidRescheduleSwapKey, ordinaryLiveHoldRenewalHistoryKey, ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey, ordinaryLiveCancelHoldReleaseKey,
 } from '@/lib/ordinary-live-booking-hold-gate';
 import {
   ordinaryLiveBookingHoldAvailable, readOrdinaryLiveBookingHoldIssuer, readOrdinaryStripeLiveBookingHold,
@@ -21,7 +21,7 @@ import { savedVisitTotalReviewTerms, visitTotalReviewTermsKey } from '@/lib/visi
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
 
-export const ordinaryLiveHoldRenewalHistoryKey = 'operationalOrdinaryLiveHoldRenewalHistory';
+export { ordinaryLiveHoldRenewalHistoryKey } from '@/lib/ordinary-live-booking-hold-gate';
 const historyEntry = z.object({
   attempt: ordinaryBookingHoldAttempt, canceledAtMs: z.number().int().positive(), verifiedAtMs: z.number().int().positive(),
 }).strict();
@@ -38,7 +38,7 @@ type Ports = {
 function scoped(row: ReceiptRow, scope: CustomerScope, now: number) {
   const context = row.intake_context;
   const workflow = workflowSchema.safeParse(context.workflow);
-  if (!ordinaryLiveBookedHoldRenewalEnabled(scope.origin) || scope.customerId !== row.user_id || scope.ownerId.toLowerCase() === row.user_id.toLowerCase()
+  if (Object.prototype.hasOwnProperty.call(context, ordinaryPaidRescheduleSwapKey) || !ordinaryLiveBookedHoldRenewalEnabled(scope.origin) || scope.customerId !== row.user_id || scope.ownerId.toLowerCase() === row.user_id.toLowerCase()
     || row.visit_change_request !== null || context.kind !== 'visit_request' || context.requestMode !== operationalVisitMode
     || Object.prototype.hasOwnProperty.call(context, ordinaryLiveCancelHoldReleaseKey)
     || context.operationalVisitClock !== undefined || context.operationalBookingOffer !== null
