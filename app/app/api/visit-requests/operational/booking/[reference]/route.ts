@@ -172,7 +172,9 @@ async function readExactTestHold(saved: ScopedBooking, proposal: BookingProposal
   const hold = scopedTestHold(saved, proposal, settings);
   if (!hold?.claim.attempt.intentId) return null;
   const evidence = await readOrdinaryStripeTestBookingHold(hold.input);
-  return planOrdinaryVisitBookingHold({ ...hold.input, providerHold: evidence, now: Date.now(), bookingState: 'pending' });
+  const state = planOrdinaryVisitBookingHold({ ...hold.input, providerHold: evidence, now: Date.now(), bookingState: 'pending' });
+  return state.outcome === 'held' ? { ...state, attempt: { ...hold.claim.attempt, captureBeforeMs: state.captureBeforeMs },
+    expiryRecorded: hold.claim.attempt.captureBeforeMs === state.captureBeforeMs } : state;
 }
 
 async function saveTestHoldConsent(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings, binding: Binding, sessionId: string) {
@@ -219,7 +221,18 @@ async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, s
   }
   if (hold.alreadyDispatched || action === 'read_ordinary_stripe_test_booking_hold') {
     const checked = await readExactTestHold(saved, proposal, settings);
-    if (!await refreshed(saved)) return conflict();
+    const current = await refreshed(saved);
+    if (!current) return conflict();
+    if (checked?.outcome === 'held') {
+      if (checked.captureBeforeMs <= Date.now()) return holdUnavailable();
+      // A successful bank challenge may establish the first actual expiry.
+      // Pin it to the existing intent/generation; never replace divergent proof.
+      if (!checked.expiryRecorded) {
+        const stored = await saveScopedStripeCard(current, { ...current.context, [holdAttemptKey]: checked.attempt });
+        if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
+        if (checked.captureBeforeMs <= Date.now() || !ordinaryStripeTestBookingHoldEnabled(settings.origin)) return holdUnavailable();
+      }
+    }
     const status = checked?.outcome === 'held' ? 'test_hold_verified'
       : checked?.outcome === 'bank_verification_required' ? 'test_hold_bank_verification_required' : 'test_hold_needs_review';
     return holdView(status, revision);
@@ -485,11 +498,11 @@ export async function POST(request: Request, { params }: Params) {
           revision: input.revision, reserved: false, charge: 'disabled' };
         if (accepting && input.termsVersion !== proposal.offer.rates.version) return conflict();
         const needsHold = accepting && testHoldRequired();
-        let holdExpiresAt: number | undefined;
+        let confirmedHold: Extract<Awaited<ReturnType<typeof readExactTestHold>>, { outcome: 'held' }> | undefined;
         if (needsHold) {
           const currentHold = await readExactTestHold(saved, proposal, ordinary);
           if (currentHold?.outcome !== 'held' || !ordinaryStripeTestBookingHoldEnabled(ordinary.origin)) return holdUnavailable();
-          holdExpiresAt = currentHold.captureBeforeMs;
+          confirmedHold = currentHold;
           const fresh = await readScopedBooking(reference.data, auth.user.id);
           if (!fresh || !isDeepStrictEqual(fresh.row, row) || !readOperationalProposal(fresh.context, Date.now())) return conflict();
         }
@@ -516,14 +529,16 @@ export async function POST(request: Request, { params }: Params) {
           || !isDeepStrictEqual(ordinaryStripeTestCardSetupSettings(), ordinary)) return conflict();
         if (accepting) {
           if (needsHold !== testHoldRequired()
-            || (needsHold && (!holdExpiresAt || holdExpiresAt <= Date.now() || !ordinaryStripeTestBookingHoldEnabled(ordinary.origin)))) return holdUnavailable();
+            || (needsHold && (!confirmedHold || confirmedHold.captureBeforeMs <= Date.now()
+              || !ordinaryStripeTestBookingHoldEnabled(ordinary.origin)))) return holdUnavailable();
           // Record only the rehearsal decision. Do not change workflow, reserve
           // time, authorize payment, or stage any customer notice.
           const witness = ordinaryAcceptanceRecord.parse({
             suggestionId: binding.suggestionId, revision: binding.revision, acceptedAt: new Date().toISOString(),
             termsVersion: input.termsVersion, mode: 'test_no_reservation',
           });
-          const stored = await saveScopedStripeCard(fresh, { ...fresh.context, [ordinaryAcceptanceKey]: witness });
+          const stored = await saveScopedStripeCard(fresh, { ...fresh.context, [ordinaryAcceptanceKey]: witness,
+            ...(confirmedHold && !confirmedHold.expiryRecorded ? { [holdAttemptKey]: confirmedHold.attempt } : {}) });
           if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
         }
         return respond(testResult);

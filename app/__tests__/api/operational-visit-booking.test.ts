@@ -392,16 +392,17 @@ describe('ordinary visit booking', () => {
       status: 'requires_capture', amountCapturable: 5000, amountReceived: 0,
       cancellationReason: null, canceledAtMs: null };
     delete evidence.claimedAtMs;
+    const challenge = { ...evidence, status: 'requires_action', amountCapturable: 0, captureBeforeMs: null };
     holds.start.mockImplementationOnce(async (_input, dispatch) => {
       expect(await dispatch()).toBe(true);
       expect(await dispatch()).toBe(false);
-      return evidence;
+      return challenge;
     });
-    holds.read.mockResolvedValue(evidence);
+    holds.read.mockResolvedValue(challenge);
     expect(await (await action(start)).json()).toEqual({
-      outcome: 'test_hold_verified', revision: 1, amountCents: 5000, reserved: false, charge: 'disabled',
+      outcome: 'test_hold_bank_verification_required', revision: 1, amountCents: 5000, reserved: false, charge: 'disabled',
     });
-    expect(await (await action(start)).json()).toMatchObject({ outcome: 'test_hold_verified' });
+    expect(await (await action(start)).json()).toMatchObject({ outcome: 'test_hold_bank_verification_required' });
     expect(holds.start).toHaveBeenCalledOnce();
     const handoff = { outcome: 'verify_test_hold_with_bank', revision: 1, amountCents: 5000,
       account: 'acct_A', publishableKey: 'pk_test_Fictional', clientSecret: 'pi_Test_secret_Fictional' };
@@ -416,8 +417,19 @@ describe('ordinary visit booking', () => {
     expect(write).toHaveBeenCalledTimes(writeCount);
     expect(holds.start).toHaveBeenCalledOnce();
     expect(JSON.stringify(await (await action(read)).json())).not.toContain(handoff.clientSecret);
-    holds.read.mockResolvedValueOnce({ ...evidence, status: 'requires_action', amountCapturable: 0, captureBeforeMs: null });
     expect((await action(testAccept)).status).toBe(428);
+    holds.read.mockResolvedValue(evidence);
+    expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_verified' });
+    expect(write.mock.calls.at(-1)?.[0].intake_context.operationalOrdinaryStripeTestHoldAttempt).toMatchObject({
+      intentId: evidence.intentId, generation: 1, captureBeforeMs: evidence.captureBeforeMs,
+    });
+    expect(write).toHaveBeenCalledTimes(writeCount + 1);
+    const divergentExpiry = { ...evidence, captureBeforeMs: evidence.captureBeforeMs + 60000 };
+    holds.read.mockResolvedValueOnce(divergentExpiry);
+    expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_needs_review' });
+    expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_verified' });
+    expect(write).toHaveBeenCalledTimes(writeCount + 1);
+    expect(holds.start).toHaveBeenCalledOnce();
     expect(await (await action(testAccept)).json()).toMatchObject({ outcome: 'test_quote_accepted', reserved: false });
     expect((await action(accepted(suggestionId))).status).toBe(428);
     expect(write.mock.calls.every(([patch]) => !('visit_scheduled_start' in patch))).toBe(true);
