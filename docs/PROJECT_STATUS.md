@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Add ordered release and settlement for the larger test hold
+The restricted Stripe test adapter now has separate original-release and replacement-settlement steps. Each write requires a fresh exact provider read and a durable dispatch claim. The original can be released only against a verified replacement; the replacement cannot settle until the original is independently verified canceled and unpaid. A lost settlement reply can be recovered from the same two intents without resubmitting a payment. This code is off by default and has no receipt caller yet. Next: connect the receipt actions and their stored readback. No production changes.
+
+
 ### 2026-12-12 · Show the larger test authorization on the customer receipt
 The signed-in test receipt shows the exact higher amount and requires a separate acknowledgment that the old and new test holds may briefly overlap. After an attempt is saved, reload offers only a status check. A saved replacement is shown as a hold, never as a payment; the summary does not call Stripe or disclose payment identifiers. Next: release the original only after verifying the replacement, then settle the exact replacement once. Public bookings remain closed.
 

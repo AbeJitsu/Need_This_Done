@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+import { advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
+  type TestHoldReplacementStep, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
-  create: vi.fn(), capture: vi.fn(), list: vi.fn() }));
+  create: vi.fn(), capture: vi.fn(), list: vi.fn(), cancel: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: class {
   customers = { retrievePaymentMethod: mocks.method };
-  paymentIntents = { create: mocks.create, retrieve: mocks.read, capture: mocks.capture, list: mocks.list };
+  paymentIntents = { create: mocks.create, retrieve: mocks.read, capture: mocks.capture, list: mocks.list, cancel: mocks.cancel };
 } }));
 vi.mock('@/lib/ordinary-stripe-test-card-setup-settings', () => ({ readOrdinaryStripeTestCardSetupSettings: mocks.settings }));
 vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
@@ -299,6 +300,52 @@ describe('test checkout above the original hold', () => {
       created: { gte: checkoutAt / 1000, lte: deadline / 1000 }, limit: 20 }, { stripeAccount: 'acct_A' });
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(mocks.capture).not.toHaveBeenCalled();
+  });
+
+  it('releases only the original, captures only the replacement after a provider read, and recovers without replay', async () => {
+    replace();
+    const stored = await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, async () => true);
+    if (!stored) throw new Error('Missing replacement record');
+    const state = { ...checkout, settlementState: 'started' } as const;
+    const replacementMetadata = mocks.create.mock.calls[0][0].metadata;
+    const authorized = { ...stripe, id: 'pi_Replacement', amount: total, amount_capturable: total, metadata: replacementMetadata,
+      latest_charge: { ...freshCharge, payment_intent: 'pi_Replacement', amount: total } };
+    const released = { ...freshHold, status: 'canceled', amount_capturable: 0,
+      canceled_at: checkoutAt / 1000, cancellation_reason: 'requested_by_customer', latest_charge: null };
+    const settled = { ...authorized, status: 'succeeded', amount_capturable: 0, amount_received: total,
+      latest_charge: { ...authorized.latest_charge, captured: true, amount_captured: total, refunded: false, amount_refunded: 0 } };
+    let original: object = freshHold;
+    let replacement: object = authorized;
+    mocks.read.mockReset().mockImplementation(async id => id === 'pi_Hold' ? original : replacement);
+    mocks.cancel.mockImplementation(async () => { original = released; return released; });
+    const gate = vi.fn(async (_step: TestHoldReplacementStep) => true);
+    expect(await advanceOrdinaryStripeTestBookingHoldReplacement(linked, state, stored, 'release', gate)).toBeNull();
+    expect(gate).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_REPLACEMENT_SETTLEMENT_ENABLED', 'true');
+    expect(await advanceOrdinaryStripeTestBookingHoldReplacement(linked, state, stored, 'capture', gate)).toBeNull();
+    expect(gate).not.toHaveBeenCalled();
+    expect(mocks.capture).not.toHaveBeenCalled();
+    expect(await advanceOrdinaryStripeTestBookingHoldReplacement(linked, state, stored, 'release', gate))
+      .toEqual({ outcome: 'test_original_hold_release_verified', totalCents: total });
+    expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith('pi_Hold', { cancellation_reason: 'requested_by_customer' },
+      { stripeAccount: 'acct_A', idempotencyKey: replacementMetadata.calmer_hold_replacement_key + ':release' });
+    expect(mocks.capture).not.toHaveBeenCalled();
+    expect(await advanceOrdinaryStripeTestBookingHoldReplacement(linked, state, stored, 'release', gate))
+      .toEqual({ outcome: 'test_original_hold_release_verified', totalCents: total });
+    expect(mocks.cancel).toHaveBeenCalledOnce();
+    mocks.capture.mockImplementationOnce(async () => { replacement = settled; throw new Error('Reply lost'); });
+    expect(await advanceOrdinaryStripeTestBookingHoldReplacement(linked, state, stored, 'capture', gate)).toBeNull();
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith('pi_Replacement', { amount_to_capture: total, final_capture: true },
+      { stripeAccount: 'acct_A', idempotencyKey: replacementMetadata.calmer_hold_replacement_key + ':capture' });
+    const witness = gate.mock.calls[1]?.[0];
+    expect(witness).toMatchObject({ phase: 'capture', originalIntentId: 'pi_Hold', replacementIntentId: 'pi_Replacement' });
+    expect(await readOrdinaryStripeTestBookingHoldReplacementCapture(linked, state, stored, { ...witness, totalCents: total + 1 })).toBeNull();
+    expect(await readOrdinaryStripeTestBookingHoldReplacementCapture(linked, state, stored, witness))
+      .toEqual({ outcome: 'test_hold_replacement_capture_verified', totalCents: total });
+    original = { ...released, amount_received: 5000 };
+    expect(await readOrdinaryStripeTestBookingHoldReplacementCapture(linked, state, stored, witness)).toBeNull();
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    expect(mocks.create).toHaveBeenCalledOnce();
   });
 
   it('leaves an unknown reply for reconciliation and rejects mismatched readback', async () => {

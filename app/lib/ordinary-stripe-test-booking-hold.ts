@@ -350,3 +350,111 @@ export async function recoverOrdinaryStripeTestBookingHoldReplacement(input: Inp
     return advanced.outcome === 'record_replacement' ? advanced.next : null;
   } catch { return null; }
 }
+
+const replacementSettlementEnabled = () => replacementEnabled()
+  && process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_REPLACEMENT_SETTLEMENT_ENABLED === 'true';
+export const ordinaryStripeTestBookingHoldReplacementSettlementEnabled = (origin: string) =>
+  replacementSettlementEnabled() && ordinaryStripeTestBookingHoldEnabled(origin);
+export const testHoldReplacementStep = z.object({
+  phase: z.enum(['release', 'capture']), replacementKey: z.string().regex(/^calmer-test-hold-replacement-v1:[a-f0-9]{64}$/),
+  originalIntentId: intentId, replacementIntentId: intentId, totalCents: uncapturedReplacementCharge.shape.amount,
+  captureBeforeMs: z.number().int().positive(), dispatchedAtMs: z.number().int().positive(),
+}).strict();
+export type TestHoldReplacementStep = z.infer<typeof testHoldReplacementStep>;
+const settledReplacement = capturedIntent.extend({
+  amount: uncapturedReplacementCharge.shape.amount, amount_received: uncapturedReplacementCharge.shape.amount,
+  latest_charge: capturedCharge.extend({ amount: uncapturedReplacementCharge.shape.amount,
+    amount_captured: uncapturedReplacementCharge.shape.amount }),
+});
+
+function verifiedReplacementCapture(raw: unknown, target: Scope, attempt: ReplacementDispatch) {
+  const parsed = settledReplacement.safeParse(raw);
+  if (!parsed.success) return null;
+  const found = parsed.data;
+  const totalCents = attempt.basis.totalCents;
+  const payment = found.latest_charge;
+  if (found.id !== attempt.replacementIntentId || found.customer !== target.booking.card.stripeCustomerId
+    || found.payment_method !== target.booking.card.paymentMethodId || !isDeepStrictEqual(found.metadata, replacementMetadata(attempt))
+    || found.canceled_at !== null || found.cancellation_reason !== null || found.amount !== totalCents || found.amount_received !== totalCents
+    || payment.payment_intent !== found.id || payment.payment_method !== found.payment_method
+    || payment.amount !== totalCents || payment.amount_captured !== totalCents) return null;
+  return { outcome: 'test_hold_replacement_capture_verified', totalCents } as const;
+}
+
+function linkedReplacement(input: Input, checkout: Checkout, stored: unknown) {
+  const now = Date.now();
+  if (!replacementSettlementEnabled()) return null;
+  const target = scope(input, now, 'checkout');
+  const exact = readOrdinaryTestHoldReplacement({ ...input, checkout, now }, stored);
+  const replacementId = exact?.dispatch.replacementIntentId;
+  if (!target?.attempt.intentId || !exact || !replacementId) return null;
+  const originalId = target.attempt.intentId;
+  const stripeAccount = target.config.stripeAccountId;
+  const stripe = stripeClient(target.config);
+  const retrieve = (id: string) => stripe.paymentIntents.retrieve(id, { expand: ['latest_charge'] }, { stripeAccount });
+  const fresh = () => replacementSettlementEnabled() && isDeepStrictEqual(scope(input, Date.now(), 'checkout'), target);
+  const replacementKey = ordinaryTestHoldReplacementRequestKey(exact.dispatch);
+  return { target, dispatch: exact.dispatch, originalId, replacementId, replacementKey, stripe, stripeAccount, retrieve, fresh };
+}
+
+/** Test only. Each step wins its own durable claim. Releasing can never
+ * capture; capture independently verifies the original was closed unpaid. */
+export async function advanceOrdinaryStripeTestBookingHoldReplacement(input: Input, checkout: Checkout, stored: unknown,
+  phase: TestHoldReplacementStep['phase'], canDispatch: (step: TestHoldReplacementStep) => Promise<boolean>) {
+  const linked = linkedReplacement(input, checkout, stored);
+  if (!linked) return null;
+  const { target, dispatch, originalId, replacementId, replacementKey, stripe, stripeAccount, retrieve, fresh } = linked;
+  try {
+    const [original, replacement] = await Promise.all([retrieve(originalId), retrieve(replacementId)]);
+    if (!fresh()) return null;
+    const now = Date.now();
+    const next = normalizeReplacement(replacement, replacementId, target, dispatch, now);
+    const plan = planOrdinaryTestHoldReplacementProgress({ ...input, checkout, storedDispatch: dispatch, now,
+      providerHold: evidence(original, target, now), providerReplacement: next });
+    if (!next) return null;
+    const released = { outcome: 'test_original_hold_release_verified', totalCents: dispatch.basis.totalCents } as const;
+    // A later explicit status check can report a confirmed release, even if
+    // the request raced an automatic expiry. It never cancels twice.
+    if (phase === 'release' && plan.outcome === 'capture_replacement') return released;
+    if ((phase === 'release' && plan.outcome !== 'release_original')
+      || (phase === 'capture' && plan.outcome !== 'capture_replacement')) return null;
+    const dispatchStep = { phase, replacementKey, originalIntentId: originalId, replacementIntentId: replacementId,
+      totalCents: dispatch.basis.totalCents, captureBeforeMs: next.captureBeforeMs, dispatchedAtMs: now };
+    const idempotencyKey = replacementKey + ':' + phase;
+    if (!await canDispatch(dispatchStep) || !fresh() || Date.now() >= Math.min(next.captureBeforeMs, now + 60_000,
+      phase === 'release' ? dispatch.deadlineMs : Number.MAX_SAFE_INTEGER)) return null;
+    if (phase === 'release') {
+      await stripe.paymentIntents.cancel(originalId, { cancellation_reason: 'requested_by_customer' }, { stripeAccount, idempotencyKey });
+      const readback = await retrieve(originalId);
+      if (!fresh()) return null;
+      const readAt = Date.now();
+      return planOrdinaryTestHoldReplacementProgress({ ...input, checkout, storedDispatch: dispatch, now: readAt,
+        providerHold: evidence(readback, target, readAt), providerReplacement: next }).outcome === 'capture_replacement' ? released : null;
+    }
+    await stripe.paymentIntents.capture(replacementId, { amount_to_capture: dispatch.basis.totalCents, final_capture: true },
+      { stripeAccount, idempotencyKey });
+    const readback = await retrieve(replacementId);
+    return fresh() ? verifiedReplacementCapture(readback, target, dispatch) : null;
+  } catch { return null; }
+}
+
+/** Read a lost capture response without issuing any provider write. */
+export async function readOrdinaryStripeTestBookingHoldReplacementCapture(input: Input, checkout: Checkout, stored: unknown, step: unknown) {
+  const linked = linkedReplacement(input, checkout, stored);
+  const saved = testHoldReplacementStep.safeParse(step);
+  if (!linked || !saved.success) return null;
+  const { target, dispatch, originalId, replacementId, replacementKey, retrieve, fresh } = linked;
+  const { phase, originalIntentId, replacementIntentId, dispatchedAtMs, captureBeforeMs, totalCents } = saved.data;
+  if (phase !== 'capture' || saved.data.replacementKey !== replacementKey || originalIntentId !== originalId
+    || replacementIntentId !== replacementId || totalCents !== dispatch.basis.totalCents
+    || dispatchedAtMs < dispatch.dispatchedAtMs || dispatchedAtMs > Date.now() || captureBeforeMs <= dispatchedAtMs) return null;
+  try {
+    const [original, replacement] = await Promise.all([retrieve(originalId), retrieve(replacementId)]);
+    if (!fresh()) return null;
+    const now = Date.now();
+    const old = evidence(original, target, now);
+    if (!old || old.status !== 'canceled' || old.amountCapturable !== 0 || !old.cancellationReason || old.canceledAtMs === null
+      || old.canceledAtMs < Math.floor(dispatch.dispatchedAtMs / 1000) * 1000 || old.canceledAtMs > dispatchedAtMs) return null;
+    return verifiedReplacementCapture(replacement, target, dispatch);
+  } catch { return null; }
+}
