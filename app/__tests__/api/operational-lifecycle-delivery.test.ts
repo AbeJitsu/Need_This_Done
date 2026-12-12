@@ -2,8 +2,8 @@ import Stripe from 'stripe';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { verifyAdmin, db, send, readSettlement, settlementSettings, refreshPaidWitness } = vi.hoisted(() => ({
-  verifyAdmin: vi.fn(), db: vi.fn(), send: vi.fn(), readSettlement: vi.fn(), settlementSettings: vi.fn(), refreshPaidWitness: vi.fn(),
+const { verifyAdmin, db, send, readSettlement, settlementSettings, refreshPaidWitness, refreshHoldPaidWitness } = vi.hoisted(() => ({
+  verifyAdmin: vi.fn(), db: vi.fn(), send: vi.fn(), readSettlement: vi.fn(), settlementSettings: vi.fn(), refreshPaidWitness: vi.fn(), refreshHoldPaidWitness: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
@@ -21,10 +21,21 @@ import { attemptType, ordinaryTestSettlementAttemptKey } from '@/lib/ordinary-vi
 import { transactionalEmailAdapter } from '@/lib/provider-adapters';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
 vi.mock('@/lib/ordinary-stripe-confirm-payment', () => ({ readOrdinaryStripePaidWitness: refreshPaidWitness }));
+vi.mock('@/lib/ordinary-stripe-live-booking-hold', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ordinary-stripe-live-booking-hold')>(),
+  readOrdinaryStripeLiveBookingHoldCaptureWitness: refreshHoldPaidWitness,
+}));
+vi.mock('@/lib/ordinary-stripe-live-card-adapter', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ordinary-stripe-live-card-adapter')>(),
+  ordinaryLiveCardSetupEnabled: () => true,
+}));
+import { ordinaryLiveHoldFinalCaptureKey, ordinaryLiveHoldPaidWitnessKey } from '@/lib/ordinary-stripe-live-booking-hold';
+import { ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey } from '@/lib/ordinary-live-booking-hold-gate';
+import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 import { confirmationDispatchKey, ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
 import { prepareOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
-import { planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
+import { ordinaryVisitPaymentReview, planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
 import { planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
 import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
@@ -493,6 +504,72 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     expect(await (await postPaidReceipt()).json()).toEqual({ outcome: 'already_accepted', delivery: 'provider_accepted' });
     expect(send).toHaveBeenCalledOnce();
     expect(refreshPaidWitness).toHaveBeenCalledTimes(4);
+  });
+
+  it('uses the same owner control and ledger for one exact hold-funded paid receipt', async () => {
+    for (const [key, value] of Object.entries({
+      CALMER_ORDINARY_PAID_RECEIPT_EMAIL_ENABLED: 'true', CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_CAPTURE_ENABLED: 'true',
+      CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_ENABLED: 'true', CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_ORIGIN: origin,
+      CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_SECRET_KEY: 'rk_live_Fictional', CALMER_ORDINARY_STRIPE_LIVE_CARD_ACCOUNT_ID: 'acct_A',
+    })) vi.stubEnv(key, value);
+    const row = checkoutRow(customerApprovedCheckoutMode);
+    const now = Date.now();
+    const revision = 7;
+    const totalCents = 2000;
+    const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+    row.intake_context[ordinaryBookedLiveCardKey] = bindOrdinaryBookedLiveCard(row.intake_context[visitTotalReviewTermsKey], card);
+    const finished = ordinaryVisitPaymentReview(row, owner, now);
+    if (!finished) throw Error('Expected finished quote');
+    const approvedAtMs = finished.basis.endedAtMs + 1000;
+    const approved = planOrdinaryVisitPaymentApproval(row, owner, approvedAtMs, { revision, totalCents, action: 'approve_visit_total' });
+    if (approved?.state !== 'new') throw Error('Expected approved fixture');
+    row.intake_context = approved.next;
+    const startsAtMs = Date.parse(row.visit_scheduled_start);
+    const claimTime = startsAtMs - 120_000;
+    const booking = { visitId: reference, userId: customer, proposalId: finished.basis.bookingId, quoteRevision: 2, startsAtMs, card };
+    const consent = createOrdinaryBookingHoldConsent(booking, claimTime);
+    const hold = planOrdinaryVisitBookingHold({ currentBooking: booking, savedConsent: consent, savedAttempt: undefined,
+      providerHold: undefined, now: claimTime, bookingState: 'pending' });
+    if (hold.outcome !== 'claim_authorization') throw Error('Expected hold claim');
+    const { bindingDigest, generation } = hold.next;
+    const deadlineMs = approvedAtMs + 3600_000;
+    const intentId = 'pi_LiveHold';
+    const dispatchedAtMs = approvedAtMs + 1000;
+    row.intake_context = { ...row.intake_context, [ordinaryLiveBookingHoldConsentKey]: consent,
+      [ordinaryLiveBookingHoldAttemptKey]: { ...hold.next, intentId, captureBeforeMs: deadlineMs },
+      [ordinaryLiveBookingHoldDispatchKey]: { bindingDigest, generation },
+      [ordinaryLiveHoldFinalCaptureKey]: { kind: 'ordinary_live_hold_final_capture_v1', bindingDigest, generation, intentId,
+        deadlineMs, revision, approvedAtMs, basis: finished.basis, dispatchedAtMs },
+    };
+    const witness = { kind: 'ordinary_live_hold_paid_witness_v1', bindingDigest, generation, intentId,
+      chargeId: 'ch_LiveHold', stripeAccountId: card.stripeAccountId, totalCents, currency: 'usd', dispatchedAtMs, verifiedAtMs: dispatchedAtMs + 500 };
+    project.maybeSingle.mockResolvedValue({ data: row });
+    const postPaid = () => POST(input('"paid_receipt:7"'), context);
+    expect((await postPaid()).status).toBe(409); // A capture dispatch alone is not paid.
+    row.intake_context[ordinaryLiveHoldPaidWitnessKey] = witness;
+    refreshHoldPaidWitness.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...witness, chargeId: 'ch_Different' }).mockResolvedValue(witness);
+    expect((await postPaid()).status).toBe(409);
+    expect((await postPaid()).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    send.mockImplementationOnce(async message => {
+      const key = message.operationKey;
+      expect(key).toMatch(new RegExp('^visit-v2:' + reference + ':paid-receipt:[a-f0-9]{64}:customer$'));
+      expect(JSON.stringify(message)).not.toMatch(/ch_LiveHold|pi_LiveHold|acct_A/);
+      operations.limit.mockResolvedValue({ data: [{
+        idempotency_key: key, status: 'succeeded', provider_reference: providerId,
+        request_metadata: { domain_reference: key, subject: message.subject, recipient_hash: createHash('sha256').update(email).digest('hex') },
+      }] });
+      return providerId;
+    });
+    expect(await (await postPaid()).json()).toEqual({ outcome: 'accepted', delivery: 'provider_accepted' });
+    expect(await (await postPaid()).json()).toEqual({ outcome: 'already_accepted', delivery: 'provider_accepted' });
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      to: email, text: expect.stringContaining(origin + '/my-visits?receipt=' + reference),
+    }));
+    expect(refreshHoldPaidWitness).toHaveBeenCalledTimes(3);
+    expect(refreshHoldPaidWitness).toHaveBeenLastCalledWith(expect.objectContaining({ id: reference }), owner, origin,
+      { revision, totalCents, authorizeExactCharge: true });
+    expect(refreshPaidWitness).not.toHaveBeenCalled();
   });
 
   it('withholds a checkout email until the exact saved customer receipt is readable', async () => {

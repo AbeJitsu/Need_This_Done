@@ -9,7 +9,8 @@ import { operationalCheckoutNoticeReadable, operationalDeclineNoticeReadable, op
 import { deliverOperationalArrivalLink, operationalArrivalDeliveryScope, operationalArrivalIssuanceFields } from '@/lib/operational-visit-arrival-issuance';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
-import { prepareOrdinaryPaidReceiptEmail, readOrdinaryPaidReceiptEmailScope, readSavedOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
+import { prepareOrdinaryPaidReceiptEmail, readPaidReceiptEmailDeliveryScope } from '@/lib/ordinary-paid-receipt-email';
+import { planOrdinaryLiveHoldPaidWitness, readOrdinaryStripeLiveBookingHoldCaptureWitness } from '@/lib/ordinary-stripe-live-booking-hold';
 import { ordinaryPaidWitness } from '@/lib/ordinary-live-paid-witness';
 import { readOrdinaryStripePaidWitness } from '@/lib/ordinary-stripe-confirm-payment';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -94,14 +95,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
         ? respond({ outcome: status, delivery: 'provider_accepted' }, 200) : review();
     }
     const paid = event.data === 'paid_receipt';
-    const paidScope = paid ? readOrdinaryPaidReceiptEmailScope(row, settings.ownerId, Date.now()) : null;
-    const paidRecord = paidScope ? readSavedOrdinaryPaidReceiptEmail(paidScope, Date.now()) : null;
+    const paidScope = paid ? readPaidReceiptEmailDeliveryScope(row, settings.ownerId, settings.origin, Date.now()) : null;
     const noticeMatches = (context: unknown) => {
       const notice = currentProtectedVisitDeliveryNotice(context);
       return paid ? notice?.event === 'checkout' && notice.revision <= revision
         : notice?.event === event.data && notice.revision === revision;
     };
-    if (!noticeMatches(row.intake_context) || (paid && (!paidRecord || paidScope?.consent.revision !== revision
+    if (!noticeMatches(row.intake_context) || (paid && (!paidScope || paidScope.revision !== revision
       || paidScope.row.id !== reference.data))) return review();
 
     if (event.data === 'checkout' && !operationalCheckoutNoticeReadable(row, reference.data, settings.ownerId, Date.now())) return review();
@@ -117,20 +117,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     const prepare = () => paid ? prepareOrdinaryPaidReceiptEmail({
       savedRow: row, ownerId: settings.ownerId, origin: settings.origin,
       linkedAccount: { id: row.user_id!, verifiedEmail: verifiedLinkedEmail },
-    }, { readPaidWitness: async () => paidRecord?.witness, readDeliveryLedger: options.readOperations })
+    }, { readPaidWitness: async () => paidScope?.mode === 'direct' ? paidScope.witness : null, readDeliveryLedger: options.readOperations })
       : prepareVisitLifecycleDelivery(input, options);
     const prepared = await prepare();
     if (prepared.outcome === 'already_accepted') return respond({ outcome: 'already_accepted', delivery: 'provider_accepted' }, 200);
     if (prepared.outcome !== 'prepared') return review();
 
-    if (paidScope && paidRecord) {
+    if (paidScope) {
       if (!isDeepStrictEqual(operationalLifecycleDeliverySettings(), settings) || !operationalLifecycleDestinationEnabled('paid_receipt')) return review();
-      const refreshed = ordinaryPaidWitness.safeParse(await readOrdinaryStripePaidWitness(paidScope.row, settings.ownerId,
-        settings.origin, paidScope.consent, paidRecord.startedAt));
-      if (!refreshed.success) return review();
-      const { verifiedAt, ...fresh } = refreshed.data;
-      const { verifiedAt: savedVerifiedAt, ...saved } = paidRecord.witness;
-      if (!isDeepStrictEqual(fresh, saved) || Date.parse(verifiedAt) < Date.parse(savedVerifiedAt) || Date.parse(verifiedAt) > Date.now()) return review();
+      if (paidScope.mode === 'hold') {
+        const observed = await readOrdinaryStripeLiveBookingHoldCaptureWitness(paidScope.row, settings.ownerId, settings.origin, paidScope.requested);
+        if (planOrdinaryLiveHoldPaidWitness(paidScope.row, settings.ownerId, settings.origin, observed, Date.now())?.state !== 'unchanged') return review();
+      } else {
+        const refreshed = ordinaryPaidWitness.safeParse(await readOrdinaryStripePaidWitness(paidScope.row, settings.ownerId,
+          settings.origin, paidScope.scope.consent, paidScope.startedAt));
+        if (!refreshed.success) return review();
+        const { verifiedAt, ...fresh } = refreshed.data;
+        const { verifiedAt: savedVerifiedAt, ...saved } = paidScope.witness;
+        if (!isDeepStrictEqual(fresh, saved) || Date.parse(verifiedAt) < Date.parse(savedVerifiedAt) || Date.parse(verifiedAt) > Date.now()) return review();
+      }
     }
 
     // Recheck the saved recipient and snapshot immediately before dispatch.
