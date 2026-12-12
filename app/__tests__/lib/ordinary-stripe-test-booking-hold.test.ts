@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureOrdinaryStripeTestBookingHold, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
@@ -133,4 +133,63 @@ it('hands only the exact pending test challenge to Stripe.js, without creating o
   expect(await readOrdinaryStripeTestBookingHoldIssuerHandoff(linked, 2)).toBeNull();
   expect(mocks.create).not.toHaveBeenCalled();
   expect(mocks.capture).not.toHaveBeenCalled();
+});
+
+
+describe('test-only capture of the exact booking hold', () => {
+  const checkoutAt = currentBooking.startsAtMs + 60_000;
+  const deadline = checkoutAt + 30 * 60_000;
+  const linked = { ...input, savedAttempt: { ...first.next, intentId: 'pi_Hold', captureBeforeMs: deadline } };
+  const checkout = { approvedBasis: {
+    visitId: currentBooking.visitId, userId: currentBooking.userId, bookingId: currentBooking.proposalId,
+    agreementId: uuid(5), approvalRevision: 2, currency: 'usd', rateVersion: 'visit-travel-work-v2',
+    endedAtMs: checkoutAt, travelMinutes: 5, onSiteMinutes: 20, travelCents: 500, onSiteCents: 2000, totalCents: 2500,
+  }, approvedAtMs: checkoutAt, authorizedTotalCents: 2500, settlementState: 'none' } as const;
+  const active = { ...stripe, latest_charge: { ...stripe.latest_charge,
+    payment_method_details: { type: 'card', card: { capture_before: deadline / 1000 } } } };
+  const captured = { ...stripe, status: 'succeeded', amount_received: 2500, amount_capturable: 0,
+    latest_charge: { ...stripe.latest_charge, captured: true, amount_captured: 2500, refunded: false, amount_refunded: 0 } };
+
+  beforeEach(() => {
+    vi.setSystemTime(checkoutAt);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_CAPTURE_ENABLED', 'true');
+    mocks.read.mockResolvedValueOnce(active).mockResolvedValueOnce(captured);
+  });
+
+  it('captures the approved amount once only after winning dispatch, then checks a fresh read for success', async () => {
+    const dispatch = vi.fn(async () => true);
+    expect(await captureOrdinaryStripeTestBookingHold(linked, checkout, dispatch)).toEqual({
+      outcome: 'test_hold_capture_verified', totalCents: 2500, releasedRemainderCents: 2500,
+    });
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ intentId: 'pi_Hold', generation: 1, totalCents: 2500 }));
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith('pi_Hold', { amount_to_capture: 2500, final_capture: true },
+      { stripeAccount: 'acct_A', idempotencyKey: first.idempotencyKey + ':final-capture' });
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(await captureOrdinaryStripeTestBookingHold(linked, { ...checkout, settlementState: 'started' }, dispatch)).toBeNull();
+    expect(mocks.capture).toHaveBeenCalledOnce();
+  });
+
+  it('does not capture when disabled, the dispatch was already claimed, or the read goes stale', async () => {
+    const dispatch = vi.fn(async () => false);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_CAPTURE_ENABLED', 'false');
+    expect(await captureOrdinaryStripeTestBookingHold(linked, checkout, dispatch)).toBeNull();
+    expect(mocks.read).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_CAPTURE_ENABLED', 'true');
+    expect(await captureOrdinaryStripeTestBookingHold(linked, checkout, dispatch)).toBeNull();
+    mocks.read.mockReset().mockResolvedValue(active);
+    dispatch.mockImplementationOnce(async () => { vi.setSystemTime(checkoutAt + 60_000); return true; });
+    expect(await captureOrdinaryStripeTestBookingHold(linked, checkout, dispatch)).toBeNull();
+    expect(mocks.capture).not.toHaveBeenCalled();
+  });
+
+  it('does not trust a capture response or a partial/mismatched settled amount', async () => {
+    mocks.capture.mockResolvedValue(captured);
+    mocks.read.mockReset().mockResolvedValueOnce(active).mockResolvedValueOnce({
+      ...captured, latest_charge: { ...captured.latest_charge, amount_captured: 2400 },
+    });
+    expect(await captureOrdinaryStripeTestBookingHold(linked, checkout, async () => true)).toBeNull();
+    expect(mocks.capture).toHaveBeenCalledOnce();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
 });

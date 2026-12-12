@@ -62,11 +62,13 @@ export function ordinaryBookingHoldRequestKey(digest: string, generation: number
   return ['calmer-booking-hold-v1', digest, generation].join(':');
 }
 
-export function readExactOrdinaryBookingHoldClaim(currentBooking: unknown, savedConsent: unknown, savedAttempt: unknown, now: number) {
-  const scope = matchHoldConsent(currentBooking, savedConsent, now);
+export function readExactOrdinaryBookingHoldClaim(currentBooking: unknown, savedConsent: unknown, savedAttempt: unknown, now: number,
+  phase: 'booking' | 'checkout' = 'booking') {
+  const scope = matchHoldConsent(currentBooking, savedConsent, now, phase === 'booking');
   const saved = ordinaryBookingHoldAttempt.safeParse(savedAttempt);
   return scope && saved.success && saved.data.bindingDigest === scope.digest
     && saved.data.claimedAtMs >= scope.acceptedAtMs && saved.data.claimedAtMs <= now
+    && (phase === 'booking' || (now >= scope.booking.startsAtMs && saved.data.claimedAtMs < scope.booking.startsAtMs))
     ? { ...scope, attempt: saved.data } : null;
 }
 
