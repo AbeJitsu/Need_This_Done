@@ -1,11 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
+import { ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
+import {
+  ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey,
+} from '@/lib/ordinary-live-booking-hold-gate';
+import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
+import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
+import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldFinalCaptureKey,
+  readOrdinaryStripeLiveBookingHoldCapture, readOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn() }));
+const mocks = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), capture: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn(), review: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { create: mocks.create, retrieve: mocks.retrieve }; } }));
+vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { create: mocks.create, retrieve: mocks.retrieve, capture: mocks.capture }; } }));
 vi.mock('@/lib/operational-visit-booking', () => ({ operationalVisitBookingSettings: mocks.booking }));
+vi.mock('@/lib/ordinary-visit-payment-approval', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ordinary-visit-payment-approval')>(),
+  ordinaryVisitPaymentReview: mocks.review,
+}));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({ ordinaryLiveCardSetupEnabled: mocks.enabled, recheckOrdinaryBookedLiveCard: mocks.recheck }));
 
 const origin = 'https://example.invalid';
@@ -102,5 +114,84 @@ describe('ordinary live booking authorization adapter (SDK fully mocked)', () =>
       mocks.retrieve.mockResolvedValueOnce({ ...raw, ...changed });
       expect(await readOrdinaryStripeLiveBookingHold(linked)).toBeNull();
     }
+  });
+});
+
+
+describe('ordinary live hold final checkout (SDK fully mocked)', () => {
+  function checkoutFixture() {
+    const starts = now + 10_000;
+    const ends = starts + 60_000;
+    const clock = ends + 10_000;
+    vi.setSystemTime(clock);
+    const booking = { ...currentBooking, startsAtMs: starts };
+    const consent = createOrdinaryBookingHoldConsent(booking, now - 30_000);
+    const claim = planOrdinaryVisitBookingHold({ currentBooking: booking, savedConsent: consent, savedAttempt: undefined,
+      providerHold: undefined, now, bookingState: 'pending' });
+    if (claim.outcome !== 'claim_authorization') throw Error('fixture');
+    const { bindingDigest, generation } = claim.next;
+    const terms = { version: visitTotalReviewTermsVersion, visitId: booking.visitId, userId: booking.userId,
+      bookingId: booking.proposalId, agreementId: uuid(5), approvalRevision: booking.quoteRevision, rateVersion: 'rate',
+      acceptedAt: new Date(now).toISOString() };
+    const basis = { ...terms, endedAtMs: ends, currency: 'usd', travelMinutes: 5, onSiteMinutes: 15,
+      travelCents: 500, onSiteCents: 1500, totalCents: 2000 };
+    const { version: _version, acceptedAt: _acceptedAt, ...basisFields } = basis;
+    mocks.review.mockReturnValue({ approvedAt: new Date(ends + 500).toISOString(), basis: basisFields,
+      view: { revision: 7, approval: 'approved' }, terms });
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_CAPTURE_ENABLED', 'true');
+    const row: ReceiptRow = { id: booking.visitId, user_id: booking.userId, email: 'customer@example.invalid',
+      updated_at: new Date(now).toISOString(), visit_scheduled_start: new Date(starts).toISOString(),
+      visit_scheduled_end: new Date(ends).toISOString(), visit_change_request: null, intake_context: {
+        operationalBookingPaymentMode: customerApprovedCheckoutMode, [visitTotalReviewTermsKey]: terms,
+        [ordinaryBookedLiveCardKey]: { kind: 'ordinary_booked_live_card_v1', terms, card },
+        [ordinaryLiveBookingHoldConsentKey]: consent,
+        [ordinaryLiveBookingHoldAttemptKey]: { ...claim.next, intentId: 'pi_A', captureBeforeMs },
+        [ordinaryLiveBookingHoldDispatchKey]: { bindingDigest, generation },
+      } };
+    const held = { ...raw, metadata: { ...raw.metadata, calmer_hold_digest: bindingDigest } };
+    const paid = { ...held, status: 'succeeded', amount_capturable: 0, amount_received: 2000,
+      latest_charge: { ...held.latest_charge, id: 'ch_A', captured: true, amount_captured: 2000,
+        disputed: false, refunded: false, paid: true, status: 'succeeded' } };
+    const request = { revision: 7, totalCents: 2000, authorizeExactCharge: true };
+    return { row, held, paid, request };
+  }
+
+  it('captures once only after exact CAS and verifies independently; repeat only reads', async () => {
+    const { row, held, paid, request } = checkoutFixture();
+    mocks.retrieve.mockResolvedValueOnce(held).mockResolvedValue(paid);
+    let saved = row;
+    const claim = vi.fn(async expected => {
+      expect(mocks.capture).not.toHaveBeenCalled();
+      saved = { ...row, intake_context: { ...row.intake_context, [ordinaryLiveHoldFinalCaptureKey]: expected } };
+      return saved;
+    });
+    expect(await captureOrdinaryStripeLiveBookingHold(row, ownerId, origin, request, claim)).toEqual({
+      outcome: 'live_hold_capture_verified', totalCents: 2000, currency: 'usd',
+    });
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith('pi_A', { amount_to_capture: 2000, final_capture: true },
+      expect.objectContaining({ stripeAccount: 'acct_A', idempotencyKey: expect.stringMatching(/:live-final-capture$/) }));
+    expect(mocks.retrieve).toHaveBeenCalledTimes(2);
+    expect(await captureOrdinaryStripeLiveBookingHold(saved, ownerId, origin, request, claim)).toBeNull();
+    expect(await readOrdinaryStripeLiveBookingHoldCapture(saved, ownerId, origin, request)).toMatchObject({ totalCents: 2000 });
+    for (const unsafe of [{ ...paid, amount_received: 1999 },
+      { ...paid, latest_charge: { ...paid.latest_charge, disputed: true } }]) {
+      mocks.retrieve.mockResolvedValueOnce(unsafe);
+      expect(await readOrdinaryStripeLiveBookingHoldCapture(saved, ownerId, origin, request)).toBeNull();
+    }
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('never captures wrong/over-policy totals, routes with competing intents, or unverified claims', async () => {
+    const { row, held, request } = checkoutFixture();
+    mocks.retrieve.mockResolvedValue(held);
+    const claim = vi.fn().mockResolvedValue(null);
+    for (const changed of [{ totalCents: 5001 }, { totalCents: 2100 }, { authorizeExactCharge: false }, { revision: 8 }])
+      expect(await captureOrdinaryStripeLiveBookingHold(row, ownerId, origin, { ...request, ...changed }, claim)).toBeNull();
+    expect(await captureOrdinaryStripeLiveBookingHold({ ...row, intake_context: { ...row.intake_context,
+      [ordinaryUnconfirmedStripeKey]: {} } }, ownerId, origin, request, claim)).toBeNull();
+    expect(mocks.retrieve).not.toHaveBeenCalled();
+    expect(await captureOrdinaryStripeLiveBookingHold(row, ownerId, origin, request, claim)).toBeNull();
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(mocks.capture).not.toHaveBeenCalled();
   });
 });

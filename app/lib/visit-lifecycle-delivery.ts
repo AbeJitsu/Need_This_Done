@@ -64,6 +64,22 @@ export async function prepareVisitLifecycleDelivery(input: SavedVisit, options: 
   return prepareLedgerBackedVisitEmail(input.reference, recipient.data, operationKey, notice.template, destinations, options.readOperations);
 }
 
+export async function readVisitEmailLedgerStatus(recipient: string, operationKey: string, subject: string,
+  readOperations: (operationKey: string) => Promise<readonly LedgerEvidence[]>) {
+  try {
+    const existing = await readOperations(operationKey);
+    if (!existing.length) return 'missing';
+    const operation = existing[0];
+    const metadata = evidenceMetadata.safeParse(operation.request_metadata);
+    return existing.length === 1 && operation.idempotency_key === operationKey
+      && ['succeeded', 'reconciled'].includes(operation.status) && operation.provider_reference?.trim()
+      && metadata.success && metadata.data.domain_reference === operationKey
+      && metadata.data.subject === subject
+      && metadata.data.recipient_hash === createHash('sha256').update(recipient).digest('hex')
+      ? 'already_accepted' : 'needs_review';
+  } catch { return 'needs_review'; }
+}
+
 export async function prepareLedgerBackedVisitEmail(reference: string, recipient: string, operationKey: string,
   template: VisitEmailKind, destinations: VisitEmailLinks, readOperations: (operationKey: string) => Promise<readonly LedgerEvidence[]>,
   test = false): Promise<
@@ -73,19 +89,9 @@ export async function prepareLedgerBackedVisitEmail(reference: string, recipient
 > {
   const subject = (test ? '[Test] ' : '') + describeVisitEmail(template, destinations, test).title;
   try {
-    const existing = await readOperations(operationKey);
-    if (existing.length > 0) {
-      const operation = existing[0];
-      const metadata = evidenceMetadata.safeParse(operation.request_metadata);
-      if (existing.length !== 1 || operation.idempotency_key !== operationKey
-        || !['succeeded', 'reconciled'].includes(operation.status) || !operation.provider_reference?.trim()
-        || !metadata.success || metadata.data.domain_reference !== operationKey
-        || metadata.data.subject !== subject
-        || metadata.data.recipient_hash !== createHash('sha256').update(recipient).digest('hex')) {
-        return { outcome: 'needs_review' };
-      }
-      return { outcome: 'already_accepted', operationKey };
-    }
+    const status = await readVisitEmailLedgerStatus(recipient, operationKey, subject, readOperations);
+    if (status === 'already_accepted') return { outcome: 'already_accepted', operationKey };
+    if (status === 'needs_review') return { outcome: 'needs_review' };
 
     return {
       outcome: 'prepared',

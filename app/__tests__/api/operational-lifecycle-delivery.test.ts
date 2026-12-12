@@ -35,6 +35,7 @@ import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 
+import { validTracking } from '@/lib/visit-tracking';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { planOperationalReceiptFeedback, type ReceiptRow } from '@/lib/operational-visit-receipt';
@@ -57,7 +58,7 @@ function saved(event: OperationalLifecycleNoticeKind = 'quote_ready', currentRev
     workflow: { revision: currentRevision }, ...protectedVisitNoticePatch({}, event, 3),
   } };
 }
-function checkoutRow(mode: 'no_charge' | typeof customerApprovedCheckoutMode = 'no_charge') {
+function checkoutRow(mode: 'no_charge' | typeof customerApprovedCheckoutMode = 'no_charge', steps = 4) {
   const minute = 60_000;
   const base = Date.parse('2026-12-09T15:00:00Z');
   const stamp = (offset: number) => new Date(base + offset * minute).toISOString();
@@ -76,13 +77,13 @@ function checkoutRow(mode: 'no_charge' | typeof customerApprovedCheckoutMode = '
       meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
     },
   };
-  (['depart', 'arrive', 'with_customer', 'checkout'] as const).forEach((step, i) => {
+  (['depart', 'arrive', 'with_customer', 'checkout'] as const).slice(0, steps).forEach((step, i) => {
     const next = planOperationalVisitClock(row, { step, revision: 3 + i, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
       owner, base + [0, 8, 9, 20][i] * minute);
     if (!next) throw new Error('Invalid clock fixture: ' + step);
     row.intake_context = next.next;
   });
-  row.intake_context = { ...row.intake_context, ...protectedVisitNoticePatch(row.intake_context, 'checkout', 7) };
+  if (steps === 4) row.intake_context = { ...row.intake_context, ...protectedVisitNoticePatch(row.intake_context, 'checkout', 7) };
   if (mode === customerApprovedCheckoutMode) {
     row.intake_context.operationalBookingPaymentMode = mode;
     row.intake_context[visitTotalReviewTermsKey] = {
@@ -93,7 +94,8 @@ function checkoutRow(mode: 'no_charge' | typeof customerApprovedCheckoutMode = '
   return row;
 }
 const operationKey = (event: string) => 'visit-v2:' + reference + (event === 'checkout' ? ':7:' : ':3:') + event + ':customer';
-const project = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
+const project = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
+  update: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
 const operations = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), limit: vi.fn() };
 const getUserById = vi.fn();
 const entry = (event: string, subject: string) => ({
@@ -213,6 +215,64 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     }));
     expect(await (await declined()).json()).toEqual({ outcome: 'already_accepted', delivery: 'provider_accepted' });
     expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('sends one private guest timer link only after committing the exact arrived visit digest', async () => {
+    let row = checkoutRow('no_charge', 2);
+    project.maybeSingle.mockImplementation(async () => ({ data: row }));
+    const run = (revision = 5) => POST(input('"arrival_link:' + revision + '"'), context);
+    expect((await run()).status).toBe(404);
+    vi.stubEnv('CALMER_OPERATIONAL_ARRIVAL_LINK_DELIVERY_ENABLED', 'true');
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED', 'true');
+    expect((await run()).status).toBe(404); // Guests' token-bearing links need the existing click-tracking attestation.
+    vi.stubEnv('CALMER_STATUS_EMAIL_CLICK_TRACKING_VERIFIED_OFF', 'true');
+    expect((await run(4)).status).toBe(409);
+    project.maybeSingle.mockResolvedValueOnce({ data: checkoutRow() });
+    expect((await run(7)).status).toBe(409);
+    getUserById.mockResolvedValueOnce({ data: { user: { id: customer, email: 'other@example.com', email_confirmed_at: 'verified' } } });
+    expect((await run()).status).toBe(409);
+    expect(project.update).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    const key = 'visit-v2:' + reference + ':metered_arrived:customer';
+    const ledgerEntry = {
+      idempotency_key: key, status: 'succeeded', provider_reference: providerId,
+      request_metadata: { domain_reference: key, subject: 'We’ve arrived', recipient_hash: createHash('sha256').update(email).digest('hex') },
+    };
+    project.update.mockImplementation(patch => {
+      row = { ...row, ...patch };
+      return project;
+    });
+    send.mockImplementationOnce(async message => {
+      const link = new RegExp(origin + '/visit#' + reference + '\.' + '([A-Za-z0-9_-]{43})').exec(message.text);
+      if (!link) throw Error('Expected arrival capability');
+      expect(validTracking(row.intake_context.arrivalTracking, link[1])).toBe(true);
+      expect(JSON.stringify(row.intake_context)).not.toContain(link[1]);
+      expect(message.operationKey).toBe(key);
+      operations.limit.mockResolvedValue({ data: [ledgerEntry] });
+      return providerId;
+    });
+    expect(await (await run()).json()).toEqual({ outcome: 'accepted', delivery: 'provider_accepted' });
+    expect(await (await run()).json()).toEqual({ outcome: 'already_accepted', delivery: 'provider_accepted' });
+    expect(project.update).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('does not send or rotate a committed arrival digest when the linked email changes before handoff', async () => {
+    let row = checkoutRow('no_charge', 2);
+    vi.stubEnv('CALMER_OPERATIONAL_ARRIVAL_LINK_DELIVERY_ENABLED', 'true');
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED', 'true');
+    vi.stubEnv('CALMER_STATUS_EMAIL_CLICK_TRACKING_VERIFIED_OFF', 'true');
+    project.maybeSingle.mockImplementation(async () => ({ data: row }));
+    project.update.mockImplementation(patch => { row = { ...row, ...patch }; return project; });
+    getUserById.mockResolvedValueOnce({ data: { user: { id: customer, email, email_confirmed_at: 'verified' } } })
+      .mockResolvedValueOnce({ data: { user: { id: customer, email: 'changed@example.com', email_confirmed_at: 'verified' } } });
+    const run = () => POST(input('"arrival_link:5"'), context);
+    expect((await run()).status).toBe(409);
+    expect(row.intake_context.arrivalTracking).toMatchObject({ digest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect((await run()).status).toBe(409);
+    expect(project.update).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('keeps the original completion email and idempotency key after private feedback', async () => {

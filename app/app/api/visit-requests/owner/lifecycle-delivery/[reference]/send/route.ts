@@ -6,6 +6,7 @@ import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
 import { operationalCheckoutNoticeReadable, operationalDeclineNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
+import { deliverOperationalArrivalLink, operationalArrivalDeliveryScope, operationalArrivalIssuanceFields } from '@/lib/operational-visit-arrival-issuance';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
 import { prepareOrdinaryPaidReceiptEmail, readOrdinaryPaidReceiptEmailScope, readSavedOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
@@ -46,6 +47,52 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (read.error) return review();
     const row = read.data;
     if (!row?.user_id || !row.email || !row.updated_at) return unavailable();
+    const accountEmail = async () => {
+      const linked = await withTimeout(db.auth.admin.getUserById(row.user_id!),
+        TIMEOUT_LIMITS.DATABASE, 'Verify linked notice recipient');
+      if (linked.error) throw new Error('Linked notice recipient unavailable.');
+      const user = linked.data.user;
+      return user?.id === row.user_id ? verifiedOperationalVisitEmail(user) : null;
+    };
+    if (event.data === 'arrival_link') {
+      const clock = operationalArrivalDeliveryScope(row, reference.data, settings.ownerId, Date.now());
+      if (!clock || clock.revision !== revision) return review();
+      const verifiedLinkedEmail = await accountEmail();
+      if (!verifiedLinkedEmail) return unavailable();
+      const enabled = () => isDeepStrictEqual(operationalLifecycleDeliverySettings(), settings)
+        && operationalLifecycleDestinationEnabled('arrival_link');
+      const bind = (source: ReturnType<typeof scoped>, current: typeof clock.row) => source
+        .eq('user_id', current.user_id).eq('email', current.email).eq('updated_at', current.updated_at)
+        .eq('visit_scheduled_start', current.visit_scheduled_start).eq('visit_scheduled_end', current.visit_scheduled_end)
+        .is('visit_change_request', null).eq('intake_context', JSON.stringify(current.intake_context));
+      const status = await deliverOperationalArrivalLink(clock, {
+        ownerId: settings.ownerId, origin: settings.origin, revision, verifiedEmail: verifiedLinkedEmail,
+      }, {
+        enabled,
+        readLedger: key => readOperationalLifecycleLedger(db, key),
+        compareAndSave: async (current, next) => {
+          if (!enabled()) return null;
+          const update = db.from('projects').update({ intake_context: next, updated_at: new Date().toISOString() })
+            .eq('id', current.id).eq('service', 'visit-request').eq('status', 'submitted')
+            .eq('intake_context->>requestMode', operationalVisitMode)
+            .eq('user_id', current.user_id).eq('email', current.email).eq('updated_at', current.updated_at)
+            .eq('visit_scheduled_start', current.visit_scheduled_start).eq('visit_scheduled_end', current.visit_scheduled_end)
+            .is('visit_change_request', null).eq('intake_context', JSON.stringify(current.intake_context))
+            .select(operationalArrivalIssuanceFields);
+          const committed = await withTimeout(Promise.resolve(update.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save arrival link digest');
+          return committed.error ? null : committed.data;
+        },
+        verifyCurrent: async committed => {
+          if (await accountEmail() !== verifiedLinkedEmail || !enabled()) return false;
+          const latest = await withTimeout(Promise.resolve(bind(scoped(), committed).eq('status', 'submitted').maybeSingle()),
+            TIMEOUT_LIMITS.DATABASE, 'Recheck arrival visit before delivery');
+          return !latest.error && isDeepStrictEqual(latest.data, committed);
+        },
+        send: message => enabled() ? sendDurableTransactionalEmail(message) : Promise.resolve(null),
+      });
+      return status === 'accepted' || status === 'already_accepted'
+        ? respond({ outcome: status, delivery: 'provider_accepted' }, 200) : review();
+    }
     const paid = event.data === 'paid_receipt';
     const paidScope = paid ? readOrdinaryPaidReceiptEmailScope(row, settings.ownerId, Date.now()) : null;
     const paidRecord = paidScope ? readSavedOrdinaryPaidReceiptEmail(paidScope, Date.now()) : null;
@@ -60,13 +107,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (event.data === 'checkout' && !operationalCheckoutNoticeReadable(row, reference.data, settings.ownerId, Date.now())) return review();
     if (event.data === 'declined' && !operationalDeclineNoticeReadable(row, reference.data, settings.ownerId, revision)) return review();
 
-    const accountEmail = async () => {
-      const linked = await withTimeout(db.auth.admin.getUserById(row.user_id!),
-        TIMEOUT_LIMITS.DATABASE, 'Verify linked notice recipient');
-      if (linked.error) throw new Error('Linked notice recipient unavailable.');
-      const user = linked.data.user;
-      return user?.id === row.user_id ? verifiedOperationalVisitEmail(user) : null;
-    };
     const verifiedLinkedEmail = await accountEmail();
     if (!verifiedLinkedEmail) return unavailable();
     const input = { reference: reference.data, revision, savedContext: row.intake_context,

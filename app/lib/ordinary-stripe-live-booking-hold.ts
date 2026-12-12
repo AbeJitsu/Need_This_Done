@@ -4,10 +4,18 @@ import { isDeepStrictEqual } from 'node:util';
 import Stripe from 'stripe';
 import { z } from 'zod';
 import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
+import { ordinaryFinalPaymentAuthorizationKey } from '@/lib/ordinary-final-payment-authorization';
+import { confirmationDispatchKey, ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
+import { ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey } from '@/lib/ordinary-live-booking-hold-gate';
+import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { ordinaryVisitPaymentApprovalBasis, ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
+import { ordinaryPaymentStageKey } from '@/lib/ordinary-visit-payment-stage';
+import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
 import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/lib/ordinary-stripe-live-card-adapter';
 import {
-  ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, planOrdinaryVisitBookingHold, readExactOrdinaryBookingHoldClaim,
+  ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, planOrdinaryBookingHoldCheckout, planOrdinaryVisitBookingHold, readExactOrdinaryBookingHoldClaim,
 } from '@/lib/ordinary-visit-booking-hold';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
 
@@ -46,9 +54,9 @@ function configuration(origin: string) {
   return { origin, ownerId: booking.ownerId, key: key.data, account: account.data };
 }
 
-function scoped(input: HoldInput, now: number) {
+function scoped(input: HoldInput, now: number, phase: 'booking' | 'checkout' = 'booking') {
   const config = configuration(input.origin);
-  const claim = readExactOrdinaryBookingHoldClaim(input.currentBooking, input.savedConsent, input.savedAttempt, now);
+  const claim = readExactOrdinaryBookingHoldClaim(input.currentBooking, input.savedConsent, input.savedAttempt, now, phase);
   if (!config || !claim || config.ownerId !== input.ownerId || claim.booking.userId.toLowerCase() === config.ownerId.toLowerCase()
     || claim.booking.card.mode !== 'live' || claim.booking.card.stripeAccountId !== config.account) return null;
   const dispatch = { bindingDigest: claim.digest, generation: claim.attempt.generation };
@@ -131,5 +139,128 @@ export async function startOrdinaryStripeLiveBookingHold(input: HoldInput, claim
       ...(previous ? { off_session: true } : { use_stripe_sdk: true, return_url: returnUrl.href }),
     }, { stripeAccount: target.config.account, idempotencyKey: ordinaryBookingHoldRequestKey(target.digest, target.attempt.generation) });
     return fresh() ? evidence(raw, target, Date.now()) : null;
+  } catch { return null; }
+}
+
+
+// A different dispatch from authorization or ordinary automatic-card checkout.
+export const ordinaryLiveHoldFinalCaptureKey = 'operationalOrdinaryLiveHoldFinalCapture';
+const captureInput = z.object({ revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
+  totalCents: z.number().int().positive().max(policy.amountCents), authorizeExactCharge: z.literal(true) }).strict();
+const atMs = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const captureDispatch = z.object({
+  kind: z.literal('ordinary_live_hold_final_capture_v1'),
+  bindingDigest: ordinaryBookingHoldEvidence.shape.bindingDigest,
+  generation: ordinaryBookingHoldEvidence.shape.generation,
+  intentId, deadlineMs: atMs, revision: captureInput.shape.revision, approvedAtMs: atMs,
+  basis: ordinaryVisitPaymentApprovalBasis, dispatchedAtMs: atMs,
+}).strict();
+type CaptureDispatch = z.infer<typeof captureDispatch>;
+const captureEnabled = () => process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_CAPTURE_ENABLED === 'true';
+
+function captureScope(row: ReceiptRow, ownerId: string, origin: string, requested: unknown, now: number) {
+  const selected = captureInput.safeParse(requested);
+  const context = row.intake_context;
+  const conflicting = [ordinaryPaymentStageKey, ordinaryUnconfirmedStripeKey, ordinaryFinalPaymentAuthorizationKey,
+    confirmationDispatchKey, ordinaryPaidWitnessKey];
+  if (!captureEnabled() || !selected.success || conflicting.some(key => Object.prototype.hasOwnProperty.call(context, key))) return null;
+  const review = ordinaryVisitPaymentReview(row, ownerId, now);
+  if (!review || !review.approvedAt || review.view.approval !== 'approved' || review.view.revision !== selected.data.revision
+    || review.basis.totalCents !== selected.data.totalCents) return null;
+  const card = readOrdinaryBookedLiveCard(context, review.terms);
+  if (!card) return null;
+  const input = { origin, ownerId, currentBooking: { visitId: row.id, userId: row.user_id, proposalId: review.basis.bookingId,
+    quoteRevision: review.basis.approvalRevision, startsAtMs: Date.parse(row.visit_scheduled_start), card },
+    savedConsent: context[ordinaryLiveBookingHoldConsentKey], savedAttempt: context[ordinaryLiveBookingHoldAttemptKey],
+    savedDispatch: context[ordinaryLiveBookingHoldDispatchKey] };
+  const target = scoped(input, now, 'checkout');
+  if (!target?.attempt.intentId || !target.attempt.captureBeforeMs || !isDeepStrictEqual(target.dispatch, input.savedDispatch)) return null;
+  const approvedAtMs = Date.parse(review.approvedAt);
+  const binding = { kind: 'ordinary_live_hold_final_capture_v1', ...target.dispatch, intentId: target.attempt.intentId,
+    deadlineMs: target.attempt.captureBeforeMs, revision: review.view.revision, approvedAtMs, basis: review.basis } as const;
+  return { target, input, binding };
+}
+type CaptureScope = NonNullable<ReturnType<typeof captureScope>>;
+
+const captured = liveIntent.omit({ latest_charge: true }).extend({
+  amount: z.number().int().positive().max(policy.amountCents), amount_received: captureInput.shape.totalCents,
+  status: z.literal('succeeded'), amount_capturable: z.literal(0), cancellation_reason: z.null(), canceled_at: z.null(),
+  latest_charge: liveCharge.omit({ payment_method_details: true }).extend({
+    id: z.string().regex(/^ch_[A-Za-z0-9]{1,120}$/),
+    amount: z.number().int().positive().max(policy.amountCents), amount_captured: captureInput.shape.totalCents,
+    captured: z.literal(true), disputed: z.literal(false), refunded: z.literal(false),
+    paid: z.literal(true), status: z.literal('succeeded'),
+  }),
+});
+
+function verifiedLiveHoldCapture(raw: unknown, scope: CaptureScope) {
+  const settled = captured.safeParse(raw);
+  if (!settled.success) return null;
+  const result = settled.data;
+  const { binding, target } = scope;
+  const card = target.booking.card;
+  const totalCents = binding.basis.totalCents;
+  const charge = result.latest_charge;
+  if (result.id !== binding.intentId || result.customer !== card.stripeCustomerId || result.payment_method !== card.paymentMethodId
+    || !isDeepStrictEqual(result.metadata, target.metadata) || result.amount_received !== totalCents
+    || (result.amount !== policy.amountCents && result.amount !== totalCents)
+    || charge.payment_intent !== binding.intentId || charge.customer !== card.stripeCustomerId || charge.payment_method !== card.paymentMethodId
+    || (charge.amount !== policy.amountCents && charge.amount !== totalCents) || charge.amount_captured !== totalCents) return null;
+  return { outcome: 'live_hold_capture_verified', totalCents, currency: policy.currency } as const;
+}
+
+function exactStoredCapture(row: ReceiptRow, scope: CaptureScope, now: number) {
+  const saved = captureDispatch.safeParse(row.intake_context[ordinaryLiveHoldFinalCaptureKey]);
+  if (!saved.success) return null;
+  const { dispatchedAtMs, ...binding } = saved.data;
+  return dispatchedAtMs >= binding.approvedAtMs && dispatchedAtMs < binding.deadlineMs && dispatchedAtMs <= now
+    && isDeepStrictEqual(binding, scope.binding) ? saved.data : null;
+}
+
+/** Read only: the auth-scoped caller supplies the current row containing the exact
+ * durable capture dispatch. Uncertain results never trigger another capture. */
+export async function readOrdinaryStripeLiveBookingHoldCapture(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
+  const now = Date.now();
+  const scope = captureScope(row, ownerId, origin, requested, now);
+  if (!scope || !exactStoredCapture(row, scope, now)) return null;
+  try {
+    const raw = await stripe(scope.target).paymentIntents.retrieve(scope.binding.intentId, { expand: ['latest_charge'] },
+      { stripeAccount: scope.target.config.account });
+    return isDeepStrictEqual(captureScope(row, ownerId, origin, requested, Date.now()), scope) ? verifiedLiveHoldCapture(raw, scope) : null;
+  } catch { return null; }
+}
+
+/** Auth-scoped caller must CAS a freshly won exact dispatch and return the
+ * independently reread row, preserving every other part of the frozen checkout.
+ * Over-policy totals and competing intents fail closed; no replacement is created.
+ */
+export async function captureOrdinaryStripeLiveBookingHold(row: ReceiptRow, ownerId: string, origin: string, requested: unknown,
+  claimDispatch: (expected: CaptureDispatch) => Promise<ReceiptRow | null>) {
+  const scope = captureScope(row, ownerId, origin, requested, Date.now());
+  if (!scope || Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldFinalCaptureKey)) return null;
+  const { target, binding } = scope;
+  const stripeClient = stripe(target);
+  const stripeAccount = target.config.account;
+  try {
+    const raw = await stripeClient.paymentIntents.retrieve(binding.intentId, { expand: ['latest_charge'] }, { stripeAccount });
+    const now = Date.now();
+    if (!isDeepStrictEqual(captureScope(row, ownerId, origin, requested, now), scope)) return null;
+    const plan = planOrdinaryBookingHoldCheckout({ ...scope.input, now, providerHold: evidence(raw, target, now),
+      checkout: { approvedBasis: binding.basis, approvedAtMs: binding.approvedAtMs,
+        authorizedTotalCents: binding.basis.totalCents, settlementState: 'none' } });
+    if (plan.outcome !== 'capture_existing_hold') return null;
+    const dispatch = captureDispatch.parse({ ...binding, dispatchedAtMs: now });
+    const saved = await claimDispatch(dispatch);
+    const claimedAt = Date.now();
+    if (!saved || saved.id !== row.id || saved.user_id !== row.user_id || saved.email !== row.email
+      || saved.visit_scheduled_start !== row.visit_scheduled_start || saved.visit_scheduled_end !== row.visit_scheduled_end
+      || saved.visit_change_request !== row.visit_change_request
+      || !isDeepStrictEqual(saved.intake_context, { ...row.intake_context, [ordinaryLiveHoldFinalCaptureKey]: dispatch })
+      || !isDeepStrictEqual(captureScope(saved, ownerId, origin, requested, claimedAt), scope)
+      || claimedAt >= Math.min(binding.deadlineMs, now + 60_000)) return null;
+    await stripeClient.paymentIntents.capture(binding.intentId,
+      { amount_to_capture: plan.totalCents, final_capture: true },
+      { stripeAccount, idempotencyKey: ordinaryBookingHoldRequestKey(binding.bindingDigest, binding.generation) + ':live-final-capture' });
+    return readOrdinaryStripeLiveBookingHoldCapture(saved, ownerId, origin, requested);
   } catch { return null; }
 }

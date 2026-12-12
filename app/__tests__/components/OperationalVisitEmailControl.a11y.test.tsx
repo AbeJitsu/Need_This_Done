@@ -50,6 +50,21 @@ it('confirms the exact declined revision only after the owner clicks Confirm sen
     expect.objectContaining({ method: 'POST', headers: { 'If-Match': '"declined:1"' } }));
 });
 
+it('requires explicit confirmation before handing off the guest arrival capability', async () => {
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    outcome: 'accepted', delivery: 'provider_accepted',
+  }));
+  render(<OperationalVisitEmailControl reference={reference} recipient={recipient} readiness="ready"
+    kind={{ type: 'arrival_link', revision: 5 }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Send guest arrival email' }));
+  expect(screen.getByText('Send the private guest timer link to customer@example.org?')).toBeVisible();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm send' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Inbox delivery isn’t confirmed.');
+  expect(send).toHaveBeenCalledExactlyOnceWith('/api/visit-requests/owner/lifecycle-delivery/' + reference + '/send',
+    expect.objectContaining({ method: 'POST', headers: { 'If-Match': '"arrival_link:5"' } }));
+});
+
 it('confirms a paid receipt by its exact revision, without submitting on selection', async () => {
   const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
     outcome: 'accepted', delivery: 'provider_accepted',

@@ -1,4 +1,4 @@
-const clockNoticeKinds = ['depart', 'arrive', 'checkout', 'no_answer', 'paid_receipt'] as const;
+const clockNoticeKinds = ['depart', 'arrive', 'checkout', 'no_answer', 'paid_receipt', 'arrival_link'] as const;
 
 export const operationalLifecycleNoticeKinds = [
   'quote_ready', 'booked', 'replacement_offered', 'rescheduled', 'canceled', 'declined', ...clockNoticeKinds,

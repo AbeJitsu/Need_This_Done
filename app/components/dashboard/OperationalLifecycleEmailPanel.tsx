@@ -13,6 +13,7 @@ import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/opera
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
 import { prepareOrdinaryPaidReceiptEmail, readOrdinaryPaidReceiptEmailScope, readSavedOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { operationalArrivalDeliveryScope, readOperationalArrivalDelivery } from '@/lib/operational-visit-arrival-issuance';
 import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
 
 export default async function OperationalLifecycleEmailPanel({ reference, owner, section }: {
@@ -61,6 +62,22 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     if (row.error) return review;
     const saved = row.data;
     if (!saved?.user_id || saved.user_id === owner || !saved.email) return null;
+    const arrival = section === 'clock' && operationalLifecycleDestinationEnabled('arrival_link')
+      ? operationalArrivalDeliveryScope(saved, reference, owner, Date.now()) : null;
+    if (arrival) {
+      const linked = await withTimeout(db.auth.admin.getUserById(arrival.row.user_id),
+        TIMEOUT_LIMITS.DATABASE, 'Verify linked arrival customer');
+      if (linked.error) return review;
+      const identity = linked.data.user;
+      const address = identity?.id === arrival.row.user_id ? verifiedOperationalVisitEmail(identity) : null;
+      if (!address) return null;
+      const state = await readOperationalArrivalDelivery(arrival, address, key => readOperationalLifecycleLedger(db, key), Date.now());
+      return <section aria-label="Guest arrival email" className="space-y-2">
+        <h2>Guest arrival email</h2>
+        <OperationalVisitEmailControl reference={reference} recipient={address} kind={{ type: 'arrival_link', revision: arrival.revision }}
+          readiness={state === 'ready' ? 'ready' : state === 'already_accepted' ? 'accepted' : 'review'} />
+      </section>;
+    }
     const notice = currentProtectedVisitDeliveryNotice(saved.intake_context);
     if (!notice) return null;
     const paidScope = section === 'clock' && notice.event === 'checkout' && operationalLifecycleDestinationEnabled('paid_receipt')

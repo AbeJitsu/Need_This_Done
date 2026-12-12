@@ -46,7 +46,16 @@ export function operationalLifecycleDeliverySettings(env = process.env) {
   return operationalVisitAccessSettings(env);
 }
 
+export function operationalArrivalLinkDeliveryEnabled(env = process.env) {
+  return env.CALMER_OPERATIONAL_ARRIVAL_LINK_DELIVERY_ENABLED === 'true'
+    && env.CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED === 'true'
+    && env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true'
+    && env.CALMER_STATUS_EMAIL_CLICK_TRACKING_VERIFIED_OFF === 'true'
+    && Boolean(operationalVisitBookingSettings(env));
+}
+
 export function operationalLifecycleDestinationEnabled(event: OperationalLifecycleNoticeKind, env = process.env) {
+  if (event === 'arrival_link') return operationalArrivalLinkDeliveryEnabled(env);
   if (event === 'paid_receipt') return env.CALMER_ORDINARY_PAID_RECEIPT_EMAIL_ENABLED === 'true'
     && Boolean(ordinaryVisitReceiptPageSettings(env));
   if (event === 'checkout') return Boolean(ordinaryVisitReceiptPageSettings(env));
