@@ -653,6 +653,24 @@ describe('ordinary no-charge visit receipt', () => {
     expect(mockHold.capture).toHaveBeenCalledOnce();
     expect(mockHold.check).toHaveBeenCalledTimes(2);
     expect(db.update).toHaveBeenCalledOnce();
+
+    const tip = (override = {}) => request('save_test_hold_tip_choice', {
+      percent: 7, tipCents: Math.round(view.onSiteCents * 0.07), confirmChoice: true, ...override,
+    });
+    expect((await tip()).status).toBe(404);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ENABLED', 'true');
+    expect(await (await request('check_test_booking_hold_capture')).json()).toMatchObject({ optionalTip: { saved: null } });
+    expect((await tip({ tipCents: Math.round(view.totalCents * 0.07) })).status).toBe(409);
+    mockHold.check.mockResolvedValueOnce(null);
+    expect((await tip()).status).toBe(409);
+    const recorded = await (await tip()).json();
+    expect(recorded).toMatchObject({ outcome: 'test_hold_tip_choice_saved', charge: 'disabled',
+      tipChoice: { percent: 7, cents: Math.round(view.onSiteCents * 0.07) } });
+    expect(await (await tip()).json()).toEqual(recorded);
+    expect((await tip({ percent: 0, tipCents: 0 })).status).toBe(409);
+    expect(await (await request('check_test_booking_hold_capture')).json()).toMatchObject({ optionalTip: { saved: recorded.tipChoice } });
+    expect(mockHold.capture).toHaveBeenCalledOnce();
+    expect(db.update).toHaveBeenCalledTimes(2);
   });
 
   it('persists one full-replacement dispatch and checks it without reauthorizing after a lost reply', async () => {

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
-import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipOptionalMessage, visitTipRates, visitTipThankYou, type VisitRating, type VisitReview, type VisitTipPercent } from '@/lib/visit-feedback';
+import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipOptionalMessage, visitOptionalTipChoices, visitTipPercent, visitTipRates, visitTipThankYou, type VisitRating, type VisitReview, type VisitTipPercent } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
 import { stripeIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
@@ -64,15 +64,19 @@ const testHoldPreviewReceiptSchema = receiptFields.extend({
   && (receipt.testHoldCheckout === 'hold_expired'
     || (receipt.totalCents > visitBookingHoldPolicy.amountCents) === !['ready_to_confirm', 'check_payment'].includes(receipt.testHoldCheckout)));
 type TestHoldReceipt = z.infer<typeof testHoldPreviewReceiptSchema>;
+const exactTestTip = z.object({ percent: visitTipPercent, cents: amount }).strict();
+const testHoldTipReview = z.object({ saved: exactTestTip.nullable() }).strict();
+const savedTestHoldTip = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled'),
+  outcome: z.literal('test_hold_tip_choice_saved'), tipChoice: exactTestTip }).strict();
 const testHoldResultFields = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled') });
 const testHoldResult = z.discriminatedUnion('outcome', [
   testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_unverified') }).strict(),
   testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_unverified') }).strict(),
   testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_recorded'), canSettle: z.literal(true).optional() }).strict(),
   testHoldResultFields.extend({ outcome: z.literal('test_original_hold_release_verified') }).strict(),
-  testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_capture_verified') }).strict(),
+  testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_capture_verified'), optionalTip: testHoldTipReview.optional() }).strict(),
   testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_settlement_unverified') }).strict(),
-  testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_verified'), releasedRemainderCents: amount }).strict(),
+  testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_verified'), releasedRemainderCents: amount, optionalTip: testHoldTipReview.optional() }).strict(),
 ]);
 const previewPaymentStatus = z.enum(['verified', 'unverified', 'unavailable']);
 const hostedPreviewFields = receiptFields.extend({
@@ -128,6 +132,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const [holdReceipt, setHoldReceipt] = useState<TestHoldReceipt>();
   const [holdVerified, setHoldVerified] = useState<number | 'replacement'>();
   const [originalTestHoldReleased, setOriginalTestHoldReleased] = useState(false);
+  const [holdTip, setHoldTip] = useState<z.infer<typeof testHoldTipReview>>();
+  const [holdTipPercent, setHoldTipPercent] = useState<VisitTipPercent>();
   const [acknowledgeTestHoldOverlap, setAcknowledgeTestHoldOverlap] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>();
   const [paymentReview, setPaymentReview] = useState<PaymentReview>();
@@ -359,12 +365,14 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         setHoldReceipt({ ...holdReceipt, testHoldCheckout: parsed.data.canSettle ? 'ready_to_settle_replacement' : 'replacement_recorded' });
       } else if (settlement && parsed.data.outcome === 'test_hold_replacement_capture_verified') {
         setHoldVerified('replacement');
+        setHoldTip(parsed.data.optionalTip);
       } else if (settlement && parsed.data.outcome === 'test_original_hold_release_verified') {
         setOriginalTestHoldReleased(true);
         setHoldReceipt({ ...holdReceipt, testHoldCheckout: 'ready_to_settle_replacement' });
       } else if (!replacement && !settlement && parsed.data.outcome === 'test_hold_capture_verified'
         && parsed.data.releasedRemainderCents === visitBookingHoldPolicy.amountCents - totalCents) {
         setHoldVerified(parsed.data.releasedRemainderCents);
+        setHoldTip(parsed.data.optionalTip);
       } else throw new Error('Test checkout unverified');
     } catch {
       setMessage(replacement ? 'Replacement test hold not verified. Reload your summary to see whether an attempt was recorded.'
@@ -375,11 +383,37 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     }
   }
 
+  const holdTipOptions = holdReceipt ? visitOptionalTipChoices(holdReceipt.onSiteCents) : [];
+  const selectedHoldTip = holdTipOptions.find(option => option.percent ===
+    (holdTipPercent ?? suggestedVisitTipPercent(holdReceipt?.onSiteCents ?? 0)));
+
+  async function saveHoldTip() {
+    if (!testHoldPreview || !holdReceipt || !holdTip || holdTip.saved || holdVerified === undefined
+      || !selectedHoldTip || active.current || message) return;
+    active.current = true;
+    setBusy(true);
+    const { revision, totalCents } = holdReceipt;
+    const { percent, cents } = selectedHoldTip;
+    try {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_test_hold_tip_choice', confirmChoice: true, revision, totalCents, percent, tipCents: cents }),
+      });
+      const result = savedTestHoldTip.safeParse(response.ok ? await response.json() : null);
+      if (!result.success || result.data.revision !== revision || result.data.totalCents !== totalCents
+        || result.data.tipChoice.percent !== percent || result.data.tipChoice.cents !== cents) throw new Error('Test tip choice unverified');
+      setHoldTip({ saved: result.data.tipChoice });
+    } catch { setMessage('Could not verify your tip choice. Reload your summary to see what was saved. No tip was collected.'); }
+    finally { active.current = false; setBusy(false); }
+  }
+
   function reloadSummary() {
     setMessage('');
     setHoldReceipt(undefined);
     setHoldVerified(undefined);
     setOriginalTestHoldReleased(false);
+    setHoldTip(undefined);
+    setHoldTipPercent(undefined);
     setAcknowledgeTestHoldOverlap(false);
     setReceipt(undefined);
     setPaymentReview(undefined);
@@ -437,6 +471,22 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
                             : 'Confirm ' + formatVisitPrice(holdReceipt.totalCents) + ' test payment'}
                 </button>
               </>}
+      {holdVerified !== undefined && holdTip && holdTipOptions.length > 1 && <>
+        <h3>Leave a tip? (Optional)</h3>
+        <p>{visitTipThankYou} {visitTipOptionalMessage}</p>
+        {holdTip.saved ? <p role="status">{holdTip.saved.percent === 0 ? 'No tip selected.' : 'Test tip choice saved: ' + formatVisitPrice(holdTip.saved.cents) + '.'} No tip was collected.</p>
+          : <fieldset disabled={busy || !!message}>
+            <legend>Choose a test tip based on on-site work only</legend>
+            <div className="pf-actions">{holdTipOptions.map(option => <label key={option.percent} className="flex items-center gap-2">
+              <input type="radio" name="optional-test-tip" checked={option.percent === selectedHoldTip?.percent}
+                onChange={() => setHoldTipPercent(option.percent)} />
+              {option.percent === 0 ? 'No tip' : option.percent + '% (' + formatVisitPrice(option.cents) + ')'}
+            </label>)}</div>
+            <button type="button" className="pf-button" disabled={!selectedHoldTip}
+              onClick={() => { void saveHoldTip(); }}>Save test tip choice</button>
+            <p>No real tip will be charged.</p>
+          </fieldset>}
+      </>}
     </>}
     {paymentReview && !observationOnly && <>
       <h3>Review your visit total</h3>

@@ -1,11 +1,13 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
+import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
 import { z } from 'zod';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
 import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, ordinaryTestHoldCaptureDispatchKey,
   ordinaryTestHoldCaptureDispatchSchema, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementDispatchSchema, readExactOrdinaryBookingHoldClaim,
-  readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
+  readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement, readOrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const pinSchema = z.object({ visitId: z.uuid(), userId: z.uuid() });
@@ -19,6 +21,8 @@ export const stripeTestHoldReceiptInput = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('check_test_hold_replacement') }).strict(),
   request.extend({ action: z.literal('settle_test_hold_replacement'), confirmExactTestTotal: z.literal(true) }).strict(),
   request.extend({ action: z.literal('check_test_hold_replacement_settlement') }).strict(),
+  request.extend({ action: z.literal('save_test_hold_tip_choice'), confirmChoice: z.literal(true),
+    percent: visitTipPercent, tipCents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict(),
 ]);
 
 export function stripeTestHoldReceiptSettings() {
@@ -96,4 +100,35 @@ export function readTestHoldSettlementSteps(row: ReceiptRow, scope: ReceiptScope
   const capture = read(testHoldReplacementCaptureKey, 'capture');
   if (release === undefined || capture === undefined || (release && capture && capture.dispatchedAtMs < release.dispatchedAtMs)) return null;
   return { release, capture };
+}
+
+
+export const testHoldTipChoiceKey = 'operationalOrdinaryTestHoldTipChoice';
+const savedTipChoice = z.object({ base: z.string().regex(/^[a-f0-9]{64}$/), percent: visitTipPercent,
+  cents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict();
+
+export function testHoldTipReview(row: ReceiptRow, scope: ReceiptScope, now: number) {
+  if (process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ENABLED !== 'true') return null;
+  const steps = readTestHoldSettlementSteps(row, scope, now);
+  const witness = scope.dispatch
+    ? readOrdinaryTestHoldCaptureDispatch({ ...scope.input, checkout: scope.checkout, now }, scope.dispatch)
+    : steps?.capture;
+  if (!steps || !witness) return null;
+  const choices = visitOptionalTipChoices(scope.checkout.approvedBasis.onSiteCents);
+  if (choices.length < 2) return null;
+  // The caller must separately verify exact Stripe settlement for this same
+  // dispatch before exposing options or saving a choice.
+  const base = createHash('sha256').update(JSON.stringify([
+    scope.checkout.approvedBasis, scope.checkout.approvedAtMs, witness,
+  ])).digest('hex');
+  const stored = row.intake_context[testHoldTipChoiceKey];
+  let saved: z.infer<typeof savedTipChoice> | null = null;
+  if (Object.prototype.hasOwnProperty.call(row.intake_context, testHoldTipChoiceKey)) {
+    const parsed = savedTipChoice.safeParse(stored);
+    if (!parsed.success || parsed.data.base !== base
+      || !choices.some(choice => choice.percent === parsed.data.percent && choice.cents === parsed.data.cents)) return null;
+    saved = parsed.data;
+  }
+  return { base, choices, saved,
+    view: { saved: saved ? { percent: saved.percent, cents: saved.cents } : null } };
 }

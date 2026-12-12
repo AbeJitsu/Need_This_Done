@@ -52,3 +52,9 @@ export function previewVisitTip(laborCents: number, percent: VisitTipChoice['per
 export function suggestedVisitTipPercent(laborCents: number): 0 | typeof suggestedPaidTip {
   return previewVisitTip(laborCents, suggestedPaidTip) > 0 ? suggestedPaidTip : 0;
 }
+
+
+export function visitOptionalTipChoices(laborCents: number) {
+  return visitTipRates.map(percent => ({ percent, cents: previewVisitTip(laborCents, percent) }))
+    .filter(choice => choice.percent === 0 || choice.cents > 0);
+}

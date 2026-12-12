@@ -565,3 +565,27 @@ it('offers only a status check after a replacement settlement attempt and verifi
     action: 'check_test_hold_replacement_settlement', revision: 4, totalCents: 5500,
   });
 });
+
+
+it('offers the optional tip only after verified test payment and never saves the suggested choice automatically', async () => {
+  const summary = { ...initial, tipAllowed: false, testHoldCheckout: 'check_payment' };
+  const request = vi.fn().mockResolvedValueOnce(json(summary))
+    .mockResolvedValueOnce(json({ outcome: 'test_hold_capture_verified', revision: 4, totalCents: 4500,
+      releasedRemainderCents: 500, charge: 'disabled', optionalTip: { saved: null } }))
+    .mockResolvedValueOnce(json({ outcome: 'test_hold_tip_choice_saved', revision: 4, totalCents: 4500,
+      charge: 'disabled', tipChoice: { percent: 0, cents: 0 } }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  const check = await screen.findByRole('button', { name: 'Check test payment' });
+  expect(screen.queryByText('Leave a tip? (Optional)')).toBeNull();
+  fireEvent.click(check);
+  expect(await screen.findByRole('radio', { name: /^7%/ })).toBeChecked();
+  expect(screen.getByRole('radio', { name: /^15%/ })).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: /^25%/ })).toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('radio', { name: 'No tip' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save test tip choice' }));
+  expect(await screen.findByText('No tip selected. No tip was collected.')).toBeVisible();
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ action: 'save_test_hold_tip_choice', confirmChoice: true,
+    revision: 4, totalCents: 4500, percent: 0, tipCents: 0 });
+});

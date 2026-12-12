@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Offer and save optional tips after a verified test visit payment
+The private receipt now offers No tip, 7%, 15%, or 25% only after an exact base test payment is verified. Rates use on-site labor alone. The 7% suggestion never saves itself; the exact choice is saved only on an explicit click and a fresh payment recheck. The test choice does not charge a card or alter the visit payment. Next: wire separate test tip settlement and the completion email. Public bookings stay closed.
+
+
 ### 2026-12-12 · Finish the larger test checkout on the private receipt
 The designated test customer can explicitly confirm the exact replacement payment on the same receipt. The receipt explains that the original hold is released first; a saved settlement attempt only offers a status check on reload. A verified release alone never appears as paid. Success is shown only when the server verifies the exact test payment. Next: connect the optional tip after verified payment and appointment completion delivery. Hosted provider verification and public bookings remain closed.
 

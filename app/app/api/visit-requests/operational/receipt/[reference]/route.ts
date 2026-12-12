@@ -7,7 +7,7 @@ import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRe
 import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
   planBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings,
-  readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey } from '@/lib/operational-stripe-test-hold-receipt';
+  readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey, testHoldTipChoiceKey, testHoldTipReview } from '@/lib/operational-stripe-test-hold-receipt';
 import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture,
   ordinaryStripeTestBookingHoldReplacementEnabled, startOrdinaryStripeTestBookingHoldReplacement,
   recoverOrdinaryStripeTestBookingHoldReplacement, ordinaryStripeTestBookingHoldReplacementSettlementEnabled,
@@ -504,6 +504,30 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       expected = readback.row;
       return true;
     };
+    if (chosen.action === 'save_test_hold_tip_choice') {
+      const now = Date.now();
+      const tip = testHoldTipReview(saved.row, exact, now);
+      if (!tip) return unavailable();
+      const selected = tip.choices.find(choice => choice.percent === chosen.percent && choice.cents === chosen.tipCents);
+      if (!selected) return conflict();
+      const steps = readTestHoldSettlementSteps(saved.row, exact, now);
+      const baseVerified = exact.dispatch
+        ? await readOrdinaryStripeTestBookingHoldCapture(exact.input, exact.checkout, exact.dispatch)
+        : steps?.capture && exact.replacement
+          ? await readOrdinaryStripeTestBookingHoldReplacementCapture(exact.input, exact.checkout, exact.replacement, steps.capture) : null;
+      if (baseVerified?.totalCents !== chosen.totalCents) return conflict();
+      const latest = await load();
+      if (!enabled() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+      const checkedAt = Date.now();
+      const current = stripeTestHoldReceiptScope(latest.row, pin, checkedAt, chosen);
+      const fresh = current && testHoldTipReview(latest.row, current, checkedAt);
+      if (!fresh || fresh.base !== tip.base) return conflict();
+      if (fresh.saved && (fresh.saved.percent !== selected.percent || fresh.saved.cents !== selected.cents)) return conflict();
+      const allowed = () => enabled() && process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ENABLED === 'true';
+      if (!fresh.saved && !await persist(testHoldTipChoiceKey, { base: tip.base, ...selected }, allowed)) return conflict();
+      if (!allowed()) return unavailable();
+      return reply({ ...view, outcome: 'test_hold_tip_choice_saved', tipChoice: selected });
+    }
     if (chosen.action === 'authorize_test_hold_replacement' || chosen.action === 'check_test_hold_replacement') {
       const allowed = () => enabled() && ordinaryStripeTestBookingHoldReplacementEnabled(pin.origin);
       if (!allowed() || exact.dispatch || chosen.totalCents <= visitBookingHoldPolicy.amountCents) return unavailable();
@@ -572,7 +596,8 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const final = stripeTestHoldReceiptScope(latest.row, pin, checkedAt, chosen);
       const confirmed = final && readTestHoldSettlementSteps(latest.row, final, checkedAt);
       if (!confirmed || (outcome === 'test_hold_replacement_capture_verified' && !confirmed.capture)) return conflict();
-      return reply({ ...view, outcome });
+      const tip = outcome === 'test_hold_replacement_capture_verified' && final && testHoldTipReview(latest.row, final, checkedAt);
+      return reply({ ...view, outcome, ...(tip ? { optionalTip: tip.view } : {}) });
     }
     if (exact.replacement || chosen.totalCents > visitBookingHoldPolicy.amountCents) return unavailable();
     const verified = exact.dispatch
@@ -585,8 +610,9 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
     const now = Date.now();
     const final = stripeTestHoldReceiptScope(latest.row, pin, now, chosen);
     const dispatched = final && readOrdinaryTestHoldCaptureDispatch({ ...final.input, checkout: final.checkout, now }, final.dispatch);
+    const tip = verified && final && testHoldTipReview(latest.row, final, now);
     return verified && dispatched && verified.totalCents === chosen.totalCents
-      ? reply({ ...view, ...verified }) : reply({ ...view, outcome: 'test_hold_capture_unverified' });
+      ? reply({ ...view, ...verified, ...(tip ? { optionalTip: tip.view } : {}) }) : reply({ ...view, outcome: 'test_hold_capture_unverified' });
   } catch { return failed(); }
 }
 
