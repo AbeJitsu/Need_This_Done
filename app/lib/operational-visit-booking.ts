@@ -50,6 +50,8 @@ export const operationalBookingInput = z.discriminatedUnion('action', [
       policyVersion: z.literal(visitBookingHoldPolicy.version), renewAfterExpiry: z.literal(true) }).strict() }).strict(),
   z.object({ action: z.literal('read_ordinary_live_booking_hold'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('verify_ordinary_live_booking_hold_with_bank'), revision, suggestionId: z.uuid() }).strict(),
+  z.object({ action: z.literal('ordinary_booked_hold'), revision,
+    operation: z.enum(['check', 'renew', 'verify_with_bank']) }).strict(),
   z.object({ action: z.literal('start_ordinary_stripe_test_card_setup'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('verify_ordinary_stripe_test_card_setup'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('check_ordinary_stripe_test_availability'), revision, suggestionId: z.uuid() }).strict(),

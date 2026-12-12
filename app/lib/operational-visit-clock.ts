@@ -1,6 +1,7 @@
 import 'server-only';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { z } from 'zod';
+import { ordinaryLiveBookingHoldAllowsDeparture } from '@/lib/ordinary-live-booking-hold-gate';
 import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
 import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter } from '@/lib/visit-billing-consent';
 import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
@@ -122,7 +123,7 @@ export function planOperationalVisitClock(
   if (context.operationalVisitClock === undefined) {
     if (input.step !== 'depart' || !['accepted', 'card_ready'].includes(workflow.data.state)
       || workflow.data.startedAt !== undefined || workflow.data.endedAt !== undefined
-      || now >= Date.parse(agreement.endsAt)) return null;
+      || now >= Date.parse(agreement.endsAt) || !ordinaryLiveBookingHoldAllowsDeparture(row, agreement, now)) return null;
   } else if (!prior.success || workflow.data.state !== 'in_progress' || workflow.data.endedAt !== undefined
     || prior.data.bookingId !== booking.id || prior.data.agreementId !== agreement.agreementId
     || prior.data.approvalRevision !== agreement.approvalRevision

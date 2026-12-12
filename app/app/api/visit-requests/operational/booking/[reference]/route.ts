@@ -5,6 +5,9 @@ import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
+import { advanceOrdinaryLiveBookedHoldRenewal, ordinaryLiveBookedHoldRenewalEnabled } from '@/lib/ordinary-live-booking-hold-renewal';
+import { receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
+import { workflowSchema } from '@/lib/visit-workflow';
 import { operationalBookingAgreement, operationalBookingInput, operationalVisitBookingSettings, planOperationalProposal, readOperationalBookingContext,
   readOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
 import { bookingCardSetupRequired, createFictionalPreBookingWitness, hasOfflinePreBookingCard, localPreBookingCardSettings, offlinePreBookingCardAllowed } from '@/lib/operational-booking-card-gate';
@@ -157,6 +160,46 @@ function currentHoldBooking(row: ScopedBooking['row'], proposal: BookingProposal
   return { visitId: row.id, userId: row.user_id, proposalId: proposal.suggestion.id,
     quoteRevision: proposal.offer.approvalRevision, startsAtMs: Date.parse(proposal.offer.startsAt), card };
 }
+async function handleBookedHold(reference: string, customerId: string, email: string, settings: ScopeSettings,
+  action: 'check' | 'renew' | 'verify_with_bank', revision: number) {
+  const quota = await checkRateLimit('ordinary-booked-hold:' + customerId,
+    { maxAttempts: 8, windowSeconds: 60 }, 'check confirmed booking hold', { denyWhenUnavailable: true });
+  if (quota.unavailable) return failed();
+  if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
+  const db = getSupabaseAdmin();
+  const readCurrent = async () => {
+    const loaded = await withTimeout(Promise.resolve(db.from('projects')
+      .select('id,email,user_id,updated_at,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request')
+      .eq('id', reference).eq('service', 'visit-request').eq('status', 'submitted')
+      .eq('user_id', customerId).eq('email', email)
+      .eq('intake_context->>requestMode', operationalVisitMode).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read confirmed booking hold');
+    if (loaded.error) throw new Error('Confirmed booking unavailable');
+    const parsed = receiptRow.safeParse(loaded.data);
+    const row = parsed.success && parsed.data;
+    if (!row || row.id !== reference || row.user_id !== customerId || row.email !== email
+      || row.intake_context.operationalHostedCardTestFixture === true || row.intake_context.operationalOrdinaryCardTestEligible === true
+      || row.intake_context.operationalBookingPaymentMode !== customerApprovedCheckoutMode) return null;
+    const state = workflowSchema.safeParse(row.intake_context.workflow);
+    return state.success && state.data.revision === revision && state.data.state === 'accepted' ? row : null;
+  };
+  const expected = await readCurrent();
+  if (!expected) return unavailable();
+  const compareAndSave = async (row: ReceiptRow, next: ReceiptRow['intake_context']) => {
+    if (!ordinaryLiveBookedHoldRenewalEnabled(settings.origin)) return false;
+    const saved = await withTimeout(Promise.resolve(db.from('projects')
+      .update({ intake_context: next, updated_at: new Date().toISOString() }).eq('id', row.id)
+      .eq('user_id', customerId).eq('email', email).eq('service', 'visit-request').eq('status', 'submitted')
+      .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(row.intake_context))
+      .eq('updated_at', row.updated_at).eq('visit_scheduled_start', row.visit_scheduled_start)
+      .eq('visit_scheduled_end', row.visit_scheduled_end).is('visit_change_request', null)
+      .select('id,intake_context').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Record confirmed booking hold adjustment');
+    return !saved.error && saved.data?.id === row.id && isDeepStrictEqual(saved.data.intake_context, next);
+  };
+  const result = await advanceOrdinaryLiveBookedHoldRenewal(expected, { ...settings, customerId }, action, { readCurrent, compareAndSave });
+  return result.outcome === 'renewal_unavailable' ? unavailable()
+    : result.outcome === 'renewal_record_changed' ? conflict() : respond(result);
+}
+
 type LiveHoldAction = 'authorize_ordinary_live_booking_hold' | 'read_ordinary_live_booking_hold' |
   'verify_ordinary_live_booking_hold_with_bank';
 
@@ -499,6 +542,8 @@ export async function POST(request: Request, { params }: Params) {
     const parsed = operationalBookingInput.safeParse(json.data);
     if (!parsed.success) return respond({ error: 'Invalid booking action.' }, 400);
     const input = parsed.data;
+    if (input.action === 'ordinary_booked_hold' &&
+      (exact || ordinary || /[?#]/.test(request.url) || !ordinaryLiveBookedHoldRenewalEnabled(settings.origin))) return unavailable();
     const totalReview = input.action === 'accept_visit_total_review';
     const accepting = totalReview || input.action === 'accept';
     if (totalReview && (exact || ordinary || /[?#]/.test(request.url)
@@ -527,6 +572,9 @@ export async function POST(request: Request, { params }: Params) {
     const pin = !liveCard && !stripe && !ordinary ? bookingNoticePin(settings, reference.data) : null;
     const customerEmail = isOwner ? null : authenticatedBookingEmail(auth.user, pin?.userId === auth.user.id);
     if (!isOwner && !customerEmail) return unavailable();
+    if (input.action === 'ordinary_booked_hold') {
+      return customerEmail ? await handleBookedHold(reference.data, auth.user.id, customerEmail, settings, input.operation, input.revision) : unavailable();
+    }
     const saved = await readScopedBooking(reference.data, isOwner ? undefined : auth.user.id);
     if (!saved || (!isOwner && customerEmail !== saved.row.email) || saved.row.user_id === settings.ownerId
       || (exact && saved.row.user_id !== exact.userId)

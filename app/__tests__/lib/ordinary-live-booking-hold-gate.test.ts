@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey,
-  readOrdinaryLiveBookingHoldForReservation,
+  ordinaryLiveBookingHoldAllowsDeparture, readOrdinaryLiveBookingHoldForReservation,
 } from '@/lib/ordinary-live-booking-hold-gate';
 import {
   createOrdinaryBookingHoldConsent, ordinaryBookingHoldAttemptKey, planOrdinaryVisitBookingHold,
 } from '@/lib/ordinary-visit-booking-hold';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
+import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
+import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 
 vi.mock('server-only', () => ({}));
 
@@ -61,4 +63,21 @@ describe('ordinary live booking hold reservation gate', () => {
       { now: now + 60_001 }, { now: captureBeforeMs, providerHold: { ...input.providerHold, readAtMs: captureBeforeMs } },
     ]) expect(readOrdinaryLiveBookingHoldForReservation({ ...input, ...change })).toBeNull();
   });
+});
+
+it('blocks departure while a renewal has no independently recorded, unexpired hold', () => {
+  const input = fixture();
+  const agreement = { agreementId: uuid(4), approvalRevision: quote.quoteRevision };
+  const terms = { ...agreement, version: visitTotalReviewTermsVersion, visitId: quote.visitId, userId: quote.userId,
+    bookingId: quote.proposalId, rateVersion: 'rate', acceptedAt: new Date(now - 1000).toISOString() };
+  const context = { ...input.context, customerBookedSuggestionId: quote.proposalId,
+    operationalBookingPaymentMode: customerApprovedCheckoutMode,
+    [visitTotalReviewTermsKey]: terms, [ordinaryBookedLiveCardKey]: bindOrdinaryBookedLiveCard(terms, card) };
+  const row = { id: quote.visitId, user_id: quote.userId, visit_scheduled_start: new Date(quote.startsAtMs).toISOString(), intake_context: context };
+  expect(ordinaryLiveBookingHoldAllowsDeparture(row, agreement, now)).toBe(true);
+  expect(ordinaryLiveBookingHoldAllowsDeparture(row, agreement, captureBeforeMs)).toBe(false);
+  expect(ordinaryLiveBookingHoldAllowsDeparture({ ...row, intake_context: { ...context,
+    [ordinaryLiveBookingHoldAttemptKey]: { ...input.context[ordinaryLiveBookingHoldAttemptKey],
+      generation: 2, intentId: null, captureBeforeMs: null },
+  } }, agreement, now)).toBe(false);
 });

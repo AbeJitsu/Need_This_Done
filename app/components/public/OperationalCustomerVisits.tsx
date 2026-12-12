@@ -15,6 +15,10 @@ import { customerVisitLoginPath, visitReceiptPath, visitStatusPath } from '@/lib
 import { visitPanelId } from '@/lib/visit-link';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import OperationalVisitBooking from './OperationalVisitBooking';
+import OperationalBookedHold from './OperationalBookedHold';
+import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
+import { ordinaryLiveBookedHoldRenewalEnabled } from '@/lib/ordinary-live-booking-hold-renewal';
+import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
 import OperationalVisitChange from './OperationalVisitChange';
 import OperationalVisitReceipt from './OperationalVisitReceipt';
 import OperationalVisitClockStatus from './OperationalVisitClockStatus';
@@ -49,6 +53,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     : undefined;
   const bookingEnabled = !noticeFixture && (Boolean(fixture || hostedCardFixture || ordinaryCardTest) || operationalVisitBookingSettings()?.ownerId === ownerId);
   const statusRenewal = !ordinaryCardTest && !pinned && !isReceipt && operationalVisitAccessSettings()?.ownerId === ownerId;
+  const bookingSettings = !pinned && !ordinaryCardTest && !isReceipt ? operationalVisitBookingSettings() : null;
+  const bookedHoldEnabled = bookingSettings?.ownerId === ownerId && ordinaryLiveBookedHoldRenewalEnabled(bookingSettings.origin);
   const changeEnabled = !ordinaryCardTest && !pinned && Boolean(operationalVisitChangeSettings());
   const receiptEnabled = !ordinaryCardTest && (hostedCardFixture ? hostedCardFixture.receiptEnabled === true
     : (!fixture || fixture.testCheckout === true) && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true');
@@ -87,6 +93,9 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     return [{ id: row.id, revision: state.data.revision, state: state.data.state, goals: c.goals,
       alternateRequested, startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
       clock, hostedReservation, hostedCompletion,
+      bookedHold: bookedHoldEnabled && state.data.state === 'accepted' && row.visit_scheduled_start !== null
+        && Date.parse(row.visit_scheduled_start) > now && c.operationalVisitClock === undefined
+        && c.operationalBookingPaymentMode === customerApprovedCheckoutMode && hasUnresolvedOrdinaryLiveBookingHold(c),
       canRenewStatus: statusRenewal && c.operationalHostedCardTestFixture !== true
         && c.billingArrivalClaim === undefined && !activeVisitTracking(c.tracking, now) }];
   }) ?? [];
@@ -114,6 +123,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} hostedTestCard={Boolean(hostedCardFixture)} />}
         {changeEnabled && visit.state === 'accepted' && visit.startsAt && Date.parse(visit.startsAt) > Date.now()
           && <OperationalVisitChange reference={visit.id} />}
+        {visit.bookedHold && <OperationalBookedHold key={visit.revision} reference={visit.id} revision={visit.revision} />}
         {visit.canRenewStatus && <RenewVisitStatusLink key={visit.revision} reference={visit.id} operational />}
         {receiptEnabled && visit.state === 'completed' && (!noticeFixture || isReceipt)
           && <OperationalVisitReceipt reference={visit.id} readOnly={Boolean(noticeFixture || hostedCardFixture)}
