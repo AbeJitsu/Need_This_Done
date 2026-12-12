@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Connect the separate ordinary tip journey
+After verified base payment, the ordinary receipt can obtain explicit authorization for an exact labor-only tip, prepare a separate intent, confirm it once, handle a bank challenge and record independently verified settlement. Uncertain replies use read-only recovery, not another charge. All gates remain off and the entire sequence was tested with mocks. Code progress: 15 of 24 checked.
+
 ### 2026-12-12 · Connect guarded ordinary paid-receipt email
 Operations can prepare a separate receipt after exact saved settlement and reverify the same charge before the owner-confirmed send. Simulated retry reuses the delivery ledger; checkout alone is not payment evidence. The transport remains off. An ordinary customer with that saved verified checkout can now rate, leave or withdraw feedback permission, save or remove a labor-only tip choice without a charge, and start a new editable request. These choices use a separate revision and cannot invalidate the payment. Code progress: 14 of 24 checked.
 

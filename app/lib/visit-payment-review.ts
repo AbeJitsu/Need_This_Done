@@ -55,6 +55,10 @@ export const stripeTestTipIssuerVerificationResult = stripeIssuerHandoff.extend(
   publishableKey: z.string().regex(/^pk_test_[A-Za-z0-9]+$/),
 }).strict();
 
+export const stripeOrdinaryTipIssuerVerificationResult = stripeIssuerVerificationResult.extend({
+  outcome: z.literal('verify_tip_with_bank'), tipCents: quantity.positive(),
+}).strict();
+
 export const visitChargeStatusSchema = z.object({
   outcome: z.enum(['paid', 'issuer_verification_required', 'processing', 'not_paid', 'canceled', 'not_confirmed', 'unverified']),
   revision, totalCents: quantity.positive(), followupReady: z.literal(true).optional(),

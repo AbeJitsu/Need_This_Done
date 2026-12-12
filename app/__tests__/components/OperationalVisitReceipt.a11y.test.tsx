@@ -775,3 +775,33 @@ it('uses the ordinary verified receipt to offer follow-up without saying there w
   expect(screen.getByRole('link', { name: 'Choose a date and time' })).toBeVisible();
   expect(request.mock.calls[2][1]).toMatchObject({ body: JSON.stringify({ action: 'tip', percent: 0, revision: 1 }) });
 });
+
+it('only pays the exact ordinary tip after explicit confirmation and checks a pending result without retrying', async () => {
+  const paid = { ...initial, payment: 'verified_at_checkout', revision: 1, tip: { percent: 7, cents: 210 } };
+  const tip = { percent: 7, tipCents: 210, paymentRevision: 9 };
+  const view = (state: string, extra = {}) => json({ ...paid, ordinaryTip: { ...tip, state, ...extra } });
+  const request = vi.fn().mockResolvedValueOnce(view('not_authorized'))
+    .mockResolvedValueOnce(view('authorized', { canPrepare: true }))
+    .mockResolvedValueOnce(view('prepared', { canPay: true }))
+    .mockResolvedValueOnce(view('settlement_pending', { canCheck: true, canVerifyWithBank: true }))
+    .mockResolvedValueOnce(json({ outcome: 'verify_tip_with_bank', revision: 9, totalCents: 4500, tipCents: 210,
+      account: 'acct_A', publishableKey: 'pk_live_Fictional', clientSecret: 'pi_Tip_secret_Fictional' }))
+    .mockResolvedValueOnce(view('paid'));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve $2.1 tip' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Prepare tip payment' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Pay $2.1 tip' }));
+  const check = await screen.findByRole('button', { name: 'Check tip payment' });
+  expect(screen.queryByRole('button', { name: 'Pay $2.1 tip' })).toBeNull();
+  expect(check).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Verify tip with your bank' }));
+  expect(await screen.findByText('Thank you. Your tip payment was verified.')).toBeVisible();
+  expect(request.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init.body)))).toEqual([
+    { action: 'authorize_ordinary_paid_tip', authorizeExactTip: true, ...tip },
+    { action: 'prepare_ordinary_paid_tip', ...tip },
+    { action: 'execute_ordinary_paid_tip', confirmExactTip: true, ...tip },
+    { action: 'start_ordinary_paid_tip_bank_verification', confirmExactTip: true, ...tip },
+    { action: 'read_ordinary_paid_tip', ...tip },
+  ]);
+});

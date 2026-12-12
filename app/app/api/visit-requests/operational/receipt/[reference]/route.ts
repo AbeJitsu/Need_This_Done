@@ -33,6 +33,11 @@ import {
 import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe,
   ordinaryStripeRecoveryEnabled, readOrdinarySavedPreparation, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
+import { ordinaryPaidTipAuthorizationInput, ordinaryPaidTipAuthorizationKey, ordinaryPaidTipPreparationDispatchKey,
+  planOrdinaryPaidTipAuthorization, readOrdinaryPaidTipAuthorization, readSavedOrdinaryPaidTipPreparation } from '@/lib/ordinary-paid-tip-authorization';
+import { executeOrdinaryPaidTip, ordinaryPaidTipConfirmationInput, ordinaryPaidTipExecutionDispatchKey, ordinaryPaidTipExecutionEnabled, ordinaryPaidTipIssuerEnabled,
+  ordinaryPaidTipPreparationEnabled, ordinaryPaidTipPreparedLinkKey, prepareOrdinaryPaidTip, readOrdinaryPreparedTip,
+  readSettledOrdinaryPaidTip, recoverOrdinaryPreparedTip, readOrdinaryPaidTipIssuerHandoff } from '@/lib/ordinary-paid-tip-stripe-preparation';
 import { ordinaryPaidFollowUpInput, planOrdinaryPaidFollowUp, readOrdinaryPaidFollowUp } from '@/lib/ordinary-paid-follow-up';
 import { confirmationDispatchKey, confirmationDispatch, ordinaryPaidWitness, ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
 import { ordinaryStripeConfirmationEnabled, ordinaryStripePaidWitnessEnabled, readOrdinaryStripePaidWitness, ordinaryStripeCustomerPaymentEnabled, readOrdinaryStripeConfirmation, readOrdinaryStripeIssuerHandoff, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
@@ -67,7 +72,19 @@ const testPaymentInput = z.object({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();
-const inputSchema = z.union([receiptInput, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput,
+const ordinaryTipAuthorizationAction = ordinaryPaidTipAuthorizationInput.extend({ action: z.literal('authorize_ordinary_paid_tip') }).strict();
+const ordinaryTipPreparationAction = ordinaryTipAuthorizationAction.omit({ authorizeExactTip: true }).extend({
+  action: z.literal('prepare_ordinary_paid_tip'),
+}).strict();
+const ordinaryTipExecutionAction = ordinaryPaidTipConfirmationInput.extend({ action: z.literal('execute_ordinary_paid_tip') }).strict();
+const ordinaryTipIssuerAction = ordinaryPaidTipConfirmationInput.extend({ action: z.literal('start_ordinary_paid_tip_bank_verification') }).strict();
+const ordinaryTipReadAction = ordinaryTipPreparationAction.extend({ action: z.literal('read_ordinary_paid_tip') }).strict();
+const ordinaryPaidTipSettlementKey = 'operationalOrdinaryPaidTipSettlement';
+const preparedOrdinaryTipLink = z.object({ intentId: z.string().regex(/^pi_[A-Za-z0-9]{1,120}$/), operationKey: z.string().min(1) }).strict();
+const ordinaryTipSettlement = preparedOrdinaryTipLink.extend({
+  tipCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), verifiedAt: z.iso.datetime(),
+}).strict();
+const inputSchema = z.union([receiptInput, ordinaryTipAuthorizationAction, ordinaryTipPreparationAction, ordinaryTipExecutionAction, ordinaryTipReadAction, ordinaryTipIssuerAction, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput,
   ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryFinalPaymentAuthorizationInput, ordinaryStripeConfirmationInput, stripeIssuerVerificationInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
@@ -88,6 +105,31 @@ function ordinaryPaidFollowUpEnabled(config: NonNullable<ReturnType<typeof setti
     && mayReviewPayment(config) && ordinaryStripePaidWitnessEnabled(config.origin);
 }
 
+function ordinaryTipView(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>, now: number) {
+  if (process.env.CALMER_ORDINARY_PAID_TIP_ENABLED !== 'true') return undefined;
+  const authorization = readOrdinaryPaidTipAuthorization(row, config.ownerId, now);
+  if (!authorization) return undefined;
+  if (authorization.state === 'authorized' && ordinaryPaidTipPreparationEnabled(config.origin)) {
+    return { ...authorization, canPrepare: true } as const;
+  }
+  const linked = preparedOrdinaryTipLink.safeParse(row.intake_context[ordinaryPaidTipPreparedLinkKey]);
+  const claim = readSavedOrdinaryPaidTipPreparation(row, config.ownerId, now);
+  if (authorization.state !== 'preparation_claimed') return authorization;
+  if (!linked.success || linked.data.operationKey !== claim?.operationKey) {
+    return { ...authorization, ...(ordinaryPaidTipPreparationEnabled(config.origin) ? { canRecover: true } : {}) } as const;
+  }
+  const execution = Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipExecutionDispatchKey);
+  if (!execution) return { ...authorization, state: 'prepared',
+    ...(ordinaryPaidTipExecutionEnabled(config.origin) ? { canPay: true } : {}) } as const;
+  const paid = ordinaryTipSettlement.safeParse(row.intake_context[ordinaryPaidTipSettlementKey]);
+  const verified = paid.success && paid.data.intentId === linked.data.intentId && paid.data.operationKey === linked.data.operationKey
+    && paid.data.tipCents === authorization.tipCents && Date.parse(paid.data.verifiedAt) >= Date.parse(claim.dispatchedAt)
+    && Date.parse(paid.data.verifiedAt) <= now;
+  return verified ? { ...authorization, state: 'paid' } as const
+    : { ...authorization, state: 'settlement_pending', ...(ordinaryPaidTipExecutionEnabled(config.origin) ? { canCheck: true } : {}),
+      ...(ordinaryPaidTipIssuerEnabled(config.origin) ? { canVerifyWithBank: true } : {}) } as const;
+}
+
 function ordinaryPaidFollowUpView(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>, now: number) {
   if (!ordinaryPaidFollowUpEnabled(config)) return null;
   const follow = readOrdinaryPaidFollowUp(row, config.ownerId, now);
@@ -96,7 +138,9 @@ function ordinaryPaidFollowUpView(row: ReceiptRow, config: NonNullable<ReturnTyp
   const { travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents } = frozen.checkout;
   return { outcome: 'completed', revision: follow.revision, travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
     payment: 'verified_at_checkout', rating: follow.rating, review: follow.review, tip: follow.tipChoice,
-    tipAllowed: true, rebookingDismissed: follow.rebookingDismissed } as const;
+    tipAllowed: true, rebookingDismissed: follow.rebookingDismissed,
+    ...(follow.tipChoice?.cents ? { ordinaryTip: ordinaryTipView(row, config, now) } : {}),
+  } as const;
 }
 
 function mayCheckPaymentCard(config: NonNullable<ReturnType<typeof settings>>) {
@@ -934,6 +978,110 @@ export async function POST(request: Request, params: Params) {
       const view = visiblePaymentReview(committed.row, config, now);
       return view?.approval === 'approved' ? reply(view, 201) : failed();
     }
+    if (input.data.action === 'authorize_ordinary_paid_tip') {
+      const active = () => process.env.CALMER_ORDINARY_PAID_TIP_ENABLED === 'true' && ordinaryPaidFollowUpEnabled(config)
+        && isDeepStrictEqual(settings(), config);
+      if (!active() || /[?#]/.test(request.url)) return unavailable();
+      const { action: _action, ...requestChoice } = input.data;
+      const plan = planOrdinaryPaidTipAuthorization(row, config.ownerId, now, requestChoice);
+      if (!plan) return conflict();
+      if (plan.state === 'unchanged') {
+        const view = ordinaryPaidFollowUpView(row, config, now);
+        return view ? reply(view) : conflict();
+      }
+      const committed = await persistPrivateReceiptChoice(saved, plan.next, now);
+      if (committed.outcome !== 'saved' || !active()) return conflict();
+      const latest = await readOwned(params, config.ownerId, null);
+      if (!active() || !latest || !isDeepStrictEqual(latest.row, committed.row)) return conflict();
+      const view = ordinaryPaidFollowUpView(latest.row, config, Date.now());
+      return view?.ordinaryTip?.state === 'authorized' ? reply(view, 201) : conflict();
+    }
+    if (input.data.action === 'prepare_ordinary_paid_tip' || input.data.action === 'execute_ordinary_paid_tip'
+      || input.data.action === 'read_ordinary_paid_tip' || input.data.action === 'start_ordinary_paid_tip_bank_verification') {
+      const intent = input.data;
+      const preparing = intent.action === 'prepare_ordinary_paid_tip';
+      const active = () => process.env.CALMER_ORDINARY_PAID_TIP_ENABLED === 'true' && ordinaryPaidFollowUpEnabled(config)
+        && (preparing ? ordinaryPaidTipPreparationEnabled(config.origin) : ordinaryPaidTipExecutionEnabled(config.origin))
+        && isDeepStrictEqual(settings(), config);
+      if (!active() || /[?#]/.test(request.url)) return unavailable();
+      const issuer = intent.action === 'start_ordinary_paid_tip_bank_verification';
+      if (issuer && !ordinaryPaidTipIssuerEnabled(config.origin)) return unavailable();
+      const authorization = readOrdinaryPaidTipAuthorization(row, config.ownerId, now);
+      if (!authorization || authorization.state === 'not_authorized' || authorization.percent !== input.data.percent
+        || authorization.tipCents !== input.data.tipCents || authorization.paymentRevision !== input.data.paymentRevision) return conflict();
+      let expected = row;
+      const check = async () => {
+        const latest = await readOwned(params, config.ownerId, null);
+        return active() && latest && isDeepStrictEqual(latest.row, expected) ? latest : null;
+      };
+      const commit = async (next: Record<string, unknown>, claimKey: string) => {
+        const latest = await check();
+        if (!latest || Object.prototype.hasOwnProperty.call(latest.row.intake_context, claimKey)) return null;
+        const committed = await persistPrivateReceiptChoice(latest, next, Date.now());
+        if (committed.outcome !== 'saved') return null;
+        expected = committed.row;
+        const fresh = await check();
+        return fresh?.row ?? null;
+      };
+      const existing = preparedOrdinaryTipLink.safeParse(row.intake_context[ordinaryPaidTipPreparedLinkKey]);
+      const execution = Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipExecutionDispatchKey);
+      if (!preparing) {
+        if (!existing.success || authorization.state !== 'preparation_claimed') return conflict();
+        const { action: _action, ...amount } = intent;
+        if (issuer) {
+          if (!execution || Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipSettlementKey)) return conflict();
+          const handoff = await readOrdinaryPaidTipIssuerHandoff(row, config.ownerId, config.origin, existing.data, amount);
+          return handoff && ordinaryPaidTipIssuerEnabled(config.origin) && await check() ? reply(handoff) : conflict();
+        }
+        const confirmed = execution || intent.action === 'read_ordinary_paid_tip'
+          ? execution ? await readSettledOrdinaryPaidTip(row, config.ownerId, config.origin, existing.data) : null
+          : await executeOrdinaryPaidTip(row, config.ownerId, config.origin, existing.data, amount,
+            next => commit(next, ordinaryPaidTipExecutionDispatchKey), active);
+        const fresh = await check();
+        if (!fresh) return conflict();
+        if (confirmed?.status !== 'paid' || confirmed.tipCents !== authorization.tipCents) {
+          const view = ordinaryPaidFollowUpView(fresh.row, config, Date.now());
+          return view?.ordinaryTip?.state === 'settlement_pending' ? reply(view) : conflict();
+        }
+        const paid = { ...existing.data, tipCents: confirmed.tipCents, verifiedAt: new Date().toISOString() };
+        if (Object.prototype.hasOwnProperty.call(fresh.row.intake_context, ordinaryPaidTipSettlementKey)) {
+          const savedPaid = ordinaryTipSettlement.safeParse(fresh.row.intake_context[ordinaryPaidTipSettlementKey]);
+          const view = ordinaryPaidFollowUpView(fresh.row, config, Date.now());
+          return savedPaid.success && isDeepStrictEqual({ ...savedPaid.data, verifiedAt: paid.verifiedAt }, paid)
+            && view?.ordinaryTip?.state === 'paid' ? reply(view) : conflict();
+        }
+        const committed = await persistPrivateReceiptChoice(fresh, { ...fresh.row.intake_context,
+          [ordinaryPaidTipSettlementKey]: paid }, Date.now());
+        if (committed.outcome !== 'saved') return conflict();
+        expected = committed.row;
+        const latest = await check();
+        const view = latest && ordinaryPaidFollowUpView(latest.row, config, Date.now());
+        return view?.ordinaryTip?.state === 'paid' ? reply(view, 201) : conflict();
+      }
+      if (execution) return conflict();
+      if (Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipPreparedLinkKey)) {
+        if (!existing.success || !await readOrdinaryPreparedTip(row, config.ownerId, config.origin, existing.data) || !await check()) return conflict();
+        const view = ordinaryPaidFollowUpView(row, config, Date.now());
+        return view?.ordinaryTip?.state === 'prepared' ? reply(view) : conflict();
+      }
+      // A prior unlinked claim can only recover the exact prepared intent;
+      // searching cannot create a second intent after an uncertain response.
+      const linked = authorization.state === 'authorized'
+        ? await prepareOrdinaryPaidTip(row, config.ownerId, config.origin,
+          next => commit(next, ordinaryPaidTipPreparationDispatchKey), active)
+        : await recoverOrdinaryPreparedTip(row, config.ownerId, config.origin);
+      const fresh = await check();
+      const parsedLink = preparedOrdinaryTipLink.safeParse(linked);
+      const claim = fresh && readSavedOrdinaryPaidTipPreparation(fresh.row, config.ownerId, Date.now());
+      if (!parsedLink.success || !fresh || !claim || parsedLink.data.operationKey !== claim.operationKey) return conflict();
+      const committed = await persistPrivateReceiptChoice(fresh, { ...fresh.row.intake_context,
+        [ordinaryPaidTipPreparedLinkKey]: parsedLink.data }, Date.now());
+      if (committed.outcome !== 'saved') return conflict();
+      expected = committed.row;
+      const latest = await check();
+      const view = latest && ordinaryPaidFollowUpView(latest.row, config, Date.now());
+      return view?.ordinaryTip?.state === 'prepared' ? reply(view, 201) : conflict();
+    }
     const followUp = ordinaryPaidFollowUpInput.safeParse(input.data);
     if (followUp.success && ordinaryPaidFollowUpEnabled(config)
       && Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidWitnessKey)) {
@@ -943,7 +1091,14 @@ export async function POST(request: Request, params: Params) {
         const view = ordinaryPaidFollowUpView(row, config, now);
         return view ? reply(view) : conflict();
       }
-      const savedChoice = await persistPrivateReceiptChoice(saved, plan.next, now);
+      const next: Record<string, unknown> = { ...plan.next };
+      if (followUp.data.action === 'withdraw_tip') {
+        if (Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipPreparationDispatchKey)) return conflict();
+        // Authorization alone does not collect a tip. Discard an unused
+        // authorization when the customer removes their optional choice.
+        delete next[ordinaryPaidTipAuthorizationKey];
+      }
+      const savedChoice = await persistPrivateReceiptChoice(saved, next, now);
       if (savedChoice.outcome === 'conflict') return conflict();
       if (savedChoice.outcome !== 'saved') return failed();
       const view = ordinaryPaidFollowUpView(savedChoice.row, config, Date.now());

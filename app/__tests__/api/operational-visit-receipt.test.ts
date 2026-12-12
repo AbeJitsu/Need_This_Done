@@ -21,6 +21,16 @@ vi.mock('@/lib/ordinary-stripe-test-booking-hold', async importOriginal => ({
   ordinaryStripeTestHoldTipIssuerEnabled: mockHold.tipIssuerEnabled, readOrdinaryStripeTestTipIssuerHandoff: mockHold.tipHandoff,
   planOrdinaryStripeTestHoldTipConfirmation: mockHold.planTipConfirmation, readSettledOrdinaryStripeTestHoldTip: mockHold.readSettledTip,
 }));
+const mockPaidTip = vi.hoisted(() => ({ prepareEnabled: vi.fn(), executeEnabled: vi.fn(), prepare: vi.fn(),
+  readPrepared: vi.fn(), recover: vi.fn(), execute: vi.fn(), readSettled: vi.fn(), issuerEnabled: vi.fn(), issuerHandoff: vi.fn() }));
+vi.mock('@/lib/ordinary-paid-tip-stripe-preparation', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ordinary-paid-tip-stripe-preparation')>(),
+  ordinaryPaidTipPreparationEnabled: mockPaidTip.prepareEnabled, ordinaryPaidTipExecutionEnabled: mockPaidTip.executeEnabled,
+  prepareOrdinaryPaidTip: mockPaidTip.prepare, readOrdinaryPreparedTip: mockPaidTip.readPrepared,
+  recoverOrdinaryPreparedTip: mockPaidTip.recover, executeOrdinaryPaidTip: mockPaidTip.execute,
+  readSettledOrdinaryPaidTip: mockPaidTip.readSettled, ordinaryPaidTipIssuerEnabled: mockPaidTip.issuerEnabled,
+  readOrdinaryPaidTipIssuerHandoff: mockPaidTip.issuerHandoff,
+}));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: mocks.cardEnabled, recheckOrdinaryBookedLiveCard: mocks.checkCard,
 }));
@@ -63,6 +73,8 @@ import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
+import { planOrdinaryPaidTipPreparation } from '@/lib/ordinary-paid-tip-authorization';
+import { ordinaryPaidTipExecutionDispatchKey } from '@/lib/ordinary-paid-tip-stripe-preparation';
 import { ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
 import { ordinaryFinalPaymentAuthorizationKey } from '@/lib/ordinary-final-payment-authorization';
 import { ordinaryPaymentStageKey } from '@/lib/ordinary-visit-payment-stage';
@@ -406,9 +418,63 @@ describe('ordinary no-charge visit receipt', () => {
       .toMatchObject({ payment: 'verified_at_checkout', rating: 'happy', revision: 1 });
     expect(await (await post({ action: 'tip', revision: 1, percent: 7 })).json())
       .toMatchObject({ payment: 'verified_at_checkout', tip: { percent: 7, cents: 84 }, revision: 2 });
+    const selectedTipRow = structuredClone(confirmationDb.saved());
     expect(await (await post({ action: 'withdraw_tip', revision: 2 })).json())
       .toMatchObject({ payment: 'verified_at_checkout', tip: { percent: 0, cents: 0 }, revision: 3 });
     expect(confirmationDb.saved().intake_context).toMatchObject({ workflow: { revision: 7 }, [ordinaryPaidWitnessKey]: witness });
+
+    const tipDb = mockDb(selectedTipRow);
+    const exactTip = { percent: 7, tipCents: 84, paymentRevision: 7 };
+    const authorizeTip = { ...exactTip, action: 'authorize_ordinary_paid_tip', authorizeExactTip: true };
+    const prepareTip = { ...exactTip, action: 'prepare_ordinary_paid_tip' };
+    const payTip = { ...exactTip, action: 'execute_ordinary_paid_tip', confirmExactTip: true };
+    const readTip = { ...exactTip, action: 'read_ordinary_paid_tip' };
+    expect((await post(authorizeTip)).status).toBe(404);
+    vi.stubEnv('CALMER_ORDINARY_PAID_TIP_ENABLED', 'true');
+    mockPaidTip.prepareEnabled.mockReturnValue(true);
+    mockPaidTip.executeEnabled.mockReturnValue(true);
+    expect((await post({ ...authorizeTip, tipCents: 85 })).status).toBe(409);
+    expect((await post(payTip)).status).toBe(409);
+    expect(await (await post(authorizeTip)).json()).toMatchObject({ ordinaryTip: { state: 'authorized', canPrepare: true } });
+    expect(mockPaidTip.prepare).not.toHaveBeenCalled();
+    let linked: { intentId: string; operationKey: string };
+    mockPaidTip.prepare.mockImplementationOnce(async (current, owner, _origin, commit) => {
+      const plan = planOrdinaryPaidTipPreparation(current, owner, Date.now());
+      if (plan?.state !== 'new') throw Error('Expected an exact tip claim');
+      expect(await commit(plan.next)).not.toBeNull();
+      linked = { intentId: 'pi_SeparateTip', operationKey: plan.claim.operationKey };
+      return null; // Lost result after the one saved dispatch.
+    });
+    expect((await post(prepareTip)).status).toBe(409);
+    expect(await (await get()).json()).toMatchObject({ ordinaryTip: { state: 'preparation_claimed', canRecover: true } });
+    mockPaidTip.recover.mockImplementationOnce(async () => linked);
+    expect(await (await post(prepareTip)).json()).toMatchObject({ ordinaryTip: { state: 'prepared', canPay: true } });
+    expect(mockPaidTip.prepare).toHaveBeenCalledOnce();
+    expect((await post({ action: 'withdraw_tip', revision: 2 })).status).toBe(409);
+    mockPaidTip.execute.mockImplementationOnce(async (current, _owner, _origin, _link, _confirm, commit) => {
+      expect(await commit({ ...current.intake_context, [ordinaryPaidTipExecutionDispatchKey]: { started: true } })).not.toBeNull();
+      return null;
+    });
+    expect(await (await post(payTip)).json()).toMatchObject({ ordinaryTip: { state: 'settlement_pending', canCheck: true } });
+    const bankTip = { ...exactTip, action: 'start_ordinary_paid_tip_bank_verification', confirmExactTip: true };
+    expect((await post(bankTip)).status).toBe(404);
+    mockPaidTip.issuerEnabled.mockReturnValue(true);
+    const tipChallenge = { outcome: 'verify_tip_with_bank', revision: 7, totalCents: 2000, tipCents: 84,
+      account: 'acct_A', publishableKey: 'pk_live_Fictional', clientSecret: 'pi_SeparateTip_secret_Fictional' };
+    mockPaidTip.issuerHandoff.mockResolvedValue(tipChallenge);
+    expect((await post({ ...bankTip, tipCents: 85 })).status).toBe(409);
+    const privateTipChallenge = await post(bankTip);
+    expect(privateTipChallenge.headers.get('cache-control')).toBe('private, no-store');
+    expect(await privateTipChallenge.json()).toEqual(tipChallenge);
+    expect(JSON.stringify(await (await get()).json())).not.toContain(tipChallenge.clientSecret);
+    mockPaidTip.readSettled.mockResolvedValue({ status: 'paid', tipCents: 84 });
+    const tipPaid = await (await post(readTip)).json();
+    expect(tipPaid).toMatchObject({ ordinaryTip: { state: 'paid', tipCents: 84 }, payment: 'verified_at_checkout' });
+    expect(JSON.stringify(tipPaid)).not.toMatch(/pi_SeparateTip|operationKey|dispatch/i);
+    expect(await (await post(payTip)).json()).toEqual(tipPaid);
+    expect(mockPaidTip.execute).toHaveBeenCalledOnce();
+    expect((await post(bankTip)).status).toBe(409);
+    expect(tipDb.saved().intake_context).toMatchObject({ workflow: { revision: 7 }, [ordinaryPaidWitnessKey]: witness });
 
     const brokenContext = { ...confirmationDb.saved().intake_context, [dispatchKey]: null };
     mockDb({ ...confirmationDb.saved(), intake_context: brokenContext });

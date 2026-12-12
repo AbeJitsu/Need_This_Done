@@ -8,7 +8,7 @@ import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipOptionalMessage, visitOptionalTipChoices, visitTipPercent, visitTipRates, visitTipThankYou, type VisitRating, type VisitReview, type VisitTipPercent } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
-import { stripeIssuerVerificationResult, stripeTestTipIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
+import { stripeOrdinaryTipIssuerVerificationResult, stripeIssuerVerificationResult, stripeTestTipIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
 import { formatVisitPrice, visitBookingHoldPolicy } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -40,10 +40,19 @@ const paymentStatusCopy: Record<PaymentStatus, string> = {
 };
 
 const ordinaryTestPaymentStatus = z.enum(['verified', 'awaiting_confirmation', 'needs_review', 'not_recorded', 'unavailable']);
-const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional() }).strict().refine(receipt => (
+const ordinaryTipState = z.object({ percent: visitTipPercent, tipCents: amount.positive(), paymentRevision: amount,
+  state: z.enum(['not_authorized', 'authorized', 'preparation_claimed', 'prepared', 'settlement_pending', 'paid']),
+  canPrepare: z.literal(true).optional(), canRecover: z.literal(true).optional(),
+  canPay: z.literal(true).optional(), canCheck: z.literal(true).optional(), canVerifyWithBank: z.literal(true).optional(),
+}).strict().refine(tip => (!tip.canPrepare || tip.state === 'authorized') && (!tip.canRecover || tip.state === 'preparation_claimed')
+  && (!tip.canPay || tip.state === 'prepared') && ((!tip.canCheck && !tip.canVerifyWithBank) || tip.state === 'settlement_pending'));
+const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional(),
+  ordinaryTip: ordinaryTipState.optional() }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
   && (receipt.payment !== 'verified_at_checkout' || (receipt.outcome === 'completed' && receipt.totalCents > 0
     && !receipt.testPaymentStatus && !receipt.testPaymentApproval && !receipt.ordinaryTestPaymentStatus))
+  && (!receipt.ordinaryTip || (receipt.payment === 'verified_at_checkout' && receipt.tip?.percent === receipt.ordinaryTip.percent
+    && receipt.tip.cents === receipt.ordinaryTip.tipCents && receipt.ordinaryTip.percent > 0))
   && (!receipt.testPaymentApproval || (receipt.outcome === 'completed' && receipt.totalCents > 0))
   && (!receipt.testPaymentStatus || receipt.testPaymentApproval === 'approved')
   && (!receipt.ordinaryTestPaymentStatus || (receipt.outcome === 'completed' && receipt.totalCents > 0
@@ -301,6 +310,45 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       setBusy(false);
       active.current = false;
     }
+  }
+
+  async function actOnOrdinaryTip(step: 'authorize' | 'prepare' | 'pay' | 'check' | 'bank') {
+    const tip = receipt?.ordinaryTip;
+    if (!receipt || !tip || observationOnly || active.current || message) return;
+    if (step === 'authorize' ? tip.state !== 'not_authorized'
+      : step === 'prepare' ? !tip.canPrepare && !tip.canRecover : step === 'pay' ? !tip.canPay
+      : step === 'bank' ? !tip.canVerifyWithBank : !tip.canCheck) return;
+    const action = step === 'authorize' ? { action: 'authorize_ordinary_paid_tip', authorizeExactTip: true }
+      : step === 'prepare' ? { action: 'prepare_ordinary_paid_tip' }
+        : step === 'pay' ? { action: 'execute_ordinary_paid_tip', confirmExactTip: true } : { action: 'read_ordinary_paid_tip' };
+    active.current = true;
+    setBusy(true);
+    const request = async (requested: Record<string, unknown>) => {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...requested, percent: tip.percent, tipCents: tip.tipCents, paymentRevision: tip.paymentRevision }),
+      });
+      return response.ok ? await response.json() : null;
+    };
+    try {
+      if (step === 'bank') {
+        const bank = stripeOrdinaryTipIssuerVerificationResult.safeParse(
+          await request({ action: 'start_ordinary_paid_tip_bank_verification', confirmExactTip: true }));
+        if (!bank.success || bank.data.revision !== tip.paymentRevision || bank.data.totalCents !== receipt.totalCents
+          || bank.data.tipCents !== tip.tipCents) throw new Error('Tip bank verification not available');
+        try { await runVisitBankVerification(bank.data); } catch { /* Always check the exact saved amount below. */ }
+      }
+      const next = receiptSchema.safeParse(await request(action));
+      if (!next.success || next.data.payment !== 'verified_at_checkout' || next.data.totalCents !== receipt.totalCents
+        || next.data.revision !== receipt.revision || !next.data.ordinaryTip
+        || (step === 'authorize' ? next.data.ordinaryTip.state !== 'authorized'
+          : step === 'prepare' ? next.data.ordinaryTip.state !== 'prepared'
+          : !['settlement_pending', 'paid'].includes(next.data.ordinaryTip.state))
+        || next.data.ordinaryTip.percent !== tip.percent || next.data.ordinaryTip.tipCents !== tip.tipCents
+        || next.data.ordinaryTip.paymentRevision !== tip.paymentRevision) throw new Error('Tip approval not verified');
+      setReceipt(next.data);
+    } catch { setMessage('Could not verify your tip status. Reload the summary to check.'); }
+    finally { active.current = false; setBusy(false); }
   }
 
   async function approveTotal() {
@@ -825,8 +873,25 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         </details>)}
       {receipt.tipAllowed && (receipt.tip
         ? <>
-          <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. {receipt.payment === 'verified_at_checkout' ? 'No tip was charged.' : 'No payment was collected.'}</p>
-          {receipt.tip.percent > 0 && <button type="button" className="pf-button" disabled={busy || !!message}
+          <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. {receipt.payment === 'verified_at_checkout' ? (receipt.ordinaryTip?.state === 'settlement_pending' || receipt.ordinaryTip?.state === 'paid' ? '' : 'No tip was charged.') : 'No payment was collected.'}</p>
+          {receipt.ordinaryTip?.state === 'not_authorized' && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void actOnOrdinaryTip('authorize'); }}>Approve {formatVisitPrice(receipt.ordinaryTip.tipCents)} tip</button>}
+          {receipt.ordinaryTip?.state === 'authorized' && <p role="status">Tip approval saved. No tip was charged.</p>}
+          {receipt.ordinaryTip?.canPrepare && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void actOnOrdinaryTip('prepare'); }}>Prepare tip payment</button>}
+          {receipt.ordinaryTip?.state === 'prepared' && <p role="status">Tip payment prepared. No tip was charged.</p>}
+          {receipt.ordinaryTip?.state === 'preparation_claimed' && <p role="status">Tip preparation is awaiting verification.</p>}
+          {receipt.ordinaryTip?.canRecover && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void actOnOrdinaryTip('prepare'); }}>Check tip preparation</button>}
+          {receipt.ordinaryTip?.canPay && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void actOnOrdinaryTip('pay'); }}>Pay {formatVisitPrice(receipt.ordinaryTip.tipCents)} tip</button>}
+          {receipt.ordinaryTip?.state === 'settlement_pending' && <p role="status">Tip payment is awaiting verification.</p>}
+          {receipt.ordinaryTip?.canVerifyWithBank && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void actOnOrdinaryTip('bank'); }}>Verify tip with your bank</button>}
+          {receipt.ordinaryTip?.canCheck && <button type="button" className="pf-button" disabled={busy || !!message}
+            onClick={() => { void actOnOrdinaryTip('check'); }}>Check tip payment</button>}
+          {receipt.ordinaryTip?.state === 'paid' && <p role="status">Thank you. Your tip payment was verified.</p>}
+          {receipt.tip.percent > 0 && (!receipt.ordinaryTip || ['authorized', 'not_authorized'].includes(receipt.ordinaryTip.state)) && <button type="button" className="pf-button" disabled={busy || !!message}
             onClick={() => { void save({ action: 'withdraw_tip' }); }}>Remove tip choice</button>}
         </>
         : <>
