@@ -6,7 +6,8 @@ import {
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
-import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldFinalCaptureKey,
+import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldFinalCaptureKey, ordinaryLiveHoldPaidWitnessKey,
+  planOrdinaryLiveHoldPaidWitness, readOrdinaryLiveHoldPaidCheckout, readOrdinaryStripeLiveBookingHoldCaptureWitness,
   readOrdinaryStripeLiveBookingHoldCapture, readOrdinaryStripeLiveBookingHold, recoverOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 
@@ -204,6 +205,36 @@ describe('ordinary live hold final checkout (SDK fully mocked)', () => {
       expect(await readOrdinaryStripeLiveBookingHoldCapture(saved, ownerId, origin, request)).toBeNull();
     }
     expect(mocks.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores only exact independently observed paid proof and recovers the safe receipt without a provider read', async () => {
+    const { row, held, paid, request } = checkoutFixture();
+    mocks.retrieve.mockResolvedValueOnce(held).mockResolvedValue(paid);
+    let dispatched = row;
+    await captureOrdinaryStripeLiveBookingHold(row, ownerId, origin, request, async expected => {
+      dispatched = { ...row, intake_context: { ...row.intake_context, [ordinaryLiveHoldFinalCaptureKey]: expected } };
+      return dispatched;
+    });
+    expect(readOrdinaryLiveHoldPaidCheckout(dispatched, ownerId, origin, Date.now())).toBeNull();
+    const observed = await readOrdinaryStripeLiveBookingHoldCaptureWitness(dispatched, ownerId, origin, request);
+    expect(observed).toMatchObject({ chargeId: 'ch_A', totalCents: 2000, stripeAccountId: 'acct_A' });
+    for (const change of [{ totalCents: 1999 }, { generation: 2 }, { intentId: 'pi_B' }, { stripeAccountId: 'acct_B' },
+      { verifiedAtMs: Date.now() + 1 }]) {
+      expect(planOrdinaryLiveHoldPaidWitness(dispatched, ownerId, origin, { ...observed, ...change }, Date.now())).toBeNull();
+    }
+    const plan = planOrdinaryLiveHoldPaidWitness(dispatched, ownerId, origin, observed, Date.now());
+    if (plan?.state !== 'new') throw Error('No saved witness plan');
+    const saved = { ...dispatched, intake_context: plan.next };
+    const callCount = mocks.retrieve.mock.calls.length;
+    const receipt = readOrdinaryLiveHoldPaidCheckout(saved, ownerId, origin, Date.now());
+    expect(receipt).toMatchObject({ revision: 7, basis: { totalCents: 2000 } });
+    expect(JSON.stringify(receipt)).not.toMatch(/ch_A|pi_A|acct_A/);
+    expect(mocks.retrieve).toHaveBeenCalledTimes(callCount);
+    expect(planOrdinaryLiveHoldPaidWitness(saved, ownerId, origin, observed, Date.now())).toEqual({ state: 'unchanged' });
+    const moved = { ...saved, visit_scheduled_start: new Date(Date.parse(saved.visit_scheduled_start) + 1).toISOString() };
+    expect(readOrdinaryLiveHoldPaidCheckout(moved, ownerId, origin, Date.now())).toBeNull();
+    expect(readOrdinaryLiveHoldPaidCheckout({ ...saved, intake_context: { ...saved.intake_context,
+      [ordinaryLiveHoldPaidWitnessKey]: { ...observed, dispatchedAtMs: Date.now() - 999 } } }, ownerId, origin, Date.now())).toBeNull();
   });
 
   it('never captures wrong/over-policy totals, routes with competing intents, or unverified claims', async () => {

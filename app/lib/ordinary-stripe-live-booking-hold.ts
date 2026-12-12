@@ -181,6 +181,17 @@ const captureDispatch = z.object({
   basis: ordinaryVisitPaymentApprovalBasis, dispatchedAtMs: atMs,
 }).strict();
 type CaptureDispatch = z.infer<typeof captureDispatch>;
+export const ordinaryLiveHoldPaidWitnessKey = 'operationalOrdinaryLiveHoldPaidWitness';
+const captureWitness = z.object({
+  kind: z.literal('ordinary_live_hold_paid_witness_v1'),
+  bindingDigest: captureDispatch.shape.bindingDigest,
+  generation: captureDispatch.shape.generation,
+  intentId, chargeId: z.string().regex(/^ch_[A-Za-z0-9]{1,120}$/),
+  stripeAccountId: ordinaryBookingHoldEvidence.shape.card.shape.stripeAccountId,
+  totalCents: captureInput.shape.totalCents, currency: z.literal(policy.currency),
+  dispatchedAtMs: atMs, verifiedAtMs: atMs,
+}).strict();
+
 const captureEnabled = () => process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_CAPTURE_ENABLED === 'true';
 
 function captureScope(row: ReceiptRow, ownerId: string, origin: string, requested: unknown, now: number) {
@@ -218,7 +229,7 @@ const captured = liveIntent.omit({ latest_charge: true }).extend({
   }),
 });
 
-function verifiedLiveHoldCapture(raw: unknown, scope: CaptureScope) {
+function verifiedLiveHoldCapture(raw: unknown, scope: CaptureScope, dispatch: CaptureDispatch, now: number) {
   const settled = captured.safeParse(raw);
   if (!settled.success) return null;
   const result = settled.data;
@@ -231,7 +242,11 @@ function verifiedLiveHoldCapture(raw: unknown, scope: CaptureScope) {
     || (result.amount !== policy.amountCents && result.amount !== totalCents)
     || charge.payment_intent !== binding.intentId || charge.customer !== card.stripeCustomerId || charge.payment_method !== card.paymentMethodId
     || (charge.amount !== policy.amountCents && charge.amount !== totalCents) || charge.amount_captured !== totalCents) return null;
-  return { outcome: 'live_hold_capture_verified', totalCents, currency: policy.currency } as const;
+  return captureWitness.parse({
+    kind: 'ordinary_live_hold_paid_witness_v1', bindingDigest: binding.bindingDigest, generation: binding.generation,
+    intentId: result.id, chargeId: charge.id, stripeAccountId: target.config.account, totalCents,
+    currency: policy.currency, dispatchedAtMs: dispatch.dispatchedAtMs, verifiedAtMs: now,
+  });
 }
 
 function exactStoredCapture(row: ReceiptRow, scope: CaptureScope, now: number) {
@@ -244,15 +259,60 @@ function exactStoredCapture(row: ReceiptRow, scope: CaptureScope, now: number) {
 
 /** Read only: the auth-scoped caller supplies the current row containing the exact
  * durable capture dispatch. Uncertain results never trigger another capture. */
-export async function readOrdinaryStripeLiveBookingHoldCapture(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
+export async function readOrdinaryStripeLiveBookingHoldCaptureWitness(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
   const now = Date.now();
   const scope = captureScope(row, ownerId, origin, requested, now);
-  if (!scope || !exactStoredCapture(row, scope, now)) return null;
+  const dispatch = scope && exactStoredCapture(row, scope, now);
+  if (!scope || !dispatch) return null;
   try {
     const raw = await stripe(scope.target).paymentIntents.retrieve(scope.binding.intentId, { expand: ['latest_charge'] },
       { stripeAccount: scope.target.config.account });
-    return isDeepStrictEqual(captureScope(row, ownerId, origin, requested, Date.now()), scope) ? verifiedLiveHoldCapture(raw, scope) : null;
+    const readAt = Date.now();
+    return isDeepStrictEqual(captureScope(row, ownerId, origin, requested, readAt), scope)
+      ? verifiedLiveHoldCapture(raw, scope, dispatch, readAt) : null;
   } catch { return null; }
+}
+
+export async function readOrdinaryStripeLiveBookingHoldCapture(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
+  const verified = await readOrdinaryStripeLiveBookingHoldCaptureWitness(row, ownerId, origin, requested);
+  return verified ? { outcome: 'live_hold_capture_verified', totalCents: verified.totalCents, currency: verified.currency } as const : null;
+}
+
+function matchedHoldCaptureWitness(row: ReceiptRow, ownerId: string, origin: string, witness: unknown, now: number) {
+  const parsed = captureWitness.safeParse(witness);
+  const dispatch = captureDispatch.safeParse(row.intake_context[ordinaryLiveHoldFinalCaptureKey]);
+  if (!parsed.success || !dispatch.success) return null;
+  const data = parsed.data;
+  const requested = { revision: dispatch.data.revision, totalCents: dispatch.data.basis.totalCents, authorizeExactCharge: true };
+  const scope = captureScope(row, ownerId, origin, requested, now);
+  const exact = scope && exactStoredCapture(row, scope, now);
+  if (!scope || !exact || data.intentId !== exact.intentId || data.bindingDigest !== exact.bindingDigest
+    || data.generation !== exact.generation || data.dispatchedAtMs !== exact.dispatchedAtMs
+    || data.totalCents !== exact.basis.totalCents || data.stripeAccountId !== scope.target.config.account
+    || data.verifiedAtMs < exact.dispatchedAtMs || data.verifiedAtMs > now) return null;
+  return { witness: data, basis: exact.basis, revision: exact.revision };
+}
+
+/** Read immutable paid-at-checkout receipt evidence. No provider access or mutations. */
+export function readOrdinaryLiveHoldPaidCheckout(row: ReceiptRow, ownerId: string, origin: string, now: number) {
+  const result = matchedHoldCaptureWitness(row, ownerId, origin, row.intake_context[ordinaryLiveHoldPaidWitnessKey], now);
+  return result ? { basis: result.basis, revision: result.revision } : null;
+}
+
+/** Use only with a fresh independent provider witness obtained by the server.
+ * Caller must CAS the exact owned row and read it back before reporting paid.
+ */
+export function planOrdinaryLiveHoldPaidWitness(row: ReceiptRow, ownerId: string, origin: string, observed: unknown, now: number) {
+  const verified = matchedHoldCaptureWitness(row, ownerId, origin, observed, now);
+  if (!verified) return null;
+  const context = row.intake_context;
+  if (Object.prototype.hasOwnProperty.call(context, ordinaryLiveHoldPaidWitnessKey)) {
+    const existing = matchedHoldCaptureWitness(row, ownerId, origin, context[ordinaryLiveHoldPaidWitnessKey], now);
+    if (!existing || existing.witness.verifiedAtMs > verified.witness.verifiedAtMs
+      || !isDeepStrictEqual({ ...existing.witness, verifiedAtMs: verified.witness.verifiedAtMs }, verified.witness)) return null;
+    return { state: 'unchanged' } as const;
+  }
+  return { state: 'new', next: { ...context, [ordinaryLiveHoldPaidWitnessKey]: verified.witness } } as const;
 }
 
 /** Auth-scoped caller must CAS a freshly won exact dispatch and return the
@@ -288,4 +348,15 @@ export async function captureOrdinaryStripeLiveBookingHold(row: ReceiptRow, owne
       { stripeAccount, idempotencyKey: ordinaryBookingHoldRequestKey(binding.bindingDigest, binding.generation) + ':live-final-capture' });
     return readOrdinaryStripeLiveBookingHoldCapture(saved, ownerId, origin, requested);
   } catch { return null; }
+}
+
+/** Safe UI capability; does not verify charge or reveal authorization identifiers. */
+export function ordinaryLiveHoldCaptureAvailability(row: ReceiptRow, ownerId: string, origin: string,
+  revision: number, totalCents: number, now: number) {
+  const scope = captureScope(row, ownerId, origin, { revision, totalCents, authorizeExactCharge: true }, now);
+  if (!scope) return null;
+  if (Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldFinalCaptureKey)) {
+    return exactStoredCapture(row, scope, now) ? 'check_payment' as const : null;
+  }
+  return now < scope.binding.deadlineMs ? 'ready_to_pay' as const : null;
 }

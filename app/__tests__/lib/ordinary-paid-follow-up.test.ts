@@ -4,6 +4,7 @@ import { ordinaryPaidFollowUpInput, planOrdinaryPaidFollowUp, readOrdinaryPaidFo
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/ordinary-stripe-live-booking-hold', () => ({ readOrdinaryLiveHoldPaidCheckout: () => null }));
 const mocks = vi.hoisted(() => ({ review: vi.fn(), authorization: vi.fn(), card: vi.fn() }));
 vi.mock('@/lib/ordinary-visit-payment-approval', () => ({ ordinaryVisitPaymentReview: mocks.review }));
 vi.mock('@/lib/ordinary-final-payment-authorization', () => ({ planOrdinaryFinalPaymentAuthorization: mocks.authorization }));

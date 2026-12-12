@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { readOrdinaryPaidCheckoutScope, readSavedOrdinaryPaidCheckout } from '@/lib/ordinary-paid-checkout-evidence';
+import { readOrdinaryLiveHoldPaidCheckout } from '@/lib/ordinary-stripe-live-booking-hold';
 import { previewVisitTip, readSavedTestVisitTip, readSavedVisitReview, readVisitRating, visitRating, visitReview, visitTipPercent } from '@/lib/visit-feedback';
 
 const followUpRevision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1);
@@ -20,9 +21,12 @@ export const ordinaryPaidFollowUpInput = z.discriminatedUnion('action', [
 ]);
 
 /** Pure read of durable evidence; never contacts Stripe or treats an authorization as collected. */
-export function readOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: number) {
-  const scope = readOrdinaryPaidCheckoutScope(row, ownerId, now);
-  if (!scope || !readSavedOrdinaryPaidCheckout(scope, now)) return null;
+export function readOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: number, verifiedHoldOrigin?: string) {
+  const hold = verifiedHoldOrigin ? readOrdinaryLiveHoldPaidCheckout(row, ownerId, verifiedHoldOrigin, now) : null;
+  const ordinary = verifiedHoldOrigin ? null : readOrdinaryPaidCheckoutScope(row, ownerId, now);
+  if (!hold && (!ordinary || !readSavedOrdinaryPaidCheckout(ordinary, now))) return null;
+  const scope = hold ?? (ordinary && { revision: ordinary.consent.revision, basis: ordinary.basis });
+  if (!scope) return null;
   const context = row.intake_context;
 
   const rating = readVisitRating(context.operationalVisitFeedback);
@@ -39,7 +43,7 @@ export function readOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: 
   // Intentionally expose no provider IDs, authorization digest or raw customer data.
   return {
     revision: followUp === 0 ? 0 : followUp.data,
-    paymentRevision: scope.consent.revision,
+    paymentRevision: scope.revision,
     rating,
     review: savedReview,
     rebookingDismissed: dismissed,
@@ -49,8 +53,8 @@ export function readOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: 
 
 /** Caller must scope to the authenticated customer and compare-and-save the row. */
 export function planOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: number,
-  input: z.infer<typeof ordinaryPaidFollowUpInput>) {
-  const current = readOrdinaryPaidFollowUp(row, ownerId, now);
+  input: z.infer<typeof ordinaryPaidFollowUpInput>, verifiedHoldOrigin?: string) {
+  const current = readOrdinaryPaidFollowUp(row, ownerId, now, verifiedHoldOrigin);
   if (!current || current.revision !== input.revision || current.revision >= Number.MAX_SAFE_INTEGER - 1) return null;
   const at = new Date(now).toISOString();
   let patch: Record<string, unknown>;
@@ -88,6 +92,6 @@ export function planOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: 
   }
   // Do not increment workflow.revision: saved authorization depends on that immutable checkout revision.
   const next = { ...row.intake_context, ...patch, [revisionKey]: current.revision + 1 };
-  const view = readOrdinaryPaidFollowUp({ ...row, intake_context: next }, ownerId, now);
+  const view = readOrdinaryPaidFollowUp({ ...row, intake_context: next }, ownerId, now, verifiedHoldOrigin);
   return view ? { state: 'new', next, view } as const : null;
 }

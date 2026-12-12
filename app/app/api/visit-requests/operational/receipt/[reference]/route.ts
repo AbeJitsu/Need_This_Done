@@ -34,6 +34,9 @@ import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepare
   ordinaryStripeRecoveryEnabled, readOrdinarySavedPreparation, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
 import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
+import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldCaptureAvailability, ordinaryLiveHoldFinalCaptureKey,
+  ordinaryLiveHoldPaidWitnessKey, planOrdinaryLiveHoldPaidWitness, readOrdinaryStripeLiveBookingHoldCaptureWitness,
+} from '@/lib/ordinary-stripe-live-booking-hold';
 import { ordinaryPaidTipAuthorizationInput, ordinaryPaidTipAuthorizationKey, ordinaryPaidTipPreparationDispatchKey,
   planOrdinaryPaidTipAuthorization, readOrdinaryPaidTipAuthorization, readSavedOrdinaryPaidTipPreparation } from '@/lib/ordinary-paid-tip-authorization';
 import { executeOrdinaryPaidTip, ordinaryPaidTipConfirmationInput, ordinaryPaidTipExecutionDispatchKey, ordinaryPaidTipExecutionEnabled, ordinaryPaidTipIssuerEnabled,
@@ -85,7 +88,11 @@ const preparedOrdinaryTipLink = z.object({ intentId: z.string().regex(/^pi_[A-Za
 const ordinaryTipSettlement = preparedOrdinaryTipLink.extend({
   tipCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), verifiedAt: z.iso.datetime(),
 }).strict();
-const inputSchema = z.union([receiptInput, ordinaryTipAuthorizationAction, ordinaryTipPreparationAction, ordinaryTipExecutionAction, ordinaryTipReadAction, ordinaryTipIssuerAction, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput,
+const liveHoldCheckoutInput = z.union([
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('capture_live_booking_hold'), authorizeExactCharge: z.literal(true) }).strict(),
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('read_live_booking_hold_capture') }).strict(),
+]);
+const inputSchema = z.union([liveHoldCheckoutInput, receiptInput, ordinaryTipAuthorizationAction, ordinaryTipPreparationAction, ordinaryTipExecutionAction, ordinaryTipReadAction, ordinaryTipIssuerAction, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput,
   ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryFinalPaymentAuthorizationInput, ordinaryStripeConfirmationInput, stripeIssuerVerificationInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
@@ -131,16 +138,22 @@ function ordinaryTipView(row: ReceiptRow, config: NonNullable<ReturnType<typeof 
       ...(ordinaryPaidTipIssuerEnabled(config.origin) ? { canVerifyWithBank: true } : {}) } as const;
 }
 
+function paidHoldFollowUpOrigin(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>) {
+  return process.env.CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED === 'true' && mayReviewPayment(config)
+    && Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldPaidWitnessKey) ? config.origin : undefined;
+}
+
 function ordinaryPaidFollowUpView(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>, now: number) {
-  if (!ordinaryPaidFollowUpEnabled(config)) return null;
-  const follow = readOrdinaryPaidFollowUp(row, config.ownerId, now);
+  const holdOrigin = paidHoldFollowUpOrigin(row, config);
+  if (!holdOrigin && !ordinaryPaidFollowUpEnabled(config)) return null;
+  const follow = readOrdinaryPaidFollowUp(row, config.ownerId, now, holdOrigin);
   const frozen = follow && readFrozenOperationalVisitCheckout(row, config.ownerId, now, customerApprovedCheckoutMode);
   if (!follow || !frozen || frozen.revision !== follow.paymentRevision) return null;
   const { travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents } = frozen.checkout;
   return { outcome: 'completed', revision: follow.revision, travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
     payment: 'verified_at_checkout', rating: follow.rating, review: follow.review, tip: follow.tipChoice,
     tipAllowed: true, rebookingDismissed: follow.rebookingDismissed,
-    ...(follow.tipChoice?.cents ? { ordinaryTip: ordinaryTipView(row, config, now) } : {}),
+    ...(!holdOrigin && follow.tipChoice?.cents ? { ordinaryTip: ordinaryTipView(row, config, now) } : {}),
   } as const;
 }
 
@@ -164,9 +177,15 @@ function maySaveFinalAuthorization(config: NonNullable<ReturnType<typeof setting
 function visiblePaymentReview(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>, now: number):
   z.infer<typeof visitPaymentReviewSchema> | undefined {
   const review = ordinaryVisitPaymentReview(row, config.ownerId, now);
-  if (!review || review.view.approval !== 'approved' || !mayPrepareStripePayment(config)) return review?.view;
+  if (!review || review.view.approval !== 'approved') return review?.view;
   const context = row.intake_context;
-  if (hasUnresolvedOrdinaryLiveBookingHold(context)) return { ...review.view, preparation: 'needs_attention' };
+  if (hasUnresolvedOrdinaryLiveBookingHold(context)) {
+    const checkout = process.env.CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED === 'true'
+      ? ordinaryLiveHoldCaptureAvailability(row, config.ownerId, config.origin, review.view.revision, review.view.totalCents, now) : null;
+    return checkout ? { ...review.view, preparation: 'prepared', checkout, funding: 'booking_hold' }
+      : { ...review.view, preparation: 'needs_attention' };
+  }
+  if (!mayPrepareStripePayment(config)) return review.view;
   const card = readOrdinaryBookedLiveCard(context, review.terms);
   const hasStage = Object.prototype.hasOwnProperty.call(context, ordinaryPaymentStageKey);
   const stage = card && hasStage ? planOrdinaryVisitPaymentStage(row, config.ownerId, now, review.view, card) : null;
@@ -386,6 +405,44 @@ async function persistPrivateReceiptChoice(saved: SavedReceipt, next: Record<str
     || committed.data.visit_scheduled_end !== row.visit_scheduled_end
     || !isDeepStrictEqual(committed.data.intake_context, next)) return { outcome: 'failed' } as const;
   return { outcome: 'saved', row: committed.data } as const;
+}
+
+async function handleLiveBookingHoldCheckout(saved: SavedReceipt, params: Params, config: NonNullable<ReturnType<typeof settings>>,
+  input: z.infer<typeof liveHoldCheckoutInput>) {
+  const { row } = saved;
+  const enabled = () => isDeepStrictEqual(settings(), config) && mayReviewPayment(config)
+    && process.env.CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED === 'true';
+  const request = { revision: input.revision, totalCents: input.totalCents, authorizeExactCharge: true };
+  const view = { revision: input.revision, totalCents: input.totalCents };
+  if (!enabled() || !ordinaryLiveHoldCaptureAvailability(row, config.ownerId, config.origin, input.revision, input.totalCents, Date.now())) return unavailable();
+  let current = saved;
+  const reload = () => readOwned(params, config.ownerId, null);
+  if (input.action === 'capture_live_booking_hold' && !Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldFinalCaptureKey)) {
+    await captureOrdinaryStripeLiveBookingHold(row, config.ownerId, config.origin, request, async dispatch => {
+      if (!enabled()) return null;
+      const fresh = await reload();
+      if (!enabled() || !fresh || !isDeepStrictEqual(fresh.row, row)) return null;
+      const committed = await persistPrivateReceiptChoice(fresh, { ...row.intake_context, [ordinaryLiveHoldFinalCaptureKey]: dispatch }, Date.now());
+      if (committed.outcome !== 'saved') return null;
+      const readback = await reload();
+      if (!enabled() || !readback || !isDeepStrictEqual(readback.row, committed.row)) return null;
+      current = readback;
+      return readback.row;
+    });
+  }
+  const latest = await reload();
+  if (!enabled() || !latest || !isDeepStrictEqual(latest.row, current.row)) return conflict();
+  if (ordinaryPaidFollowUpView(latest.row, config, Date.now())) return reply({ ...view, outcome: 'paid', followupReady: true });
+  const witness = await readOrdinaryStripeLiveBookingHoldCaptureWitness(latest.row, config.ownerId, config.origin, request);
+  const now = Date.now();
+  if (!enabled() || !witness) return reply({ ...view, outcome: 'unverified' });
+  const plan = planOrdinaryLiveHoldPaidWitness(latest.row, config.ownerId, config.origin, witness, now);
+  if (!plan || plan.state !== 'new') return conflict();
+  const savedWitness = await persistPrivateReceiptChoice(latest, plan.next, now);
+  if (savedWitness.outcome !== 'saved') return conflict();
+  const readback = await reload();
+  return enabled() && readback && isDeepStrictEqual(readback.row, savedWitness.row) && ordinaryPaidFollowUpView(readback.row, config, Date.now())
+    ? reply({ ...view, outcome: 'paid', followupReady: true }) : conflict();
 }
 
 async function handleStripeConfirmation(saved: SavedReceipt, params: Params, config: NonNullable<ReturnType<typeof settings>>,
@@ -892,6 +949,9 @@ export async function POST(request: Request, params: Params) {
       'ordinary visit feedback', { denyWhenUnavailable: true });
     if (quota.unavailable) return failed();
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
+    if (input.data.action === 'capture_live_booking_hold' || input.data.action === 'read_live_booking_hold_capture') {
+      return /[?#]/.test(request.url) ? unavailable() : await handleLiveBookingHoldCheckout(saved, params, config, input.data);
+    }
     // An unresolved (or not yet linked) hold must never fall back to an
     // independent full-amount checkout, even if that lane is configured.
     if (hasUnresolvedOrdinaryLiveBookingHold(row.intake_context)
@@ -1090,9 +1150,10 @@ export async function POST(request: Request, params: Params) {
       return view?.ordinaryTip?.state === 'prepared' ? reply(view, 201) : conflict();
     }
     const followUp = ordinaryPaidFollowUpInput.safeParse(input.data);
-    if (followUp.success && ordinaryPaidFollowUpEnabled(config)
-      && Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidWitnessKey)) {
-      const plan = planOrdinaryPaidFollowUp(row, config.ownerId, now, followUp.data);
+    const holdFollowUp = paidHoldFollowUpOrigin(row, config);
+    if (followUp.success && (holdFollowUp || (ordinaryPaidFollowUpEnabled(config)
+      && Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidWitnessKey)))) {
+      const plan = planOrdinaryPaidFollowUp(row, config.ownerId, now, followUp.data, holdFollowUp);
       if (!plan) return conflict();
       if (plan.state === 'unchanged') {
         const view = ordinaryPaidFollowUpView(row, config, now);

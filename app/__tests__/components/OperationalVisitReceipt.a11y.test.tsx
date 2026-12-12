@@ -523,6 +523,25 @@ describe('explicit visit payment and bank verification', () => {
     ]);
   });
 
+  it('only captures the existing booking hold; checking does not issue another payment command', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json({ ...review, checkout: 'ready_to_pay', funding: 'booking_hold' }))
+      .mockResolvedValueOnce(json({ ...result, outcome: 'unverified' }))
+      .mockResolvedValueOnce(json({ ...result, outcome: 'paid' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    const pay = await screen.findByRole('button', { name: 'Pay $45' });
+    expect(screen.getByText(/exact amount from your booking hold/)).toBeVisible();
+    fireEvent.click(pay);
+    fireEvent.click(pay);
+    expect(await screen.findByText(/could not be verified/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Check payment status' }));
+    expect(await screen.findByText('Payment verified.')).toBeVisible();
+    expect(request.mock.calls.slice(1).map(([, options]) => JSON.parse(options.body))).toEqual([
+      { ...result, action: 'capture_live_booking_hold', authorizeExactCharge: true },
+      { ...result, action: 'read_live_booking_hold_capture' },
+    ]);
+  });
+
   it('never confirms a mismatched authorization or treats a mismatched status as paid', async () => {
     const request = vi.fn().mockResolvedValueOnce(json({ ...review, checkout: 'ready_to_pay' }))
       .mockResolvedValueOnce(json({ ...result, totalCents: 4501, outcome: 'visit_payment_authorization_saved', charge: 'disabled' }))

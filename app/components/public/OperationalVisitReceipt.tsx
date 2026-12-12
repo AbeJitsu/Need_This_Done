@@ -418,6 +418,15 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     };
     const matches = (result: { revision: number; totalCents: number }) => result.revision === revision && result.totalCents === totalCents;
     try {
+      if (paymentReview.funding === 'booking_hold') {
+        if (action === 'bank') return;
+        const status = visitChargeStatusSchema.safeParse(await request(action === 'pay' ? 'capture_live_booking_hold'
+          : 'read_live_booking_hold_capture', action === 'pay' ? { authorizeExactCharge: true } : {}));
+        if (!status.success || !matches(status.data)) throw new Error('Hold payment status not verified');
+        if (status.data.outcome === 'paid' && status.data.followupReady) reloadSummary();
+        else setPaymentStatus(status.data.outcome);
+        return;
+      }
       if (action === 'pay') {
         const authorized = visitChargeAuthorizationResult.safeParse(await request('authorize_prepared_visit_payment', { authorizeExactCharge: true }));
         if (!authorized.success || !matches(authorized.data)) throw new Error('Authorization not verified');
@@ -712,7 +721,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           : paymentReview.preparation ? paymentPreparationCopy[paymentReview.preparation] : 'Total approved. No payment was taken.'}</p>
         {!message && paymentReview.checkout && <div className="pf-actions">
           {paymentReview.checkout === 'ready_to_pay' && !paymentStatus && <>
-            <p>Selecting Pay authorizes this exact amount on your saved card.</p>
+            <p>{paymentReview.funding === 'booking_hold' ? 'Selecting Pay authorizes this exact amount from your booking hold.'
+              : 'Selecting Pay authorizes this exact amount on your saved card.'}</p>
             <button type="button" className="pf-button" disabled={busy} onClick={() => { void checkout('pay'); }}>
               Pay {formatVisitPrice(paymentReview.totalCents)}
             </button>

@@ -84,10 +84,12 @@ export const visitPaymentReviewSchema = z.object({
   travelMinutes: quantity, onSiteMinutes: quantity, travelCents: quantity, onSiteCents: quantity,
   totalCents: quantity.positive(), approval: z.enum(['required', 'approved']), charge: z.literal('disabled'),
   checkout: z.enum(['ready_to_pay', 'check_payment']).optional(),
+  funding: z.literal('booking_hold').optional(),
   preparation: z.enum(['not_prepared', 'preparation_pending', 'prepared', 'needs_attention']).optional(),
 }).strict().refine(view => view.travelCents + view.onSiteCents === view.totalCents
   && (view.preparation === undefined || view.approval === 'approved')
-  && (view.checkout === undefined || (view.approval === 'approved' && view.preparation === 'prepared')));
+  && (view.checkout === undefined || (view.approval === 'approved' && view.preparation === 'prepared'))
+  && (!view.funding || (view.checkout !== undefined && view.totalCents <= visitBookingHoldPolicy.amountCents)));
 
 export const customerApprovedCheckoutMode = 'customer_approved_checkout';
 export const visitTotalReviewTermsVersion = 'visit_total_review_v1';
