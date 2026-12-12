@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Connect the private test-tip confirmation control
+After checking preparation, the customer can save a separate confirmation for the exact tip. An uncertain response or reopened saved confirmation offers only a status check; only verified Stripe test evidence can show verified payment. There is no payment execution from this screen. Next: wire appointment completion email with sending off, and keep public bookings closed.
+
 ### 2026-12-12 · Save exact confirmation and check a test tip without charging
 The private receipt API now saves one separately confirmed exact test-tip amount after rechecking the prepared Stripe test intent. Replayed confirmations leave the original record untouched. Settlement is a distinct read-only check; a saved confirmation is never presented as a completed payment. The customer control and test settlement execution are still unwired. Public bookings remain closed.
 

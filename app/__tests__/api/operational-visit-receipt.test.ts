@@ -708,6 +708,8 @@ describe('ordinary no-charge visit receipt', () => {
     const checkSettlement = () => request('check_test_hold_tip_settlement');
     expect((await confirmTip()).status).toBe(404);
     mockHold.tipConfirmationEnabled.mockReturnValue(true);
+    expect(await (await request('check_test_hold_tip_payment')).json())
+      .toMatchObject({ outcome: 'test_hold_tip_prepared', confirmation: 'ready' });
     expect((await confirmTip({ confirmExactTestTip: false })).status).toBe(400);
     expect(await (await checkSettlement()).json()).toMatchObject({ outcome: 'test_hold_tip_not_confirmed' });
     expect(mockHold.readSettledTip).not.toHaveBeenCalled();
@@ -723,6 +725,8 @@ describe('ordinary no-charge visit receipt', () => {
       tipCents: claim.tipCents, charge: 'disabled', outcome: 'test_hold_tip_confirmation_saved' });
     expect(await (await confirmTip()).json()).toMatchObject({ outcome: 'test_hold_tip_confirmation_saved' });
     expect(db.update).toHaveBeenCalledTimes(5);
+    expect(await (await request('check_test_booking_hold_capture')).json())
+      .toMatchObject({ optionalTip: { saved: recorded.tipChoice, preparation: 'check', confirmation: 'check' } });
     expect(await (await checkSettlement()).json()).toMatchObject({ outcome: 'test_hold_tip_settlement_unverified' });
     mockHold.readSettledTip.mockResolvedValue({ outcome: 'test_hold_tip_settlement_verified', tipCents: claim.tipCents });
     expect(await (await checkSettlement()).json()).toEqual({ revision: 7, totalCents: 2000,

@@ -616,3 +616,46 @@ it('prepares an explicitly saved test tip and only checks after an uncertain res
   expect(JSON.parse(request.mock.calls[4][1].body)).toEqual({ action: 'check_test_hold_tip_payment', revision: 4, totalCents: 4500 });
   expect(screen.queryByRole('button', { name: /confirm.*tip/i })).toBeNull();
 });
+
+it('confirms an exact test tip separately and only shows verified after the status check', async () => {
+  const summary = { ...initial, tipAllowed: false, testHoldCheckout: 'check_payment' };
+  const base = { revision: 4, totalCents: 4500, charge: 'disabled' };
+  const tipChoice = { percent: 7, cents: 210 };
+  const confirmed = { ...base, tipCents: 210 };
+  const request = vi.fn().mockResolvedValueOnce(json(summary))
+    .mockResolvedValueOnce(json({ ...base, outcome: 'test_hold_capture_verified',
+      releasedRemainderCents: 500, optionalTip: { saved: tipChoice, preparation: 'check' } }))
+    .mockResolvedValueOnce(json({ ...confirmed, outcome: 'test_hold_tip_prepared', confirmation: 'ready' }))
+    .mockRejectedValueOnce(new Error('Lost confirmation response'))
+    .mockResolvedValueOnce(json({ ...confirmed, outcome: 'test_hold_tip_settlement_verified' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check test payment' }));
+  const checkPreparation = await screen.findByRole('button', { name: 'Check test tip status' });
+  expect(screen.queryByRole('button', { name: /save.*test tip confirmation/i })).toBeNull();
+  fireEvent.click(checkPreparation);
+  const confirm = await screen.findByRole('button', { name: 'Save $2.1 test tip confirmation' });
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(confirm);
+  await screen.findByText(/Test tip payment was not verified/);
+  expect(screen.queryByRole('button', { name: /save.*test tip confirmation/i })).toBeNull();
+  expect(screen.queryByText(/The test tip payment was verified/)).toBeNull();
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ action: 'save_test_hold_tip_confirmation',
+    confirmExactTestTip: true, revision: 4, totalCents: 4500, percent: 7, tipCents: 210 });
+  fireEvent.click(screen.getByRole('button', { name: 'Check test tip payment' }));
+  await screen.findByText(/The test tip payment was verified. No real money was charged./);
+  expect(JSON.parse(request.mock.calls[4][1].body)).toEqual({ action: 'check_test_hold_tip_settlement',
+    revision: 4, totalCents: 4500 });
+});
+
+it('only checks a recorded test tip confirmation after reopening the receipt', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ ...initial, tipAllowed: false, testHoldCheckout: 'check_payment' }))
+    .mockResolvedValueOnce(json({ outcome: 'test_hold_capture_verified', revision: 4, totalCents: 4500, releasedRemainderCents: 500,
+      charge: 'disabled', optionalTip: { saved: { percent: 7, cents: 210 }, preparation: 'check', confirmation: 'check' } }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check test payment' }));
+  expect(await screen.findByRole('button', { name: 'Check test tip payment' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /save.*test tip confirmation/i })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+});

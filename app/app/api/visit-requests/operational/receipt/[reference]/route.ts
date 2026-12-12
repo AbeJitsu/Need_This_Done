@@ -514,7 +514,10 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
     };
     const optionalTipView = (tip: NonNullable<ReturnType<typeof testHoldTipReview>>, row: typeof expected, scope: typeof exact, now: number) => {
       const preparation = tipPreparation(row, scope, now);
-      return { ...tip.view, ...(preparation ? { preparation } : {}) };
+      const savedTip = preparation === 'check' && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin)
+        ? readTestHoldTipPayment(row, scope, now) : null;
+      const confirmed = savedTip?.payment && readTestHoldTipConfirmation(row, savedTip.payment, now);
+      return { ...tip.view, ...(preparation ? { preparation } : {}), ...(confirmed ? { confirmation: 'check' } : {}) };
     };
     if (chosen.action === 'save_test_hold_tip_choice') {
       const now = Date.now();
@@ -569,8 +572,12 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const final = scope && readTestHoldTipPayment(latest.row, scope, now);
       if (!final) return conflict();
       const prepared = Boolean(verified?.tipIntentId && verified.tipIntentId === final.payment?.tipIntentId);
+      const confirmation = final.payment && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin)
+        ? readTestHoldTipConfirmation(latest.row, final.payment, now) : undefined;
+      const next = confirmation ? 'check' : confirmation === null && prepared ? 'ready' : undefined;
       return reply({ ...view, tipCents: tip.cents, outcome: prepared ? 'test_hold_tip_prepared'
-        : final.payment ? 'test_hold_tip_preparation_unverified' : 'test_hold_tip_not_prepared' });
+        : final.payment ? 'test_hold_tip_preparation_unverified' : 'test_hold_tip_not_prepared',
+        ...(next ? { confirmation: next } : {}) });
     }
     if (chosen.action === 'save_test_hold_tip_confirmation' || chosen.action === 'check_test_hold_tip_settlement') {
       const allowed = () => enabled() && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin);
