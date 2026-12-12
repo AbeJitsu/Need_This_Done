@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { previewVisitTip, suggestedVisitTipPercent, visitRatingLabels, visitRatings, visitTipRates, type VisitRating } from '@/lib/visit-feedback';
+import { previewVisitTip, suggestedVisitTipPercent, visitRatingLabels, visitRatings, visitTipOptionalMessage, visitTipRates, visitTipThankYou, type VisitRating } from '@/lib/visit-feedback';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates } from '@/lib/visit-pricing';
 
 import type {DemoVisitCost} from './demoJourney';
@@ -77,7 +77,9 @@ export default function DemoReceipt({ onRestart, cost }: { onRestart: () => void
       <p className="text-sm">This preview saves nothing and publishes nothing.</p>
     </>}
     {screen === 'tip' && <>
-      <p>Tips are never required and are always appreciated. These choices are based on the {formatVisitPrice(estimate.workCents)} on-site work, not travel.</p>
+      <p>{visitTipThankYou}</p>
+      <p>{visitTipOptionalMessage}</p>
+      <p>These choices are based on the {formatVisitPrice(estimate.workCents)} on-site work, not travel.</p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Optional tip choices">
         {visitTipRates.filter(value => value !== 0).map(value => <button key={value} type="button"
           className="pf-button" aria-pressed={selectedTip === value} onClick={() => setTip(value)}>

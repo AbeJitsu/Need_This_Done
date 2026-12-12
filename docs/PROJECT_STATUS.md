@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Thank customers on the tip screen and plan a $50 card hold
+The existing demo and private receipt now thank customers whether or not they choose a tip. Keep No tip equally easy to find; a preselection is never consent or a payment. Abe requested a $50 authorization at booking, not an upfront charge, minimum, or automatic cancellation fee. Proposed timing for Abe’s review: attempt the hold when the customer accepts a near-term booking (suggested window: 48 hours); for later visits, save their card with disclosed consent and authorize closer to the visit. Verify Stripe’s actual hold state and expiration. After the customer approves an itemized total, capture only that amount if within the hold, or authorize the full approved amount separately and release the original hold if the total exceeds it. Do not collect twice or apply unresolved no-answer or cancellation fees. Exact dates, renewal and failure handling still need agreement before enabling anything. No live scheduling, card hold, capture, or other provider operation was added.
+
 ### 2026-12-12 · Suggest 5% on the optional tip screen
 Abe chose No tip, 5%, 10%, and 20%, with 5% suggested on on-site labor only when it rounds above zero. The private receipt, no-charge rehearsal, demo and future paid-tip review share the suggestion. Opening a screen never saves, adds, or authorizes a tip; No tip is available to choose explicitly. Live tip collection remains unwired and off. Public bookings stay closed.
 

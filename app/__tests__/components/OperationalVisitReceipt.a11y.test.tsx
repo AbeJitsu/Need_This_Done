@@ -47,6 +47,8 @@ describe('Customer visit summary', () => {
     expect(screen.getByRole('radio', { name: /^5%/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /^10%/ })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: /^20%/ })).not.toBeChecked();
+    expect(screen.getByText(/Thanks for having us over/)).toBeVisible();
+    expect(screen.getByText(/we’re just as glad you chose us/i)).toBeVisible();
     const none = screen.getByRole('radio', { name: 'No tip' });
     expect(none).not.toBeChecked();
     fireEvent.click(none);

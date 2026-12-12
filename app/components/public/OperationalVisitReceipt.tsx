@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
-import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
+import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipOptionalMessage, visitTipRates, visitTipThankYou, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
 import { stripeIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
@@ -452,7 +452,9 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         : <>
           <details>
             <summary>Optional tip</summary>
-            <p>Tips are never required and are always appreciated. The amount is based on on-site time, not travel. Saving a choice does not charge you.</p>
+            <p>{visitTipThankYou}</p>
+            <p>{visitTipOptionalMessage}</p>
+            <p>Tips are based on on-site work, not travel. Saving a choice does not charge you.</p>
             <fieldset disabled={busy || !!message}>
               <legend>Choose a tip amount</legend>
               {visitTipRates.map(rate => <label key={rate} className="flex min-h-11 items-center gap-2">

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { visitRequestSchedulePath } from '@/lib/visit-link';
 import {
-  previewVisitTip, suggestedVisitTipPercent, visitRatingLabels, visitRatings, visitTipChoice, visitTipRates, type VisitRating, type VisitTipChoice,
+  previewVisitTip, suggestedVisitTipPercent, visitRatingLabels, visitRatings, visitTipChoice, visitTipOptionalMessage, visitTipRates, visitTipThankYou, type VisitRating, type VisitTipChoice,
 } from '@/lib/visit-feedback';
 
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
@@ -74,7 +74,8 @@ export default function VisitFeedback({ reference, initialRating, initialTip, la
     {message && <p role="alert">{message}</p>}
     <details className="mt-4">
       <summary>{revision === undefined ? 'Optional tip preview (test only)' : 'Optional tip (test only)'}</summary>
-      <p>Tips are never required, but always appreciated.</p>
+      <p>{visitTipThankYou}</p>
+      <p>{visitTipOptionalMessage}</p>
       <p>Tips are based on on-site time, not travel. No payment will be taken.</p>
       {tip ? <p role="status">{tip.percent === 0 ? 'No tip selected' : `Test tip saved: ${usd.format(tip.cents / 100)}`}. No payment was taken.</p>
       : <fieldset disabled={busy}>
