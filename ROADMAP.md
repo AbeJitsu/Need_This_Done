@@ -40,10 +40,13 @@
 - [x] **D1 · Reuse existing records and additive schema.** Reviewed visit/request, scheduling, claim and operation-record foundations exist in versioned migrations, with the existing database as system of record. Simulation: **Pass** (disposable migrations/RLS baseline). No hosted migration applied.
 - [x] **D2 · Complete schema/validation parity for the final candidate.** Reconcile every enabled route with migrations, exact compare-and-save, role/RLS and no public reads; test against a fresh disposable schema. Simulation: **Pass** for the unchanged migration set ([disposable migration/RLS and real-server mobile booking](https://github.com/AbeJitsu/Need_This_Done/actions/runs/49016724112)); the latest full candidate rerun is tracked under D4. No hosted migrations applied.
 - [x] **D3 · Integrated customer and owner simulation.** One journey on the same fictional record, with owner review and customer recovery branches, muted providers, resources off, explicit absent/not-reached checkpoints and cross-account privacy. Simulation: **Pass** ([both fictional browser and connected route jobs](https://github.com/AbeJitsu/Need_This_Done/actions/runs/49017450149)); one owned booking reaches checkout, optional tip and repeat-visit decision, with guest and cross-account boundaries checked elsewhere in the same job. Exact final repeat and acceptance are tracked under D4.
-- [ ] **D4 · Approved requirements and release-candidate review.** Exercise each actionable page/button/form and primary state transition, verify responsive/keyboard behavior and private/public boundaries, and record code plus scenario evidence. Do not count provider configuration, physical device acceptance or launch as code requirements. Simulation: **Partial**.
+- [x] **D4 · Approved requirements and release-candidate review.** Exercise each actionable page/button/form and primary state transition, verify responsive/keyboard behavior and private/public boundaries, and record code plus scenario evidence. Do not count provider configuration, physical device acceptance or launch as code requirements. Simulation: **Pass** on executable candidate `87de4f66`: existing [provider-free GitHub journey](https://github.com/AbeJitsu/Need_This_Done/actions/runs/49017703767) passed booking and browser checks (390px, 320px, keyboard exit, desktop wrap-up); lint, types, offline unit and accessibility suites and the locally isolated production build passed. Disposable database and cross-browser matrix passed on the earlier same-schema baseline, and the [exact candidate GitHub Build Verification rerun](https://github.com/AbeJitsu/Need_This_Done/actions/runs/49017703730) was tracked separately. No hosted provider was verified.
 
 **Separate after code completion:** Existing Supabase backup and TLS/schema verification, separately approved migration and setup, Google sign-in configuration/real callback proof, Stripe/Resend verification in the protected journey, device acceptance and promotion/launch approval. Park GPS/live routing, SMS, AI/Dot bridge and nonessential cosmetic work. Marketing-announcement signup, preference management, and sends are follow-on work; current appointment email permission does not enroll anyone in marketing. Do not infer new policy from roadmap ideas: joint travel, regulated work, final materials/expense handling, no-answer charges, insurance and other explicit launch decisions remain separate.
 
+
+<details>
+<summary>Historical decisions and earlier evidence (not the active checklist)</summary>
 
 ### Current launch gates (Dec 9, Eastern)
 
@@ -798,3 +801,5 @@ The proposed time blocks, supporting tagline and final wordmark/visual identity 
 ## 7. Historical reference
 
 The prior portfolio and paused assistant roadmap remains available at [the immutable pre-consolidation revision](https://github.com/AbeJitsu/Need_This_Done/blob/6677d76b581a9ca66db4b93e9f9656b1cb614bd5/ROADMAP.md). It is historical reference, not an active CALMER work queue. Retain existing private security and release requirements in AGENTS.md, test strategy, launch checklist and factual ledgers.
+
+</details>
