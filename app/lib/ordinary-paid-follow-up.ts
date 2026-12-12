@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { readOrdinaryPaidCheckoutScope, readSavedOrdinaryPaidCheckout } from '@/lib/ordinary-paid-checkout-evidence';
 import { readOrdinaryLiveHoldPaidCheckout } from '@/lib/ordinary-stripe-live-booking-hold';
+import { ordinaryPaidTipAuthorizationKey, ordinaryPaidTipPreparationDispatchKey } from '@/lib/ordinary-paid-tip-authorization';
 import { previewVisitTip, readSavedTestVisitTip, readSavedVisitReview, readVisitRating, visitRating, visitReview, visitTipPercent } from '@/lib/visit-feedback';
 
 const followUpRevision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1);
@@ -81,7 +82,7 @@ export function planOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: 
       break;
     }
     case 'withdraw_tip':
-      if (!current.tipChoice) return null;
+      if (!current.tipChoice || Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipPreparationDispatchKey)) return null;
       if (current.tipChoice.percent === 0) return { state: 'unchanged', view: current } as const;
       patch = { operationalVisitTip: { percent: 0, cents: 0, selectedAt: at } };
       break;
@@ -92,6 +93,7 @@ export function planOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: 
   }
   // Do not increment workflow.revision: saved authorization depends on that immutable checkout revision.
   const next = { ...row.intake_context, ...patch, [revisionKey]: current.revision + 1 };
+  if (input.action === 'withdraw_tip') delete next[ordinaryPaidTipAuthorizationKey];
   const view = readOrdinaryPaidFollowUp({ ...row, intake_context: next }, ownerId, now, verifiedHoldOrigin);
   return view ? { state: 'new', next, view } as const : null;
 }

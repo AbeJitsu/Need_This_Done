@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ordinaryPaidWitnessKey, confirmationDispatchKey } from '@/lib/ordinary-live-paid-witness';
 import { ordinaryPaidFollowUpInput, planOrdinaryPaidFollowUp, readOrdinaryPaidFollowUp } from '@/lib/ordinary-paid-follow-up';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { ordinaryPaidTipAuthorizationKey, ordinaryPaidTipPreparationDispatchKey } from '@/lib/ordinary-paid-tip-authorization';
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/ordinary-stripe-live-booking-hold', () => ({ readOrdinaryLiveHoldPaidCheckout: () => null }));
@@ -71,4 +72,16 @@ describe('ordinary paid follow-up', () => {
     expect(planOrdinaryPaidFollowUp(row, 'owner', now, { action: 'dismiss_rebooking', revision: 0 })?.view)
       .toMatchObject({ rebookingDismissed: true, tipChoice: null });
   });
+});
+
+it('never overwrites tip evidence once a separate preparation was dispatched', () => {
+  const row = fixture();
+  const chosen = planOrdinaryPaidFollowUp(row, 'owner', now, { action: 'tip', revision: 0, percent: 7 });
+  if (chosen?.state !== 'new') throw Error('Missing tip choice');
+  const authorized = { ...row, intake_context: { ...chosen.next, [ordinaryPaidTipAuthorizationKey]: { authorized: true } } };
+  const result = planOrdinaryPaidFollowUp(authorized, 'owner', now, { action: 'withdraw_tip', revision: 1 });
+  expect(result?.state === 'new' && result.next[ordinaryPaidTipAuthorizationKey]).toBeUndefined();
+  expect(result?.view.tipChoice).toEqual({ percent: 0, cents: 0 });
+  const dispatched = { ...authorized, intake_context: { ...authorized.intake_context, [ordinaryPaidTipPreparationDispatchKey]: { dispatched: true } } };
+  expect(planOrdinaryPaidFollowUp(dispatched, 'owner', now, { action: 'withdraw_tip', revision: 1 })).toBeNull();
 });

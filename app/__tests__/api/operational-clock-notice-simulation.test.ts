@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ vi.mock('@/lib/visit-notifications', () => ({ visitTestCanSimulateEmail: (email:
 import { simulateSavedOperationalChangeNotice, simulateSavedOperationalBookingNotice, simulateSavedOperationalClockNotice } from '@/lib/operational-clock-notice-simulation';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
@@ -33,6 +35,26 @@ const row = { id: reference, user_id: userId, email, updated_at: '2026-12-10T14:
 const fakeMessage: DurableTransactionalEmail = {
   to: email, subject: 'Example', text: 'Example', operationKey: 'test-key', domainReference: 'test-key',
 };
+
+function bookedNoticeFixture() {
+  const base = Date.parse('2026-12-09T15:00:00Z');
+  const stamp = (minute: number) => new Date(base + minute * 60_000).toISOString();
+  const slot = { start: stamp(-10), end: stamp(60), scope: 'Visit', revision: 2 };
+  const bookingId = '00000000-0000-4000-8000-000000000005';
+  const agreementId = '00000000-0000-4000-8000-000000000006';
+  const offer = prepareTestMeteredOffer({ estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: 40 } }, slot);
+  const agreement = snapshotTestMeteredConsent(offer, { agreementId, userId, consentedAt: slot.start });
+  const booked: ReceiptRow = { ...row, visit_scheduled_start: slot.start, visit_scheduled_end: slot.end,
+    visit_change_request: null, intake_context: {
+      kind: 'visit_request', requestMode: 'operational_visit_v1', operationalBookingPaymentMode: 'no_charge',
+      goals: slot.scope, workflow: { ...initialVisitWorkflow(slot.start), state: 'accepted', revision: 3 },
+      timeSuggestion: { id: bookingId, start: slot.start, end: slot.end, date: '2026-12-09', time: '09:50', reply: 'works' },
+      customerBookedSuggestionId: bookingId, billingApprovalRevision: 2,
+      meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
+    },
+  };
+  return { base, stamp, booked };
+}
 
 describe('saved local clock notice', () => {
   beforeEach(() => {
@@ -110,22 +132,7 @@ describe('saved local clock notice', () => {
   });
 
   it('hands off a completion notice only for a readable saved receipt, even on the final recheck', async () => {
-    const base = Date.parse('2026-12-09T15:00:00Z');
-    const stamp = (minute: number) => new Date(base + minute * 60_000).toISOString();
-    const slot = { start: stamp(-10), end: stamp(60), scope: 'Visit', revision: 2 };
-    const bookingId = '00000000-0000-4000-8000-000000000005';
-    const agreementId = '00000000-0000-4000-8000-000000000006';
-    const offer = prepareTestMeteredOffer({ estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: 40 } }, slot);
-    const agreement = snapshotTestMeteredConsent(offer, { agreementId, userId, consentedAt: slot.start });
-    const completed: ReceiptRow = { ...row, visit_scheduled_start: slot.start, visit_scheduled_end: slot.end,
-      visit_change_request: null, intake_context: {
-        kind: 'visit_request', requestMode: 'operational_visit_v1', operationalBookingPaymentMode: 'no_charge',
-        goals: slot.scope, workflow: { ...initialVisitWorkflow(slot.start), state: 'accepted', revision: 3 },
-        timeSuggestion: { id: bookingId, start: slot.start, end: slot.end, date: '2026-12-09', time: '09:50', reply: 'works' },
-        customerBookedSuggestionId: bookingId, billingApprovalRevision: 2,
-        meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
-      },
-    };
+    const { base, stamp, booked: completed } = bookedNoticeFixture();
     let revision = 3;
     for (const [i, step] of (['depart', 'arrive', 'with_customer', 'checkout'] as const).entries()) {
       const planned = planOperationalVisitClock(completed, { step, revision, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
@@ -146,6 +153,75 @@ describe('saved local clock notice', () => {
     expect(await simulateSavedOperationalClockNotice(checkout)).toBe('simulated');
     expect(mocks.fake).toHaveBeenLastCalledWith(expect.objectContaining({ expectedEvent: 'checkout', clockMilestone: 'checkout' }), expect.anything());
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith(fakeMessage);
+  });
+
+  it('follows one visit from quote to booking, travel, arrival and receipt, with safe delivery recovery', async () => {
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_BOOKING_NOTICE_SIMULATION_ENABLED', 'true');
+    const renderer = await vi.importActual<typeof import('@/lib/operational-visit-lifecycle-simulation')>(
+      '@/lib/operational-visit-lifecycle-simulation');
+    mocks.fake.mockImplementation(renderer.simulateOperationalVisitLifecycleNotice);
+    const { base, stamp, booked } = bookedNoticeFixture();
+    let visit = { ...booked };
+    const deliveryLedger = new Map<string, unknown>();
+    // Query the same fake ledger by the exact operation key used by the service.
+    const ledgerQuery = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      limit: vi.fn(async () => ({ data: deliveryLedger.has(operationKey) ? [deliveryLedger.get(operationKey)] : [] })) };
+    let operationKey = '';
+    ledgerQuery.eq.mockImplementation((key, value) => {
+      if (key === 'idempotency_key') operationKey = value;
+      return ledgerQuery;
+    });
+    const visitQuery = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: async () => ({ data: visit }) };
+    mocks.db.mockReturnValue({ from: (table: string) => table === 'projects' ? visitQuery : ledgerQuery,
+      auth: { admin: { getUserById: mocks.getUser } } });
+    let loseReply = false;
+    mocks.send.mockImplementation(async (message: DurableTransactionalEmail) => {
+      const ref = 'fake-resend-' + message.operationKey;
+      deliveryLedger.set(message.operationKey, {
+        idempotency_key: message.operationKey, status: 'succeeded', provider_reference: ref,
+        request_metadata: { domain_reference: message.domainReference, subject: message.subject,
+          recipient_hash: createHash('sha256').update(message.to).digest('hex') },
+      });
+      if (loseReply) throw new Error('Local fake accepted the message, but the reply was lost');
+      return ref;
+    });
+    const ids = { reference, userId, ownerId };
+    const notice = (event: 'quote_ready' | 'booked', revision: number) => ({
+      ...visit.intake_context, ...protectedVisitNoticePatch(visit.intake_context, event, revision),
+      workflow: { ...visit.intake_context.workflow, revision },
+    });
+    visit = { ...visit, intake_context: notice('quote_ready', 2) };
+    expect(await simulateSavedOperationalBookingNotice({ ...ids, event: 'quote_ready', revision: 2 })).toBe('simulated');
+    visit = { ...visit, intake_context: notice('booked', 3) };
+    expect(await simulateSavedOperationalBookingNotice({ ...ids, event: 'quote_ready', revision: 2 })).toBe('needs_review');
+    expect(await simulateSavedOperationalBookingNotice({ ...ids, event: 'booked', revision: 3 })).toBe('simulated');
+
+    let revision = 3;
+    for (const [step, minute] of [['depart', 0], ['arrive', 8], ['with_customer', 9], ['checkout', 20]] as const) {
+      const planned = planOperationalVisitClock(visit, { step, revision, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
+        ownerId, base + minute * 60_000);
+      if (!planned) throw new Error('Invalid clock fixture: ' + step);
+      revision = planned.revision;
+      visit = { ...visit, updated_at: stamp(minute), intake_context: planned.next };
+      if (step === 'with_customer') continue;
+      loseReply = step === 'checkout';
+      expect(await simulateSavedOperationalClockNotice({ ...ids, event: step, revision }))
+        .toBe(loseReply ? 'needs_review' : 'simulated');
+    }
+    expect(await simulateSavedOperationalClockNotice({ ...ids, event: 'checkout', revision })).toBe('already_simulated');
+    expect(mocks.send).toHaveBeenCalledTimes(5);
+    expect(deliveryLedger.size).toBe(5);
+    expect(mocks.send.mock.calls.map(([message]) => message.operationKey.split(':').slice(-2, -1)[0]))
+      .toEqual(['quote_ready', 'booked', 'depart', 'arrive', 'checkout']);
+    const sent = mocks.send.mock.calls.map(([message]) => message as DurableTransactionalEmail);
+    for (const message of sent) {
+      expect(message.to).toBe(email);
+      expect(message.subject).toMatch(/^\[Test\]/);
+      expect(message.html).not.toMatch(/\/visit(?:\/claim)?#/);
+    }
+    for (const message of sent.slice(2, 4)) expect(message.text).toContain(origin + '/my-visits?visit=' + reference);
+    expect(sent[4].text).toContain(origin + '/my-visits?receipt=' + reference);
   });
 
   it('blocks revision, account, or configuration changes occurring during render', async () => {
