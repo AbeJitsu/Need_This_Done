@@ -6,6 +6,9 @@ import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRehearsalSaved, type TravelRehearsalPin } from '@/lib/operational-travel-cancellation-rehearsal';
 import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
   planBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
+import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings } from '@/lib/operational-stripe-test-hold-receipt';
+import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture } from '@/lib/ordinary-stripe-test-booking-hold';
+import { ordinaryTestHoldCaptureDispatchKey, readOrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { hostedStripeTestPreBookingCardSettings, readHostedPreviewBookedStripeTestPayment } from '@/lib/operational-pre-booking-stripe-test';
 import { localOperationalClockNoticeSettings, localOperationalTravelCancellationSettings } from '@/lib/operational-visit-clock';
@@ -146,7 +149,7 @@ function privateHostedReceipt(receipt: Receipt, row: ReceiptRow) {
   } : summary;
 }
 
-async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | null, fictional = false, hostedPreview = false) {
+async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | null, fictional = false, hostedPreview = false, ordinaryHoldFixture = false) {
   const reference = z.uuid().safeParse((await params.params).reference);
   if (!reference.success || (pin && reference.data !== pin.visitId)) return null;
   const auth = await verifyAuth();
@@ -164,7 +167,7 @@ async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | nu
   const row = receiptRow.safeParse(result.data);
   if (!row.success || row.data.id !== reference.data || row.data.email !== email || row.data.user_id !== auth.user.id
     || (row.data.intake_context.operationalHostedCardTestFixture === true) !== hostedPreview
-    || row.data.intake_context.operationalOrdinaryCardTestEligible === true) return null;
+    || (row.data.intake_context.operationalOrdinaryCardTestEligible === true) !== ordinaryHoldFixture) return null;
   return { row: row.data, scope };
 }
 
@@ -428,7 +431,55 @@ async function savePinnedReceiptRehearsal(request: Request, params: Params, pin:
   } catch { return failed(); }
 }
 
+async function handleStripeTestHoldReceipt(request: Request, params: Params, pin: NonNullable<ReturnType<typeof stripeTestHoldReceiptSettings>>) {
+  if (/[?#]/.test(request.url) || !matchesVisitRequestPilotOrigin(request, pin.origin)
+    || request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return unavailable();
+  try {
+    const json = await readBoundedVisitJson(request, 1024);
+    if (!json.ok) return reply({ error: json.error }, json.status);
+    const parsed = stripeTestHoldReceiptInput.safeParse(json.data);
+    if (!parsed.success) return reply({ error: 'Invalid test checkout choice.' }, 400);
+    const chosen = parsed.data;
+    const enabled = () => isDeepStrictEqual(stripeTestHoldReceiptSettings(), pin);
+    const load = () => readOwned(params, pin.ownerId, pin, false, false, true);
+    const saved = await load();
+    if (!saved || !enabled()) return unavailable();
+    const quota = await checkRateLimit('ordinary-stripe-test-hold-receipt:' + saved.row.user_id, { maxAttempts: 8, windowSeconds: 60 },
+      'private Stripe test hold receipt', { denyWhenUnavailable: true });
+    if (quota.unavailable) return failed();
+    if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
+    const exact = stripeTestHoldReceiptScope(saved.row, pin, Date.now(), chosen);
+    if (!exact || !enabled()) return conflict();
+    let expected = saved.row;
+    const view = { revision: chosen.revision, totalCents: chosen.totalCents, charge: 'disabled' };
+    const verified = exact.dispatch
+      ? await readOrdinaryStripeTestBookingHoldCapture(exact.input, exact.checkout, exact.dispatch)
+      : chosen.action === 'capture_test_booking_hold'
+        ? await captureOrdinaryStripeTestBookingHold(exact.input, exact.checkout, async (_plan, record) => {
+          const latest = await load();
+          if (!latest || !enabled() || !isDeepStrictEqual(latest.row, expected)) return false;
+          const committed = await persistPrivateReceiptChoice(latest, {
+            ...latest.row.intake_context, [ordinaryTestHoldCaptureDispatchKey]: record,
+          }, Date.now());
+          if (committed.outcome !== 'saved' || !enabled()) return false;
+          const readback = await load();
+          if (!readback || !isDeepStrictEqual(readback.row, committed.row) || !enabled()) return false;
+          expected = readback.row;
+          return true;
+        }) : null;
+    const latest = await load();
+    if (!enabled() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+    const now = Date.now();
+    const final = stripeTestHoldReceiptScope(latest.row, pin, now, chosen);
+    const dispatched = final && readOrdinaryTestHoldCaptureDispatch({ ...final.input, checkout: final.checkout, now }, final.dispatch);
+    return verified && dispatched && verified.totalCents === chosen.totalCents
+      ? reply({ ...view, ...verified }) : reply({ ...view, outcome: 'test_hold_capture_unverified' });
+  } catch { return failed(); }
+}
+
 export async function POST(request: Request, params: Params) {
+  const holdReceipt = stripeTestHoldReceiptSettings();
+  if (holdReceipt && (await params.params).reference === holdReceipt.visitId) return handleStripeTestHoldReceipt(request, params, holdReceipt);
   if (process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') return saveHostedReceiptChoice(request, params);
   const fictional = localOperationalClockNoticeSettings();
   if (fictional) return savePinnedReceiptRehearsal(request, params, fictional);

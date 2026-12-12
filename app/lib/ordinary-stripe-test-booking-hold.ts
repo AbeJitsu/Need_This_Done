@@ -169,6 +169,8 @@ function verifiedCapture(raw: unknown, target: Scope, totalCents: number) {
 type Checkout = Parameters<typeof planOrdinaryBookingHoldCheckout>[0]['checkout'];
 type CaptureBinding = Extract<ReturnType<typeof planOrdinaryBookingHoldCheckout>, { outcome: 'capture_existing_hold' }>;
 const captureEnabled = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_CAPTURE_ENABLED === 'true';
+export const ordinaryStripeTestBookingHoldCaptureEnabled = (origin: string) =>
+  captureEnabled() && ordinaryStripeTestBookingHoldEnabled(origin);
 
 /** Not called by a route. Checkout must independently load the frozen approval
  * and atomically claim this exact dispatch. Only a separate provider read

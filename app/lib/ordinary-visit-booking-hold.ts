@@ -188,12 +188,12 @@ export function planOrdinaryBookingHoldCheckout(args: CheckoutInput & { provider
 }
 
 
-const captureDispatchSchema = z.object({
+export const ordinaryTestHoldCaptureDispatchSchema = z.object({
   kind: z.literal('ordinary_test_hold_capture_dispatch_v1'),
   digest: z.string().regex(/^[a-f0-9]{64}$/), generation: sequence, intentId, deadlineMs: instant,
   basis: ordinaryVisitPaymentApprovalBasis, approvedAtMs: instant, dispatchedAtMs: instant,
 }).strict();
-export type OrdinaryTestHoldCaptureDispatch = z.infer<typeof captureDispatchSchema>;
+export type OrdinaryTestHoldCaptureDispatch = z.infer<typeof ordinaryTestHoldCaptureDispatchSchema>;
 export const ordinaryTestHoldCaptureDispatchKey = 'operationalOrdinaryTestHoldCaptureDispatch';
 
 function exactDispatchBinding(args: CheckoutInput) {
@@ -213,7 +213,7 @@ export function stageOrdinaryTestHoldCapture(args: CheckoutInput): OrdinaryTestH
 /** The saved dispatch can be reconciled after expiry, never executed again. */
 export function readOrdinaryTestHoldCaptureDispatch(args: CheckoutInput, stored: unknown) {
   const binding = exactDispatchBinding(args);
-  const saved = captureDispatchSchema.safeParse(stored);
+  const saved = ordinaryTestHoldCaptureDispatchSchema.safeParse(stored);
   if (!binding || !saved.success || args.checkout.settlementState !== 'started') return null;
   const { dispatchedAtMs, ...expected } = saved.data;
   return dispatchedAtMs >= binding.approvedAtMs && dispatchedAtMs < binding.deadlineMs && dispatchedAtMs <= args.now
