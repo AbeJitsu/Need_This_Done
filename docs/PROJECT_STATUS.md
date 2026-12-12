@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Connect guarded ordinary paid-receipt email
+Operations can prepare a separate receipt after exact saved settlement and reverify the same charge before the owner-confirmed send. Simulated retry reuses the delivery ledger; checkout alone is not payment evidence. The transport remains off. An ordinary customer with that saved verified checkout can now rate, leave or withdraw feedback permission, save or remove a labor-only tip choice without a charge, and start a new editable request. These choices use a separate revision and cannot invalidate the payment. Code progress: 14 of 24 checked.
+
 ### 2026-12-12 · Persist exact paid evidence and complete scoped link controls
 **Code: 13 of 24 approved requirements checked.** Ordinary payment can store one independently verified paid witness against the original dispatch (mock-proved; new switch off). The owner can explicitly revoke guest status and arrival links while verified customer renewal preserves the visit/payment revision. Rehearsal bookings must stay local: Vercel preview points at the same Supabase schedule as production, so an ordinary provider preview cannot safely reserve canonical capacity. No activation or hosted change.
 

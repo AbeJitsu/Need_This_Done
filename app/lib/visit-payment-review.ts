@@ -57,7 +57,7 @@ export const stripeTestTipIssuerVerificationResult = stripeIssuerHandoff.extend(
 
 export const visitChargeStatusSchema = z.object({
   outcome: z.enum(['paid', 'issuer_verification_required', 'processing', 'not_paid', 'canceled', 'not_confirmed', 'unverified']),
-  revision, totalCents: quantity.positive(),
+  revision, totalCents: quantity.positive(), followupReady: z.literal(true).optional(),
 }).strict();
 
 export const visitChargeAuthorizationResult = visitChargeStatusSchema.pick({ revision: true, totalCents: true }).extend({

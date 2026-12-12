@@ -11,6 +11,7 @@ import { operationalCheckoutNoticeReadable, operationalDeclineNoticeReadable, op
 import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
+import { prepareOrdinaryPaidReceiptEmail, readOrdinaryPaidReceiptEmailScope, readSavedOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
 
@@ -62,8 +63,11 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     if (!saved?.user_id || saved.user_id === owner || !saved.email) return null;
     const notice = currentProtectedVisitDeliveryNotice(saved.intake_context);
     if (!notice) return null;
-    const { revision } = notice;
-    const supported = z.enum(operationalLifecycleNoticeKinds).safeParse(notice.event);
+    const paidScope = section === 'clock' && notice.event === 'checkout' && operationalLifecycleDestinationEnabled('paid_receipt')
+      ? readOrdinaryPaidReceiptEmailScope(saved, owner, Date.now()) : null;
+    const paidRecord = paidScope && readSavedOrdinaryPaidReceiptEmail(paidScope, Date.now());
+    const revision = paidRecord && paidScope ? paidScope.consent.revision : notice.revision;
+    const supported = z.enum(operationalLifecycleNoticeKinds).safeParse(paidRecord ? 'paid_receipt' : notice.event);
     if (!supported.success || revision < 1) return null;
     const event = supported.data;
     if ((section === 'clock') !== isOperationalClockNotice(event)
@@ -80,7 +84,10 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     const user = linked.data.user;
     const verifiedLinkedEmail = user?.id === saved.user_id ? verifiedOperationalVisitEmail(user) : null;
     if (!verifiedLinkedEmail) return null;
-    const readiness = await prepareVisitLifecycleDelivery({
+    const readiness = paidRecord ? await prepareOrdinaryPaidReceiptEmail({
+      savedRow: saved, ownerId: owner, origin: settings.origin, linkedAccount: { id: saved.user_id, verifiedEmail: verifiedLinkedEmail },
+    }, { readPaidWitness: async () => paidRecord.witness, readDeliveryLedger: key => readOperationalLifecycleLedger(db, key) })
+      : await prepareVisitLifecycleDelivery({
       reference, revision, savedContext: saved.intake_context, savedCustomerEmail: saved.email, verifiedLinkedEmail,
     }, { siteUrl: settings.origin, readOperations: key => readOperationalLifecycleLedger(db, key) });
     if (readiness.outcome === 'disabled') return null;

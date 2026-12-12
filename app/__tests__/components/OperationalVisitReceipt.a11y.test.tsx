@@ -758,3 +758,20 @@ it('verifies only the exact test tip challenge and independently checks settleme
     'execute_test_hold_tip_confirmation', 'start_test_hold_tip_bank_verification', 'check_test_hold_tip_settlement',
   ]);
 });
+
+it('uses the ordinary verified receipt to offer follow-up without saying there was no visit payment', async () => {
+  const paid = { ...initial, payment: 'verified_at_checkout', revision: 0 };
+  const request = vi.fn().mockResolvedValueOnce(json(paid))
+    .mockResolvedValueOnce(json({ ...paid, revision: 1, rating: 'happy' }))
+    .mockResolvedValueOnce(json({ ...paid, revision: 2, rating: 'happy', tip: { percent: 0, cents: 0 } }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" />);
+  expect(await screen.findByText('Visit payment was verified at checkout.')).toBeVisible();
+  expect(screen.queryByText('No payment was collected.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Happy' }));
+  await screen.findByText('Thanks for your feedback: Happy.');
+  fireEvent.click(screen.getByRole('button', { name: 'Continue without a tip' }));
+  await screen.findByText('No tip selected. No tip was charged.');
+  expect(screen.getByRole('link', { name: 'Choose a date and time' })).toBeVisible();
+  expect(request.mock.calls[2][1]).toMatchObject({ body: JSON.stringify({ action: 'tip', percent: 0, revision: 1 }) });
+});

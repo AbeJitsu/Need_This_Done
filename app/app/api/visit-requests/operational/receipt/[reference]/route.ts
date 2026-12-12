@@ -33,15 +33,16 @@ import {
 import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe,
   ordinaryStripeRecoveryEnabled, readOrdinarySavedPreparation, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
+import { ordinaryPaidFollowUpInput, planOrdinaryPaidFollowUp, readOrdinaryPaidFollowUp } from '@/lib/ordinary-paid-follow-up';
 import { confirmationDispatchKey, confirmationDispatch, ordinaryPaidWitness, ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
 import { ordinaryStripeConfirmationEnabled, ordinaryStripePaidWitnessEnabled, readOrdinaryStripePaidWitness, ordinaryStripeCustomerPaymentEnabled, readOrdinaryStripeConfirmation, readOrdinaryStripeIssuerHandoff, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
 import { ordinaryPaymentStageKey, planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/lib/ordinary-stripe-live-card-adapter';
-import { ordinaryCheckoutCardPreflightInput, ordinaryFinalPaymentAuthorizationInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryStripeConfirmationInput, stripeIssuerVerificationInput, ordinaryVisitPaymentApprovalInput, type visitPaymentReviewSchema } from '@/lib/visit-payment-review';
+import { ordinaryCheckoutCardPreflightInput, ordinaryFinalPaymentAuthorizationInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryStripeConfirmationInput, stripeIssuerVerificationInput, customerApprovedCheckoutMode, ordinaryVisitPaymentApprovalInput, type visitPaymentReviewSchema } from '@/lib/visit-payment-review';
 import { ordinaryVisitPaymentApprovalSettings, ordinaryVisitPaymentReview,
   planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
-import { planOperationalReceiptFeedback, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
+import { planOperationalReceiptFeedback, readFrozenOperationalVisitCheckout, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -80,6 +81,22 @@ function settings(): { ownerId: string; origin: string; testPayment: TestPayment
 function mayReviewPayment(config: NonNullable<ReturnType<typeof settings>>) {
   const approval = ordinaryVisitPaymentApprovalSettings();
   return !config.testPayment && approval?.origin === config.origin && approval?.ownerId === config.ownerId;
+}
+
+function ordinaryPaidFollowUpEnabled(config: NonNullable<ReturnType<typeof settings>>) {
+  return process.env.CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED === 'true'
+    && mayReviewPayment(config) && ordinaryStripePaidWitnessEnabled(config.origin);
+}
+
+function ordinaryPaidFollowUpView(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>, now: number) {
+  if (!ordinaryPaidFollowUpEnabled(config)) return null;
+  const follow = readOrdinaryPaidFollowUp(row, config.ownerId, now);
+  const frozen = follow && readFrozenOperationalVisitCheckout(row, config.ownerId, now, customerApprovedCheckoutMode);
+  if (!follow || !frozen || frozen.revision !== follow.paymentRevision) return null;
+  const { travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents } = frozen.checkout;
+  return { outcome: 'completed', revision: follow.revision, travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
+    payment: 'verified_at_checkout', rating: follow.rating, review: follow.review, tip: follow.tipChoice,
+    tipAllowed: true, rebookingDismissed: follow.rebookingDismissed } as const;
 }
 
 function mayCheckPaymentCard(config: NonNullable<ReturnType<typeof settings>>) {
@@ -277,6 +294,8 @@ export async function GET(request: Request, params: Params) {
     if (!('testPayment' in config)) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
+    const paidFollowUp = ordinaryPaidFollowUpView(saved.row, config, Date.now());
+    if (paidFollowUp) return reply(paidFollowUp);
     if (mayReviewPayment(config)) {
       const review = visiblePaymentReview(saved.row, config, Date.now());
       if (review) return reply(review);
@@ -402,13 +421,13 @@ async function handleStripeConfirmation(saved: SavedReceipt, params: Params, con
     if (!savedWitness.success || Date.parse(savedWitness.data.verifiedAt) < Date.parse(startedAt)
       || Date.parse(savedWitness.data.verifiedAt) > Date.parse(witness.verifiedAt)
       || !isDeepStrictEqual({ ...savedWitness.data, verifiedAt: witness.verifiedAt }, witness)) return conflict();
-    return reply({ ...view, outcome: 'paid' });
+    return reply({ ...view, outcome: 'paid', ...(ordinaryPaidFollowUpView(current.row, config, Date.now()) ? { followupReady: true } : {}) });
   }
   const committed = await persistPrivateReceiptChoice(current, { ...current.row.intake_context, [ordinaryPaidWitnessKey]: witness }, Date.now());
   if (committed.outcome !== 'saved' || !active()) return conflict();
   const readback = await readOwned(params, config.ownerId, null);
   return active() && readback && isDeepStrictEqual(readback.row, committed.row)
-    ? reply({ ...view, outcome: 'paid' }) : conflict();
+    ? reply({ ...view, outcome: 'paid', ...(ordinaryPaidFollowUpView(readback.row, config, Date.now()) ? { followupReady: true } : {}) }) : conflict();
 }
 
 async function saveHostedReceiptChoice(request: Request, params: Params) {
@@ -914,6 +933,21 @@ export async function POST(request: Request, params: Params) {
       if (committed.outcome !== 'saved' || !mayReviewPayment(config)) return failed();
       const view = visiblePaymentReview(committed.row, config, now);
       return view?.approval === 'approved' ? reply(view, 201) : failed();
+    }
+    const followUp = ordinaryPaidFollowUpInput.safeParse(input.data);
+    if (followUp.success && ordinaryPaidFollowUpEnabled(config)
+      && Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidWitnessKey)) {
+      const plan = planOrdinaryPaidFollowUp(row, config.ownerId, now, followUp.data);
+      if (!plan) return conflict();
+      if (plan.state === 'unchanged') {
+        const view = ordinaryPaidFollowUpView(row, config, now);
+        return view ? reply(view) : conflict();
+      }
+      const savedChoice = await persistPrivateReceiptChoice(saved, plan.next, now);
+      if (savedChoice.outcome === 'conflict') return conflict();
+      if (savedChoice.outcome !== 'saved') return failed();
+      const view = ordinaryPaidFollowUpView(savedChoice.row, config, Date.now());
+      return view ? reply(view, 201) : conflict();
     }
     let next: Record<string, unknown>;
     if (input.data.action === 'approve_test_payment') {

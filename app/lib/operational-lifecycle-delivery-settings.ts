@@ -47,6 +47,8 @@ export function operationalLifecycleDeliverySettings(env = process.env) {
 }
 
 export function operationalLifecycleDestinationEnabled(event: OperationalLifecycleNoticeKind, env = process.env) {
+  if (event === 'paid_receipt') return env.CALMER_ORDINARY_PAID_RECEIPT_EMAIL_ENABLED === 'true'
+    && Boolean(ordinaryVisitReceiptPageSettings(env));
   if (event === 'checkout') return Boolean(ordinaryVisitReceiptPageSettings(env));
   if (!operationalVisitBookingSettings(env)) return false;
   if (isOperationalClockNotice(event)) {

@@ -2,8 +2,8 @@ import Stripe from 'stripe';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { verifyAdmin, db, send, readSettlement, settlementSettings } = vi.hoisted(() => ({
-  verifyAdmin: vi.fn(), db: vi.fn(), send: vi.fn(), readSettlement: vi.fn(), settlementSettings: vi.fn(),
+const { verifyAdmin, db, send, readSettlement, settlementSettings, refreshPaidWitness } = vi.hoisted(() => ({
+  verifyAdmin: vi.fn(), db: vi.fn(), send: vi.fn(), readSettlement: vi.fn(), settlementSettings: vi.fn(), refreshPaidWitness: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
@@ -20,6 +20,8 @@ import { ordinaryTestSettlementMetadata, planOrdinaryTestSettlement } from '@/li
 import { attemptType, ordinaryTestSettlementAttemptKey } from '@/lib/ordinary-visit-test-settlement-attempt';
 import { transactionalEmailAdapter } from '@/lib/provider-adapters';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
+vi.mock('@/lib/ordinary-stripe-confirm-payment', () => ({ readOrdinaryStripePaidWitness: refreshPaidWitness }));
+import { confirmationDispatchKey, ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
 import { prepareOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
@@ -395,6 +397,42 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     }]);
     expect(await run()).toEqual({ outcome: 'already_accepted', operationKey: key });
     expect(send).not.toHaveBeenCalled();
+
+    const postPaidReceipt = (revision = 7) => POST(input('"paid_receipt:' + revision + '"'), context);
+    project.maybeSingle.mockResolvedValue({ data: row });
+    vi.stubEnv('CALMER_ORDINARY_PAID_RECEIPT_EMAIL_ENABLED', 'false');
+    expect((await postPaidReceipt()).status).toBe(404);
+    vi.stubEnv('CALMER_ORDINARY_PAID_RECEIPT_EMAIL_ENABLED', 'true');
+    expect((await postPaidReceipt()).status).toBe(409); // Authorization alone is not payment.
+    row.intake_context[ordinaryPaidWitnessKey] = witness;
+    expect((await postPaidReceipt()).status).toBe(409); // Missing durable dispatch.
+    row.intake_context[confirmationDispatchKey] = {
+      kind: 'ordinary_live_confirmation_dispatch_v1', ...linked,
+      authorizedAt: witness.authorizedAt, startedAt: witness.verifiedAt,
+    };
+    expect((await postPaidReceipt(6)).status).toBe(409);
+    expect(refreshPaidWitness).not.toHaveBeenCalled();
+    refreshPaidWitness.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...witness, chargeId: 'ch_Other' })
+      .mockResolvedValue(witness);
+    expect((await postPaidReceipt()).status).toBe(409);
+    expect((await postPaidReceipt()).status).toBe(409);
+    project.maybeSingle.mockResolvedValueOnce({ data: row }).mockResolvedValueOnce({ data: { ...row, email: 'changed@example.com' } });
+    expect((await postPaidReceipt()).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    operations.limit.mockResolvedValueOnce({ data: [] }).mockResolvedValue({ data: [{
+      idempotency_key: key, status: 'succeeded', provider_reference: providerId,
+      request_metadata: { domain_reference: key, subject: 'Your receipt is ready', recipient_hash: createHash('sha256').update(email).digest('hex') },
+    }] });
+    expect(await (await postPaidReceipt()).json()).toEqual({ outcome: 'accepted', delivery: 'provider_accepted' });
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      operationKey: key, to: email, text: expect.stringContaining(origin + '/my-visits?receipt=' + reference),
+    }));
+    expect(refreshPaidWitness).toHaveBeenLastCalledWith(expect.objectContaining({ id: reference }), owner, origin,
+      { action: 'authorize_prepared_visit_payment', authorizeExactCharge: true, revision: 7, totalCents: 2000 },
+      witness.verifiedAt);
+    expect(await (await postPaidReceipt()).json()).toEqual({ outcome: 'already_accepted', delivery: 'provider_accepted' });
+    expect(send).toHaveBeenCalledOnce();
+    expect(refreshPaidWitness).toHaveBeenCalledTimes(4);
   });
 
   it('withholds a checkout email until the exact saved customer receipt is readable', async () => {

@@ -18,6 +18,7 @@ const labels = {
   depart: { noun: 'the on-the-way update', title: 'Send on-the-way email' },
   no_answer: { noun: 'the visit-ended update', title: 'Send visit-ended email' },
   arrive: { noun: 'the arrival update', title: 'Send arrival email' },
+  paid_receipt: { noun: 'the paid receipt', title: 'Send paid receipt email' },
   checkout: { noun: 'the post-visit summary', title: 'Send visit summary email' },
 };
 

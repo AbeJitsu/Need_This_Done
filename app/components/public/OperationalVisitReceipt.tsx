@@ -15,7 +15,7 @@ const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const receiptFields = z.object({
   revision: amount, outcome: z.enum(['completed', 'no_answer']),
   travelMinutes: amount, onSiteMinutes: amount, travelCents: amount, onSiteCents: amount, totalCents: amount,
-  payment: z.literal('not_collected'), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
+  payment: z.enum(['not_collected', 'verified_at_checkout']), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
   testPaymentStatus: z.literal('verified').optional(),
   testPaymentApproval: z.enum(['required', 'approved']).optional(),
   rebookingDismissed: z.boolean().default(false),
@@ -42,17 +42,19 @@ const paymentStatusCopy: Record<PaymentStatus, string> = {
 const ordinaryTestPaymentStatus = z.enum(['verified', 'awaiting_confirmation', 'needs_review', 'not_recorded', 'unavailable']);
 const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional() }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
+  && (receipt.payment !== 'verified_at_checkout' || (receipt.outcome === 'completed' && receipt.totalCents > 0
+    && !receipt.testPaymentStatus && !receipt.testPaymentApproval && !receipt.ordinaryTestPaymentStatus))
   && (!receipt.testPaymentApproval || (receipt.outcome === 'completed' && receipt.totalCents > 0))
   && (!receipt.testPaymentStatus || receipt.testPaymentApproval === 'approved')
   && (!receipt.ordinaryTestPaymentStatus || (receipt.outcome === 'completed' && receipt.totalCents > 0
     && !receipt.testPaymentStatus && !receipt.testPaymentApproval))
   && (!receipt.review || (receipt.rating !== null && receipt.outcome === 'completed'))
   && receipt.tipAllowed === (receipt.outcome === 'completed')
-  && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && receipt.tip !== null))
+  && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && (receipt.tip !== null || receipt.payment === 'verified_at_checkout')))
   && (!receipt.tip || (receipt.tipAllowed && receipt.tip.cents === previewVisitTip(receipt.onSiteCents, receipt.tip.percent)))
 ));
 const safeReadOnlyReceipt = (receipt: z.infer<typeof receiptFields>) =>
-  receipt.totalCents === receipt.travelCents + receipt.onSiteCents && !receipt.tipAllowed
+  receipt.totalCents === receipt.travelCents + receipt.onSiteCents && receipt.payment === 'not_collected' && !receipt.tipAllowed
   && receipt.tip === null && receipt.rating === null && receipt.review === null && !receipt.rebookingDismissed
   && !receipt.testPaymentStatus && !receipt.testPaymentApproval;
 const fictionalCheckoutFields = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled') });
@@ -128,7 +130,7 @@ const hostedPreviewFields = receiptFields.extend({
   previewRebookingDate: z.iso.date().nullable().optional(),
 }).strict();
 const safeHostedFollowupReceipt = (receipt: z.infer<typeof hostedPreviewFields>) =>
-  receipt.outcome === 'completed' && receipt.totalCents === receipt.travelCents + receipt.onSiteCents
+  receipt.outcome === 'completed' && receipt.payment === 'not_collected' && receipt.totalCents === receipt.travelCents + receipt.onSiteCents
   && !receipt.tipAllowed && receipt.tip === null && receipt.review === null
   && !receipt.testPaymentStatus && !receipt.testPaymentApproval
   && !(receipt.rebookingDismissed && receipt.previewRebookingDate)
@@ -274,7 +276,10 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         return;
       }
       const parsed = receiptSchema.safeParse(body);
-      if (!parsed.success || parsed.data.revision < receipt.revision || parsed.data.revision > receipt.revision + 1
+      if (!parsed.success || parsed.data.payment !== receipt.payment
+        || (receipt.payment === 'verified_at_checkout' && (parsed.data.totalCents !== receipt.totalCents
+          || parsed.data.travelCents !== receipt.travelCents || parsed.data.onSiteCents !== receipt.onSiteCents))
+        || parsed.data.revision < receipt.revision || parsed.data.revision > receipt.revision + 1
         || (choice.action === 'rating' ? parsed.data.rating !== choice.rating
           : choice.action === 'review' ? JSON.stringify(parsed.data.review) !== JSON.stringify(choice.review)
           : choice.action === 'withdraw_review_permission' ? parsed.data.review?.permission !== 'private' || parsed.data.review.comment !== receipt.review?.comment
@@ -378,7 +383,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       const status = visitChargeStatusSchema.safeParse(await request(action === 'pay'
         ? 'confirm_authorized_visit_payment' : 'read_authorized_visit_payment'));
       if (!status.success || !matches(status.data)) throw new Error('Status not verified');
-      setPaymentStatus(status.data.outcome);
+      if (status.data.outcome === 'paid' && status.data.followupReady === true) reloadSummary();
+      else setPaymentStatus(status.data.outcome);
     } catch {
       setPaymentStatus('unverified');
     } finally {
@@ -694,7 +700,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       </> : ordinaryStatusNeedsReload ? <>
         <p role="status">No real payment was taken. Reload the summary to check Stripe test payment evidence.</p>
         {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
-      </> : !receipt.testPaymentStatus && <p>No payment was collected.</p>}
+      </> : receipt.payment === 'verified_at_checkout' ? <p role="status">Visit payment was verified at checkout.</p>
+        : !receipt.testPaymentStatus && <p>No payment was collected.</p>}
       {fictional && <div className="space-y-2 border-t pt-4">
         <h4>Fictional checkout</h4>
         <p>No real money will be collected.</p>
@@ -818,7 +825,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         </details>)}
       {receipt.tipAllowed && (receipt.tip
         ? <>
-          <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. No payment was collected.</p>
+          <p role="status">{receipt.tip.percent ? 'Tip choice saved: ' + formatVisitPrice(receipt.tip.cents) : 'No tip selected'}. {receipt.payment === 'verified_at_checkout' ? 'No tip was charged.' : 'No payment was collected.'}</p>
           {receipt.tip.percent > 0 && <button type="button" className="pf-button" disabled={busy || !!message}
             onClick={() => { void save({ action: 'withdraw_tip' }); }}>Remove tip choice</button>}
         </>

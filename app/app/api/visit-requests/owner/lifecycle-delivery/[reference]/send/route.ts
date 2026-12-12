@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
@@ -7,6 +8,9 @@ import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-not
 import { operationalCheckoutNoticeReadable, operationalDeclineNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
+import { prepareOrdinaryPaidReceiptEmail, readOrdinaryPaidReceiptEmailScope, readSavedOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
+import { ordinaryPaidWitness } from '@/lib/ordinary-live-paid-witness';
+import { readOrdinaryStripePaidWitness } from '@/lib/ordinary-stripe-confirm-payment';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendDurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
@@ -42,8 +46,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (read.error) return review();
     const row = read.data;
     if (!row?.user_id || !row.email || !row.updated_at) return unavailable();
-    const notice = currentProtectedVisitDeliveryNotice(row.intake_context);
-    if (notice?.event !== event.data || notice.revision !== revision) return review();
+    const paid = event.data === 'paid_receipt';
+    const paidScope = paid ? readOrdinaryPaidReceiptEmailScope(row, settings.ownerId, Date.now()) : null;
+    const paidRecord = paidScope ? readSavedOrdinaryPaidReceiptEmail(paidScope, Date.now()) : null;
+    const noticeMatches = (context: unknown) => {
+      const notice = currentProtectedVisitDeliveryNotice(context);
+      return paid ? notice?.event === 'checkout' && notice.revision <= revision
+        : notice?.event === event.data && notice.revision === revision;
+    };
+    if (!noticeMatches(row.intake_context) || (paid && (!paidRecord || paidScope?.consent.revision !== revision
+      || paidScope.row.id !== reference.data))) return review();
 
     if (event.data === 'checkout' && !operationalCheckoutNoticeReadable(row, reference.data, settings.ownerId, Date.now())) return review();
     if (event.data === 'declined' && !operationalDeclineNoticeReadable(row, reference.data, settings.ownerId, revision)) return review();
@@ -62,9 +74,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     let expectedReceipt: string | undefined;
     const options = { siteUrl: settings.origin,
       readOperations: (key: string) => readOperationalLifecycleLedger(db, key, expectedReceipt) };
-    const prepared = await prepareVisitLifecycleDelivery(input, options);
+    const prepare = () => paid ? prepareOrdinaryPaidReceiptEmail({
+      savedRow: row, ownerId: settings.ownerId, origin: settings.origin,
+      linkedAccount: { id: row.user_id!, verifiedEmail: verifiedLinkedEmail },
+    }, { readPaidWitness: async () => paidRecord?.witness, readDeliveryLedger: options.readOperations })
+      : prepareVisitLifecycleDelivery(input, options);
+    const prepared = await prepare();
     if (prepared.outcome === 'already_accepted') return respond({ outcome: 'already_accepted', delivery: 'provider_accepted' }, 200);
     if (prepared.outcome !== 'prepared') return review();
+
+    if (paidScope && paidRecord) {
+      if (!isDeepStrictEqual(operationalLifecycleDeliverySettings(), settings) || !operationalLifecycleDestinationEnabled('paid_receipt')) return review();
+      const refreshed = ordinaryPaidWitness.safeParse(await readOrdinaryStripePaidWitness(paidScope.row, settings.ownerId,
+        settings.origin, paidScope.consent, paidRecord.startedAt));
+      if (!refreshed.success) return review();
+      const { verifiedAt, ...fresh } = refreshed.data;
+      const { verifiedAt: savedVerifiedAt, ...saved } = paidRecord.witness;
+      if (!isDeepStrictEqual(fresh, saved) || Date.parse(verifiedAt) < Date.parse(savedVerifiedAt) || Date.parse(verifiedAt) > Date.now()) return review();
+    }
 
     // Recheck the saved recipient and snapshot immediately before dispatch.
     // Links open the current signed-in visit, never an actionable old quote.
@@ -73,16 +100,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
       .eq('email', row.email).eq('updated_at', row.updated_at)
       .eq('intake_context', JSON.stringify(row.intake_context)).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Recheck saved visit notice');
     const freshSettings = operationalLifecycleDeliverySettings();
-    const currentNotice = currentProtectedVisitDeliveryNotice(current.data?.intake_context);
     if (current.error || !current.data || freshSettings?.ownerId !== settings.ownerId || freshSettings.origin !== settings.origin
-      || currentNotice?.event !== event.data || currentNotice.revision !== revision
+      || !noticeMatches(current.data.intake_context)
+      || (paid && !isDeepStrictEqual(current.data, row))
       || !operationalLifecycleDestinationEnabled(event.data)
       || (event.data === 'checkout' && !operationalCheckoutNoticeReadable(current.data, reference.data, settings.ownerId, Date.now()))
       || (event.data === 'declined' && !operationalDeclineNoticeReadable(current.data, reference.data, settings.ownerId, revision))) return review();
     const providerReceipt = await sendDurableTransactionalEmail({ ...prepared.email, redactProviderFailure: true });
     if (!providerReceipt || !z.uuid().safeParse(providerReceipt).success) return review();
     expectedReceipt = providerReceipt;
-    const evidence = await prepareVisitLifecycleDelivery(input, options);
+    const evidence = await prepare();
     return evidence.outcome === 'already_accepted'
       ? respond({ outcome: 'accepted', delivery: 'provider_accepted' }, 200) : review();
   } catch {

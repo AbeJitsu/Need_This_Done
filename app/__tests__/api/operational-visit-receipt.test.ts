@@ -396,6 +396,20 @@ describe('ordinary no-charge visit receipt', () => {
     expect(await (await post(read)).json()).toMatchObject({ outcome: 'unverified' });
     expect(providerMutation).toHaveBeenCalledTimes(1);
 
+    vi.stubEnv('CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED', 'true');
+    expect(await (await post(read)).json()).toMatchObject({ outcome: 'paid', followupReady: true });
+    const view = await (await get()).json();
+    expect(view).toMatchObject({ outcome: 'completed', payment: 'verified_at_checkout', revision: 0, totalCents: 2000, tip: null });
+    expect(JSON.stringify(view)).not.toMatch(/pi_A|ch_A|acct_A|stageDigest/);
+    expect((await post({ action: 'rating', revision: 7, rating: 'happy' })).status).toBe(409);
+    expect(await (await post({ action: 'rating', revision: 0, rating: 'happy' })).json())
+      .toMatchObject({ payment: 'verified_at_checkout', rating: 'happy', revision: 1 });
+    expect(await (await post({ action: 'tip', revision: 1, percent: 7 })).json())
+      .toMatchObject({ payment: 'verified_at_checkout', tip: { percent: 7, cents: 84 }, revision: 2 });
+    expect(await (await post({ action: 'withdraw_tip', revision: 2 })).json())
+      .toMatchObject({ payment: 'verified_at_checkout', tip: { percent: 0, cents: 0 }, revision: 3 });
+    expect(confirmationDb.saved().intake_context).toMatchObject({ workflow: { revision: 7 }, [ordinaryPaidWitnessKey]: witness });
+
     const brokenContext = { ...confirmationDb.saved().intake_context, [dispatchKey]: null };
     mockDb({ ...confirmationDb.saved(), intake_context: brokenContext });
     expect((await post(confirm)).status).toBe(409);

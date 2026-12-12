@@ -49,3 +49,18 @@ it('confirms the exact declined revision only after the owner clicks Confirm sen
   expect(send).toHaveBeenCalledExactlyOnceWith('/api/visit-requests/owner/lifecycle-delivery/' + reference + '/send',
     expect.objectContaining({ method: 'POST', headers: { 'If-Match': '"declined:1"' } }));
 });
+
+it('confirms a paid receipt by its exact revision, without submitting on selection', async () => {
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    outcome: 'accepted', delivery: 'provider_accepted',
+  }));
+  render(<OperationalVisitEmailControl reference={reference} recipient={recipient} readiness="ready"
+    kind={{ type: 'paid_receipt', revision: 7 }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Send paid receipt email' }));
+  expect(screen.getByText('Send the paid receipt to customer@example.org?')).toBeVisible();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm send' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Inbox delivery isn’t confirmed.');
+  expect(send).toHaveBeenCalledExactlyOnceWith('/api/visit-requests/owner/lifecycle-delivery/' + reference + '/send',
+    expect.objectContaining({ method: 'POST', headers: { 'If-Match': '"paid_receipt:7"' } }));
+});
