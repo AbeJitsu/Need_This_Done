@@ -452,12 +452,12 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
         await expect(checkout.getByText('No money was charged. The scheduling buffer and pauses are not included.')).toBeVisible();
         await expect(checkout.getByText(amount(preview.totalCents), { exact: true })).toBeVisible();
         await checkout.getByText('Optional tip preview (test only)', { exact: true }).click();
-        const suggestedTipCents = Math.round(preview.onSiteCents * 5 / 100);
-        await expect(checkout.getByRole('radio', { name: suggestedTipCents > 0 ? '5% (' + amount(suggestedTipCents) + ')' : 'No tip', exact: true })).toBeChecked();
-        for (const percent of [5, 10, 20]) {
+        const suggestedTipCents = Math.round(preview.onSiteCents * 7 / 100);
+        await expect(checkout.getByRole('radio', { name: suggestedTipCents > 0 ? '7% (' + amount(suggestedTipCents) + ')' : 'No tip', exact: true })).toBeChecked();
+        for (const percent of [7, 15, 25]) {
           await expect(checkout.getByRole('radio', { name: percent + '% (' + amount(Math.round(preview.onSiteCents * percent / 100)) + ')', exact: true })).toBeVisible();
         }
-        await checkout.getByRole('radio', { name: /^10% / }).check();
+        await checkout.getByRole('radio', { name: /^15% / }).check();
         await expect(checkout.getByRole('button', { name: 'Meh', exact: true })).toBeVisible();
         await expect(checkout.getByRole('button', { name: 'Unhappy', exact: true })).toBeVisible();
         const [rated] = await Promise.all([
@@ -826,11 +826,11 @@ test(requestOnlyWalkthrough ? 'saves one mobile request for private owner follow
         await expect(ratings.getByRole('button', { name: label, exact: true })).toBeVisible();
       }
       await privateReceipt.getByText('Optional tip preview (test only)', { exact: true }).click({ timeout: 8_000 });
-      await expect(privateReceipt.getByRole('radio', { name: '5% ($5.00)' })).toBeChecked();
+      await expect(privateReceipt.getByRole('radio', { name: '7% ($7.00)' })).toBeChecked();
       await expect(privateReceipt.getByRole('radio', { name: 'No tip' })).not.toBeChecked();
       await privateReceipt.getByRole('radio', { name: 'No tip' }).check();
-      await expect(privateReceipt.getByRole('radio', { name: '10% ($10.00)' })).toBeVisible();
-      await expect(privateReceipt.getByRole('radio', { name: '20% ($20.00)' })).toBeVisible();
+      await expect(privateReceipt.getByRole('radio', { name: '15% ($15.00)' })).toBeVisible();
+      await expect(privateReceipt.getByRole('radio', { name: '25% ($25.00)' })).toBeVisible();
       await ratings.getByRole('button', { name: 'Happy', exact: true }).click({ timeout: 8_000 });
       await expect(privateReceipt.getByRole('status')).toHaveText('Thanks for your feedback: Happy.');
       expect((await linked.context.request.post(feedbackRoute, feedbackOptions)).status()).toBe(200);

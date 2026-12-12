@@ -79,7 +79,7 @@ describe('ordinary lifecycle simulation', () => {
     send.mockResolvedValueOnce(checkoutProviderRef);
     expect((await POST(req(), params)).status).toBe(200);
     expect(send).toHaveBeenCalledWith(expect.objectContaining({
-      subject: checkoutSubject, operationKey: checkoutKey, text: expect.stringContaining('optional rating or tip'),
+      subject: checkoutSubject, operationKey: checkoutKey, text: expect.stringContaining('Sign in to review your visit summary'),
     }));
     const sent = send.mock.calls[0][0];
     expect(sent.text).toContain(origin + '/my-visits?receipt=' + reference);

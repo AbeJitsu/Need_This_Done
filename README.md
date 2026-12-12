@@ -46,7 +46,7 @@ After CALMER proves the workflow, consider a template with one separately owned 
 
 ## After the visit
 
-Invite optional private feedback after checkout, from the existing receipt email and signed-in appointment. Use three labeled choices: Happy, Meh, and Unhappy. Feedback is independent of tipping. Offer No tip by default and optional 5%, 10%, or 20% amounts based on settled labor, not expenses or tax. Show the exact dollar amount, require a separate customer-confirmed payment, and never apply a tip to the existing card authorization. Use: “Tips are never required, but always appreciated.” Real delivery and tip payments require separate approval.
+Invite optional private feedback after checkout, from the existing receipt email and signed-in appointment. Use three labeled choices: Happy, Meh, and Unhappy. Feedback is independent of tipping. Offer No tip, 7%, 15%, and 25%, with 7% suggested and no tip added without confirmation. Use settled labor only, not travel, expenses, or tax. Show the exact dollar amount, require a separate customer-confirmed payment, and never apply a tip to the existing card authorization. Use: “Tips are never required, but always appreciated.” Real delivery and tip payments require separate approval.
 
 ## Secure frontend and backend contract
 

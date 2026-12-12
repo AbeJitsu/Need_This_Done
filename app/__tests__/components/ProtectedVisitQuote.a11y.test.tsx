@@ -100,22 +100,22 @@ it('saves optional rating and labor-only test tip independently after completion
     decision: { status: 'booked', start: quote.start }, meter: { status: 'visit_ended', elapsedSeconds: 2400,
       checkout: { travelMinutes: 15, onSiteMinutes: 25, travelCents: 1500, onSiteCents: 2500, totalCents: 4000 } } }))
     .mockResolvedValueOnce(json({ rating: 'happy', testMode: true }, 201))
-    .mockResolvedValueOnce(json({ tip: { percent: 20, cents: 500 }, revision: 15, testMode: true }, 201));
+    .mockResolvedValueOnce(json({ tip: { percent: 25, cents: 625 }, revision: 15, testMode: true }, 201));
   vi.stubGlobal('fetch', fetch);
   render(<ProtectedVisitQuote decisionsEnabled />);
   fireEvent.click(await screen.findByRole('button', { name: 'Happy' }));
   expect(await screen.findByText('Thanks for your feedback: Happy.')).toBeDefined();
   fireEvent.click(screen.getByText('Optional tip (test only)'));
-  expect(screen.getByText('20% ($5.00)')).toBeDefined();
+  expect(screen.getByText('25% ($6.25)')).toBeDefined();
   expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/feedback', expect.objectContaining({
     body: JSON.stringify({ revision: 13, rating: 'happy' }),
   }));
-  fireEvent.click(screen.getByRole('radio', { name: '20% ($5.00)' }));
+  fireEvent.click(screen.getByRole('radio', { name: '25% ($6.25)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save test tip choice' }));
-  expect(await screen.findByText('Test tip saved: $5.00. No payment was taken.')).toBeDefined();
+  expect(await screen.findByText('Test tip saved: $6.25. No payment was taken.')).toBeDefined();
   expect(screen.getByRole('link', { name: 'Choose a date and time' })).toBeDefined();
   expect(fetch).toHaveBeenLastCalledWith('/api/visit-requests/existing-rehearsal/feedback', expect.objectContaining({
-    body: JSON.stringify({ revision: 14, tipPercent: 20 }),
+    body: JSON.stringify({ revision: 14, tipPercent: 25 }),
   }));
 });
 

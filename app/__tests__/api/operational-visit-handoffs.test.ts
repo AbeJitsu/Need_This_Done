@@ -689,9 +689,9 @@ it('follows one fictional record through handoffs including a simulated account 
     await expectStatus(await feedback(post(receiptPath, { action: 'rating', revision: 8, rating: 'happy' }), params), 201);
     const review = { permission: 'anonymous', comment: 'Helpful.' };
     await expectStatus(await feedback(post(receiptPath, { action: 'review', revision: 9, review }), params), 201);
-    await expectStatus(await feedback(post(receiptPath, { action: 'tip', revision: 10, percent: 10 }), params), 201);
+    await expectStatus(await feedback(post(receiptPath, { action: 'tip', revision: 10, percent: 15 }), params), 201);
     expect(await expectStatus(await receipt(get(receiptPath), params), 200))
-      .toMatchObject({ revision: 11, rating: 'happy', review, tip: { percent: 10 }, payment: 'not_collected' });
+      .toMatchObject({ revision: 11, rating: 'happy', review, tip: { percent: 15 }, payment: 'not_collected' });
     const { protectedNoticeIntents } = row!.intake_context as { protectedNoticeIntents: Array<{ delivery: string }> };
     expect(protectedNoticeIntents.length).toBeGreaterThan(0);
     expect(protectedNoticeIntents.every(intent => intent.delivery === 'disabled')).toBe(true);
@@ -699,7 +699,7 @@ it('follows one fictional record through handoffs including a simulated account 
   await checkpoint('09 Not for now persists without booking another visit', async () => {
     await expectStatus(await feedback(post(receiptPath, { action: 'dismiss_rebooking', revision: 11 }), params), 201);
     expect(await expectStatus(await receipt(get(receiptPath), params), 200))
-      .toMatchObject({ revision: 12, rebookingDismissed: true, tip: { percent: 10 }, payment: 'not_collected' });
+      .toMatchObject({ revision: 12, rebookingDismissed: true, tip: { percent: 15 }, payment: 'not_collected' });
     expect(row!.id).toBe(reference);
   });
   await checkpoint('10 Terminal checkout outcomes are read-only and show no collection', async () => {

@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Update optional tip choices
+37 focused server tests and 54 UI tests passed, including the new 7% suggestion, explicit No tip, correct labor-only calculations, historical receipt readback, and the updated checkout-email assertion. TypeScript passed. Hosted browser and release CI are separate; no charges, emails, or production changes.
+
 ### 2026-12-12 · Confirm $50 hold at booking and guard renewals
 Three focused booking-hold rule tests and TypeScript passed. Tested initial manual-capture planning for a distant visit, stable retry keys, exact-expiry and stale evidence checks, and blocked overlap, wrong booking/card, customer-canceled holds, and captured funds. No Stripe request, hosted write, capture, scheduling, or deployment.
 

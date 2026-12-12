@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Update optional tip choices
+Abe chose No tip, 7%, 15%, and 25%. Suggest 7% when it rounds above zero, with no tip added without the customer's explicit choice. Use on-site labor alone, never travel or expenses. Previous saved percentages remain readable and cannot be submitted as new choices. No payment behavior is enabled. Also updated the stale checkout-email assertion to reflect the reviewed email copy.
+
 ### 2026-12-12 · Confirm $50 hold at booking and guard renewals
 Abe chose to place the $50 hold at booking, including advance bookings, and renew only after it expires. This supersedes the earlier suggested 48-hour window. The reuse-first hold planner binds the customer’s separate consent to the exact booking quote, time, and card. It keeps a current hold, waits if an attempt is unresolved, and only plans a renewal after a fresh exact provider read confirms the original hold expired and nothing was captured. Closed or changed bookings never auto-renew; issuer challenges need customer action. The next step is to wire the customer disclosure and the atomic claim/readback into the existing Stripe test-only booking flow. Do not enable live holds, change cancellation terms, or open bookings.
 

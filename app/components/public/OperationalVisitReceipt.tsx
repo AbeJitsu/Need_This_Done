@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
-import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipOptionalMessage, visitTipRates, visitTipThankYou, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
+import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipOptionalMessage, visitTipRates, visitTipThankYou, type VisitRating, type VisitReview, type VisitTipPercent } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
 import { stripeIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
@@ -90,7 +90,7 @@ const previewPaymentCopy: Record<NonNullable<Receipt['previewPaymentStatus']>, s
   unavailable: 'Stripe test payment verification is unavailable. No real payment was taken.',
 };
 const previewDateSchema = z.iso.date();
-type Feedback = { action: 'plan_rebooking'; date: string } | { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipChoice['percent'] } | { action: 'withdraw_tip' } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
+type Feedback = { action: 'plan_rebooking'; date: string } | { action: 'rating'; rating: VisitRating } | { action: 'review'; review: VisitReview } | { action: 'withdraw_review_permission' } | { action: 'tip'; percent: VisitTipPercent } | { action: 'withdraw_tip' } | { action: 'dismiss_rebooking' } | { action: 'approve_test_payment'; totalCents: number };
 const faces = { happy: '🙂', okay: '😐', unhappy: '🙁' };
 
 function VisitSummaryTotals({ totals }: { totals: Pick<PaymentReview, 'travelMinutes' | 'onSiteMinutes' | 'travelCents' | 'onSiteCents' | 'totalCents'> }) {
@@ -114,7 +114,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const [message, setMessage] = useState('');
   const [recheck, setRecheck] = useState(0);
   const [ordinaryStatusNeedsReload, setOrdinaryStatusNeedsReload] = useState(false);
-  const [percent, setPercent] = useState<VisitTipChoice['percent'] | null>(null);
+  const [percent, setPercent] = useState<VisitTipPercent | null>(null);
   const [previewDate, setPreviewDate] = useState<string>();
   const [nextDate, setNextDate] = useState('');
   const [nextTime, setNextTime] = useState('');

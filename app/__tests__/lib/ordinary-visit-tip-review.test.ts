@@ -20,9 +20,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('suggests 5% without carrying over a prior choice and uses existing percentages on work only after the exact payment settles', async () => {
-  expect(await run()).toEqual({ outcome: 'review_optional_tip', currency: 'usd', revision: 4, defaultPercent: 5,
-    choices: [{ percent: 0, cents: 0 }, { percent: 5, cents: 150 }, { percent: 10, cents: 300 }, { percent: 20, cents: 600 }] });
+it('suggests 7% without carrying over a prior choice and uses existing percentages on work only after the exact payment settles', async () => {
+  expect(await run()).toEqual({ outcome: 'review_optional_tip', currency: 'usd', revision: 4, defaultPercent: 7,
+    choices: [{ percent: 0, cents: 0 }, { percent: 7, cents: 210 }, { percent: 15, cents: 450 }, { percent: 25, cents: 750 }] });
   expect(settlement).toHaveBeenCalledWith(row, owner, origin,
     { action: 'authorize_prepared_visit_payment', authorizeExactCharge: true, revision: 4, totalCents: 4500 });
 });
@@ -48,5 +48,5 @@ it('keeps pending, unconfirmed, and unverifiable payments ineligible', async () 
 it('does not suggest a rounded-to-zero tip', async () => {
   review.mockReturnValue({ view: { approval: 'approved', revision: 4, totalCents: 7 }, basis: { onSiteCents: 7 } });
   expect(await run()).toMatchObject({ defaultPercent: 0, choices: [{ percent: 0, cents: 0 },
-    { percent: 10, cents: 1 }, { percent: 20, cents: 1 }] });
+    { percent: 15, cents: 1 }, { percent: 25, cents: 2 }] });
 });

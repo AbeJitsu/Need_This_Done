@@ -28,10 +28,14 @@ export function readSavedVisitReview(value: unknown): VisitReview | null {
 export const visitTipThankYou = 'Thanks for having us over. We’re glad we could help make your day a little easier.';
 export const visitTipOptionalMessage = 'If you’d like to leave a tip, we appreciate it. If not, we’re just as glad you chose us.';
 
-export const visitTipRates = [0, 5, 10, 20] as const;
+export const visitTipRates = [0, 7, 15, 25] as const;
+export type VisitTipPercent = typeof visitTipRates[number];
+const suggestedPaidTip = visitTipRates[1];
 export const visitTipPercent = z.union([z.literal(visitTipRates[0]), z.literal(visitTipRates[1]),
   z.literal(visitTipRates[2]), z.literal(visitTipRates[3])]);
-export const visitTipChoice = z.object({ percent: visitTipPercent, cents: z.number().int().nonnegative() }).strict();
+// Older receipt choices remain readable, but aren't valid input for a new tip.
+const storedTipPercent = z.union([visitTipPercent, z.literal(5), z.literal(10), z.literal(20)]);
+export const visitTipChoice = z.object({ percent: storedTipPercent, cents: z.number().int().nonnegative() }).strict();
 export type VisitTipChoice = z.infer<typeof visitTipChoice>;
 
 const savedTestTip = visitTipChoice.extend({ selectedAt: z.iso.datetime() }).strict();
@@ -40,11 +44,11 @@ export function readSavedTestVisitTip(value: unknown, laborCents: number): Visit
   if (!parsed.success || parsed.data.cents !== previewVisitTip(laborCents, parsed.data.percent)) return null;
   return { percent: parsed.data.percent, cents: parsed.data.cents };
 }
-export function previewVisitTip(laborCents: number, percent: typeof visitTipRates[number]) {
+export function previewVisitTip(laborCents: number, percent: VisitTipChoice['percent']) {
   return Math.round(laborCents * percent / 100);
 }
 
 /** A display suggestion, never a saved choice or an authorization. */
-export function suggestedVisitTipPercent(laborCents: number): 0 | 5 {
-  return previewVisitTip(laborCents, 5) > 0 ? 5 : 0;
+export function suggestedVisitTipPercent(laborCents: number): 0 | typeof suggestedPaidTip {
+  return previewVisitTip(laborCents, suggestedPaidTip) > 0 ? suggestedPaidTip : 0;
 }

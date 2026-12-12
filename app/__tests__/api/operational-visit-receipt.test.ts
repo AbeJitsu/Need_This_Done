@@ -123,7 +123,7 @@ describe('ordinary no-charge visit receipt', () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'false');
     expect((await get()).status).toBe(404);
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
-    expect((await post({ action: 'tip', revision: 7, percent: 5 }, 'https://other.example')).status).toBe(404);
+    expect((await post({ action: 'tip', revision: 7, percent: 7 }, 'https://other.example')).status).toBe(404);
     mocks.auth.mockResolvedValue({ user: { id: userId, email } });
     expect((await get()).status).toBe(404);
     expect(mocks.from).not.toHaveBeenCalled();
@@ -397,7 +397,7 @@ describe('ordinary no-charge visit receipt', () => {
   it('withdraws an uncollected tip without changing the original visit, total or rebooking decision', async () => {
     const db = mockDb(fixture());
     expect((await post({ action: 'withdraw_tip', revision: 7 })).status).toBe(409);
-    expect((await post({ action: 'tip', revision: 7, percent: 10 })).status).toBe(201);
+    expect((await post({ action: 'tip', revision: 7, percent: 15 })).status).toBe(201);
     expect((await post({ action: 'dismiss_rebooking', revision: 8 })).status).toBe(201);
     const before = db.saved().intake_context;
     expect((await post({ action: 'withdraw_tip', revision: 8 })).status).toBe(409);
@@ -453,15 +453,24 @@ describe('ordinary no-charge visit receipt', () => {
   it('saves rating and a work-only tip selection separately; never takes an amount from the browser', async () => {
     const db = mockDb(fixture());
     expect((await post({ action: 'rating', revision: 7, rating: 'okay' })).status).toBe(201);
-    expect((await post({ action: 'tip', revision: 7, percent: 20 })).status).toBe(409);
-    expect((await post({ action: 'tip', revision: 8, percent: 20, cents: 1 })).status).toBe(400);
-    const tip = await post({ action: 'tip', revision: 8, percent: 20 });
+    expect((await post({ action: 'tip', revision: 7, percent: 25 })).status).toBe(409);
+    expect((await post({ action: 'tip', revision: 8, percent: 25, cents: 1 })).status).toBe(400);
+    const tip = await post({ action: 'tip', revision: 8, percent: 25 });
     expect(tip.status).toBe(201);
-    expect(await tip.json()).toMatchObject({ revision: 9, rating: 'okay', tip: { percent: 20, cents: 240 }, payment: 'not_collected' });
-    expect((await post({ action: 'tip', revision: 9, percent: 20 })).status).toBe(200);
+    expect(await tip.json()).toMatchObject({ revision: 9, rating: 'okay', tip: { percent: 25, cents: 300 }, payment: 'not_collected' });
+    expect((await post({ action: 'tip', revision: 9, percent: 25 })).status).toBe(200);
     expect(db.update).toHaveBeenCalledTimes(2);
     expect(db.write.eq).toHaveBeenCalledWith('updated_at', stamp(31));
     expect(db.write.eq).toHaveBeenCalledWith('intake_context', expect.any(String));
+  });
+
+  it('reads an older saved 20% choice but rejects it for a new submission', async () => {
+    const row = fixture();
+    row.intake_context.operationalVisitTip = { percent: 20, cents: 240, selectedAt: stamp(31) };
+    const db = mockDb(row);
+    expect(await (await get()).json()).toMatchObject({ tip: { percent: 20, cents: 240 }, payment: 'not_collected' });
+    expect((await post({ action: 'tip', revision: 7, percent: 20 })).status).toBe(400);
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it('saves a private comment by default through the owned receipt, with anonymous or chosen-name publication consent explicit', async () => {
@@ -651,7 +660,7 @@ describe('ordinary no-charge visit receipt', () => {
     expect((await GET(new Request(previewUrl, { headers: { origin: 'https://other.example' } }), params)).status).toBe(404);
     expect(mocks.previewPayment).not.toHaveBeenCalled();
     expect((await POST(new Request(previewUrl, { method: 'POST', headers: { origin: site, 'content-type': 'application/json' },
-      body: JSON.stringify({ action: 'tip', revision: 7, percent: 20 }),
+      body: JSON.stringify({ action: 'tip', revision: 7, percent: 25 }),
     }), params)).status).toBe(404);
 
     mocks.previewPayment.mockResolvedValueOnce('unverified').mockResolvedValue('verified');
@@ -675,7 +684,7 @@ describe('ordinary no-charge visit receipt', () => {
     vi.stubEnv('SKIP_CACHE', 'true');
     expect((await followup({ action: 'rating', revision: 7, rating: 'okay' })).status).toBe(404);
     vi.stubEnv('SKIP_CACHE', 'false');
-    expect((await followup({ action: 'tip', revision: 7, percent: 20 })).status).toBe(400);
+    expect((await followup({ action: 'tip', revision: 7, percent: 25 })).status).toBe(400);
     expect((await followup({ action: 'review', revision: 7, review: { comment: 'Do not publish', permission: 'public' } })).status).toBe(400);
     expect((await followup({ action: 'plan_rebooking', revision: 7, date: '2026-12-08' })).status).toBe(400);
     expect((await followup({ action: 'plan_rebooking', revision: 7, date: '2028-01-01' })).status).toBe(400);
@@ -813,7 +822,7 @@ describe('ordinary no-charge visit receipt', () => {
   it('excludes no-answer tips and cannot put an unverified clock or concurrent update on a receipt', async () => {
     const missed = mockDb(fixture(true));
     expect(await (await get()).json()).toMatchObject({ outcome: 'no_answer', tipAllowed: false, payment: 'not_collected' });
-    expect((await post({ action: 'tip', revision: 6, percent: 20 })).status).toBe(409);
+    expect((await post({ action: 'tip', revision: 6, percent: 25 })).status).toBe(409);
     expect((await post({ action: 'dismiss_rebooking', revision: 6 })).status).toBe(409);
     expect(missed.update).not.toHaveBeenCalled();
     const invalid = fixture();
