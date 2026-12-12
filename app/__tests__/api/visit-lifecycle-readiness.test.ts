@@ -8,6 +8,8 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: db }));
 vi.mock('@/lib/visit-lifecycle-delivery', () => ({ prepareVisitLifecycleDelivery: prepare }));
 
+import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
+import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { GET } from '@/app/api/visit-requests/owner/lifecycle-delivery/[reference]/route';
 
 const owner = '00000000-0000-4000-8000-000000000002';
@@ -19,7 +21,7 @@ const context = { params: Promise.resolve({ reference }) };
 const request = (url = origin + path, site = 'same-origin') => new Request(url, {
   headers: { 'sec-fetch-site': site },
 });
-const email = 'customer@example.invalid';
+const email = 'customer@example.com';
 const intake = { workflow: { revision: 3 } };
 
 function query() {
@@ -59,7 +61,8 @@ describe('owner lifecycle delivery readiness', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await response.json()).toEqual({ readiness: 'prepared', revision: 3, delivery: 'disabled' });
-    expect(project.eq.mock.calls).toEqual([['id', reference], ['service', 'visit-request']]);
+    expect(project.eq.mock.calls).toEqual([['id', reference], ['service', 'visit-request'],
+      ['intake_context->>requestMode', 'operational_visit_v1']]);
     expect(getUserById).toHaveBeenCalledWith(customer);
     expect(prepare).toHaveBeenCalledWith({ savedContext: intake, reference, revision: 3,
       savedCustomerEmail: email, verifiedLinkedEmail: email }, expect.objectContaining({ siteUrl: origin }));
@@ -78,6 +81,20 @@ describe('owner lifecycle delivery readiness', () => {
     expect((await GET(request(), context)).status).toBe(404);
     expect(verifyAdmin).not.toHaveBeenCalled();
     expect(db).not.toHaveBeenCalled();
+  });
+
+  it('does not report ready for completion until the exact receipt can be opened', async () => {
+    const checkout = { ...intake, ...protectedVisitNoticePatch(intake, 'checkout', 3) };
+    project.maybeSingle.mockResolvedValue({ data: { id: reference, user_id: customer, email, intake_context: checkout } });
+    const response = await GET(request(), context);
+    expect(await response.json()).toEqual({ readiness: 'needs_review', revision: 3, delivery: 'disabled' });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(getUserById).not.toHaveBeenCalled();
+    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+      readiness: 'needs_review', revision: 3, delivery: 'disabled',
+    });
+    project.maybeSingle.mockResolvedValue({ data: { email, user_id: customer, intake_context: intake } });
+    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toBeNull();
   });
 
   it('does not prepare for an unpinned owner or an unverified linked account', async () => {

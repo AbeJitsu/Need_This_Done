@@ -4,6 +4,7 @@ import { z } from 'zod';
 import OperationalVisitEmailControl from '@/components/dashboard/OperationalVisitEmailControl';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { isOperationalClockNotice, operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
+import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
@@ -17,10 +18,22 @@ const snapshot = z.object({ workflow: z.object({ revision: z.number().int().posi
 export default async function OperationalLifecycleEmailPanel({ reference, owner, section }: {
   reference: string; owner: string; section: 'booking' | 'clock';
 }) {
+  if (!z.uuid().safeParse(reference).success) return null;
   const settings = operationalLifecycleDeliverySettings();
-  if (!settings || settings.ownerId !== owner || !z.uuid().safeParse(reference).success) return null;
   const review = <p role="status">Could not verify the visit email status. Refresh the visit to review it.</p>;
   try {
+    if (!settings) {
+      if (section !== 'clock') return null;
+      const result = await readOperationalLifecycleReadiness(reference, owner, true);
+      if (!result || result.readiness === 'disabled') return null;
+      return <section aria-label="Completion email" className="space-y-2">
+        <h2>Completion email</h2>
+        <p role="status">{result.readiness === 'prepared' ? 'The completion email passed its readiness check. Sending is off.'
+          : result.readiness === 'already_accepted' ? 'An earlier send was accepted. Sending is off.'
+            : 'The receipt or delivery record needs review. Sending is off.'}</p>
+      </section>;
+    }
+    if (settings.ownerId !== owner) return null;
     const db = getSupabaseAdmin();
     const row = await withTimeout(Promise.resolve(db.from('projects').select(operationalLifecycleNoticeFields)
       .eq('id', reference).eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode)

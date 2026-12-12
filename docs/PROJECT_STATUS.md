@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Connect completion email readiness to Operations with sending disabled
+The owner clock screen can show a read-only completion email status when hosted sending is off and readiness is explicitly enabled. The panel and API use the same exact receipt gate as the send path, the verified linked account and the existing delivery ledger. An unreadable summary is held for review and no send control appears in this mode. Hosted proof and actual tip collection remain open.
+
 ### 2026-12-12 · Connect the fictional booking-hold checkout to an optional tip
 The existing pinned loopback receipt API can save one exact simulated tip or No tip only after a saved fictional base checkout. It uses the actual frozen on-site amount, never travel, and exact retries cannot create another result or change the base checkout. This does not call Stripe or open bookings. Next: hosted payment proof and delivery remain separate.
 
