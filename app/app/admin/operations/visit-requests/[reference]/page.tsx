@@ -27,6 +27,11 @@ import OperationalGuestLinkRevocation from '@/components/dashboard/OperationalGu
 import { operationalGuestLinkRevocationSettings, readOwnerGuestLinkRevocation } from '@/lib/owner-operational-guest-link-revocation';
 import OperationalVisitDecline from '@/components/dashboard/OperationalVisitDecline';
 import OperationalVisitProposal from '@/components/dashboard/OperationalVisitProposal';
+import { normalizeOperationalReceiptRow } from '@/lib/operational-visit-receipt';
+import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
+import { readOrdinaryLiveHoldPaidCheckout } from '@/lib/ordinary-stripe-live-booking-hold';
+import { readOrdinaryPaidCheckoutScope, readSavedOrdinaryPaidCheckout } from '@/lib/ordinary-paid-checkout-evidence';
+import { formatVisitPrice } from '@/lib/visit-pricing';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Private visit proposal', robots: { index: false, follow: false }, referrer: 'no-referrer' };
@@ -80,6 +85,12 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   const changeRow = changeSettings && linked ? operationalChangeRow.safeParse(data) : null;
   const now = Date.now();
   const history = projectOwnerOperationalVisitHistory(data, owner.id, now);
+  const rawTravelReceipt = canceled && linked ? normalizeOperationalReceiptRow(data, owner.id, now, true) : null;
+  const travelReceipt = rawTravelReceipt?.releasedSlot ? rawTravelReceipt.row : null;
+  const travelReview = travelReceipt && ordinaryVisitPaymentReview(travelReceipt, owner.id, now)?.view;
+  const baseCheckout = travelReceipt && readOrdinaryPaidCheckoutScope(travelReceipt, owner.id, now);
+  const verifiedTravel = Boolean(travelReceipt && (readOrdinaryLiveHoldPaidCheckout(travelReceipt, owner.id, settings.origin, now)
+    || (baseCheckout && readSavedOrdinaryPaidCheckout(baseCheckout, now))));
   const showClock = operationalOwnerClockSettings()?.ownerId === owner.id
     && linked && workflow.success && ['accepted', 'card_ready', 'in_progress', 'completed'].includes(workflow.data.state)
     && data.visit_scheduled_start !== null && data.visit_change_request === null;
@@ -112,6 +123,8 @@ export default async function OperationalVisitProposalPage({ params }: { params:
     {alternate && <p>The customer requested another time. Their preference is filled in below. No time is reserved.</p>}
     {proposal && <p>Current proposal: {formatVisitStart(proposal.offer.startsAt)}. Not reserved.</p>}
     {canceled && <p>The reserved time was released. Canceling did not send an email or collect payment.</p>}
+    {travelReview?.travelCancellation && <p>Travel only: {travelReview.travelMinutes} min · {formatVisitPrice(travelReview.travelCents)}.
+      {' '}{verifiedTravel ? 'Exact travel payment verified.' : 'Payment has not been verified.'} No work or tip is included.</p>}
     {declined && <p>This request was closed without a reservation, email, or payment.</p>}
     {inboxOnly && !declined && <p>Request received. This is not a confirmed appointment.</p>}
     {!canceled && bookingSettings && context && linked && data.visit_scheduled_start === null && data.visit_scheduled_end === null && data.visit_change_request === null

@@ -1,14 +1,18 @@
-import { expect, it, vi } from 'vitest';
-import { operationalTravelCancellationKey, planOperationalTravelCancellation, readOperationalTravelCancellationQuote } from '@/lib/operational-travel-cancellation';
+import { afterEach, expect, it, vi } from 'vitest';
+import { operationalTravelCancellationKey, planOperationalTravelCancellation, readOperationalTravelCancellationQuote, readSavedOperationalTravelCancellation } from '@/lib/operational-travel-cancellation';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
-import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
+import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { normalizeOperationalReceiptRow } from '@/lib/operational-visit-receipt';
+import { ordinaryVisitPaymentReview, planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
+import { visitMeteredRates } from '@/lib/visit-pricing';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 
 vi.mock('server-only', () => ({}));
+afterEach(() => vi.unstubAllEnvs());
 
 const uuid = (i: number) => '00000000-0000-4000-8000-00000000000' + i;
 const [ownerId, customerId, reference, bookingId, agreementId] = [1, 2, 3, 4, 5].map(uuid);
@@ -86,4 +90,61 @@ it('rejects when disabled, after arrival, for a pending change, wrong identity/c
   expect(planOperationalTravelCancellation({ ...row, visit_change_request: {} } as unknown as typeof row, identity, input, now, env)).toBeNull();
   expect(planOperationalTravelCancellation({ ...row, intake_context: { ...row.intake_context,
     operationalOrdinaryCardTestEligible: true } }, identity, input, now, env)).toBeNull();
+});
+
+
+it('reads an exact travel-only receipt from the saved canceled row, without restoring its reservation', () => {
+  const row = inTransit();
+  const now = base + 3 * minute;
+  const plan = planOperationalTravelCancellation(row, identity, input, now, env);
+  if (!plan) throw Error('invalid canceled fixture');
+  const canceled = { ...row, visit_scheduled_start: null, visit_scheduled_end: null, intake_context: plan.next };
+  const result = readSavedOperationalTravelCancellation(canceled, identity, now + 600_000, env);
+  expect(result).toEqual({ revision: 5, canceledAt: iso(3), canceledAtMs: now, scheduledStart: iso(-10), scheduledEnd: iso(60),
+    travelMinutes: 3, travelCents: 300, totalCents: 300, onSiteMinutes: 0, onSiteCents: 0, tipAllowed: false, currency: 'usd',
+    bookingId, agreementId });
+  expect(canceled.visit_scheduled_start).toBeNull();
+  expect(canceled.visit_scheduled_end).toBeNull();
+  expect(readSavedOperationalTravelCancellation(canceled, { ...identity, customerId: uuid(8) }, now, env)).toBeNull();
+  expect(readSavedOperationalTravelCancellation(canceled, identity, now - 1, env)).toBeNull();
+  expect(readSavedOperationalTravelCancellation(canceled, identity, now,
+    { ...env, CALMER_OPERATIONAL_VISIT_TRAVEL_CANCELLATION_ENABLED: 'false' })).toBeNull();
+  const record = plan.next[operationalTravelCancellationKey];
+  for (const changed of [{ travelCents: 400 }, { travelMinutes: 4 }, { revision: 3 }, { currency: 'eur' },
+    { canceledAt: iso(4) }, { scheduledStart: iso(-5) }, { scheduledEnd: iso(90) }, { onSiteCents: 1000 }]) {
+    expect(readSavedOperationalTravelCancellation({ ...canceled, intake_context: { ...canceled.intake_context,
+      [operationalTravelCancellationKey]: { ...record, ...changed },
+    } }, identity, now + 600_000, env)).toBeNull();
+  }
+  expect(readSavedOperationalTravelCancellation({ ...canceled, intake_context: { ...canceled.intake_context,
+    protectedNoticeIntents: [],
+  } }, identity, now + 600_000, env)).toBeNull();
+  const events = [...plan.next.workflow.events.slice(0, -1), { ...plan.next.workflow.events.at(-1), actor: uuid(7) }];
+  expect(readSavedOperationalTravelCancellation({ ...canceled, intake_context: { ...canceled.intake_context,
+    workflow: { ...plan.next.workflow, events },
+  } }, identity, now + 600_000, env)).toBeNull();
+});
+
+it('feeds only exact frozen travel to the existing payment approval while keeping raw schedule null', () => {
+  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  const row = inTransit();
+  row.intake_context[visitTotalReviewTermsKey] = { version: visitTotalReviewTermsVersion, visitId: reference, userId: customerId,
+    bookingId, agreementId, approvalRevision: 2, rateVersion: visitMeteredRates.version, acceptedAt: iso(-10) };
+  const now = base + 3 * minute;
+  const canceled = planOperationalTravelCancellation(row, identity, input, now, env);
+  if (!canceled) throw Error('invalid canceled fixture');
+  const raw = { ...row, visit_scheduled_start: null, visit_scheduled_end: null, intake_context: canceled.next };
+  expect(normalizeOperationalReceiptRow(raw, ownerId, now, true)).toBeNull();
+  vi.stubEnv('CALMER_OPERATIONAL_TRAVEL_CANCEL_CHECKOUT_ENABLED', 'true');
+  expect(normalizeOperationalReceiptRow(raw, ownerId, now)).toBeNull();
+  const normalized = normalizeOperationalReceiptRow(raw, ownerId, now, true);
+  expect(normalized).toMatchObject({ releasedSlot: true, row: { visit_scheduled_start: iso(-10), visit_scheduled_end: iso(60) } });
+  if (!normalized) throw Error('missing normalized billing scope');
+  expect(normalizeOperationalReceiptRow({ ...raw, visit_scheduled_start: iso(-10), visit_scheduled_end: iso(60) }, ownerId, now, true)).toBeNull();
+  expect(ordinaryVisitPaymentReview(normalized.row, ownerId, now)?.view).toMatchObject({ revision: 5,
+    travelCancellation: true, travelMinutes: 3, travelCents: 300, onSiteMinutes: 0, onSiteCents: 0, totalCents: 300, approval: 'required' });
+  const attempt = { action: 'approve_visit_total', revision: 5, totalCents: 300 } as const;
+  expect(planOrdinaryVisitPaymentApproval(normalized.row, ownerId, now, { ...attempt, totalCents: 400 })).toBeNull();
+  expect(planOrdinaryVisitPaymentApproval(normalized.row, ownerId, now, attempt)).toMatchObject({ state: 'new' });
+  expect(raw.visit_scheduled_start).toBeNull();
 });

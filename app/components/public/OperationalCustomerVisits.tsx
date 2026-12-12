@@ -17,7 +17,7 @@ import { formatVisitStart } from '@/lib/visit-scheduling';
 import OperationalVisitBooking from './OperationalVisitBooking';
 import OperationalBookedHold from './OperationalBookedHold';
 import OperationalTravelCancellation from './OperationalTravelCancellation';
-import { operationalTravelCancellationSettings } from '@/lib/operational-travel-cancellation';
+import { operationalTravelCancellationKey, operationalTravelCancellationSettings } from '@/lib/operational-travel-cancellation';
 import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
 import { ordinaryLiveBookedHoldRenewalEnabled } from '@/lib/ordinary-live-booking-hold-renewal';
 import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
@@ -73,13 +73,19 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
   const visits = result?.data?.flatMap(row => {
     const c = row.intake_context;
     const state = workflowSchema.safeParse(c?.workflow);
+    const canceledReceipt = !pinned && receiptEnabled
+      && process.env.CALMER_OPERATIONAL_TRAVEL_CANCEL_CHECKOUT_ENABLED === 'true'
+      && operationalTravelCancellationSettings()?.ownerId === ownerId
+      && state.success && state.data.state === 'canceled'
+      && row.visit_scheduled_start === null && row.visit_scheduled_end === null
+      && c?.[operationalTravelCancellationKey] !== undefined;
     if (!state.success || c?.kind !== 'visit_request' || c.requestMode !== operationalVisitMode || row.email !== email
       || row.user_id !== auth.user.id || typeof c.goals !== 'string'
       || (specificReference && row.id !== specificReference)
       || (c.operationalOrdinaryCardTestEligible === true) !== ordinaryCardTest
       || (ordinaryCardTest && (state.data.state !== 'under_review' || row.visit_scheduled_start !== null || row.visit_scheduled_end !== null))
       || (visitReference && c.operationalHostedCardTestFixture === true)
-      || (isReceipt && state.data.state !== 'completed')
+      || (isReceipt && state.data.state !== 'completed' && !canceledReceipt)
       || (hostedCardFixture && (c.operationalHostedCardTestFixture !== true
         || (isReceipt && (!receiptEnabled || receiptReference !== specificReference))))) return [];
     const clock = clockEnabled ? projectOperationalSignedInVisitClock(c, row, auth.user.id, ownerId, now, { cancellationPreview }) : null;
@@ -96,7 +102,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     const alternateRequested = !!(quoteContext && readOperationalBookingAlternate(quoteContext));
     return [{ id: row.id, revision: state.data.revision, state: state.data.state, goals: c.goals,
       alternateRequested, startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
-      clock, hostedReservation, hostedCompletion,
+      clock, hostedReservation, hostedCompletion, canceledReceipt,
       canCancelWhileTraveling: travelCancellationEnabled && c.operationalBookingPaymentMode === customerApprovedCheckoutMode
         && clock?.status === 'on_my_way',
       bookedHold: bookedHoldEnabled && state.data.state === 'accepted' && row.visit_scheduled_start !== null
@@ -119,6 +125,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
         {visit.state === 'declined' && <p>We couldn’t confirm this request. No appointment was booked.</p>}
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
+        {visit.canceledReceipt && !isReceipt && <Link href={visitReceiptPath(visit.id)!}>Review travel amount</Link>}
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
         {visit.hostedReservation && <p role="status">Test visit reserved. No payment was taken.</p>}
         {visit.clock && <OperationalVisitClockStatus status={visit.clock.status} elapsedMinutes={visit.clock.elapsedMinutes}
@@ -132,7 +139,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
           && <OperationalVisitChange reference={visit.id} />}
         {visit.bookedHold && <OperationalBookedHold key={visit.revision} reference={visit.id} revision={visit.revision} />}
         {visit.canRenewStatus && <RenewVisitStatusLink key={visit.revision} reference={visit.id} operational />}
-        {receiptEnabled && visit.state === 'completed' && (!noticeFixture || isReceipt)
+        {receiptEnabled && (visit.state === 'completed' || (visit.canceledReceipt && isReceipt)) && (!noticeFixture || isReceipt)
           && <OperationalVisitReceipt reference={visit.id} readOnly={Boolean(noticeFixture || hostedCardFixture)}
             hostedPreview={Boolean(hostedCardFixture)}
             hostedFollowup={hostedCardFixture?.receiptFollowupEnabled === true} />}

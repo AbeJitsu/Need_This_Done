@@ -54,7 +54,7 @@ import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/l
 import { ordinaryCheckoutCardPreflightInput, ordinaryFinalPaymentAuthorizationInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryStripeConfirmationInput, stripeIssuerVerificationInput, customerApprovedCheckoutMode, ordinaryVisitPaymentApprovalInput, type visitPaymentReviewSchema } from '@/lib/visit-payment-review';
 import { ordinaryVisitPaymentApprovalSettings, ordinaryVisitPaymentReview,
   planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
-import { planOperationalReceiptFeedback, readFrozenOperationalVisitCheckout, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
+import { planOperationalReceiptFeedback, readFrozenOperationalVisitCheckout, readOperationalReceipt, receiptInput, normalizeOperationalReceiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { readBoundedVisitJson } from '@/lib/read-small-visit-json';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -160,6 +160,10 @@ function ordinaryPaidFollowUpView(row: ReceiptRow, config: NonNullable<ReturnTyp
   const frozen = follow && readFrozenOperationalVisitCheckout(row, config.ownerId, now, customerApprovedCheckoutMode);
   if (!follow || !frozen || frozen.revision !== follow.paymentRevision) return null;
   const { travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents } = frozen.checkout;
+  if (frozen.checkout.outcome === 'travel_cancellation') return {
+    outcome: 'travel_cancellation', revision: follow.revision, travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
+    payment: 'verified_at_checkout', rating: null, review: null, tip: null, tipAllowed: false, rebookingDismissed: false, ordinaryTip: undefined,
+  } as const;
   return { outcome: 'completed', revision: follow.revision, travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
     payment: 'verified_at_checkout', rating: follow.rating, review: follow.review, tip: follow.tipChoice,
     tipAllowed: true, rebookingDismissed: follow.rebookingDismissed,
@@ -272,11 +276,12 @@ async function readOwned(params: Params, ownerId: string, pin: OwnershipPin | nu
   if (hostedPreview) query.eq('intake_context->>operationalHostedCardTestFixture', 'true');
   const result = await withTimeout(Promise.resolve(query.maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read private visit receipt');
   if (result.error) throw new Error('Receipt unavailable');
-  const row = receiptRow.safeParse(result.data);
-  if (!row.success || row.data.id !== reference.data || row.data.email !== email || row.data.user_id !== auth.user.id
-    || (row.data.intake_context.operationalHostedCardTestFixture === true) !== hostedPreview
-    || (row.data.intake_context.operationalOrdinaryCardTestEligible === true) !== ordinaryHoldFixture) return null;
-  return { row: row.data, scope };
+  const parsed = normalizeOperationalReceiptRow(result.data, ownerId, Date.now(), !pin && !fictional && !hostedPreview && !ordinaryHoldFixture);
+  const row = parsed?.row;
+  if (!row || row.id !== reference.data || row.email !== email || row.user_id !== auth.user.id
+    || (row.intake_context.operationalHostedCardTestFixture === true) !== hostedPreview
+    || (row.intake_context.operationalOrdinaryCardTestEligible === true) !== ordinaryHoldFixture) return null;
+  return { row, scope, releasedSlot: parsed.releasedSlot, ownerId };
 }
 
 async function readHostedReceipt(params: Params, hosted: Hosted) {
@@ -402,22 +407,24 @@ type SavedReceipt = NonNullable<Awaited<ReturnType<typeof readOwned>>>;
 async function persistPrivateReceiptChoice(saved: SavedReceipt, next: Record<string, unknown>, now: number, hosted = false) {
   const { row, scope } = saved;
   const updatedAt = new Date(now).toISOString();
-  const query = scope().update({ intake_context: next, updated_at: updatedAt })
+  const base = scope().update({ intake_context: next, updated_at: updatedAt })
     .eq('id', row.id).eq('user_id', row.user_id).eq('email', row.email).eq('service', 'visit-request')
-    .eq('updated_at', row.updated_at).eq('visit_scheduled_start', row.visit_scheduled_start)
-    .eq('visit_scheduled_end', row.visit_scheduled_end).is('visit_change_request', null)
+    .eq('updated_at', row.updated_at).is('visit_change_request', null)
     .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(row.intake_context));
+  const query = saved.releasedSlot ? base.is('visit_scheduled_start', null).is('visit_scheduled_end', null)
+    : base.eq('visit_scheduled_start', row.visit_scheduled_start).eq('visit_scheduled_end', row.visit_scheduled_end);
   if (hosted) query.eq('intake_context->>operationalHostedCardTestFixture', 'true');
   const updated = await withTimeout(Promise.resolve(query.select(fields).maybeSingle()),
     TIMEOUT_LIMITS.DATABASE, 'Save private visit choice');
   if (updated.error) return { outcome: 'failed' } as const;
   if (!updated.data) return { outcome: 'conflict' } as const;
-  const committed = receiptRow.safeParse(updated.data);
-  if (!committed.success || committed.data.id !== row.id || committed.data.user_id !== row.user_id
-    || committed.data.email !== row.email || committed.data.visit_scheduled_start !== row.visit_scheduled_start
-    || committed.data.visit_scheduled_end !== row.visit_scheduled_end
-    || !isDeepStrictEqual(committed.data.intake_context, next)) return { outcome: 'failed' } as const;
-  return { outcome: 'saved', row: committed.data } as const;
+  const parsed = normalizeOperationalReceiptRow(updated.data, saved.ownerId, now, saved.releasedSlot);
+  const committed = parsed?.row;
+  if (!committed || parsed.releasedSlot !== saved.releasedSlot || committed.id !== row.id || committed.user_id !== row.user_id
+    || committed.email !== row.email || committed.visit_scheduled_start !== row.visit_scheduled_start
+    || committed.visit_scheduled_end !== row.visit_scheduled_end
+    || !isDeepStrictEqual(committed.intake_context, next)) return { outcome: 'failed' } as const;
+  return { outcome: 'saved', row: committed } as const;
 }
 
 async function handleLiveBookingHoldCheckout(saved: SavedReceipt, params: Params, config: NonNullable<ReturnType<typeof settings>>,
@@ -1239,6 +1246,7 @@ export async function POST(request: Request, params: Params) {
       return view?.ordinaryTip?.state === 'prepared' ? reply(view, 201) : conflict();
     }
     const followUp = ordinaryPaidFollowUpInput.safeParse(input.data);
+    if (saved.releasedSlot && followUp.success) return unavailable();
     const holdFollowUp = paidHoldFollowUpOrigin(row, config);
     if (followUp.success && (holdFollowUp || (ordinaryPaidFollowUpEnabled(config)
       && Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidWitnessKey)))) {

@@ -151,17 +151,22 @@ type Checkout = {
 };
 type CheckoutInput = {
   currentBooking: unknown; savedConsent: unknown; savedAttempt: unknown; now: number; checkout: Checkout;
+  verifiedTravelCancellation?: true;
 };
 
 function exactCheckoutScope(args: CheckoutInput) {
   const { now, checkout } = args;
-  const scope = readExactOrdinaryBookingHoldClaim(args.currentBooking, args.savedConsent, args.savedAttempt, now, 'checkout');
   const basis = ordinaryVisitPaymentApprovalBasis.safeParse(checkout.approvedBasis);
+  const parsedBooking = binding.safeParse(args.currentBooking);
+  const travel = args.verifiedTravelCancellation === true && basis.success
+    && basis.data.onSiteCents === 0 && basis.data.onSiteMinutes === 0;
+  const scope = readExactOrdinaryBookingHoldClaim(args.currentBooking, args.savedConsent, args.savedAttempt, now,
+    travel && parsedBooking.success && now < parsedBooking.data.startsAtMs ? 'booking' : 'checkout');
   if (!scope || !basis.success || scope.attempt.captureBeforeMs === null || !scope.attempt.intentId
     || basis.data.visitId !== scope.booking.visitId || basis.data.userId !== scope.booking.userId
     || basis.data.bookingId !== scope.booking.proposalId || basis.data.approvalRevision !== scope.booking.quoteRevision
     || basis.data.travelCents + basis.data.onSiteCents !== basis.data.totalCents
-    || basis.data.endedAtMs < scope.booking.startsAtMs || !instant.safeParse(checkout.approvedAtMs).success
+    || basis.data.endedAtMs < (travel ? scope.attempt.claimedAtMs : scope.booking.startsAtMs) || !instant.safeParse(checkout.approvedAtMs).success
     || checkout.approvedAtMs < basis.data.endedAtMs || checkout.approvedAtMs > now
     || checkout.authorizedTotalCents !== basis.data.totalCents) return null;
   return { scope, basis: basis.data, deadlineMs: scope.attempt.captureBeforeMs, intentId: scope.attempt.intentId };

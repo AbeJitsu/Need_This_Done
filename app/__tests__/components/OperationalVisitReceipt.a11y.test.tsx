@@ -889,3 +889,17 @@ describe('live replacement for a booking hold below the final total', () => {
     expect(screen.queryByText('Your visit is complete')).not.toBeInTheDocument();
   });
 });
+
+it('shows a verified travel-only cancellation receipt without a tip, rating, or on-site charge', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({
+    outcome: 'travel_cancellation', revision: 0, travelMinutes: 7, onSiteMinutes: 0,
+    travelCents: 700, onSiteCents: 0, totalCents: 700, payment: 'verified_at_checkout',
+    rating: null, review: null, tipAllowed: false, tip: null, rebookingDismissed: false,
+  })));
+  render(<OperationalVisitReceipt reference="00000000-0000-4000-8000-000000000001" />);
+  expect(await screen.findByRole('heading', { name: 'Cancellation receipt' })).toBeVisible();
+  expect(screen.getByText('Travel payment was verified.')).toBeVisible();
+  expect(screen.queryByText('How was your visit? (Optional)')).toBeNull();
+  expect(screen.queryByText('Optional tip')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Request another visit' })).toHaveAttribute('href', '/booking');
+});

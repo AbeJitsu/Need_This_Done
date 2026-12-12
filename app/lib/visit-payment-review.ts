@@ -86,7 +86,7 @@ export const visitPaymentPrepareResultSchema = z.object({
 }).strict().refine(result => result.checkout === undefined || result.outcome === 'visit_stripe_payment_prepared');
 
 export const visitPaymentReviewSchema = z.object({
-  outcome: z.literal('review_visit_total'), revision, currency: z.literal('usd'),
+  outcome: z.literal('review_visit_total'), revision, currency: z.literal('usd'), travelCancellation: z.literal(true).optional(),
   travelMinutes: quantity, onSiteMinutes: quantity, travelCents: quantity, onSiteCents: quantity,
   totalCents: quantity.positive(), approval: z.enum(['required', 'approved']), charge: z.literal('disabled'),
   checkout: z.enum(['ready_to_pay', 'check_payment']).optional(),
@@ -94,6 +94,7 @@ export const visitPaymentReviewSchema = z.object({
   replacement: z.enum(['authorize', 'check_authorization', 'verify_bank', 'ready_to_pay', 'check_payment', 'needs_attention']).optional(),
   preparation: z.enum(['not_prepared', 'preparation_pending', 'prepared', 'needs_attention']).optional(),
 }).strict().refine(view => view.travelCents + view.onSiteCents === view.totalCents
+  && (!view.travelCancellation || (view.onSiteCents === 0 && view.onSiteMinutes === 0))
   && (view.preparation === undefined || view.approval === 'approved')
   && (view.checkout === undefined || (view.approval === 'approved' && view.preparation === 'prepared'))
   && (view.funding === 'booking_hold' ? view.checkout !== undefined && !view.replacement && view.totalCents <= visitBookingHoldPolicy.amountCents

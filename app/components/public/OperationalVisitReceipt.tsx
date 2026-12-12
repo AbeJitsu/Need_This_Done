@@ -13,7 +13,7 @@ import { formatVisitPrice, visitBookingHoldPolicy } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const receiptFields = z.object({
-  revision: amount, outcome: z.enum(['completed', 'no_answer']),
+  revision: amount, outcome: z.enum(['completed', 'no_answer', 'travel_cancellation']),
   travelMinutes: amount, onSiteMinutes: amount, travelCents: amount, onSiteCents: amount, totalCents: amount,
   payment: z.enum(['not_collected', 'verified_at_checkout']), rating: visitRating.nullable(), review: visitReview.nullable(), tipAllowed: z.boolean(), tip: visitTipChoice.nullable(),
   testPaymentStatus: z.literal('verified').optional(),
@@ -59,7 +59,7 @@ const ordinaryTipState = z.object({ percent: visitTipPercent, tipCents: amount.p
 const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinaryTestPaymentStatus.optional(),
   ordinaryTip: ordinaryTipState.optional() }).strict().refine(receipt => (
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents
-  && (receipt.payment !== 'verified_at_checkout' || (receipt.outcome === 'completed' && receipt.totalCents > 0
+  && (receipt.payment !== 'verified_at_checkout' || (receipt.outcome !== 'no_answer' && receipt.totalCents > 0
     && !receipt.testPaymentStatus && !receipt.testPaymentApproval && !receipt.ordinaryTestPaymentStatus))
   && (!receipt.ordinaryTip || (receipt.payment === 'verified_at_checkout' && receipt.tip?.percent === receipt.ordinaryTip.percent
     && receipt.tip.cents === receipt.ordinaryTip.tipCents && receipt.ordinaryTip.percent > 0))
@@ -67,6 +67,8 @@ const receiptSchema = receiptFields.extend({ ordinaryTestPaymentStatus: ordinary
   && (!receipt.testPaymentStatus || receipt.testPaymentApproval === 'approved')
   && (!receipt.ordinaryTestPaymentStatus || (receipt.outcome === 'completed' && receipt.totalCents > 0
     && !receipt.testPaymentStatus && !receipt.testPaymentApproval))
+  && (receipt.outcome !== 'travel_cancellation' || (receipt.onSiteCents === 0 && receipt.onSiteMinutes === 0
+    && receipt.rating === null && receipt.review === null && !receipt.tip && !receipt.ordinaryTip))
   && (!receipt.review || (receipt.rating !== null && receipt.outcome === 'completed'))
   && receipt.tipAllowed === (receipt.outcome === 'completed')
   && (!receipt.rebookingDismissed || (receipt.outcome === 'completed' && (receipt.tip !== null || receipt.payment === 'verified_at_checkout')))
@@ -794,7 +796,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       </>}
     </>}
     {paymentReview && !observationOnly && <>
-      <h3>Review your visit total</h3>
+      <h3>{paymentReview.travelCancellation ? 'Review the travel amount' : 'Review your visit total'}</h3>
+      {paymentReview.travelCancellation && <p>Your visit was canceled after travel started. Only completed travel is included.</p>}
       <VisitSummaryTotals totals={paymentReview} />
       {paymentReview.funding === 'booking_hold_replacement' && paymentReview.approval === 'approved' && paymentReview.replacement ? <>
         <p role="status">{busy ? 'Checking the replacement hold…' : replacementCopy[paymentReview.replacement]}</p>
@@ -847,7 +850,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       </>}
     </>}
     {receipt && <>
-      <h3>{receipt.outcome === 'no_answer' ? 'Visit ended without contact' : 'Your visit is complete'}</h3>
+      <h3>{receipt.outcome === 'no_answer' ? 'Visit ended without contact' : receipt.outcome === 'travel_cancellation' ? 'Cancellation receipt' : 'Your visit is complete'}</h3>
       <VisitSummaryTotals totals={receipt} />
       {hostedPreview && receipt.previewPaymentStatus ? <>
         <p role="status">{previewPaymentCopy[receipt.previewPaymentStatus]}</p>
@@ -858,7 +861,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       </> : ordinaryStatusNeedsReload ? <>
         <p role="status">No real payment was taken. Reload the summary to check Stripe test payment evidence.</p>
         {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
-      </> : receipt.payment === 'verified_at_checkout' ? <p role="status">Visit payment was verified at checkout.</p>
+      </> : receipt.payment === 'verified_at_checkout' ? <p role="status">{receipt.outcome === 'travel_cancellation' ? 'Travel payment was verified.' : 'Visit payment was verified at checkout.'}</p>
         : !receipt.testPaymentStatus && <p>No payment was collected.</p>}
       {fictional && <div className="space-y-2 border-t pt-4">
         <h4>Fictional checkout</h4>
@@ -945,7 +948,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         </button>
       </div>}
       {receipt.testPaymentApproval === 'approved' && !receipt.testPaymentStatus && <p role="status">Test payment approval saved. No charge was made.</p>}
-      {ratingControl}
+      {receipt.outcome !== 'travel_cancellation' && ratingControl}
       {receipt.outcome === 'completed' && receipt.rating && (receipt.review
         ? <div className="space-y-2">
           <p role="status">{receipt.review.permission === 'private' ? 'Private feedback saved.' : 'Feedback and sharing permission saved. Nothing was published automatically.'}</p>
@@ -1047,6 +1050,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
             onClick={() => { void save({ action: 'dismiss_rebooking' }); }}>Not for now</button>
         </div>
       </div>}
+      {receipt.outcome === 'travel_cancellation' && <Link className="pf-button" href="/booking">Request another visit</Link>}
       {receipt.rebookingDismissed && <p role="status">No new visit was requested.</p>}</>}
     </>}
   </section>;

@@ -63,6 +63,7 @@ export function ordinaryVisitPaymentReview(row: ReceiptRow, ownerId: string, now
   const view = { outcome: 'review_visit_total', revision: frozen.revision, currency: 'usd',
     travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
     approval: approved ? 'approved' : 'required', charge: 'disabled',
+    ...(frozen.checkout.outcome === 'travel_cancellation' ? { travelCancellation: true as const } : {}),
   } as const;
   return { basis: basis.data, terms: consent.data, approvedAt: approved ? stored.data.approvedAt : null, view };
 }

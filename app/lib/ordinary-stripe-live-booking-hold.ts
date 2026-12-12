@@ -250,12 +250,13 @@ function captureScope(row: ReceiptRow, ownerId: string, origin: string, requeste
     quoteRevision: review.basis.approvalRevision, startsAtMs: Date.parse(row.visit_scheduled_start), card },
     savedConsent: context[ordinaryLiveBookingHoldConsentKey], savedAttempt: context[ordinaryLiveBookingHoldAttemptKey],
     savedDispatch: context[ordinaryLiveBookingHoldDispatchKey] };
-  const target = scoped(input, now, 'checkout');
+  // A correctly frozen travel cancellation can occur before the reserved start.
+  const target = scoped(input, now, review.view.travelCancellation && now < input.currentBooking.startsAtMs ? 'booking' : 'checkout');
   if (!target?.attempt.intentId || !target.attempt.captureBeforeMs || !isDeepStrictEqual(target.dispatch, input.savedDispatch)) return null;
   const approvedAtMs = Date.parse(review.approvedAt);
   const binding = { kind: 'ordinary_live_hold_final_capture_v1', ...target.dispatch, intentId: target.attempt.intentId,
     deadlineMs: target.attempt.captureBeforeMs, revision: review.view.revision, approvedAtMs, basis: review.basis } as const;
-  return { target, input, binding };
+  return { target, input, binding, ...(review.view.travelCancellation ? { verifiedTravelCancellation: true as const } : {}) };
 }
 type CaptureScope = NonNullable<ReturnType<typeof captureScope>>;
 
@@ -382,7 +383,7 @@ export async function captureOrdinaryStripeLiveBookingHold(row: ReceiptRow, owne
     const raw = await stripeClient.paymentIntents.retrieve(binding.intentId, { expand: ['latest_charge'] }, { stripeAccount });
     const now = Date.now();
     if (!isDeepStrictEqual(captureScope(row, ownerId, origin, requested, now), scope)) return null;
-    const plan = planOrdinaryBookingHoldCheckout({ ...scope.input, now, providerHold: evidence(raw, target, now),
+    const plan = planOrdinaryBookingHoldCheckout({ ...scope.input, verifiedTravelCancellation: scope.verifiedTravelCancellation, now, providerHold: evidence(raw, target, now),
       checkout: { approvedBasis: binding.basis, approvedAtMs: binding.approvedAtMs,
         authorizedTotalCents: binding.basis.totalCents, settlementState: 'none' } });
     if (plan.outcome !== 'capture_existing_hold') return null;
@@ -513,7 +514,7 @@ async function wonReplacementClaim(row: ReceiptRow, scope: CaptureScope, request
 
 function replacementPlan(scope: CaptureScope, providerHold: unknown, now: number) {
   const { basis, approvedAtMs } = scope.binding;
-  return planOrdinaryBookingHoldCheckout({ ...scope.input, providerHold, now, checkout: {
+  return planOrdinaryBookingHoldCheckout({ ...scope.input, verifiedTravelCancellation: scope.verifiedTravelCancellation, providerHold, now, checkout: {
     approvedBasis: basis, approvedAtMs, authorizedTotalCents: basis.totalCents, settlementState: 'none',
   } });
 }
