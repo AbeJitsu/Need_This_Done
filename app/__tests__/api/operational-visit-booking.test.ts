@@ -1171,5 +1171,43 @@ it('records live-shaped hold consent and exactly one dispatch before accepting a
     termsVersion: visitMeteredRates.version, reviewTermsVersion: 'visit_total_review_v1', acceptTotalReviewTerms: true });
   expect(booked.status).toBe(200);
   expect(await booked.json()).toMatchObject({ booked: true, charge: 'disabled' });
-  expect(write.mock.calls.at(-1)?.[0]).toHaveProperty('visit_scheduled_start');
+  const bookedRow = write.mock.calls.at(-1)?.[0];
+  expect(bookedRow).toHaveProperty('visit_scheduled_start');
+  selectRow.mockImplementation(async () => ({ data: { ...row(),
+    visit_scheduled_start: bookedRow.visit_scheduled_start, visit_scheduled_end: bookedRow.visit_scheduled_end,
+    intake_context: write.mock.calls.at(-1)?.[0]?.intake_context ?? bookedRow.intake_context,
+    updated_at: write.mock.calls.at(-1)?.[0]?.updated_at,
+  } }));
+  const bookedRequest = { action: 'ordinary_booked_hold', revision: 2, operation: 'check' };
+  expect((await action(bookedRequest)).status).toBe(404);
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RENEWAL_ENABLED', 'true');
+  vi.setSystemTime(now + 120_000);
+  liveHold.read.mockResolvedValue({ ...providerHold,
+    bindingDigest: bookedRow.intake_context.operationalOrdinaryLiveHoldAttempt.bindingDigest, generation: 1,
+    status: 'canceled', canceledAtMs: Date.now() - 1000, cancellationReason: 'automatic',
+    readAtMs: Date.now(), amountCapturable: 0, captureBeforeMs: null,
+  });
+  expect(await (await action(bookedRequest)).json()).toMatchObject({ outcome: 'hold_expired', reservationUnchanged: true });
+  expect(liveHold.start).toHaveBeenCalledTimes(1);
+  liveHold.start.mockImplementationOnce(async (input, dispatch, prior) => {
+    expect(prior.savedAttempt.intentId).toBe('pi_Mocked');
+    const binding = { bindingDigest: input.savedAttempt.bindingDigest, generation: 2 };
+    expect(await dispatch(binding)).toEqual(binding);
+    return { ...providerHold, ...binding, intentId: 'pi_Renewal', status: 'requires_action',
+      readAtMs: Date.now(), captureBeforeMs: null, amountCapturable: 0 };
+  });
+  const renewed = await action({ ...bookedRequest, operation: 'renew' });
+  expect(renewed.status).toBe(200);
+  expect(await renewed.json()).toMatchObject({ outcome: 'hold_bank_verification_required', generation: 2, reservationUnchanged: true });
+  const bank = { outcome: 'verify_live_hold_with_bank', revision: 2, amountCents: 5000, account: 'acct_Fictional',
+    publishableKey: 'pk_live_Fictional', clientSecret: 'pi_Renewal_secret_Fictional' };
+  liveHold.handoff.mockResolvedValueOnce(bank);
+  expect(await (await action({ ...bookedRequest, operation: 'verify_with_bank' })).json()).toEqual(bank);
+  liveHold.read.mockResolvedValue({ ...providerHold,
+    bindingDigest: bookedRow.intake_context.operationalOrdinaryLiveHoldAttempt.bindingDigest, generation: 2,
+    intentId: 'pi_Renewal', captureBeforeMs: Date.now() + 120_000, readAtMs: Date.now(),
+  });
+  expect(await (await action(bookedRequest)).json()).toMatchObject({ outcome: 'hold_active', generation: 2, reservationUnchanged: true });
+  expect(liveHold.start).toHaveBeenCalledTimes(2);
+  expect(write.mock.calls.slice(4).every(([patch]) => !('visit_scheduled_start' in patch))).toBe(true);
 });

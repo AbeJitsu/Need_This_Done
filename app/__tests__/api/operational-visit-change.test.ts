@@ -4,7 +4,19 @@ import { visitMeteredRates } from '@/lib/visit-pricing';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { operationalBookingAgreement, planOperationalProposal, readOperationalBookingContext } from '@/lib/operational-visit-booking';
 
+import { ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
+import { ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey,
+  ordinaryLiveCancelHoldReleaseKey } from '@/lib/ordinary-live-booking-hold-gate';
+import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
+import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
+
 const mocks = vi.hoisted(() => ({ verifyAdmin: vi.fn(), verifyAuth: vi.fn(), from: vi.fn(), check: vi.fn(), write: vi.fn(), cas: vi.fn() }));
+const holds = vi.hoisted(() => ({ enabled: vi.fn(), read: vi.fn(), cancel: vi.fn() }));
+vi.mock('@/lib/ordinary-stripe-live-booking-hold', async original => ({
+  ...await original<typeof import('@/lib/ordinary-stripe-live-booking-hold')>(),
+  ordinaryLiveBookingHoldReleaseEnabled: holds.enabled, readOrdinaryStripeLiveBookingHold: holds.read,
+  cancelExactOrdinaryStripeLiveBookingHold: holds.cancel,
+}));
 const notices = vi.hoisted(() => ({ settings: vi.fn(), send: vi.fn(), after: vi.fn() }));
 vi.mock('next/server', async original => ({ ...await original<typeof import('next/server')>(), after: notices.after }));
 vi.mock('@/lib/operational-clock-notice-simulation', () => ({
@@ -85,6 +97,36 @@ const replace = (changeId: string, suggestionId: string) => post({ action: 'repl
   suggestionId, termsVersion: visitMeteredRates.version, acceptNoChargeTerms: true });
 const pending = () => row.visit_change_request as { id: string };
 
+function paidHold() {
+  const { meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement] } = row.intake_context;
+  if (!agreement) throw Error('invalid checkout agreement');
+  const card = { mode: 'live', stripeAccountId: 'acct_Example', stripeCustomerId: 'cus_Example', paymentMethodId: 'pm_Example' };
+  const terms = { version: visitTotalReviewTermsVersion, visitId: reference, userId: customer, bookingId: original,
+    agreementId, approvalRevision: offer.approvalRevision, rateVersion: offer.rates.version, acceptedAt: agreement.consentedAt };
+  const currentBooking = { visitId: reference, userId: customer, proposalId: original, quoteRevision: offer.approvalRevision,
+    startsAtMs: Date.parse(row.visit_scheduled_start), card };
+  const consent = createOrdinaryBookingHoldConsent(currentBooking, Date.now() - 60_000);
+  const plan = planOrdinaryVisitBookingHold({ currentBooking, savedConsent: consent, savedAttempt: undefined,
+    providerHold: undefined, now: Date.now() - 30_000, bookingState: 'pending' });
+  if (!consent || plan.outcome !== 'claim_authorization') throw Error('invalid live hold fixture');
+  const intentId = 'pi_Example';
+  const captureBeforeMs = Date.now() + 600_000;
+  const dispatch = { bindingDigest: plan.next.bindingDigest, generation: 1 };
+  Object.assign(row.intake_context, {
+    operationalBookingPaymentMode: customerApprovedCheckoutMode, operationalBookingOffer: null,
+    [visitTotalReviewTermsKey]: terms, [ordinaryBookedLiveCardKey]: { kind: 'ordinary_booked_live_card_v1', terms, card },
+    [ordinaryLiveBookingHoldConsentKey]: consent,
+    [ordinaryLiveBookingHoldAttemptKey]: { ...plan.next, intentId, captureBeforeMs },
+    [ordinaryLiveBookingHoldDispatchKey]: dispatch,
+  });
+  holds.enabled.mockReturnValue(true);
+  return {
+    ...dispatch, card, intentId, readAtMs: Date.now(), captureMethod: 'manual', amountCents: 5000, currency: 'usd',
+    status: 'requires_capture', captureBeforeMs, amountCapturable: 5000, amountReceived: 0,
+    canceledAtMs: null, cancellationReason: null,
+  };
+}
+
 describe('ordinary appointment changes', () => {
   it('is dark, requires exact origin and will not write for an unverified account', async () => {
     vi.stubEnv('CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED', '');
@@ -95,6 +137,49 @@ describe('ordinary appointment changes', () => {
     mocks.verifyAuth.mockResolvedValue({ user: { id: customer, email } });
     expect((await requestChange('cancel')).status).toBe(404);
     expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('keeps a paid appointment reserved until exact zero-collection release proof is saved and read independently', async () => {
+    const held = paidHold();
+    const { visit_scheduled_start: originalStart, visit_scheduled_end: originalEnd } = row;
+    expect(await (await get()).json()).toMatchObject({ cancelOnly: true, pending: null, replacement: null, startsAt: originalStart });
+    expect((await requestChange('reschedule')).status).toBe(404);
+    expect(mocks.write).not.toHaveBeenCalled();
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(holds.read).not.toHaveBeenCalled();
+    expect((await requestChange('cancel')).status).toBe(200);
+    const { id: changeId } = pending();
+    const cancel = () => post({ action: 'cancel', revision: 3, changeId });
+
+    holds.read.mockResolvedValue(held);
+    holds.cancel.mockImplementationOnce(async (_binding, claim) => {
+      expect(await claim()).toBe(true);
+      expect(row.visit_scheduled_start).toBe(originalStart);
+      expect(row.visit_scheduled_end).toBe(originalEnd);
+      return null; // The first provider reply is lost after dispatch; not proof of release.
+    });
+    expect(await (await cancel()).json()).toMatchObject({ code: 'booking_hold_needs_review' });
+    expect(row.intake_context).toHaveProperty(ordinaryLiveCancelHoldReleaseKey + '.verified', null);
+    expect(row.visit_scheduled_start).toBe(originalStart);
+    expect(row.visit_scheduled_end).toBe(originalEnd);
+    expect(row.visit_change_request).toMatchObject({ id: changeId, kind: 'cancel' });
+    const released = { ...held, status: 'canceled', canceledAtMs: Date.now(), cancellationReason: 'requested_by_customer',
+      captureBeforeMs: null, amountCapturable: 0 };
+    holds.read.mockResolvedValue({ ...released, amountReceived: 1 });
+    expect(await (await cancel()).json()).toMatchObject({ code: 'booking_hold_needs_review' });
+    expect(row.visit_scheduled_start).toBe(originalStart);
+    expect(mocks.write).toHaveBeenCalledTimes(2); // Request and initial release dispatch only.
+
+    holds.read.mockResolvedValue(released);
+    expect(await (await cancel()).json()).toMatchObject({ outcome: 'canceled', revision: 4, charge: 'disabled' });
+    expect(holds.cancel).toHaveBeenCalledOnce(); // The recovery read must not dispatch again.
+    expect(mocks.write.mock.calls[2][0]).not.toHaveProperty('visit_scheduled_start');
+    expect(mocks.write.mock.calls[2][0].intake_context).toHaveProperty(ordinaryLiveCancelHoldReleaseKey + '.verified',
+      { canceledAtMs: Date.now(), readAtMs: Date.now() });
+    expect(mocks.write.mock.calls[3][0]).toMatchObject({ visit_scheduled_start: null, visit_scheduled_end: null });
+    expect(row.visit_change_request).toBeNull();
+    expect(row.intake_context).toMatchObject({ workflow: { state: 'canceled' },
+      protectedNoticeIntents: [{ event: 'canceled', revision: 4, delivery: 'disabled' }] });
   });
 
   it('only releases the original on explicit matched customer consent to the replacement, independent of email settings', async () => {
