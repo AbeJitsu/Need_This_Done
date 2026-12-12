@@ -514,3 +514,30 @@ it('switches a lost test-hold reply to an exact read-only check after reload', a
   });
   expect(screen.queryByText(/How was your visit/i)).toBeNull();
 });
+
+
+it('requires the overlap acknowledgment for a replacement and never labels it paid', async () => {
+  const preview = { ...initial, onSiteCents: 4000, totalCents: 5500, tipAllowed: false };
+  const request = vi.fn().mockResolvedValueOnce(json({ ...preview, testHoldCheckout: 'ready_for_replacement' }))
+    .mockRejectedValueOnce(new Error('Reply lost'))
+    .mockResolvedValueOnce(json({ ...preview, testHoldCheckout: 'check_replacement' }))
+    .mockResolvedValueOnce(json({ outcome: 'test_hold_replacement_recorded', revision: 4, totalCents: 5500, charge: 'disabled' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  const authorize = await screen.findByRole('button', { name: 'Authorize $55 test hold' });
+  const checkbox = screen.getByRole('checkbox', { name: /test hold.*may briefly overlap/i });
+  expect(checkbox).not.toBeChecked();
+  expect(authorize).toBeDisabled();
+  fireEvent.click(authorize);
+  expect(request).toHaveBeenCalledOnce();
+  fireEvent.click(checkbox);
+  fireEvent.click(authorize);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Replacement test hold not verified');
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ revision: 4, totalCents: 5500,
+    action: 'authorize_test_hold_replacement', confirmExactTestTotal: true, acknowledgeTemporaryOverlap: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Check replacement test hold' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Replacement test hold recorded. No payment was collected.');
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ revision: 4, totalCents: 5500, action: 'check_test_hold_replacement' });
+  expect(screen.queryByRole('button', { name: /authorize|pay/i })).toBeNull();
+});

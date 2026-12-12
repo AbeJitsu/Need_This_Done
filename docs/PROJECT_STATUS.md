@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Show the larger test authorization on the customer receipt
+The signed-in test receipt shows the exact higher amount and requires a separate acknowledgment that the old and new test holds may briefly overlap. After an attempt is saved, reload offers only a status check. A saved replacement is shown as a hold, never as a payment; the summary does not call Stripe or disclose payment identifiers. Next: release the original only after verifying the replacement, then settle the exact replacement once. Public bookings remain closed.
+
+
 ### 2026-12-12 · Save and recover a larger test hold on the private receipt
 The existing private receipt endpoint now binds explicit consent to the exact completed total and requires acknowledging that two test holds may briefly overlap. It saves and verifies one dispatch before invoking the restricted test adapter. Following a lost reply, the endpoint only looks for the original replacement in the exact test customer's bounded Stripe window and saves its verified identity; it cannot recreate, release, capture or charge. The browser receives no payment identifiers. Next: wire the receipt controls and ordered release/settlement. Bookings remain closed.
 

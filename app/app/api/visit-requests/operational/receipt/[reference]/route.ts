@@ -217,9 +217,15 @@ export async function GET(request: Request, params: Params) {
       if (!exact) return unavailable();
       if (exact.dispatch && !readOrdinaryTestHoldCaptureDispatch({ ...exact.input, checkout: exact.checkout, now }, exact.dispatch)) return conflict();
       if (exact.replacement && !readOrdinaryTestHoldReplacement({ ...exact.input, checkout: exact.checkout, now }, exact.replacement)) return conflict();
-      return reply({ ...readOnlyReceipt(receipt), testHoldCheckout: exact.dispatch ? 'check_payment'
-        : receipt.totalCents > visitBookingHoldPolicy.amountCents ? 'replacement_required'
-          : exact.captureBeforeMs <= now ? 'hold_expired' : 'ready_to_confirm' });
+      const replacementEnabled = receipt.totalCents > visitBookingHoldPolicy.amountCents
+        && ordinaryStripeTestBookingHoldReplacementEnabled(hold.origin);
+      const testHoldCheckout = exact.dispatch ? 'check_payment'
+        : exact.replacement?.replacementIntentId ? 'replacement_recorded'
+          : replacementEnabled && exact.replacement ? 'check_replacement'
+            : exact.captureBeforeMs <= now && !exact.replacement ? 'hold_expired'
+              : replacementEnabled ? 'ready_for_replacement'
+                : receipt.totalCents > visitBookingHoldPolicy.amountCents ? 'replacement_required' : 'ready_to_confirm';
+      return reply({ ...readOnlyReceipt(receipt), testHoldCheckout });
     } catch { return failed(); }
   }
   const hostingPreview = process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true';

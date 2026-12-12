@@ -673,7 +673,7 @@ describe('ordinary no-charge visit receipt', () => {
     const target = url.replace(origin, preview);
     const getView = async () => await (await GET(new Request(target), params)).json();
     const view = await getView();
-    expect(view).toMatchObject({ revision: 7, totalCents: 5500, testHoldCheckout: 'replacement_required' });
+    expect(view).toMatchObject({ revision: 7, totalCents: 5500, testHoldCheckout: 'ready_for_replacement' });
     const make = (action: string, extra = {}, totalCents = view.totalCents) => POST(new Request(target, {
       method: 'POST', headers: { origin: preview, 'content-type': 'application/json' },
       body: JSON.stringify({ action, revision: 7, totalCents, ...extra }),
@@ -694,10 +694,15 @@ describe('ordinary no-charge visit receipt', () => {
     });
     expect(await (await make('authorize_test_hold_replacement', approved)).json()).toMatchObject({ outcome: 'test_hold_replacement_unverified' });
     expect(db.update).toHaveBeenCalledOnce();
+    expect(await getView()).toMatchObject({ testHoldCheckout: 'check_replacement' });
+    expect(mockHold.recoverReplacement).not.toHaveBeenCalled();
     mockHold.recoverReplacement.mockImplementationOnce(async (_input, _checkout, record) => ({ ...record, replacementIntentId: 'pi_New' }));
     const recovered = await (await make('check_test_hold_replacement')).json();
     expect(recovered).toEqual({ outcome: 'test_hold_replacement_recorded', revision: 7, totalCents: 5500, charge: 'disabled' });
     expect(db.saved().intake_context[ordinaryTestHoldReplacementDispatchKey]).toMatchObject({ replacementIntentId: 'pi_New' });
+    const savedView = await getView();
+    expect(savedView).toMatchObject({ testHoldCheckout: 'replacement_recorded' });
+    expect(JSON.stringify(savedView)).not.toContain('pi_New');
     expect(await (await make('authorize_test_hold_replacement', approved)).json()).toEqual(recovered);
     expect(mockHold.replacement).toHaveBeenCalledOnce();
     expect(mockHold.recoverReplacement).toHaveBeenCalledOnce();
