@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Save exact confirmation and check a test tip without charging
+The private receipt API now saves one separately confirmed exact test-tip amount after rechecking the prepared Stripe test intent. Replayed confirmations leave the original record untouched. Settlement is a distinct read-only check; a saved confirmation is never presented as a completed payment. The customer control and test settlement execution are still unwired. Public bookings remain closed.
+
 ### 2026-12-12 · Verify exact settled test tips without charging
 A default-off helper binds a separate explicit confirmation to the prepared tip and validates readback against the same test customer, card, amount, base payment and successful unrefunded charge. Unconfirmed, disputed, foreign, or partial results cannot appear paid. No route can save the confirmation or collect a tip yet. Next: wire the private confirmation and recovery flow without enabling production payments, then finish completion email.
 

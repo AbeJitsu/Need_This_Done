@@ -7,12 +7,13 @@ import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRe
 import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
   planBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings,
-  readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey, testHoldTipChoiceKey, testHoldTipReview, testHoldTipPaymentKey, readTestHoldTipPayment } from '@/lib/operational-stripe-test-hold-receipt';
+  readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey, testHoldTipChoiceKey, testHoldTipReview, testHoldTipPaymentKey, readTestHoldTipPayment, testHoldTipConfirmationKey, readTestHoldTipConfirmation } from '@/lib/operational-stripe-test-hold-receipt';
 import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture,
   ordinaryStripeTestBookingHoldReplacementEnabled, startOrdinaryStripeTestBookingHoldReplacement,
   recoverOrdinaryStripeTestBookingHoldReplacement, ordinaryStripeTestBookingHoldReplacementSettlementEnabled,
   advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
   ordinaryStripeTestHoldTipPaymentEnabled, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip,
+  ordinaryStripeTestHoldTipConfirmationEnabled, planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip,
   type TestHoldTipPaymentDispatch } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryTestHoldCaptureDispatchKey, readOrdinaryTestHoldCaptureDispatch,
   ordinaryTestHoldReplacementDispatchKey, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
@@ -570,6 +571,41 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const prepared = Boolean(verified?.tipIntentId && verified.tipIntentId === final.payment?.tipIntentId);
       return reply({ ...view, tipCents: tip.cents, outcome: prepared ? 'test_hold_tip_prepared'
         : final.payment ? 'test_hold_tip_preparation_unverified' : 'test_hold_tip_not_prepared' });
+    }
+    if (chosen.action === 'save_test_hold_tip_confirmation' || chosen.action === 'check_test_hold_tip_settlement') {
+      const allowed = () => enabled() && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin);
+      if (!allowed()) return unavailable();
+      const now = Date.now();
+      const initial = readTestHoldTipPayment(saved.row, exact, now);
+      if (!initial?.payment?.tipIntentId) return conflict();
+      const { tip, proof, payment } = initial;
+      const recorded = readTestHoldTipConfirmation(saved.row, payment, now);
+      if (recorded === undefined) return conflict();
+
+      if (chosen.action === 'save_test_hold_tip_confirmation') {
+        const selection = { confirmExactTestTip: chosen.confirmExactTestTip, percent: chosen.percent, tipCents: chosen.tipCents };
+        const planned = planOrdinaryStripeTestHoldTipConfirmation(exact.input, exact.checkout, proof, tip, payment, selection);
+        if (!planned) return conflict();
+        if (recorded) {
+          if (recorded.preparationKey !== planned.preparationKey) return conflict();
+        } else {
+          // A saved amount alone is not consent. Verify the exact prepared intent
+          // before recording a single confirmation through the existing row CAS.
+          const prepared = await readPreparedOrdinaryStripeTestHoldTip(exact.input, exact.checkout, proof, tip, payment);
+          if (!isDeepStrictEqual(prepared, payment) || !await persist(testHoldTipConfirmationKey, planned, allowed)
+            || !isDeepStrictEqual(readTestHoldTipConfirmation(expected, payment, Date.now()), planned)) return conflict();
+        }
+        const latest = await load();
+        if (!allowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+        return reply({ ...view, tipCents: tip.cents, outcome: 'test_hold_tip_confirmation_saved' });
+      }
+
+      const verified = recorded ? await readSettledOrdinaryStripeTestHoldTip(exact.input, exact.checkout, proof, tip, payment, recorded) : null;
+      const latest = await load();
+      if (!allowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+      return reply({ ...view, tipCents: tip.cents,
+        outcome: verified?.tipCents === tip.cents ? 'test_hold_tip_settlement_verified'
+          : recorded ? 'test_hold_tip_settlement_unverified' : 'test_hold_tip_not_confirmed' });
     }
     if (chosen.action === 'authorize_test_hold_replacement' || chosen.action === 'check_test_hold_replacement') {
       const allowed = () => enabled() && ordinaryStripeTestBookingHoldReplacementEnabled(pin.origin);

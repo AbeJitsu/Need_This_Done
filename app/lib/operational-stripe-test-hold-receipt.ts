@@ -3,7 +3,7 @@ import 'server-only';
 import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
 import { z } from 'zod';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
-import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep, testHoldTipPaymentRecord, type TestHoldBase } from '@/lib/ordinary-stripe-test-booking-hold';
+import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep, testHoldTipPaymentRecord, testTipConfirmationChoice, testTipConfirmationClaim, type TestHoldBase } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, ordinaryTestHoldCaptureDispatchKey,
   ordinaryTestHoldCaptureDispatchSchema, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementDispatchSchema, readExactOrdinaryBookingHoldClaim,
   readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement, readOrdinaryTestHoldCaptureDispatch,
@@ -26,6 +26,8 @@ export const stripeTestHoldReceiptInput = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('prepare_test_hold_tip_payment'), confirmPreparation: z.literal(true),
     percent: visitTipPercent, tipCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict(),
   request.extend({ action: z.literal('check_test_hold_tip_payment') }).strict(),
+  request.extend({ action: z.literal('save_test_hold_tip_confirmation'), ...testTipConfirmationChoice.shape }).strict(),
+  request.extend({ action: z.literal('check_test_hold_tip_settlement') }).strict(),
 ]);
 
 export function stripeTestHoldReceiptSettings() {
@@ -151,4 +153,14 @@ export function readTestHoldTipPayment(row: ReceiptRow, scope: ReceiptScope, now
     || tipIntentId === scope.replacement?.intentId || dispatch.percent !== tip.saved.percent || dispatch.cents !== tip.saved.cents
     || dispatch.dispatchMs > now || dispatch.dispatchMs < scope.checkout.approvedAtMs) return null;
   return { tip: tip.saved, proof, payment: record.data };
+}
+
+
+export const testHoldTipConfirmationKey = 'operationalOrdinaryTestHoldTipConfirmation';
+
+export function readTestHoldTipConfirmation(row: ReceiptRow, payment: z.infer<typeof testHoldTipPaymentRecord>, now: number) {
+  if (!Object.prototype.hasOwnProperty.call(row.intake_context, testHoldTipConfirmationKey)) return null;
+  const parsed = testTipConfirmationClaim.safeParse(row.intake_context[testHoldTipConfirmationKey]);
+  return parsed.success && parsed.data.tipIntentId === payment.tipIntentId && parsed.data.tipCents === payment.dispatch.cents
+    && parsed.data.confirmedAtMs >= payment.dispatch.dispatchMs && parsed.data.confirmedAtMs <= now ? parsed.data : undefined;
 }

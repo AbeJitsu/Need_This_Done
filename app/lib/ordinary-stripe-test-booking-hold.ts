@@ -598,10 +598,12 @@ export async function readPreparedOrdinaryStripeTestHoldTip(input: Input, checko
 
 
 const testTipConfirmationEnabled = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_CONFIRMATION_ENABLED === 'true';
-const testTipConfirmationChoice = z.object({
+export const ordinaryStripeTestHoldTipConfirmationEnabled = (origin: string) =>
+  testTipConfirmationEnabled() && ordinaryStripeTestHoldTipPaymentEnabled(origin);
+export const testTipConfirmationChoice = z.object({
   confirmExactTestTip: z.literal(true), percent: ordinaryTestHoldTipChoice.shape.percent, tipCents: positiveCents,
 }).strict();
-const testTipConfirmationClaim = z.object({
+export const testTipConfirmationClaim = z.object({
   kind: z.literal('ordinary_test_hold_tip_confirmation_v1'), tipIntentId: intentId,
   preparationKey: z.string().regex(/^calmer-test-hold-tip-v1:[a-f0-9]{64}$/),
   tipCents: positiveCents, confirmedAtMs: z.number().int().positive(),
