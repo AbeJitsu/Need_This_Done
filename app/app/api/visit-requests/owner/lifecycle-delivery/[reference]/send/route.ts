@@ -4,7 +4,7 @@ import { verifyAdmin } from '@/lib/api-auth';
 import { withTimeout, TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
-import { operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -18,7 +18,6 @@ const respond = (body: object, status: number) => NextResponse.json(body, { stat
 } });
 const unavailable = () => respond({ error: 'Appointment notice sending unavailable.' }, 404);
 const review = () => respond({ outcome: 'needs_review' }, 409);
-const fields = 'user_id,email,intake_context,updated_at';
 
 export async function POST(request: Request, { params }: { params: Promise<{ reference: string }> }) {
   const settings = operationalLifecycleDeliverySettings();
@@ -37,13 +36,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (auth.error || auth.user.id !== settings.ownerId) return unavailable();
 
     const db = getSupabaseAdmin();
-    const scoped = () => db.from('projects').select(fields).eq('id', reference.data)
+    const scoped = () => db.from('projects').select(operationalLifecycleNoticeFields).eq('id', reference.data)
       .eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode);
     const read = await withTimeout(Promise.resolve(scoped().maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read saved visit notice');
     if (read.error) return review();
     const row = read.data;
     if (!row?.user_id || !row.email || !row.updated_at) return unavailable();
     if (protectedVisitNoticeAtRevision(row.intake_context, revision)?.event !== event.data) return review();
+
+    if (event.data === 'checkout' && !operationalCheckoutNoticeReadable(row, reference.data, settings.ownerId, Date.now())) return review();
 
     const accountEmail = async () => {
       const linked = await withTimeout(db.auth.admin.getUserById(row.user_id!),
@@ -65,11 +66,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
 
     // Recheck the saved recipient and snapshot immediately before dispatch.
     // Links open the current signed-in visit, never an actionable old quote.
-    if (await accountEmail() !== verifiedLinkedEmail || !operationalLifecycleDeliverySettings()) return review();
+    if (await accountEmail() !== verifiedLinkedEmail) return review();
     const current = await withTimeout(Promise.resolve(scoped().eq('user_id', row.user_id)
       .eq('email', row.email).eq('updated_at', row.updated_at)
       .eq('intake_context', JSON.stringify(row.intake_context)).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Recheck saved visit notice');
-    if (current.error || !current.data) return review();
+    const freshSettings = operationalLifecycleDeliverySettings();
+    if (current.error || !current.data || freshSettings?.ownerId !== settings.ownerId || freshSettings.origin !== settings.origin
+      || !operationalLifecycleDestinationEnabled(event.data)
+      || (event.data === 'checkout' && !operationalCheckoutNoticeReadable(current.data, reference.data, settings.ownerId, Date.now()))) return review();
     const providerReceipt = await sendDurableTransactionalEmail({ ...prepared.email, redactProviderFailure: true });
     if (!providerReceipt || !z.uuid().safeParse(providerReceipt).success) return review();
     expectedReceipt = providerReceipt;

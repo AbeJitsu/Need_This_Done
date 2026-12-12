@@ -7,7 +7,8 @@ import { saveRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipRates, type VisitRating, type VisitReview, type VisitTipChoice } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
-import { visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
+import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
+import { stripeIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -25,6 +26,17 @@ const paymentPreparationCopy: Record<NonNullable<PaymentReview['preparation']>, 
   preparation_pending: 'Total approved. Payment preparation is not yet verified.',
   prepared: 'Payment prepared. No payment is recorded yet.',
   needs_attention: 'Payment preparation needs attention. No payment is recorded here.',
+};
+
+type PaymentStatus = z.infer<typeof visitChargeStatusSchema>['outcome'];
+const paymentStatusCopy: Record<PaymentStatus, string> = {
+  paid: 'Payment verified.',
+  issuer_verification_required: 'Your bank needs you to verify this payment.',
+  processing: 'Payment is processing. Check the status before taking another payment action.',
+  not_paid: 'Your card did not complete the payment.',
+  canceled: 'Payment was canceled.',
+  not_confirmed: 'Payment has not been confirmed.',
+  unverified: 'Payment status could not be verified. Check the status before taking another payment action.',
 };
 
 const ordinaryTestPaymentStatus = z.enum(['verified', 'awaiting_confirmation', 'needs_review', 'not_recorded', 'unavailable']);
@@ -95,6 +107,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const observationOnly = readOnly || hostedPreview;
   const endpoint = '/api/visit-requests/operational/receipt/' + encodeURIComponent(reference);
   const [receipt, setReceipt] = useState<Receipt>();
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>();
   const [paymentReview, setPaymentReview] = useState<PaymentReview>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -241,13 +254,51 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       const verified = visitPaymentPrepareResultSchema.safeParse(response.ok ? await response.json() : null);
       if (!verified.success || verified.data.outcome !== expected || verified.data.revision !== revision
         || verified.data.totalCents !== totalCents) throw new Error('Preparation not verified');
+      return verified.data;
     };
     try {
       if (current.preparation === 'not_prepared') await post('stage_visit_payment', 'visit_payment_staged');
-      await post('prepare_visit_stripe_payment', 'visit_stripe_payment_prepared');
-      setPaymentReview(value => value === current ? { ...current, preparation: 'prepared' } : value);
+      const prepared = await post('prepare_visit_stripe_payment', 'visit_stripe_payment_prepared');
+      setPaymentReview(value => value === current ? { ...current, preparation: 'prepared', checkout: prepared.checkout } : value);
     } catch {
       setMessage('Could not verify payment preparation. Reload your summary before trying again.');
+    } finally {
+      setBusy(false);
+      active.current = false;
+    }
+  }
+
+  async function checkout(action: 'pay' | 'check' | 'bank') {
+    if (!paymentReview || observationOnly || active.current || message || !paymentReview.checkout
+      || (action === 'pay' && (paymentReview.checkout !== 'ready_to_pay' || paymentStatus))
+      || (action === 'bank' && paymentStatus !== 'issuer_verification_required')) return;
+    active.current = true;
+    setBusy(true);
+    const { revision, totalCents } = paymentReview;
+    const request = async (name: string, attributes: object = {}): Promise<unknown> => {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: name, revision, totalCents, ...attributes }) });
+      return response.ok ? await response.json() : null;
+    };
+    const matches = (result: { revision: number; totalCents: number }) => result.revision === revision && result.totalCents === totalCents;
+    try {
+      if (action === 'pay') {
+        const authorized = visitChargeAuthorizationResult.safeParse(await request('authorize_prepared_visit_payment', { authorizeExactCharge: true }));
+        if (!authorized.success || !matches(authorized.data)) throw new Error('Authorization not verified');
+      }
+      if (action === 'bank') {
+        const bank = stripeIssuerVerificationResult.safeParse(await request('start_visit_bank_verification'));
+        if (!bank.success || !matches(bank.data)) throw new Error('Verification unavailable');
+        // Even a failed/closed challenge can be followed by a read-only check.
+        try { await runVisitBankVerification(bank.data); } catch { /* Server status below is authoritative. */ }
+      }
+      const status = visitChargeStatusSchema.safeParse(await request(action === 'pay'
+        ? 'confirm_authorized_visit_payment' : 'read_authorized_visit_payment'));
+      if (!status.success || !matches(status.data)) throw new Error('Status not verified');
+      setPaymentStatus(status.data.outcome);
+    } catch {
+      setPaymentStatus('unverified');
     } finally {
       setBusy(false);
       active.current = false;
@@ -258,6 +309,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     setMessage('');
     setReceipt(undefined);
     setPaymentReview(undefined);
+    setPaymentStatus(undefined);
     setOrdinaryStatusNeedsReload(false);
     setPreviewDate(undefined);
     setLoading(true);
@@ -282,8 +334,21 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       <h3>Review your visit total</h3>
       <VisitSummaryTotals totals={paymentReview} />
       {paymentReview.approval === 'approved' ? <>
-        <p role="status">{paymentReview.preparation ? paymentPreparationCopy[paymentReview.preparation]
-          : 'Total approved. No payment was taken.'}</p>
+        <p role="status">{busy && paymentReview.checkout ? 'Checking payment…' : paymentStatus ? paymentStatusCopy[paymentStatus]
+          : paymentReview.checkout === 'check_payment' ? 'A payment attempt is recorded. Check its status.'
+          : paymentReview.preparation ? paymentPreparationCopy[paymentReview.preparation] : 'Total approved. No payment was taken.'}</p>
+        {!message && paymentReview.checkout && <div className="pf-actions">
+          {paymentReview.checkout === 'ready_to_pay' && !paymentStatus && <>
+            <p>Selecting Pay authorizes this exact amount on your saved card.</p>
+            <button type="button" className="pf-button" disabled={busy} onClick={() => { void checkout('pay'); }}>
+              Pay {formatVisitPrice(paymentReview.totalCents)}
+            </button>
+          </>}
+          {paymentStatus === 'issuer_verification_required' &&
+            <button type="button" className="pf-button" disabled={busy} onClick={() => { void checkout('bank'); }}>Verify with your bank</button>}
+          {(paymentReview.checkout === 'check_payment' || paymentStatus) && paymentStatus !== 'paid' &&
+            <button type="button" className="pf-button" disabled={busy} onClick={() => { void checkout('check'); }}>Check payment status</button>}
+        </div>}
         {!message && (paymentReview.preparation === 'not_prepared' || paymentReview.preparation === 'preparation_pending') && <>
           <p>This checks your saved card. It does not charge you.</p>
           <button type="button" className="pf-button" disabled={busy} onClick={() => { void preparePayment(); }}>

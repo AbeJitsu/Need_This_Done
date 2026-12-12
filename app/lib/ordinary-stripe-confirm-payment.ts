@@ -9,7 +9,7 @@ import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-paym
 import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
 import { ordinaryUnconfirmedStripeEnabled } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
-import type { ordinaryFinalPaymentAuthorizationInput } from '@/lib/visit-payment-review';
+import { stripeIssuerVerificationResult, type ordinaryFinalPaymentAuthorizationInput } from '@/lib/visit-payment-review';
 
 type Consent = z.infer<typeof ordinaryFinalPaymentAuthorizationInput>;
 const intentStatus = z.object({
@@ -100,4 +100,32 @@ export async function submitOrdinaryStripeConfirmation(row: ReceiptRow, ownerId:
       { ...options, idempotencyKey: ['calmer-visit-confirm-v1', config.account, expected.intentId].join(':') });
     return isDeepStrictEqual(settings(origin), config) ? verifiedState(raw, expected) : unknown;
   } catch { return unknown; }
+}
+
+
+function customerKey(origin: string) {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  return process.env.CALMER_ORDINARY_STRIPE_CUSTOMER_PAYMENT_ENABLED === 'true'
+    && key && /^pk_live_[A-Za-z0-9]+$/.test(key) && ordinaryStripeConfirmationEnabled(origin) ? key : null;
+}
+export function ordinaryStripeCustomerPaymentEnabled(origin: string) {
+  return Boolean(customerKey(origin));
+}
+
+/** Only the verified customer gets an ephemeral handoff for this exact intent. */
+export async function readOrdinaryStripeIssuerHandoff(row: ReceiptRow, ownerId: string, origin: string, consent: Consent) {
+  const key = customerKey(origin);
+  const scope = exactScope(row, ownerId, origin, consent, Date.now());
+  if (!key || !scope) return null;
+  try {
+    const stripe = new Stripe(scope.config.key, { timeout: TIMEOUT_LIMITS.EXTERNAL_API, maxNetworkRetries: 0 });
+    const raw = await stripe.paymentIntents.retrieve(scope.expected.intentId, { stripeAccount: scope.config.account });
+    if (!isDeepStrictEqual(settings(origin), scope.config) || customerKey(origin) !== key
+      || verifiedState(raw, scope.expected).outcome !== 'issuer_verification_required'
+      || raw.next_action?.type !== 'use_stripe_sdk'
+      || !raw.client_secret?.startsWith(scope.expected.intentId + '_secret_')) return null;
+    const handoff = stripeIssuerVerificationResult.safeParse({ outcome: 'verify_with_bank', revision: consent.revision,
+      totalCents: consent.totalCents, account: scope.config.account, publishableKey: key, clientSecret: raw.client_secret });
+    return handoff.success ? handoff.data : null;
+  } catch { return null; }
 }

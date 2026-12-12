@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Repair checkout notice readiness and connect private payment UI
+Checkout notice controls and delivery now verify that the exact signed-in visit summary can open before presenting or dispatching the email. The checkout copy points to the summary without promising a tip screen. The customer’s gated Pay button now sends exact separate authorization, confirms the existing intent, and offers the bank challenge only on a verified requires-action result. Browser results never mark paid. Optional tip review now calculates no-tip/5/10/20 on on-site labor only after exact base settlement; it is not yet exposed or collected. Customer payment and tip review flags default off. Next: connect explicitly approved optional tip collection and finish post-payment completion/notification wiring; then verify the existing hosted Supabase, Stripe and Resend in one protected journey before opening bookings.
+
 ### 2026-12-12 · Connect one guarded payment confirmation to the private receipt
 The signed-in receipt API can submit confirmation for exactly one separately authorized payment, behind the existing disabled-by-default flags. It rechecks the booked card and must save and verify a private dispatch marker before confirming. Repeat requests may only read the same intent; uncertain responses do not trigger a second confirmation. No customer-facing payment button yet. Next: wire up the bank verification handoff and the explicit pay button.
 

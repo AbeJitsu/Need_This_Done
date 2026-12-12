@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import OperationalVisitReceipt from '@/components/public/OperationalVisitReceipt';
 
+const bank = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/stripe-visit-bank-verification', () => ({ runVisitBankVerification: bank }));
+
 const initial = { revision: 4, outcome: 'completed', travelMinutes: 15, onSiteMinutes: 30,
   travelCents: 1500, onSiteCents: 3000, totalCents: 4500, rebookingDismissed: false, payment: 'not_collected', rating: null, review: null, tipAllowed: true, tip: null };
 const endpoint = '/api/visit-requests/operational/receipt/receipt-ref';
@@ -409,5 +412,61 @@ describe('explicit payment preparation', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
     expect(screen.queryByText('Payment prepared. No payment is recorded yet.')).not.toBeInTheDocument();
     expect(request).toHaveBeenCalledTimes(2);
+  });
+});
+
+
+describe('explicit visit payment and bank verification', () => {
+  const review = { outcome: 'review_visit_total', revision: 4, currency: 'usd', travelMinutes: 15,
+    onSiteMinutes: 30, travelCents: 1500, onSiteCents: 3000, totalCents: 4500,
+    approval: 'approved', charge: 'disabled', preparation: 'prepared' };
+  const result = { revision: 4, totalCents: 4500 };
+
+  it('pays only once on click and waits for server status after a bank challenge', async () => {
+    bank.mockReset().mockResolvedValue({ paymentIntent: { status: 'succeeded' } });
+    const handoff = { ...result, outcome: 'verify_with_bank', account: 'acct_Fictional', publishableKey: 'pk_live_Fictional',
+      clientSecret: 'pi_Fictional_secret_Fictional' };
+    const request = vi.fn().mockResolvedValueOnce(json({ ...review, checkout: 'ready_to_pay' }))
+      .mockResolvedValueOnce(json({ ...result, outcome: 'visit_payment_authorization_saved', charge: 'disabled' }))
+      .mockResolvedValueOnce(json({ ...result, outcome: 'issuer_verification_required' }))
+      .mockResolvedValueOnce(json(handoff))
+      .mockResolvedValueOnce(json({ ...result, outcome: 'processing' }))
+      .mockResolvedValueOnce(json({ ...result, outcome: 'paid' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    const pay = await screen.findByRole('button', { name: 'Pay $45' });
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(pay);
+    fireEvent.click(pay);
+    const verify = await screen.findByRole('button', { name: 'Verify with your bank' });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(bank).not.toHaveBeenCalled();
+    expect(screen.queryByText('Payment verified.')).not.toBeInTheDocument();
+    fireEvent.click(verify);
+    expect(await screen.findByText(/Payment is processing/)).toBeVisible();
+    expect(bank).toHaveBeenCalledOnce();
+    expect(bank).toHaveBeenCalledWith(handoff);
+    expect(screen.queryByText(handoff.clientSecret)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check payment status' }));
+    expect(await screen.findByText('Payment verified.')).toBeVisible();
+    expect(request.mock.calls.slice(1).map(([, options]) => JSON.parse(options.body).action)).toEqual([
+      'authorize_prepared_visit_payment', 'confirm_authorized_visit_payment', 'start_visit_bank_verification',
+      'read_authorized_visit_payment', 'read_authorized_visit_payment',
+    ]);
+  });
+
+  it('never confirms a mismatched authorization or treats a mismatched status as paid', async () => {
+    const request = vi.fn().mockResolvedValueOnce(json({ ...review, checkout: 'ready_to_pay' }))
+      .mockResolvedValueOnce(json({ ...result, totalCents: 4501, outcome: 'visit_payment_authorization_saved', charge: 'disabled' }))
+      .mockResolvedValueOnce(json({ ...result, revision: 5, outcome: 'paid' }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay $45' }));
+    const check = await screen.findByRole('button', { name: 'Check payment status' });
+    expect(request).toHaveBeenCalledTimes(2);
+    fireEvent.click(check);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('Payment verified.')).not.toBeInTheDocument();
+    expect(JSON.parse(request.mock.calls[2][1].body).action).toBe('read_authorized_visit_payment');
   });
 });

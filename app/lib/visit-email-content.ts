@@ -89,9 +89,8 @@ const messages = {
   },
   customer_feedback_ready: {
     title: 'How did the visit go?',
-    body: 'Your visit has ended. Sign in to see the summary and leave an optional rating or tip.',
-    action: { label: 'See summary and feedback', target: 'receipt' },
-    note: 'Tips are never required and are always appreciated.',
+    body: 'Your visit has ended. Sign in to review your visit summary and see what’s next.',
+    action: { label: 'Review visit summary', target: 'receipt' },
   },
   customer_declined: {
     title: 'We couldn’t confirm your request',

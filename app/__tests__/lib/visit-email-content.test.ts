@@ -20,7 +20,7 @@ describe('visit email templates', () => {
     ['customer_on_the_way', 'See my appointment'],
     ['customer_metered_arrived', 'See time so far'],
     ['customer_completed', 'See my appointment'],
-    ['customer_feedback_ready', 'See summary and feedback'],
+    ['customer_feedback_ready', 'Review visit summary'],
     ['customer_declined', 'Visit status help'],
     ['customer_receipt', 'View my receipt'],
     ['owner_request', 'Review request'],

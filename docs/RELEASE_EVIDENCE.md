@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Repair checkout notice readiness and connect private payment UI
+GitHub Build Verification, the fictional journey, and the Vercel status reported through GitHub passed on the preceding commit. On this change, 66 focused server tests, 36 UI tests and TypeScript passed. Mocked checks span a dead checkout receipt, gate change before dispatch, exact authorization, bank verification, exact server payment readback and tip eligibility. No live provider calls, real charges, email dispatch, or production changes.
+
 ### 2026-12-12 · Connect one guarded payment confirmation to the private receipt
 Both GitHub checks passed on the preceding Stripe adapter commit. 24 focused tests and TypeScript passed. The mocked receipt tests covered disabled, cross-origin, wrong-customer, and changed-total requests, a lost database claim, a failed card check, issuer verification, and read-only retries. No live provider calls, charges, hosted writes, or deployment.
 

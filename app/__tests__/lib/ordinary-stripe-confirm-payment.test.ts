@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { readOrdinaryStripeConfirmation, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
+import { readOrdinaryStripeIssuerHandoff, readOrdinaryStripeConfirmation, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const mock = vi.hoisted(() => ({ retrieve: vi.fn(), confirm: vi.fn(), capture: vi.fn(), create: vi.fn(),
@@ -89,4 +89,24 @@ it('reads success only for the exact captured total and distinguishes processing
     expect(await read()).toEqual({ outcome });
   }
   expect(mock.confirm).not.toHaveBeenCalled();
+});
+
+
+it('returns an ephemeral handoff only for the exact live visit requiring Stripe bank verification', async () => {
+  const read = () => readOrdinaryStripeIssuerHandoff(row, owner, origin, consent);
+  expect(await read()).toBeNull();
+  expect(mock.retrieve).not.toHaveBeenCalled();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_CUSTOMER_PAYMENT_ENABLED', 'true');
+  vi.stubEnv('NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', 'pk_live_Fictional');
+  const needsAction = { ...intent, status: 'requires_action', next_action: { type: 'use_stripe_sdk' }, client_secret: 'pi_A_secret_Fictional' };
+  for (const unverified of [intent, { ...needsAction, client_secret: 'pi_B_secret_Fictional' },
+    { ...needsAction, next_action: { type: 'redirect_to_url' } }, { ...needsAction, amount: 901 }]) {
+    mock.retrieve.mockResolvedValueOnce(unverified);
+    expect(await read()).toBeNull();
+  }
+  mock.retrieve.mockResolvedValueOnce(needsAction);
+  expect(await read()).toEqual({ outcome: 'verify_with_bank', revision: 7, totalCents: 900, account: 'acct_A',
+    publishableKey: 'pk_live_Fictional', clientSecret: 'pi_A_secret_Fictional' });
+  expect(mock.confirm).not.toHaveBeenCalled();
+  expect(mock.capture).not.toHaveBeenCalled();
 });

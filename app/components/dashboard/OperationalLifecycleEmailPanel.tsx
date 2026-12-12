@@ -5,7 +5,7 @@ import OperationalVisitEmailControl from '@/components/dashboard/OperationalVisi
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { isOperationalClockNotice, operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
-import { operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
@@ -22,7 +22,7 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
   const review = <p role="status">Could not verify the visit email status. Refresh the visit to review it.</p>;
   try {
     const db = getSupabaseAdmin();
-    const row = await withTimeout(Promise.resolve(db.from('projects').select('user_id,email,intake_context')
+    const row = await withTimeout(Promise.resolve(db.from('projects').select(operationalLifecycleNoticeFields)
       .eq('id', reference).eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode)
       .maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read owner visit email status');
     if (row.error) return review;
@@ -37,6 +37,7 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     const event = supported.data;
     if ((section === 'clock') !== isOperationalClockNotice(event)
       || !operationalLifecycleDestinationEnabled(event)) return null;
+    if (event === 'checkout' && !operationalCheckoutNoticeReadable(saved, reference, owner, Date.now())) return null;
     if (event === 'quote_ready') {
       const booking = readOperationalBookingContext(saved.intake_context);
       if (!booking || !readOperationalProposal(booking, Date.now())) return null;

@@ -12,6 +12,12 @@ import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 
+import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
+import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
+import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
+
 const owner = '00000000-0000-4000-8000-000000000002';
 const reference = '00000000-0000-4000-8000-000000000001';
 const customer = '00000000-0000-4000-8000-000000000003';
@@ -28,7 +34,42 @@ function saved(event: OperationalLifecycleNoticeKind = 'quote_ready', currentRev
     workflow: { revision: currentRevision }, ...protectedVisitNoticePatch({}, event, 3),
   } };
 }
-const operationKey = (event: string) => 'visit-v2:' + reference + ':3:' + event + ':customer';
+function checkoutRow(mode: 'no_charge' | typeof customerApprovedCheckoutMode = 'no_charge') {
+  const minute = 60_000;
+  const base = Date.parse('2026-12-09T15:00:00Z');
+  const stamp = (offset: number) => new Date(base + offset * minute).toISOString();
+  const match = { start: stamp(-10), end: stamp(60), scope: 'Visit', revision: 2 };
+  const bookingId = '00000000-0000-4000-8000-000000000005';
+  const agreementId = '00000000-0000-4000-8000-000000000006';
+  const offer = prepareTestMeteredOffer({ estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: 40 } }, match);
+  const agreement = snapshotTestMeteredConsent(offer, { agreementId, userId: customer, consentedAt: match.start });
+  const row: ReceiptRow = {
+    id: reference, user_id: customer, email, updated_at: stamp(31), visit_scheduled_start: match.start, visit_scheduled_end: match.end,
+    visit_change_request: null, intake_context: {
+      kind: 'visit_request', requestMode: 'operational_visit_v1', operationalBookingPaymentMode: 'no_charge',
+      goals: match.scope, workflow: { ...initialVisitWorkflow(match.start), state: 'accepted', revision: 3 },
+      timeSuggestion: { id: bookingId, start: match.start, end: match.end, date: '2026-12-09', time: '09:50', reply: 'works' },
+      customerBookedSuggestionId: bookingId, billingApprovalRevision: 2,
+      meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
+    },
+  };
+  (['depart', 'arrive', 'with_customer', 'checkout'] as const).forEach((step, i) => {
+    const next = planOperationalVisitClock(row, { step, revision: 3 + i, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
+      owner, base + [0, 8, 9, 20][i] * minute);
+    if (!next) throw new Error('Invalid clock fixture: ' + step);
+    row.intake_context = next.next;
+  });
+  row.intake_context = { ...row.intake_context, ...protectedVisitNoticePatch(row.intake_context, 'checkout', 7) };
+  if (mode === customerApprovedCheckoutMode) {
+    row.intake_context.operationalBookingPaymentMode = mode;
+    row.intake_context[visitTotalReviewTermsKey] = {
+      version: visitTotalReviewTermsVersion, visitId: reference, userId: customer, bookingId, agreementId,
+      approvalRevision: 2, rateVersion: offer.rates.version, acceptedAt: match.start,
+    };
+  }
+  return row;
+}
+const operationKey = (event: string) => 'visit-v2:' + reference + (event === 'checkout' ? ':7:' : ':3:') + event + ':customer';
 const project = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() };
 const operations = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), limit: vi.fn() };
 const getUserById = vi.fn();
@@ -69,18 +110,41 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     ['rescheduled', 'Your visit time changed'],
     ['canceled', 'Your visit was canceled'],
   ] as const)('hands %s to the mocked adapter and confirms exact ledger evidence', async (event, subject) => {
-    project.maybeSingle.mockResolvedValue({ data: saved(event) });
+    const row = event === 'checkout' ? checkoutRow() : saved(event);
+    const revision = event === 'checkout' ? 7 : 3;
+    project.maybeSingle.mockResolvedValue({ data: row });
     operations.limit.mockResolvedValueOnce({ data: [] }).mockResolvedValue({ data: [entry(event, subject)] });
-    const result = await POST(input('"' + event + ':3"'), context);
+    const result = await POST(input('"' + event + ':' + revision + '"'), context);
     expect(result.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await result.json()).toEqual({ outcome: 'accepted', delivery: 'provider_accepted' });
     expect(project.eq).toHaveBeenCalledWith('intake_context->>requestMode', 'operational_visit_v1');
-    expect(project.eq).toHaveBeenCalledWith('intake_context', JSON.stringify(saved(event).intake_context));
+    expect(project.eq).toHaveBeenCalledWith('intake_context', JSON.stringify(row.intake_context));
     expect(send).toHaveBeenCalledTimes(1);
     const destination = origin + (event === 'checkout' ? '/my-visits?receipt=' : '/my-visits?visit=') + reference;
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: email, operationKey: operationKey(event), subject,
       html: expect.stringContaining(destination), text: expect.stringContaining(destination), redactProviderFailure: true }));
-    expect((await POST(input('"' + event + ':3"'), context)).status).toBe(200);
+    expect((await POST(input('"' + event + ':' + revision + '"'), context)).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds a checkout email until the exact saved customer receipt is readable', async () => {
+    project.maybeSingle.mockResolvedValueOnce({ data: saved('checkout') });
+    expect((await POST(input('"checkout:3"'), context)).status).toBe(409);
+    const row = checkoutRow(customerApprovedCheckoutMode);
+    const checkout = () => POST(input('"checkout:7"'), context);
+    project.maybeSingle.mockResolvedValue({ data: row });
+    vi.stubEnv('CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'false');
+    expect((await checkout()).status).toBe(409);
+    vi.stubEnv('CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'true');
+    project.maybeSingle.mockResolvedValueOnce({ data: row }).mockImplementationOnce(async () => {
+      vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'false');
+      return { data: row };
+    });
+    expect((await checkout()).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED', 'true');
+    operations.limit.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: [entry('checkout', 'How did the visit go?')] });
+    expect((await checkout()).status).toBe(200);
     expect(send).toHaveBeenCalledTimes(1);
   });
 
