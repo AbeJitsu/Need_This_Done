@@ -7,7 +7,7 @@ import { readOperationalBookingAlternate, readOperationalBookingContext } from '
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
 import { ordinaryBookedLiveCardKey, readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
-import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey } from '@/lib/ordinary-visit-booking-hold';
+import { createOrdinaryBookingHoldConsent, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const owner = '10000000-0000-4000-8000-000000000001';
@@ -45,6 +45,8 @@ vi.mock('@/lib/ordinary-stripe-test-booking-hold', () => ({
   ordinaryStripeTestBookingHoldEnabled: holds.enabled, startOrdinaryStripeTestBookingHold: holds.start,
   readOrdinaryStripeTestBookingHold: holds.read, recoverOrdinaryStripeTestBookingHold: holds.recover, readOrdinaryStripeTestBookingHoldIssuerHandoff: holds.handoff,
 }));
+const liveHoldRead = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/ordinary-stripe-live-booking-hold', () => ({ readOrdinaryStripeLiveBookingHold: liveHoldRead }));
 const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), proof: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: live.enabled, ordinaryLiveCardReadyForReservation: live.canReserve, ordinaryLiveCardQuoteStatus: live.status, stageOrdinaryLiveCardSetup: live.start,
@@ -1038,6 +1040,45 @@ it('saves paid-review eligibility only with separate terms and never takes a pay
   expect((await action(request)).status).toBe(428);
   expect(write).not.toHaveBeenCalled();
   const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RESERVATION_ENABLED', 'true');
+  live.proof.mockResolvedValueOnce(card);
+  const unheld = await action(request);
+  expect(unheld.status).toBe(428);
+  expect(await unheld.json()).toMatchObject({ code: 'booking_hold_unverified' });
+  expect(write).not.toHaveBeenCalled();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RESERVATION_ENABLED', 'false');
+  selectRow.mockResolvedValueOnce({ data: { ...row(), intake_context: { ...linked, operationalOrdinaryLiveHoldDispatch: {} } } });
+  expect((await action(request)).status).toBe(428);
+  expect(write).not.toHaveBeenCalled();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RESERVATION_ENABLED', 'true');
+  const now = Date.now();
+  const currentBooking = { visitId: reference, userId: customer, proposalId: proposal.suggestionId,
+    quoteRevision: 1, startsAtMs: Date.parse(offered.operationalBookingOffer.offer.startsAt), card };
+  const consent = createOrdinaryBookingHoldConsent(currentBooking, now - 2000);
+  const claim = planOrdinaryVisitBookingHold({ currentBooking, savedConsent: consent, savedAttempt: undefined,
+    providerHold: undefined, now: now - 1000, bookingState: 'pending' });
+  if (!consent || claim.outcome !== 'claim_authorization') throw new Error('Hold rehearsal setup failed');
+  const binding = { bindingDigest: claim.next.bindingDigest, generation: 1 };
+  const evidence = { ...binding, intentId: 'pi_FictionalHold', card, readAtMs: now, status: 'requires_capture',
+    captureMethod: 'manual', amountCents: 5000, currency: 'usd', amountCapturable: 5000, amountReceived: 0,
+    captureBeforeMs: now + 60_000, cancellationReason: null, canceledAtMs: null };
+  const heldContext = { ...linked, operationalOrdinaryLiveHoldConsent: consent,
+    operationalOrdinaryLiveHoldAttempt: { ...claim.next, intentId: evidence.intentId, captureBeforeMs: evidence.captureBeforeMs },
+    operationalOrdinaryLiveHoldDispatch: binding };
+  selectRow.mockResolvedValueOnce({ data: { ...row(), intake_context: heldContext } });
+  liveHoldRead.mockResolvedValueOnce({ ...evidence, captureBeforeMs: now });
+  live.proof.mockResolvedValueOnce(card);
+  expect((await action(request)).status).toBe(428);
+  expect(write).not.toHaveBeenCalled();
+  selectRow.mockResolvedValueOnce({ data: { ...row(), intake_context: heldContext } });
+  liveHoldRead.mockResolvedValueOnce(evidence);
+  live.proof.mockResolvedValueOnce(card);
+  const heldResult = await action(request);
+  expect(heldResult.status).toBe(200);
+  expect(await heldResult.json()).toMatchObject({ booked: true, charge: 'disabled' });
+  expect(write.mock.calls.at(-1)?.[0].intake_context.operationalOrdinaryLiveHoldDispatch).toEqual(binding);
+  expect(equalities).toHaveBeenCalledWith('intake_context', JSON.stringify(heldContext));
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RESERVATION_ENABLED', 'false');
   live.proof.mockResolvedValueOnce(card);
   const result = await action(request);
   const body = await result.json();

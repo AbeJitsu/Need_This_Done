@@ -17,7 +17,9 @@ import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettin
 import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordinaryLiveCardProofForReservation,
   ordinaryLiveCardQuoteStatus, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
-import { hasUnresolvedOrdinaryLiveBookingHold, ordinaryLiveBookingHoldConsentKey } from '@/lib/ordinary-live-booking-hold-gate';
+import { hasUnresolvedOrdinaryLiveBookingHold, ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey,
+  ordinaryLiveBookingHoldDispatchKey, readOrdinaryLiveBookingHoldForReservation } from '@/lib/ordinary-live-booking-hold-gate';
+import { readOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -59,6 +61,9 @@ function ordinaryTotalReviewReservationEnabled(origin: string) {
     && ordinaryVisitPaymentApprovalSettings()?.origin === origin
     && ordinaryVerifiedCardReservationEnabled(origin);
 }
+const ordinaryLiveHoldReservationEnabled = () => process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RESERVATION_ENABLED === 'true';
+const liveHoldRequired = () => respond({ error: 'The booking card hold could not be verified. This time was not reserved.',
+  code: 'booking_hold_unverified' }, 428);
 const failed = () => respond({ error: 'Could not verify visit booking.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
 
@@ -677,6 +682,10 @@ export async function POST(request: Request, { params }: Params) {
         if ((totalReview && !liveReservation)
           || (liveReservation && ordinaryTotalReviewReservationEnabled(settings.origin) !== totalReview)) return conflict();
         if (ordinary || (!liveReservation && ordinaryCardSetupUnavailable(Boolean(exact)))) return cardSetupUnavailable();
+        const liveHoldRequiredForSlot = hasUnresolvedOrdinaryLiveBookingHold(context)
+          || (liveReservation && ordinaryLiveHoldReservationEnabled());
+        if (liveHoldRequiredForSlot && (!liveReservation || !totalReview || !ordinaryLiveHoldReservationEnabled()
+          || /[?#]/.test(request.url))) return liveHoldRequired();
         const binding = { visitId: reference.data, userId: auth.user.id,
           suggestionId: suggestion.id, revision: offer.approvalRevision };
         const stripeCard = stripe ? readSavedOperationalPreBookingStripeTest(binding, context.operationalPreBookingStripeCard, stripe.lane) : null;
@@ -704,6 +713,20 @@ export async function POST(request: Request, { params }: Params) {
           if (!verifiedOperationalPreBookingStripeTest(binding, stripeCard.sessionId, current, stripe.lane)) return cardRequired();
           if (!readOperationalProposal(context, Date.now())) return conflict();
         }
+        const holdScope = liveHoldRequiredForSlot && liveCardProof ? {
+          visitId: reference.data, userId: auth.user.id, proposalId: suggestion.id, quoteRevision: offer.approvalRevision,
+          startsAtMs: Date.parse(suggestion.start), context, freshLiveCard: liveCardProof,
+        } : null;
+        const held = holdScope ? await readOrdinaryStripeLiveBookingHold({
+          origin: settings.origin, ownerId: settings.ownerId,
+          currentBooking: { visitId: holdScope.visitId, userId: holdScope.userId, proposalId: holdScope.proposalId,
+            quoteRevision: holdScope.quoteRevision, startsAtMs: holdScope.startsAtMs, card: holdScope.freshLiveCard },
+          savedAttempt: context[ordinaryLiveBookingHoldAttemptKey], savedConsent: context[ordinaryLiveBookingHoldConsentKey],
+          savedDispatch: context[ordinaryLiveBookingHoldDispatchKey],
+        }) : null;
+        const exactHoldStillActive = () => Boolean(holdScope && ordinaryLiveHoldReservationEnabled()
+          && readOrdinaryLiveBookingHoldForReservation({ ...holdScope, providerHold: held, now: Date.now() }));
+        if (liveHoldRequiredForSlot && !exactHoldStillActive()) return liveHoldRequired();
         const acceptedAt = liveReservation || stripe?.lane === 'hosted-preview' ? Date.now() : now;
         const check = await withTimeout(checkVisitReservation(db, { reference: reference.data,
           date: suggestion.date, window: suggestion, now: acceptedAt, driveMinutes: suggestion.driveMinutes }),
@@ -712,6 +735,10 @@ export async function POST(request: Request, { params }: Params) {
         if (!sameOperationalBookingRoute(proposal.routeCheck, check.routeCheck)
           || (liveReservation && (!ordinaryVerifiedCardReservationEnabled(settings.origin)
             || ordinaryTotalReviewReservationEnabled(settings.origin) !== totalReview))) return conflict();
+        // Check again after the asynchronous slot lookup; the CAS below keeps
+        // the held quote/card/expiry bound to the same single reservation.
+        if ((liveReservation && ordinaryLiveHoldReservationEnabled() !== liveHoldRequiredForSlot)
+          || (liveHoldRequiredForSlot && !exactHoldStillActive())) return liveHoldRequired();
         const agreement = operationalBookingAgreement(offer, randomUUID(), auth.user.id, acceptedAt);
         if (!agreement) return failed();
         const fictionalHoldProof = fictionalHold && fictionalHoldBookingAllowed(local, saved)
