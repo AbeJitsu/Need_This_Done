@@ -5,7 +5,7 @@ import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRehearsalSaved, type TravelRehearsalPin } from '@/lib/operational-travel-cancellation-rehearsal';
 import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
-  planBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
+  planBookingHoldCheckoutRehearsal, bookingHoldTipRehearsalInput, planBookingHoldTipRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings,
   readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey, testHoldTipChoiceKey, testHoldTipReview, testHoldTipPaymentKey, readTestHoldTipPayment, testHoldTipConfirmationKey, readTestHoldTipConfirmation } from '@/lib/operational-stripe-test-hold-receipt';
 import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture,
@@ -436,20 +436,23 @@ async function savePinnedReceiptRehearsal(request: Request, params: Params, pin:
   try {
     const json = await readBoundedVisitJson(request, 1024);
     if (!json.ok) return reply({ error: json.error }, json.status);
-    const checkout = bookingHoldCheckoutRehearsalInput.safeParse(json.data);
+    const checkout = bookingHoldCheckoutRehearsalInput.or(bookingHoldTipRehearsalInput).safeParse(json.data);
     if (checkout.success) {
       const enabled = () => isDeepStrictEqual(localBookingHoldCheckoutRehearsalSettings(), pin);
       if (!enabled()) return unavailable();
       const saved = await readOwned(params, pin.ownerId, pin, true);
       if (!saved) return unavailable();
       const now = Date.now();
-      const plan = planBookingHoldCheckoutRehearsal(saved.row, pin, now, checkout.data);
+      const choice = checkout.data;
+      const planFor = (row: ReceiptRow) => choice.action === 'simulate_booking_hold_tip'
+        ? planBookingHoldTipRehearsal(row, pin, now, choice) : planBookingHoldCheckoutRehearsal(row, pin, now, choice);
+      const plan = planFor(saved.row);
       if (!plan || !enabled()) return conflict();
       if (plan.state !== 'new') return reply(plan.view);
       const committed = await persistPrivateReceiptChoice(saved, plan.next, now);
       if (committed.outcome === 'conflict') return conflict();
       return committed.outcome === 'saved' && enabled()
-        && planBookingHoldCheckoutRehearsal(committed.row, pin, now, checkout.data)?.state === 'unchanged'
+        && planFor(committed.row)?.state === 'unchanged'
         ? reply(plan.view, 201) : failed();
     }
     if (!isDeepStrictEqual(localOperationalTravelCancellationSettings(), pin)) return unavailable();

@@ -51,7 +51,7 @@ import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConse
 import { createOrdinaryBookingHoldConsent, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
   planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldCaptureDispatchKey, stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementRequestKey } from '@/lib/ordinary-visit-booking-hold';
 import { testHoldReplacementCaptureKey, testHoldReplacementReleaseKey, testHoldTipPaymentKey } from '@/lib/operational-stripe-test-hold-receipt';
-import { bookingHoldCheckoutRehearsalKey } from '@/lib/operational-booking-hold-checkout-rehearsal';
+import { bookingHoldCheckoutRehearsalKey, bookingHoldTipRehearsalKey } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkout-summary';
@@ -845,7 +845,7 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).toHaveBeenCalledTimes(4);
   });
 
-  it('records one protected fictional capture from the completed meter without calling payments', async () => {
+  it('records one protected fictional capture and optional tip from the completed meter without calling payments', async () => {
     enableLocalClockReceipt();
     const inbox = 'customer@example.invalid';
     const row = { ...fixture(), email: inbox };
@@ -867,8 +867,15 @@ describe('ordinary no-charge visit receipt', () => {
       headers: { origin: localTestOrigin, 'content-type': 'application/json' },
       body: JSON.stringify({ action: 'simulate_booking_hold_checkout', revision: 7, totalCents, approveExactTestTotal: true }),
     }), params);
+    const tip = (overrides = {}) => POST(new Request(localTestUrl, { method: 'POST',
+      headers: { origin: localTestOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'simulate_booking_hold_tip', revision: 7, totalCents: 2000,
+        percent: 7, tipCents: 84, confirmExactTestTip: true, ...overrides }),
+    }), params);
     expect((await confirm()).status).toBe(404);
+    expect((await tip()).status).toBe(404);
     vi.stubEnv('CALMER_BOOKING_HOLD_CHECKOUT_REHEARSAL_ENABLED', 'true');
+    expect((await tip()).status).toBe(409);
     expect((await confirm(2100)).status).toBe(409);
     mocks.auth.mockResolvedValueOnce({ user: { ...identity.user, id: ownerId } });
     expect((await confirm()).status).toBe(404);
@@ -881,7 +888,26 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.saved().intake_context[bookingHoldCheckoutRehearsalKey]).toMatchObject({
       intentId: 'pi_FictionalHeld', totalCents: 2000, releaseRemainderCents: 3000,
     });
+    const baseOnly = db.saved();
+    const recordedBase = baseOnly.intake_context[bookingHoldCheckoutRehearsalKey];
+    expect((await tip({ tipCents: 140 })).status).toBe(409); // Excludes travel.
+    expect((await tip({ revision: 8 })).status).toBe(409);
+    expect((await tip({ confirmExactTestTip: false })).status).not.toBe(200);
+    const appliedTip = await tip();
+    expect(appliedTip.status).toBe(201);
+    expect(await appliedTip.json()).toEqual({ outcome: 'test_hold_tip_simulated', revision: 7,
+      totalCents: 2000, percent: 7, tipCents: 84, charge: 'disabled' });
+    expect((await tip()).status).toBe(200);
+    expect((await tip({ percent: 0, tipCents: 0 })).status).toBe(409);
+    expect(db.update).toHaveBeenCalledTimes(2);
+    expect(db.saved().intake_context[bookingHoldTipRehearsalKey]).toMatchObject({ laborCents: 1200, cents: 84, percent: 7 });
+    expect(db.saved().intake_context[bookingHoldCheckoutRehearsalKey]).toEqual(recordedBase);
     expect(db.saved().intake_context.workflow).toEqual(row.intake_context.workflow);
+    const noTipDb = mockDb(baseOnly);
+    expect(await (await tip({ percent: 0, tipCents: 0 })).json()).toEqual({ outcome: 'test_hold_no_tip',
+      revision: 7, totalCents: 2000, percent: 0, tipCents: 0, charge: 'disabled' });
+    expect((await tip({ percent: 0, tipCents: 0 })).status).toBe(200);
+    expect(noTipDb.update).toHaveBeenCalledOnce();
     expect(mocks.confirmIntent).not.toHaveBeenCalled();
     expect(mocks.prepareIntent).not.toHaveBeenCalled();
   });

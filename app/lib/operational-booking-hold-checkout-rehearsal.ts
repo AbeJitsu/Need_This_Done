@@ -6,6 +6,7 @@ import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clo
 import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { ordinaryBookingHoldAttempt, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
   planOrdinaryBookingHoldCheckout, readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
+import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
 
 const cents = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -13,6 +14,13 @@ export const bookingHoldCheckoutRehearsalInput = z.object({
   action: z.literal('simulate_booking_hold_checkout'),
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: cents, approveExactTestTotal: z.literal(true),
+}).strict();
+
+export const bookingHoldTipRehearsalInput = bookingHoldCheckoutRehearsalInput.omit({ approveExactTestTotal: true }).extend({
+  action: z.literal('simulate_booking_hold_tip'),
+  confirmExactTestTip: z.literal(true),
+  percent: visitTipPercent,
+  tipCents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 }).strict();
 
 export const bookingHoldCheckoutRehearsalKey = 'operationalBookingHoldCheckoutRehearsal';
@@ -71,4 +79,33 @@ export function planBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
     return isDeepStrictEqual(context[bookingHoldCheckoutRehearsalKey], record) ? { state: 'unchanged', view } as const : null;
   }
   return { state: 'new', view, next: { ...context, [bookingHoldCheckoutRehearsalKey]: record } } as const;
+}
+
+
+export const bookingHoldTipRehearsalKey = 'operationalBookingHoldTipRehearsal';
+
+/** Record a fictional outcome on the same protected checkout row. This
+ * consumes only an already recorded base rehearsal, not a provider result. */
+export function planBookingHoldTipRehearsal(row: ReceiptRow, pin: Pin, now: number,
+  input: z.infer<typeof bookingHoldTipRehearsalInput>) {
+  if (input.confirmExactTestTip !== true) return null;
+  const base = planBookingHoldCheckoutRehearsal(row, pin, now, {
+    action: 'simulate_booking_hold_checkout', revision: input.revision, totalCents: input.totalCents, approveExactTestTotal: true,
+  });
+  if (base?.state !== 'unchanged') return null;
+  const current = readFrozenOperationalVisitCheckout(row, pin.ownerId, now, 'no_charge');
+  if (!current || current.checkout.outcome === 'no_answer') return null;
+  const selected = visitOptionalTipChoices(current.checkout.onSiteCents)
+    .find(choice => choice.percent === input.percent && choice.cents === input.tipCents);
+  if (!selected) return null;
+  const context = row.intake_context;
+  const record = { kind: 'fictional_hold_tip_v1', revision: input.revision, totalCents: input.totalCents,
+    agreementId: current.agreement.agreementId, bookingId: current.booking.id, endedAtMs: current.end,
+    laborCents: current.checkout.onSiteCents, ...selected } as const;
+  const view = { outcome: selected.percent === 0 ? 'test_hold_no_tip' : 'test_hold_tip_simulated',
+    revision: input.revision, totalCents: input.totalCents, percent: selected.percent, tipCents: selected.cents, charge: 'disabled' } as const;
+  if (Object.prototype.hasOwnProperty.call(context, bookingHoldTipRehearsalKey)) {
+    return isDeepStrictEqual(context[bookingHoldTipRehearsalKey], record) ? { state: 'unchanged', view } as const : null;
+  }
+  return { state: 'new', view, next: { ...context, [bookingHoldTipRehearsalKey]: record } } as const;
 }

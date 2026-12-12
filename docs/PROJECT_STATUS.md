@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Connect the fictional booking-hold checkout to an optional tip
+The existing pinned loopback receipt API can save one exact simulated tip or No tip only after a saved fictional base checkout. It uses the actual frozen on-site amount, never travel, and exact retries cannot create another result or change the base checkout. This does not call Stripe or open bookings. Next: hosted payment proof and delivery remain separate.
+
 ### 2026-12-12 · Require a readable receipt for the automatic completion email rehearsal
 The existing simulated checkout notification now verifies that the saved appointment can produce the exact signed-in customer receipt before rendering and again before fake delivery. Stale or unreadable checkout never reaches transport. It retains the existing template, private receipt link and dedupe ledger. No hosted email was sent. Next: finish private payment execution and verify the hosted integration separately.
 
