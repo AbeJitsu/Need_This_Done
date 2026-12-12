@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { ordinaryLiveCardWitness } from '@/lib/ordinary-booked-live-card';
 import { ordinaryVisitPaymentApprovalBasis } from '@/lib/ordinary-visit-payment-approval';
+import { visitTipPercent } from '@/lib/visit-feedback';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
 
 const instant = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -295,4 +296,13 @@ export function planOrdinaryTestHoldReplacementProgress(args: CheckoutInput & {
     || original.canceledAtMs > original.readAtMs) return attention;
   return { outcome: 'capture_replacement', intentId: next.intentId, totalCents: current.basis.totalCents,
     deadlineMs: next.captureBeforeMs } as const;
+}
+
+
+export const ordinaryTestHoldTipChoice = z.object({
+  base: z.string().regex(/^[a-f0-9]{64}$/), percent: visitTipPercent, cents,
+}).strict();
+
+export function ordinaryTestHoldTipBase(basis: unknown, approvedAtMs: number, witness: unknown) {
+  return createHash('sha256').update(JSON.stringify([basis, approvedAtMs, witness])).digest('hex');
 }

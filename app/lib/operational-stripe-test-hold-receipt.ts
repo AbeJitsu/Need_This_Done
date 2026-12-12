@@ -1,13 +1,13 @@
 import 'server-only';
 
-import { createHash } from 'node:crypto';
 import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
 import { z } from 'zod';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
 import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, ordinaryTestHoldCaptureDispatchKey,
   ordinaryTestHoldCaptureDispatchSchema, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementDispatchSchema, readExactOrdinaryBookingHoldClaim,
-  readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement, readOrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
+  readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement, readOrdinaryTestHoldCaptureDispatch,
+  ordinaryTestHoldTipChoice, ordinaryTestHoldTipBase } from '@/lib/ordinary-visit-booking-hold';
 import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const pinSchema = z.object({ visitId: z.uuid(), userId: z.uuid() });
@@ -104,8 +104,6 @@ export function readTestHoldSettlementSteps(row: ReceiptRow, scope: ReceiptScope
 
 
 export const testHoldTipChoiceKey = 'operationalOrdinaryTestHoldTipChoice';
-const savedTipChoice = z.object({ base: z.string().regex(/^[a-f0-9]{64}$/), percent: visitTipPercent,
-  cents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict();
 
 export function testHoldTipReview(row: ReceiptRow, scope: ReceiptScope, now: number) {
   if (process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ENABLED !== 'true') return null;
@@ -118,13 +116,11 @@ export function testHoldTipReview(row: ReceiptRow, scope: ReceiptScope, now: num
   if (choices.length < 2) return null;
   // The caller must separately verify exact Stripe settlement for this same
   // dispatch before exposing options or saving a choice.
-  const base = createHash('sha256').update(JSON.stringify([
-    scope.checkout.approvedBasis, scope.checkout.approvedAtMs, witness,
-  ])).digest('hex');
+  const base = ordinaryTestHoldTipBase(scope.checkout.approvedBasis, scope.checkout.approvedAtMs, witness);
   const stored = row.intake_context[testHoldTipChoiceKey];
-  let saved: z.infer<typeof savedTipChoice> | null = null;
+  let saved: z.infer<typeof ordinaryTestHoldTipChoice> | null = null;
   if (Object.prototype.hasOwnProperty.call(row.intake_context, testHoldTipChoiceKey)) {
-    const parsed = savedTipChoice.safeParse(stored);
+    const parsed = ordinaryTestHoldTipChoice.safeParse(stored);
     if (!parsed.success || parsed.data.base !== base
       || !choices.some(choice => choice.percent === parsed.data.percent && choice.cents === parsed.data.cents)) return null;
     saved = parsed.data;

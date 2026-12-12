@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Prepare a separate payment for an explicitly chosen test tip
+The disabled-by-default Stripe test adapter checks the exact base payment, saved tip choice, on-site labor amount and linked test card before preparing one separate unconfirmed intent. The adapter requires a saved dispatch before creation and independently verifies the new intent; it never confirms, captures, resends, or marks the tip paid. No tip cannot create an intent. Next: connect receipt persistence and the separate explicit tip payment action, and finish the completion email. Public bookings stay closed.
+
+
 ### 2026-12-12 · Offer and save optional tips after a verified test visit payment
 The private receipt now offers No tip, 7%, 15%, or 25% only after an exact base test payment is verified. Rates use on-site labor alone. The 7% suggestion never saves itself; the exact choice is saved only on an explicit click and a fresh payment recheck. The test choice does not charge a card or alter the visit payment. Next: wire separate test tip settlement and the completion email. Public bookings stay closed.
 

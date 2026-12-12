@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
-  type TestHoldReplacementStep, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
-import { planOrdinaryVisitBookingHold, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
+  type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+import { planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldTipBase, ordinaryTestHoldCaptureDispatchSchema, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
   create: vi.fn(), capture: vi.fn(), list: vi.fn(), cancel: vi.fn() }));
@@ -207,6 +207,38 @@ describe('test-only capture of the exact booking hold', () => {
     expect(mocks.read).toHaveBeenLastCalledWith('pi_Hold', { expand: ['latest_charge'] }, { stripeAccount: 'acct_A' });
     expect(mocks.capture).toHaveBeenCalledOnce();
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('prepares only a separately chosen exact test tip after verifying base payment; never confirms it', async () => {
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ENABLED', 'true');
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_PAYMENT_ENABLED', 'true');
+    const baseDispatch = stageOrdinaryTestHoldCapture({ ...linked, checkout, now: Date.now() });
+    if (!baseDispatch) throw new Error('Missing checkout dispatch');
+    const started = { ...checkout, settlementState: 'started' } as const;
+    const verifiedBase = { kind: 'original', capture: baseDispatch } as const;
+    const base = ordinaryTestHoldTipBase(checkout.approvedBasis, checkout.approvedAtMs, ordinaryTestHoldCaptureDispatchSchema.parse(baseDispatch));
+    const choice = { base, percent: 7, cents: 140 };
+    const durable = vi.fn(async () => true);
+    expect(await prepareOrdinaryStripeTestHoldTip(linked, started, verifiedBase, { ...choice, percent: 0, cents: 0 }, durable)).toBeNull();
+    expect(await prepareOrdinaryStripeTestHoldTip(linked, started, verifiedBase, { ...choice, cents: 175 }, durable)).toBeNull();
+    expect(mocks.read).not.toHaveBeenCalled();
+    mocks.read.mockReset().mockResolvedValue(captured);
+    expect(await prepareOrdinaryStripeTestHoldTip(linked, started, verifiedBase, choice, async () => false)).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    mocks.create.mockImplementationOnce(async request => {
+      mocks.read.mockResolvedValueOnce({ ...stripe, id: 'pi_Tip', amount: 140, amount_capturable: 0, status: 'requires_confirmation',
+        capture_method: 'automatic', latest_charge: null, metadata: request.metadata });
+      return { id: 'pi_Tip', livemode: false };
+    });
+    expect(await prepareOrdinaryStripeTestHoldTip(linked, started, verifiedBase, choice, durable))
+      .toMatchObject({ dispatch: { ...choice, baseIntentId: 'pi_Hold' }, tipIntentId: 'pi_Tip' });
+    expect(durable).toHaveBeenCalledOnce();
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      amount: 140, confirm: false, payment_method: 'pm_A', customer: 'cus_A',
+    }), { stripeAccount: 'acct_A', idempotencyKey: expect.stringMatching(/^calmer-test-hold-tip-v1:[a-f0-9]{64}$/) });
+    expect(mocks.read).toHaveBeenLastCalledWith('pi_Tip', { stripeAccount: 'acct_A' });
+    expect(mocks.capture).not.toHaveBeenCalled();
+    expect(mocks.cancel).not.toHaveBeenCalled();
   });
 
   it('does not trust a capture response or a partial/mismatched settled amount', async () => {
