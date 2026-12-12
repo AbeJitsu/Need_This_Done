@@ -13,6 +13,15 @@ export const visitMeteredRates = Object.freeze({
   travelRateCentsPerMinute: 100,
   workRateCentsPerMinute: 100,
 });
+// Card authorization only: not a deposit, billable minimum, or cancellation fee.
+export const visitBookingHoldPolicy = Object.freeze({
+  version: 'visit_booking_hold_v1',
+  amountCents: 5_000,
+  currency: 'usd',
+  timing: 'at_booking',
+  renewal: 'after_verified_expiration',
+} as const);
+
 type Rates = { version: string; travelRateCentsPerMinute: number; workRateCentsPerMinute: number };
 type Minutes = { travel: number; work: number };
 const wholeCount = (value: number) => Number.isSafeInteger(value) && value >= 0;

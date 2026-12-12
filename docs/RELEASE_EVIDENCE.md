@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Confirm $50 hold at booking and guard renewals
+Three focused booking-hold rule tests and TypeScript passed. Tested initial manual-capture planning for a distant visit, stable retry keys, exact-expiry and stale evidence checks, and blocked overlap, wrong booking/card, customer-canceled holds, and captured funds. No Stripe request, hosted write, capture, scheduling, or deployment.
+
 ### 2026-12-12 · Suggest 5% on the optional tip screen
 Four tip-review tests, 37 receipt UI tests and TypeScript passed. The UI test verifies 5% without a save, then explicitly selects No tip and saves zero. Updated the no-charge journey assertions for the new default. No live payment, provider call or production change.
 
