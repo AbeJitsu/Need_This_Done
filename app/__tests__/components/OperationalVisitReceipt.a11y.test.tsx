@@ -153,7 +153,9 @@ describe('Read-only fictional summary', () => {
     });
     const request = vi.fn().mockResolvedValueOnce(view('review_total')).mockResolvedValueOnce(json({}, 201))
       .mockResolvedValueOnce(view('choose_tip')).mockResolvedValueOnce(json({}, 201))
-      .mockResolvedValueOnce(view('tip_saved', { tip: { percent: 0, cents: 0 } }));
+      .mockResolvedValueOnce(view('tip_saved', { tip: { percent: 0, cents: 0 }, nextVisit: null }))
+      .mockResolvedValueOnce(json({}, 201))
+      .mockResolvedValueOnce(view('tip_saved', { tip: { percent: 0, cents: 0 }, nextVisit: { choice: 'not_now' } }));
     vi.stubGlobal('fetch', request);
     render(<OperationalVisitReceipt reference="receipt-ref" readOnly />);
     fireEvent.click(await screen.findByRole('button', { name: 'Simulate $45 checkout' }));
@@ -162,6 +164,10 @@ describe('Read-only fictional summary', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'No tip' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save test tip choice' }));
     await screen.findByText(/No tip was selected/);
+    fireEvent.click(screen.getByRole('button', { name: 'Not for now' }));
+    await screen.findByText('No new visit was requested.');
+    expect(request.mock.calls[5][1]).toMatchObject({ method: 'POST',
+      body: JSON.stringify({ action: 'save_fictional_next_visit', nextVisit: { choice: 'not_now' }, revision: 4, totalCents: 4500 }) });
     expect(request.mock.calls[1][1]).toMatchObject({ method: 'POST',
       body: JSON.stringify({ action: 'simulate_booking_hold_checkout', approveExactTestTotal: true, revision: 4, totalCents: 4500 }) });
     expect(request.mock.calls[3][1]).toMatchObject({ method: 'POST',

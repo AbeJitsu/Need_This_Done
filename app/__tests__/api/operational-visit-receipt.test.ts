@@ -891,6 +891,11 @@ describe('ordinary no-charge visit receipt', () => {
     const get = async () => await (await GET(new Request(localTestUrl), params)).json();
     expect((await get()).fictionalHoldCheckout).toBeUndefined();
     vi.stubEnv('CALMER_BOOKING_HOLD_CHECKOUT_REHEARSAL_ENABLED', 'true');
+    const nextVisit = (choice = { choice: 'not_now' }) => POST(new Request(localTestUrl, { method: 'POST',
+      headers: { origin: localTestOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'save_fictional_next_visit', revision: 7, totalCents: 2000, nextVisit: choice }),
+    }), params);
+    expect((await nextVisit()).status).toBe(409);
     expect((await get()).fictionalHoldCheckout).toEqual({
       stage: 'review_total', revision: 7, totalCents: 2000, charge: 'disabled',
     });
@@ -929,17 +934,31 @@ describe('ordinary no-charge visit receipt', () => {
     const savedTip = db.saved().intake_context[bookingHoldTipRehearsalKey];
     const readback = await get();
     expect(readback.fictionalHoldCheckout).toEqual({ stage: 'tip_saved', revision: 7, totalCents: 2000,
-      charge: 'disabled', tip: { percent: 7, cents: 84 } });
+      charge: 'disabled', tip: { percent: 7, cents: 84 }, nextVisit: null });
     expect(JSON.stringify(readback)).not.toMatch(/pi_FictionalHeld|pm_Fictional|laborCents/);
     db.saved().intake_context[bookingHoldTipRehearsalKey] = { ...savedTip, cents: 140 };
     expect((await get()).fictionalHoldCheckout).toBeUndefined();
     expect(db.update).toHaveBeenCalledTimes(2);
+    db.saved().intake_context[bookingHoldTipRehearsalKey] = savedTip;
+    const preferred = { choice: 'preferred_date', date: '2027-01-06' };
+    expect((await nextVisit({ ...preferred, date: '2026-12-01' })).status).toBe(409);
+    const next = await nextVisit(preferred);
+    expect(next.status).toBe(201);
+    expect(await next.json()).toEqual({ outcome: 'fictional_next_visit_saved', revision: 7, totalCents: 2000,
+      nextVisit: preferred, reserved: false, charge: 'disabled' });
+    expect((await get()).fictionalHoldCheckout).toMatchObject({ stage: 'tip_saved', nextVisit: preferred });
+    expect((await nextVisit(preferred)).status).toBe(200);
+    expect((await nextVisit()).status).toBe(409);
+    expect(db.update).toHaveBeenCalledTimes(3);
+    expect(db.saved().visit_scheduled_start).toBe(row.visit_scheduled_start);
     const noTipDb = mockDb(baseOnly);
     expect(await (await tip({ percent: 0, tipCents: 0 })).json()).toEqual({ outcome: 'test_hold_no_tip',
       revision: 7, totalCents: 2000, percent: 0, tipCents: 0, charge: 'disabled' });
     expect((await tip({ percent: 0, tipCents: 0 })).status).toBe(200);
     expect((await get()).fictionalHoldCheckout).toMatchObject({ stage: 'tip_saved', tip: { percent: 0, cents: 0 } });
     expect(noTipDb.update).toHaveBeenCalledOnce();
+    expect((await nextVisit()).status).toBe(201);
+    expect((await get()).fictionalHoldCheckout).toMatchObject({ stage: 'tip_saved', nextVisit: { choice: 'not_now' } });
     expect(mocks.confirmIntent).not.toHaveBeenCalled();
     expect(mocks.prepareIntent).not.toHaveBeenCalled();
   });

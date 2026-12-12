@@ -56,10 +56,14 @@ const safeReadOnlyReceipt = (receipt: z.infer<typeof receiptFields>) =>
   && receipt.tip === null && receipt.rating === null && receipt.review === null && !receipt.rebookingDismissed
   && !receipt.testPaymentStatus && !receipt.testPaymentApproval;
 const fictionalCheckoutFields = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled') });
+const fictionalNextVisit = z.discriminatedUnion('choice', [
+  z.object({ choice: z.literal('not_now') }).strict(),
+  z.object({ choice: z.literal('preferred_date'), date: z.iso.date() }).strict(),
+]);
 const fictionalHoldCheckout = z.union([
   fictionalCheckoutFields.extend({ stage: z.enum(['review_total', 'replacement_required', 'choose_tip']) }).strict(),
   fictionalCheckoutFields.extend({ stage: z.literal('tip_saved'),
-    tip: z.object({ percent: visitTipPercent, cents: amount }).strict() }).strict(),
+    tip: z.object({ percent: visitTipPercent, cents: amount }).strict(), nextVisit: fictionalNextVisit.nullable() }).strict(),
 ]);
 const readOnlyReceiptSchema = receiptFields.extend({ fictionalHoldCheckout: fictionalHoldCheckout.optional() }).strict().refine(receipt => {
   const state = receipt.fictionalHoldCheckout;
@@ -504,11 +508,12 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const fictional = readOnly && !hostedPreview && !testHoldPreview ? receipt?.fictionalHoldCheckout : undefined;
   const fictionalTips = fictional?.stage === 'choose_tip' && receipt ? visitOptionalTipChoices(receipt.onSiteCents) : [];
   const fictionalTip = fictionalTips.find(option => option.percent === (holdTipPercent ?? suggestedVisitTipPercent(receipt?.onSiteCents ?? 0)));
-  async function saveFictionalCheckout() {
-    if (!fictional || active.current || message || (fictional.stage !== 'review_total' && fictional.stage !== 'choose_tip')) return;
+  async function saveFictionalCheckout(nextVisit?: z.infer<typeof fictionalNextVisit>) {
+    if (!fictional || active.current || message) return;
     const choice = fictional.stage === 'review_total' ? { action: 'simulate_booking_hold_checkout', approveExactTestTotal: true }
-      : fictionalTip ? { action: 'simulate_booking_hold_tip', confirmExactTestTip: true,
-        percent: fictionalTip.percent, tipCents: fictionalTip.cents } : null;
+      : fictional.stage === 'choose_tip' && fictionalTip ? { action: 'simulate_booking_hold_tip', confirmExactTestTip: true,
+        percent: fictionalTip.percent, tipCents: fictionalTip.cents }
+        : fictional.stage === 'tip_saved' && !fictional.nextVisit && nextVisit ? { action: 'save_fictional_next_visit', nextVisit } : null;
     if (!choice) return;
     active.current = true;
     setBusy(true);
@@ -689,9 +694,30 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
             Save test tip choice
           </button>
         </fieldset>}
-        {fictional.stage === 'tip_saved' && <p role="status">{visitTipThankYou}{' '}
-          {fictional.tip.percent === 0 ? 'No tip was selected.' : formatVisitPrice(fictional.tip.cents) + ' test tip saved.'}
-        </p>}
+        {fictional.stage === 'tip_saved' && <>
+          <p role="status">{visitTipThankYou}{' '}
+            {fictional.tip.percent === 0 ? 'No tip was selected.' : formatVisitPrice(fictional.tip.cents) + ' test tip saved.'}
+          </p>
+          {fictional.nextVisit ? <p role="status">{fictional.nextVisit.choice === 'not_now'
+            ? 'No new visit was requested.' : 'Test date saved: ' + fictional.nextVisit.date + '. No visit was booked.'}</p>
+            : <fieldset disabled={busy || !!message}>
+              <legend>Plan another test visit?</legend>
+              <p>This saves a preference only. It doesn’t request or book a visit.</p>
+              <label className="block">Preferred test date
+                <input className="block" type="date" min={easternVisitDate(new Date().toISOString()) ?? undefined}
+                  value={previewDate ?? ''} onChange={event => setPreviewDate(event.target.value)} />
+              </label>
+              <div className="pf-actions">
+                <button type="button" className="pf-button" disabled={!previewDateSchema.safeParse(previewDate).success}
+                  onClick={() => { if (previewDate) void saveFictionalCheckout({ choice: 'preferred_date', date: previewDate }); }}>
+                  Save preferred date
+                </button>
+                <button type="button" className="pf-button" onClick={() => { void saveFictionalCheckout({ choice: 'not_now' }); }}>
+                  Not for now
+                </button>
+              </div>
+            </fieldset>}
+        </>}
       </div>}
       {followupEnabled && <>
         {ratingControl}

@@ -7,6 +7,7 @@ import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/opera
 import { ordinaryBookingHoldAttempt, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
   planOrdinaryBookingHoldCheckout, readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
 import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
+import { visitPreferenceDateAllowed } from '@/lib/visit-scheduling';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
 
 const cents = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -22,6 +23,15 @@ export const bookingHoldTipRehearsalInput = bookingHoldCheckoutRehearsalInput.om
   percent: visitTipPercent,
   tipCents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 }).strict();
+
+const nextVisitChoice = z.discriminatedUnion('choice', [
+  z.object({ choice: z.literal('not_now') }).strict(),
+  z.object({ choice: z.literal('preferred_date'), date: z.iso.date() }).strict(),
+]);
+export const bookingHoldNextVisitRehearsalInput = bookingHoldCheckoutRehearsalInput.omit({ approveExactTestTotal: true }).extend({
+  action: z.literal('save_fictional_next_visit'), nextVisit: nextVisitChoice,
+}).strict();
+export const bookingHoldNextVisitRehearsalKey = 'operationalBookingHoldNextVisitRehearsal';
 
 export const bookingHoldCheckoutRehearsalKey = 'operationalBookingHoldCheckoutRehearsal';
 export function localBookingHoldCheckoutRehearsalSettings() {
@@ -112,7 +122,7 @@ export function planBookingHoldTipRehearsal(row: ReceiptRow, pin: Pin, now: numb
 
 /** Restore the protected checkout at its saved step. Validate through the
  * same planners used by POST and return no raw booking or payment identifiers. */
-export function readBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now: number) {
+function readFictionalCheckoutStage(row: ReceiptRow, pin: Pin, now: number) {
   const current = readFrozenOperationalVisitCheckout(row, pin.ownerId, now, 'no_charge');
   if (!current || current.checkout.outcome === 'no_answer') return null;
   const { revision, checkout: { totalCents } } = current;
@@ -124,7 +134,8 @@ export function readBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
   const status = { revision, totalCents, charge: 'disabled' } as const;
   if (!Object.prototype.hasOwnProperty.call(context, bookingHoldTipRehearsalKey)) {
     if (base.state === 'unchanged') return { ...status, stage: 'choose_tip' } as const;
-    return { ...status, stage: base.state === 'replacement_required' ? 'replacement_required' : 'review_total' } as const;
+    return base.state === 'replacement_required' ? { ...status, stage: 'replacement_required' } as const
+      : { ...status, stage: 'review_total' } as const;
   }
   if (base.state !== 'unchanged') return null;
   const choice = z.object({ percent: visitTipPercent, cents: bookingHoldTipRehearsalInput.shape.tipCents })
@@ -135,4 +146,35 @@ export function readBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
     percent: choice.data.percent, tipCents: choice.data.cents,
   });
   return tip?.state === 'unchanged' ? { ...status, stage: 'tip_saved', tip: choice.data } as const : null;
+}
+
+function readFictionalNextVisit(row: ReceiptRow, checkout: Extract<NonNullable<ReturnType<typeof readFictionalCheckoutStage>>, { stage: 'tip_saved' }>) {
+  if (!Object.prototype.hasOwnProperty.call(row.intake_context, bookingHoldNextVisitRehearsalKey)) return null;
+  const record = z.object({ kind: z.literal('fictional_hold_next_visit_v1'), revision: z.number().int(),
+    totalCents: cents, tip: z.object({ percent: visitTipPercent, cents: bookingHoldTipRehearsalInput.shape.tipCents }).strict(),
+    nextVisit: nextVisitChoice }).strict().safeParse(row.intake_context[bookingHoldNextVisitRehearsalKey]);
+  return record.success && record.data.revision === checkout.revision && record.data.totalCents === checkout.totalCents
+    && isDeepStrictEqual(record.data.tip, checkout.tip) ? record.data.nextVisit : undefined;
+}
+
+export function readBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now: number) {
+  const checkout = readFictionalCheckoutStage(row, pin, now);
+  if (checkout?.stage !== 'tip_saved') return checkout;
+  const nextVisit = readFictionalNextVisit(row, checkout);
+  return nextVisit === undefined ? null : { ...checkout, nextVisit };
+}
+
+/** Save a preference only. This never creates an appointment or a new request. */
+export function planBookingHoldNextVisitRehearsal(row: ReceiptRow, pin: Pin, now: number,
+  input: z.infer<typeof bookingHoldNextVisitRehearsalInput>) {
+  const checkout = readBookingHoldCheckoutRehearsal(row, pin, now);
+  if (checkout?.stage !== 'tip_saved' || checkout.revision !== input.revision || checkout.totalCents !== input.totalCents) return null;
+  const { nextVisit } = input;
+  const view = { outcome: 'fictional_next_visit_saved', revision: input.revision, totalCents: input.totalCents,
+    nextVisit, reserved: false, charge: 'disabled' } as const;
+  if (checkout.nextVisit) return isDeepStrictEqual(checkout.nextVisit, nextVisit) ? { state: 'unchanged', view } as const : null;
+  if (nextVisit.choice === 'preferred_date' && !visitPreferenceDateAllowed(nextVisit.date, now)) return null;
+  const record = { kind: 'fictional_hold_next_visit_v1', revision: checkout.revision, totalCents: checkout.totalCents,
+    tip: checkout.tip, nextVisit } as const;
+  return { state: 'new', view, next: { ...row.intake_context, [bookingHoldNextVisitRehearsalKey]: record } } as const;
 }

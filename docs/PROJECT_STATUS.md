@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Record the next-visit choice after a fictional tip
+After an exact saved fictional tip or No tip, the same private receipt can save a preferred date or Not for now. Reloads restore the choice, retries cannot create another record, and the existing booking and payment evidence stay unchanged. This does not request or reserve another appointment.
+
 ### 2026-12-12 · Restore the saved fictional checkout step after reload
 The existing pinned no-charge receipt API now returns the next valid step and any exact saved tip or No tip. It rechecks the frozen visit and does not expose payment references or contact a provider. The same read-only summary now offers no-charge checkout and optional tip controls only for that fixture, then reloads the authoritative saved step.
 
