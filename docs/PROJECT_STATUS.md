@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Restore the saved fictional checkout step after reload
+The existing pinned no-charge receipt API now returns the next valid step and any exact saved tip or No tip. It rechecks the frozen visit and does not expose payment references or contact a provider. The same read-only summary now offers no-charge checkout and optional tip controls only for that fixture, then reloads the authoritative saved step.
+
 ### 2026-12-12 · Resume an already-confirmed test tip at payment status
 A private receipt with an exact saved tip confirmation now directs preparation retries to the dedicated read-only settlement check. A mismatched confirmation key stops without reading or writing payment state. A stored confirmation is still not proof of payment. No tip was charged.
 

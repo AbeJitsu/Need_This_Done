@@ -109,3 +109,30 @@ export function planBookingHoldTipRehearsal(row: ReceiptRow, pin: Pin, now: numb
   }
   return { state: 'new', view, next: { ...context, [bookingHoldTipRehearsalKey]: record } } as const;
 }
+
+/** Restore the protected checkout at its saved step. Validate through the
+ * same planners used by POST and return no raw booking or payment identifiers. */
+export function readBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now: number) {
+  const current = readFrozenOperationalVisitCheckout(row, pin.ownerId, now, 'no_charge');
+  if (!current || current.checkout.outcome === 'no_answer') return null;
+  const { revision, checkout: { totalCents } } = current;
+  const base = planBookingHoldCheckoutRehearsal(row, pin, now, {
+    action: 'simulate_booking_hold_checkout', revision, totalCents, approveExactTestTotal: true,
+  });
+  if (!base) return null;
+  const context = row.intake_context;
+  const status = { revision, totalCents, charge: 'disabled' } as const;
+  if (!Object.prototype.hasOwnProperty.call(context, bookingHoldTipRehearsalKey)) {
+    if (base.state === 'unchanged') return { ...status, stage: 'choose_tip' } as const;
+    return { ...status, stage: base.state === 'replacement_required' ? 'replacement_required' : 'review_total' } as const;
+  }
+  if (base.state !== 'unchanged') return null;
+  const choice = z.object({ percent: visitTipPercent, cents: bookingHoldTipRehearsalInput.shape.tipCents })
+    .safeParse(context[bookingHoldTipRehearsalKey]);
+  if (!choice.success) return null;
+  const tip = planBookingHoldTipRehearsal(row, pin, now, {
+    action: 'simulate_booking_hold_tip', revision, totalCents, confirmExactTestTip: true,
+    percent: choice.data.percent, tipCents: choice.data.cents,
+  });
+  return tip?.state === 'unchanged' ? { ...status, stage: 'tip_saved', tip: choice.data } as const : null;
+}

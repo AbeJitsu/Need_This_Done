@@ -55,7 +55,18 @@ const safeReadOnlyReceipt = (receipt: z.infer<typeof receiptFields>) =>
   receipt.totalCents === receipt.travelCents + receipt.onSiteCents && !receipt.tipAllowed
   && receipt.tip === null && receipt.rating === null && receipt.review === null && !receipt.rebookingDismissed
   && !receipt.testPaymentStatus && !receipt.testPaymentApproval;
-const readOnlyReceiptSchema = receiptFields.refine(safeReadOnlyReceipt);
+const fictionalCheckoutFields = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled') });
+const fictionalHoldCheckout = z.union([
+  fictionalCheckoutFields.extend({ stage: z.enum(['review_total', 'replacement_required', 'choose_tip']) }).strict(),
+  fictionalCheckoutFields.extend({ stage: z.literal('tip_saved'),
+    tip: z.object({ percent: visitTipPercent, cents: amount }).strict() }).strict(),
+]);
+const readOnlyReceiptSchema = receiptFields.extend({ fictionalHoldCheckout: fictionalHoldCheckout.optional() }).strict().refine(receipt => {
+  const state = receipt.fictionalHoldCheckout;
+  return safeReadOnlyReceipt(receipt) && (!state || (receipt.outcome === 'completed' && state.revision === receipt.revision
+    && state.totalCents === receipt.totalCents && state.totalCents > 0
+    && (state.stage !== 'tip_saved' || state.tip.cents === previewVisitTip(receipt.onSiteCents, state.tip.percent))));
+});
 const testHoldPreviewReceiptSchema = receiptFields.extend({
   testHoldCheckout: z.enum(['ready_to_confirm', 'check_payment', 'replacement_required', 'hold_expired',
     'ready_for_replacement', 'check_replacement', 'replacement_recorded',
@@ -125,6 +136,7 @@ type Receipt = z.infer<typeof receiptSchema> & {
   previewPaymentStatus?: z.infer<typeof previewPaymentStatus>;
   previewFollowupEnabled?: true;
   previewRebookingDate?: string | null;
+  fictionalHoldCheckout?: z.infer<typeof fictionalHoldCheckout>;
 };
 const ordinaryTestPaymentCopy: Record<z.infer<typeof ordinaryTestPaymentStatus>, string> = {
   awaiting_confirmation: 'A test payment attempt is recorded, but Stripe has not confirmed it here. No real payment was taken.',
@@ -489,6 +501,28 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     finally { active.current = false; setBusy(false); }
   }
 
+  const fictional = readOnly && !hostedPreview && !testHoldPreview ? receipt?.fictionalHoldCheckout : undefined;
+  const fictionalTips = fictional?.stage === 'choose_tip' && receipt ? visitOptionalTipChoices(receipt.onSiteCents) : [];
+  const fictionalTip = fictionalTips.find(option => option.percent === (holdTipPercent ?? suggestedVisitTipPercent(receipt?.onSiteCents ?? 0)));
+  async function saveFictionalCheckout() {
+    if (!fictional || active.current || message || (fictional.stage !== 'review_total' && fictional.stage !== 'choose_tip')) return;
+    const choice = fictional.stage === 'review_total' ? { action: 'simulate_booking_hold_checkout', approveExactTestTotal: true }
+      : fictionalTip ? { action: 'simulate_booking_hold_tip', confirmExactTestTip: true,
+        percent: fictionalTip.percent, tipCents: fictionalTip.cents } : null;
+    if (!choice) return;
+    active.current = true;
+    setBusy(true);
+    try {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...choice, revision: fictional.revision, totalCents: fictional.totalCents }),
+      });
+      if (!response.ok) throw new Error('Fictional choice unverified');
+      reloadSummary();
+    } catch { setMessage('Could not verify your test choice. Reload your summary to see what was saved.'); }
+    finally { active.current = false; setBusy(false); }
+  }
+
   function reloadSummary() {
     setMessage('');
     setHoldReceipt(undefined);
@@ -635,6 +669,30 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         <p role="status">No real payment was taken. Reload the summary to check Stripe test payment evidence.</p>
         {!message && <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
       </> : !receipt.testPaymentStatus && <p>No payment was collected.</p>}
+      {fictional && <div className="space-y-2 border-t pt-4">
+        <h4>Fictional checkout</h4>
+        <p>No real money will be collected.</p>
+        {fictional.stage === 'replacement_required' && <p>This test total needs a replacement hold. No payment was collected.</p>}
+        {fictional.stage === 'review_total' && !message &&
+          <button type="button" className="pf-button" disabled={busy} onClick={() => { void saveFictionalCheckout(); }}>
+            Simulate {formatVisitPrice(fictional.totalCents)} checkout
+          </button>}
+        {fictional.stage === 'choose_tip' && <fieldset disabled={busy || !!message}>
+          <legend>Optional test tip</legend>
+          <p>{visitTipOptionalMessage}</p>
+          <div className="pf-actions">{fictionalTips.map(option => <label key={option.percent} className="flex items-center gap-2">
+            <input type="radio" name="fictional-visit-tip" checked={fictionalTip?.percent === option.percent}
+              onChange={() => setHoldTipPercent(option.percent)} />
+            {option.percent === 0 ? 'No tip' : option.percent + '% (' + formatVisitPrice(option.cents) + ')'}
+          </label>)}</div>
+          <button type="button" className="pf-button" disabled={!fictionalTip} onClick={() => { void saveFictionalCheckout(); }}>
+            Save test tip choice
+          </button>
+        </fieldset>}
+        {fictional.stage === 'tip_saved' && <p role="status">{visitTipThankYou}{' '}
+          {fictional.tip.percent === 0 ? 'No tip was selected.' : formatVisitPrice(fictional.tip.cents) + ' test tip saved.'}
+        </p>}
+      </div>}
       {followupEnabled && <>
         {ratingControl}
         <fieldset className="space-y-2 border-t pt-4" disabled={busy || !!message}>

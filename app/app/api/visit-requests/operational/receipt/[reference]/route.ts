@@ -5,7 +5,7 @@ import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRehearsalSaved, type TravelRehearsalPin } from '@/lib/operational-travel-cancellation-rehearsal';
 import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
-  planBookingHoldCheckoutRehearsal, bookingHoldTipRehearsalInput, planBookingHoldTipRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
+  planBookingHoldCheckoutRehearsal, bookingHoldTipRehearsalInput, planBookingHoldTipRehearsal, readBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings,
   readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey, testHoldTipChoiceKey, testHoldTipReview, testHoldTipPaymentKey, readTestHoldTipPayment, testHoldTipConfirmationKey, readTestHoldTipConfirmation } from '@/lib/operational-stripe-test-hold-receipt';
 import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture,
@@ -261,9 +261,14 @@ export async function GET(request: Request, params: Params) {
           travelCents: (travel.snapshot ?? travel.quote).travelCents, canceled: false, charge: 'disabled',
         });
       }
-      const receipt = saved && readOperationalReceipt(saved.row, fictional.ownerId, Date.now());
-      // The fake notice opens a summary, not a payment or feedback lane.
-      return receipt ? reply(readOnlyReceipt(receipt)) : unavailable();
+      const now = Date.now();
+      const receipt = saved && readOperationalReceipt(saved.row, fictional.ownerId, now);
+      if (!saved || !receipt) return unavailable();
+      // Only the extra pinned booking-hold fixture can expose no-charge
+      // checkout state. The ordinary fictional notice stays read-only.
+      const rehearsal = isDeepStrictEqual(localBookingHoldCheckoutRehearsalSettings(), fictional)
+        ? readBookingHoldCheckoutRehearsal(saved.row, fictional, now) : null;
+      return reply({ ...readOnlyReceipt(receipt), ...(rehearsal ? { fictionalHoldCheckout: rehearsal } : {}) });
     }
     if (!('testPayment' in config)) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);

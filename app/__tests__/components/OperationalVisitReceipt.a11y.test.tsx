@@ -145,6 +145,30 @@ describe('Read-only fictional summary', () => {
     expect(request).toHaveBeenCalledExactlyOnceWith(endpoint, { cache: 'no-store', signal: expect.any(AbortSignal) });
   });
 
+  it('moves from fictional checkout to a saved No tip on the same private receipt', async () => {
+    const summary = { ...initial, tipAllowed: false };
+    const gate = { revision: 4, totalCents: 4500, charge: 'disabled' };
+    const view = (stage: string, extra = {}) => json({
+      ...summary, fictionalHoldCheckout: { ...gate, stage, ...extra },
+    });
+    const request = vi.fn().mockResolvedValueOnce(view('review_total')).mockResolvedValueOnce(json({}, 201))
+      .mockResolvedValueOnce(view('choose_tip')).mockResolvedValueOnce(json({}, 201))
+      .mockResolvedValueOnce(view('tip_saved', { tip: { percent: 0, cents: 0 } }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" readOnly />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Simulate $45 checkout' }));
+    expect(await screen.findByRole('radio', { name: '7% ($2.1)' })).toBeChecked();
+    expect(request).toHaveBeenCalledTimes(3); // Rendering the suggested tip does not save it.
+    fireEvent.click(screen.getByRole('radio', { name: 'No tip' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save test tip choice' }));
+    await screen.findByText(/No tip was selected/);
+    expect(request.mock.calls[1][1]).toMatchObject({ method: 'POST',
+      body: JSON.stringify({ action: 'simulate_booking_hold_checkout', approveExactTestTotal: true, revision: 4, totalCents: 4500 }) });
+    expect(request.mock.calls[3][1]).toMatchObject({ method: 'POST',
+      body: JSON.stringify({ action: 'simulate_booking_hold_tip', confirmExactTestTip: true, percent: 0, tipCents: 0, revision: 4, totalCents: 4500 }) });
+    expect(screen.queryByRole('button', { name: 'Save test tip choice' })).toBeNull();
+  });
+
   it('fails closed when a live-feedback or payment approval payload appears', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...initial, testPaymentApproval: 'required' })));
     render(<OperationalVisitReceipt reference="receipt-ref" readOnly />);
