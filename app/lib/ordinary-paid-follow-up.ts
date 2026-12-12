@@ -92,7 +92,7 @@ export function planOrdinaryPaidFollowUp(row: ReceiptRow, ownerId: string, now: 
       break;
   }
   // Do not increment workflow.revision: saved authorization depends on that immutable checkout revision.
-  const next = { ...row.intake_context, ...patch, [revisionKey]: current.revision + 1 };
+  const next: Record<string, unknown> = { ...row.intake_context, ...patch, [revisionKey]: current.revision + 1 };
   if (input.action === 'withdraw_tip') delete next[ordinaryPaidTipAuthorizationKey];
   const view = readOrdinaryPaidFollowUp({ ...row, intake_context: next }, ownerId, now, verifiedHoldOrigin);
   return view ? { state: 'new', next, view } as const : null;

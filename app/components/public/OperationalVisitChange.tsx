@@ -22,8 +22,9 @@ const snapshot = z.object({
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1), startsAt: time, endsAt: time,
   pending: z.object({ id: z.uuid(), kind: z.enum(visitChangeKinds), preferred: preference.optional() }).strict()
     .refine(pending => pending.kind === 'reschedule' || pending.preferred === undefined).nullable(),
-  replacement: replacement.nullable(), charge: z.literal('disabled'),
+  replacement: replacement.nullable(), charge: z.literal('disabled'), cancelOnly: z.literal(true).optional(),
 }).strict().refine(s => Date.parse(s.startsAt) < Date.parse(s.endsAt)
+  && (!s.cancelOnly || (!s.replacement && s.pending?.kind !== 'reschedule'))
   && (!s.replacement || (s.pending?.kind === 'reschedule' && Date.parse(s.startsAt) !== Date.parse(s.replacement.startsAt))));
 type Snapshot = z.infer<typeof snapshot>;
 type Action = { action: 'request'; kind: 'cancel' } | { action: 'request'; kind: 'reschedule'; preferred?: Preference } | { action: 'replace' | 'keep_original' };
@@ -70,7 +71,7 @@ export default function OperationalVisitChange({ reference }: { reference: strin
   }
 
   async function submit(input: Action) {
-    if (!saved || active.current) return;
+    if (!saved || active.current || (saved.cancelOnly && (input.action !== 'request' || input.kind !== 'cancel'))) return;
     const offer = saved.replacement;
     if (input.action !== 'request' && (!offer || !saved.pending || (input.action === 'replace' && !confirmed))) return;
     const body = input.action === 'request' ? { ...input, revision: saved.revision } : {
@@ -119,7 +120,7 @@ export default function OperationalVisitChange({ reference }: { reference: strin
       <legend>Change your appointment</legend>
       {saved && <p>Currently reserved: {formatVisitStart(saved.startsAt)} to {formatVisitStart(saved.endsAt)} (Eastern).</p>}
       {saved && !saved.pending && !kind && <>
-        <button className="pf-button" type="button" onClick={() => setKind('reschedule')}>Request a different time</button>{' '}
+        {!saved.cancelOnly && <><button className="pf-button" type="button" onClick={() => setKind('reschedule')}>Request a different time</button>{' '}</>}
         <button className="pf-button" type="button" onClick={() => setKind('cancel')}>Request cancellation</button>
       </>}
       {saved && !saved.pending && kind && <>

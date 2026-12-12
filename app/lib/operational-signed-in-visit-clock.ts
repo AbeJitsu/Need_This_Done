@@ -7,6 +7,7 @@ import { matchingTestMeteredConsent, readTestMeteredOffer, savedTestVisitMeter }
 import { readVisitMeter, visitCustomerMeterStatus } from '@/lib/visit-meter';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { calculateMeteredVisit } from '@/lib/visit-pricing';
+import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
 import { workflowSchema } from '@/lib/visit-workflow';
 
 const operationalClock = savedTestVisitMeter.extend({
@@ -21,7 +22,7 @@ type SignedInClock = NonNullable<ReturnType<typeof projectOperationalVisitArriva
 // separate arrival-token contracts still require their existing capabilities.
 export function projectOperationalSignedInVisitClock(context: Record<string, unknown>, row: {
   user_id: unknown; visit_scheduled_start: unknown; visit_scheduled_end: unknown;
-}, customerId: string, ownerId: string, now: number, options?: { arrivalOnly?: boolean; cancellationPreview?: boolean }): SignedInClock | null {
+}, customerId: string, ownerId: string, now: number, options?: { arrivalOnly?: boolean; cancellationPreview?: boolean; allowCustomerApprovedCancellationPreview?: boolean }): SignedInClock | null {
   if (row.user_id !== customerId || customerId === ownerId || context.requestMode !== operationalVisitMode
     || context.kind !== 'visit_request') return null;
   const workflow = workflowSchema.safeParse(context.workflow);
@@ -53,7 +54,10 @@ export function projectOperationalSignedInVisitClock(context: Record<string, unk
   if (!status) return null;
   // Preview only: read completed travel from the owner's clock and cap it
   // against the saved quote. No guessed remaining travel, work or charge.
-  const estimate = options?.cancellationPreview && context.operationalBookingPaymentMode === 'no_charge'
+  const canPreview = context.operationalBookingPaymentMode === 'no_charge'
+    || (options?.allowCustomerApprovedCancellationPreview === true
+      && context.operationalBookingPaymentMode === customerApprovedCheckoutMode);
+  const estimate = options?.cancellationPreview && canPreview
     && context.operationalHostedCardTestFixture !== true && context.operationalOrdinaryCardTestEligible !== true
     ? calculateMeteredVisit(agreement.rates, agreement.capMinutes, { travelSeconds: meter.travelSeconds, workSeconds: 0 })
     : null;

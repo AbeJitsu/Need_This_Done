@@ -16,6 +16,8 @@ import { visitPanelId } from '@/lib/visit-link';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import OperationalVisitBooking from './OperationalVisitBooking';
 import OperationalBookedHold from './OperationalBookedHold';
+import OperationalTravelCancellation from './OperationalTravelCancellation';
+import { operationalTravelCancellationSettings } from '@/lib/operational-travel-cancellation';
 import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
 import { ordinaryLiveBookedHoldRenewalEnabled } from '@/lib/ordinary-live-booking-hold-renewal';
 import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
@@ -60,6 +62,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     : (!fixture || fixture.testCheckout === true) && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true');
   const clockEnabled = !ordinaryCardTest && (Boolean(noticeFixture)
     || (!fixture && !hostedCardFixture && process.env.CALMER_OPERATIONAL_VISIT_ARRIVAL_STATUS_ENABLED === 'true'));
+  const travelCancellationEnabled = !pinned && !ordinaryCardTest && !isReceipt
+    && operationalTravelCancellationSettings()?.ownerId === ownerId;
   const cancellationPreview = !noticeFixture && !isReceipt
     && process.env.CALMER_OPERATIONAL_TRAVEL_CANCELLATION_PREVIEW_ENABLED === 'true';
   const cancellationRehearsal = noticeFixture?.view === 'visit' ? localOperationalTravelCancellationSettings() : null;
@@ -93,6 +97,8 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
     return [{ id: row.id, revision: state.data.revision, state: state.data.state, goals: c.goals,
       alternateRequested, startsAt: row.visit_scheduled_start, endsAt: row.visit_scheduled_end,
       clock, hostedReservation, hostedCompletion,
+      canCancelWhileTraveling: travelCancellationEnabled && c.operationalBookingPaymentMode === customerApprovedCheckoutMode
+        && clock?.status === 'on_my_way',
       bookedHold: bookedHoldEnabled && state.data.state === 'accepted' && row.visit_scheduled_start !== null
         && Date.parse(row.visit_scheduled_start) > now && c.operationalVisitClock === undefined
         && c.operationalBookingPaymentMode === customerApprovedCheckoutMode && hasUnresolvedOrdinaryLiveBookingHold(c),
@@ -118,6 +124,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
         {visit.clock && <OperationalVisitClockStatus status={visit.clock.status} elapsedMinutes={visit.clock.elapsedMinutes}
           cancellationPreview={visit.clock.cancellationPreview}
           cancellationRehearsalReference={rehearsalMatches && visit.clock.status === 'on_my_way' ? visit.id : undefined} />}
+        {visit.canCancelWhileTraveling && <OperationalTravelCancellation reference={visit.id} />}
         {visit.alternateRequested && <p>Your preferred time was saved for review. No appointment was booked.</p>}
         {!noticeFixture && !visit.alternateRequested && !visit.startsAt && (visit.state === 'received' || visit.state === 'under_review')
           && <OperationalVisitBooking key={visit.revision} reference={visit.id} hostedTestCard={Boolean(hostedCardFixture)} />}

@@ -8,6 +8,7 @@ import { visitPreferredClockTime } from '@/lib/visit-request';
 import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
 import { readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { workflowSchema } from '@/lib/visit-workflow';
+import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
 
 export function operationalVisitChangeSettings(env = process.env) {
   return env.CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED === 'true'
@@ -38,7 +39,7 @@ export const operationalChangeRow = z.object({
   intake_context: z.object({
     kind: z.literal('visit_request'), requestMode: z.literal(operationalVisitMode), workflow: workflowSchema,
     goals: z.string().min(3).max(1000), estimatedMinutes: z.number().int().positive(),
-    operationalBookingPaymentMode: z.literal('no_charge'), operationalVisitClock: z.undefined().optional(),
+    operationalBookingPaymentMode: z.enum(['no_charge', customerApprovedCheckoutMode]), operationalVisitClock: z.undefined().optional(),
     meteredVisitClock: z.undefined().optional(), billingArrivalClaim: z.undefined().optional(),
     meteredBillingConsentHistory: testMeteredConsentHistory,
   }).passthrough(),

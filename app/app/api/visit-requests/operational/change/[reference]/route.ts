@@ -5,6 +5,13 @@ import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
+import { ordinaryLiveBookingHoldReleaseEnabled } from '@/lib/ordinary-stripe-live-booking-hold';
+import { readOrdinaryCancellationHoldRelease, releaseOrdinaryUnusedBookingHoldForCancellation } from '@/lib/ordinary-live-booking-hold-release';
+import { customerApprovedCheckoutMode } from '@/lib/visit-payment-review';
+import { receiptRow } from '@/lib/operational-visit-receipt';
+import { operationalTravelCancellationInput, operationalTravelCancellationSettings,
+  planOperationalTravelCancellation, readOperationalTravelCancellationQuote } from '@/lib/operational-travel-cancellation';
+import { checkRateLimit } from '@/lib/rate-limit';
 import { ordinaryBookingHoldAttemptKey } from '@/lib/ordinary-visit-booking-hold';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, planOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
@@ -28,6 +35,52 @@ const unavailable = () => respond({ error: 'Appointment change unavailable.' }, 
 const conflict = () => respond({ error: 'The appointment or availability changed. Refresh before trying again.' }, 409);
 const failed = () => respond({ error: 'Could not verify the appointment change. Refresh before trying again.' }, 503);
 type Params = { params: Promise<{ reference: string }> };
+
+async function readTravel(reference: string, customerId: string, verifiedEmail: string) {
+  const db = getSupabaseAdmin();
+  const loaded = await withTimeout(Promise.resolve(db.from('projects').select(operationalChangeFields)
+    .eq('id', reference).eq('service', 'visit-request').eq('status', 'submitted')
+    .eq('user_id', customerId).eq('email', verifiedEmail).eq('intake_context->>requestMode', operationalVisitMode)
+    .is('visit_change_request', null).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Read exact travel cancellation');
+  if (loaded.error) throw new Error('Travel cancellation unavailable');
+  const parsed = receiptRow.safeParse(loaded.data);
+  return parsed.success && parsed.data.id === reference && parsed.data.user_id === customerId && parsed.data.email === verifiedEmail
+    ? { db, row: parsed.data } : null;
+}
+
+async function postTravelCancellation(reference: string, config: { ownerId: string; origin: string },
+  input: z.infer<typeof operationalTravelCancellationInput>) {
+  if (!isDeepStrictEqual(config, operationalTravelCancellationSettings())) return unavailable();
+  const auth = await verifyAuth();
+  if (auth.error || auth.user.id === config.ownerId) return unavailable();
+  const email = verifiedOperationalVisitEmail(auth.user);
+  if (!email) return unavailable();
+  const minute = await checkRateLimit('ordinary-travel-cancel:' + auth.user.id, { maxAttempts: 6, windowSeconds: 60 },
+    'travel cancellation', { denyWhenUnavailable: true });
+  if (minute.unavailable) return failed();
+  if (!minute.allowed) return respond({ error: 'Try again shortly.' }, 429);
+  const saved = await readTravel(reference, auth.user.id, email);
+  if (!saved) return unavailable();
+  const now = Date.now();
+  const plan = planOperationalTravelCancellation(saved.row, { ...config, reference, customerId: auth.user.id, verifiedEmail: email }, input, now);
+  if (!plan || !isDeepStrictEqual(config, operationalTravelCancellationSettings())) return conflict();
+  const row = saved.row;
+  const data = await withTimeout(Promise.resolve(saved.db.from('projects').update({
+    intake_context: plan.next, updated_at: new Date(now).toISOString(),
+    visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null,
+  }).eq('id', row.id).eq('service', 'visit-request').eq('status', 'submitted')
+    .eq('user_id', row.user_id).eq('email', row.email).eq('updated_at', row.updated_at)
+    .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(row.intake_context))
+    .eq('visit_scheduled_start', row.visit_scheduled_start).eq('visit_scheduled_end', row.visit_scheduled_end)
+    .is('visit_change_request', null).select(operationalChangeFields).maybeSingle()),
+  TIMEOUT_LIMITS.DATABASE, 'Save travel cancellation without charging');
+  if (data.error) return failed();
+  const written = data.data;
+  return written?.id === row.id && written.user_id === row.user_id && written.email === row.email
+    && written.visit_scheduled_start === null && written.visit_scheduled_end === null
+    && written.visit_change_request === null && isDeepStrictEqual(written.intake_context, plan.next)
+    ? respond(plan.view) : conflict();
+}
 
 async function read(reference: string, customerId?: string) {
   const db = getSupabaseAdmin();
@@ -60,15 +113,25 @@ export async function GET(request: Request, { params }: Params) {
     if (auth.error || auth.user.id === config.ownerId || (local && local.userId !== auth.user.id)) return unavailable();
     const email = changeEmail(auth.user, Boolean(local));
     if (!email) return unavailable();
+    if (!local && isDeepStrictEqual(config, operationalTravelCancellationSettings())) {
+      const traveling = await readTravel(reference.data, auth.user.id, email);
+      const quote = traveling && readOperationalTravelCancellationQuote(traveling.row, {
+        ...config, reference: reference.data, customerId: auth.user.id, verifiedEmail: email,
+      }, Date.now());
+      if (quote) return respond({ outcome: 'travel_cancellation_quote', ...quote.quote, charge: 'not_collected' });
+    }
     const loaded = await read(reference.data, auth.user.id);
     if (!loaded || loaded.row.email !== email) return unavailable();
     const now = Date.now();
     const saved = readOperationalChange(loaded.row, now);
     if (!saved || (local && (loaded.row.intake_context.operationalHostedCardTestFixture === true
       || loaded.row.intake_context.operationalOrdinaryCardTestEligible === true))) return unavailable();
-    const replacement = readOperationalReplacement(saved, now);
+    const cancelOnly = saved.context.operationalBookingPaymentMode === customerApprovedCheckoutMode;
+    if (cancelOnly && (local || !ordinaryLiveBookingHoldReleaseEnabled(config.origin)
+      || !hasUnresolvedOrdinaryLiveBookingHold(saved.context) || saved.pending?.kind === 'reschedule')) return unavailable();
+    const replacement = cancelOnly ? null : readOperationalReplacement(saved, now);
     const preferred = readOperationalReschedulePreference(saved);
-    return respond({ revision: saved.workflow.revision, startsAt: saved.current.start, endsAt: saved.current.end,
+    return respond({ ...(cancelOnly ? { cancelOnly: true } : {}), revision: saved.workflow.revision, startsAt: saved.current.start, endsAt: saved.current.end,
       pending: saved.pending && { id: saved.pending.id, kind: saved.pending.kind, ...(preferred ? { preferred } : {}) },
       replacement: replacement && { id: replacement.suggestion.id, startsAt: replacement.offer.startsAt,
         endsAt: replacement.offer.endsAt, rates: replacement.offer.rates, estimateMinutes: replacement.offer.estimateMinutes,
@@ -86,6 +149,8 @@ export async function POST(request: Request, { params }: Params) {
     if (!reference.success || (local && reference.data !== local.visitId)) return unavailable();
     const body = await readBoundedVisitJson(request, 1024);
     if (!body.ok) return respond({ error: body.error }, body.status);
+    const travel = operationalTravelCancellationInput.safeParse(body.data);
+    if (travel.success) return local || /[?#]/.test(request.url) ? unavailable() : await postTravelCancellation(reference.data, config, travel.data);
     const parsed = operationalChangeInput.safeParse(body.data);
     if (!parsed.success) return respond({ error: 'Invalid appointment change.' }, 400);
     const input = parsed.data;
@@ -98,14 +163,52 @@ export async function POST(request: Request, { params }: Params) {
     if (!isOwner && !email) return unavailable();
     const loaded = await read(reference.data, isOwner ? undefined : auth.user.id);
     if (!loaded || (!isOwner && loaded.row.email !== email) || loaded.row.user_id === config.ownerId) return unavailable();
-    const { db, row } = loaded;
+    const { db } = loaded;
+    let row = loaded.row;
     if (local && (row.user_id !== local.userId || !row.email.endsWith('.invalid')
       || row.intake_context.operationalHostedCardTestFixture === true
       || row.intake_context.operationalOrdinaryCardTestEligible === true)) return unavailable();
-    const now = Date.now();
-    const at = new Date(now).toISOString();
-    const saved = readOperationalChange(row, now);
+    let now = Date.now();
+    let saved = readOperationalChange(row, now);
     if (!saved || saved.workflow.revision !== input.revision) return conflict();
+    const paidMode = saved.context.operationalBookingPaymentMode === customerApprovedCheckoutMode;
+    const cancellation = input.action === 'cancel' || input.action === 'cancel_before_departure';
+    if (paidMode && (local || !ordinaryLiveBookingHoldReleaseEnabled(config.origin) || !hasUnresolvedOrdinaryLiveBookingHold(saved.context)
+      || (!cancellation && !(input.action === 'request' && input.kind === 'cancel')))) return unavailable();
+    const canHandleHold = { authenticatedOwnerId: auth.user.id, ownerId: config.ownerId, origin: config.origin };
+    if (paidMode && cancellation) {
+      const readCurrent = async () => {
+        const next = await read(row.id, row.user_id);
+        return next?.row.email === row.email ? next.row : null;
+      };
+      const released = await releaseOrdinaryUnusedBookingHoldForCancellation(row, canHandleHold, input, {
+        readCurrent,
+        async compareAndSave(current, next) {
+          let query = db.from('projects').update({ intake_context: next, updated_at: new Date().toISOString() })
+            .eq('id', current.id).eq('user_id', current.user_id).eq('email', current.email)
+            .eq('service', 'visit-request').eq('status', 'submitted').eq('updated_at', current.updated_at)
+            .eq('intake_context->>requestMode', operationalVisitMode).eq('intake_context', JSON.stringify(current.intake_context))
+            .eq('visit_scheduled_start', current.visit_scheduled_start).eq('visit_scheduled_end', current.visit_scheduled_end)
+            .gt('visit_scheduled_start', new Date().toISOString());
+          query = current.visit_change_request === null ? query.is('visit_change_request', null)
+            : query.eq('visit_change_request', JSON.stringify(current.visit_change_request));
+          const written = await withTimeout(Promise.resolve(query.select('id,intake_context').maybeSingle()),
+            TIMEOUT_LIMITS.DATABASE, 'Record scoped booking-hold release');
+          return !written.error && written.data?.id === current.id && isDeepStrictEqual(written.data.intake_context, next);
+        },
+      });
+      if (released.outcome !== 'released_without_charge') return respond({
+        error: 'The card hold release could not be verified. The appointment is unchanged.', code: 'booking_hold_needs_review',
+      }, 409);
+      const refreshed = await readCurrent();
+      if (!refreshed || !isDeepStrictEqual(refreshed, released.row)) return conflict();
+      row = refreshed;
+      now = Date.now();
+      saved = readOperationalChange(row, now);
+      if (!saved || saved.workflow.revision !== input.revision
+        || !readOrdinaryCancellationHoldRelease(row, canHandleHold, input, now)) return conflict();
+    }
+    const at = new Date(now).toISOString();
     const workflow = { ...saved.workflow, revision: saved.workflow.revision + 1 };
     const context: Record<string, unknown> = { ...saved.context, workflow };
     let pending = saved.pending;
@@ -122,7 +225,7 @@ export async function POST(request: Request, { params }: Params) {
       outcome = 'requested';
     } else if (input.action === 'cancel' || input.action === 'cancel_before_departure') {
       if (input.action === 'cancel' ? pending?.kind !== 'cancel' || input.changeId !== pending.id : pending !== null) return conflict();
-      if (hasUnresolvedOrdinaryLiveBookingHold(saved.context) || [ordinaryBookingHoldAttemptKey, 'operationalOrdinaryStripeTestHoldDispatch'].some(key =>
+      if ((!paidMode && hasUnresolvedOrdinaryLiveBookingHold(saved.context)) || [ordinaryBookingHoldAttemptKey, 'operationalOrdinaryStripeTestHoldDispatch'].some(key =>
         Object.prototype.hasOwnProperty.call(saved.context, key))) return respond({
         error: 'Review the existing card hold before canceling this appointment.', code: 'booking_hold_needs_review',
       }, 409);

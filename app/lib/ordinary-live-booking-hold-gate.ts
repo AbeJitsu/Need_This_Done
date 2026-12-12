@@ -12,6 +12,7 @@ import { customerApprovedCheckoutMode, savedVisitTotalReviewTerms, visitTotalRev
 export const ordinaryLiveBookingHoldConsentKey = 'operationalOrdinaryLiveHoldConsent';
 export const ordinaryLiveBookingHoldAttemptKey = 'operationalOrdinaryLiveHoldAttempt';
 export const ordinaryLiveBookingHoldDispatchKey = 'operationalOrdinaryLiveHoldDispatch';
+export const ordinaryLiveCancelHoldReleaseKey = 'operationalOrdinaryLiveCancelHoldRelease';
 
 /** A missing or malformed provider reference may still represent an active
  * authorization. Do not orphan it by changing the quoted booking or card. */
@@ -69,7 +70,8 @@ export function ordinaryLiveBookingHoldAllowsDeparture(row: {
 }, agreement: { agreementId: string; approvalRevision: number }, now: number) {
   const context = row.intake_context;
   if (!hasUnresolvedOrdinaryLiveBookingHold(context)) return true;
-  if (context.operationalBookingPaymentMode !== customerApprovedCheckoutMode) return false;
+  if (context.operationalBookingPaymentMode !== customerApprovedCheckoutMode
+    || Object.prototype.hasOwnProperty.call(context, ordinaryLiveCancelHoldReleaseKey)) return false;
   const terms = savedVisitTotalReviewTerms.safeParse(context[visitTotalReviewTermsKey]);
   if (!terms.success || terms.data.visitId !== row.id || terms.data.userId !== row.user_id
     || terms.data.approvalRevision !== agreement.approvalRevision || terms.data.agreementId !== agreement.agreementId

@@ -6,7 +6,7 @@ import { operationalVisitMode } from '@/lib/operational-visit-access';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import {
-  ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey,
+  ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldDispatchKey, ordinaryLiveCancelHoldReleaseKey,
 } from '@/lib/ordinary-live-booking-hold-gate';
 import {
   ordinaryLiveBookingHoldAvailable, readOrdinaryLiveBookingHoldIssuer, readOrdinaryStripeLiveBookingHold,
@@ -40,6 +40,7 @@ function scoped(row: ReceiptRow, scope: CustomerScope, now: number) {
   const workflow = workflowSchema.safeParse(context.workflow);
   if (!ordinaryLiveBookedHoldRenewalEnabled(scope.origin) || scope.customerId !== row.user_id || scope.ownerId.toLowerCase() === row.user_id.toLowerCase()
     || row.visit_change_request !== null || context.kind !== 'visit_request' || context.requestMode !== operationalVisitMode
+    || Object.prototype.hasOwnProperty.call(context, ordinaryLiveCancelHoldReleaseKey)
     || context.operationalVisitClock !== undefined || context.operationalBookingOffer !== null
     || context.operationalBookingHoldCheckoutFixture === true
     || [ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey].some(key => Object.prototype.hasOwnProperty.call(context, key))

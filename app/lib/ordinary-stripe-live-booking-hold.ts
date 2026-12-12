@@ -734,3 +734,34 @@ export function ordinaryLiveHoldReplacementAvailability(row: ReceiptRow, ownerId
   if (record.replacementDeadlineMs <= now || (!record.originalReleasedAtMs && record.deadlineMs <= now)) return 'needs_attention' as const;
   return record.releaseDispatchedAtMs && !record.originalReleasedAtMs ? 'check_payment' as const : 'ready_to_pay' as const;
 }
+
+export const ordinaryLiveBookingHoldReleaseEnabled = (origin: string) =>
+  process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RELEASE_ENABLED === 'true' && ordinaryLiveBookingHoldAvailable(origin);
+
+/** The authenticated cancellation orchestrator supplies an exact booked scope
+ * and claims its one durable dispatch. Never capture, or interpret cancel's
+ * own API reply as proof. Existing dispatch recovery uses the read-only adapter. */
+export async function cancelExactOrdinaryStripeLiveBookingHold(input: HoldInput, claimDispatch: () => Promise<boolean>) {
+  const now = Date.now();
+  const target = scoped(input, now);
+  if (!target?.attempt.intentId || !target.attempt.captureBeforeMs || !ordinaryLiveBookingHoldReleaseEnabled(input.origin)
+    || !isDeepStrictEqual(input.savedDispatch, target.dispatch)) return null;
+  const id = target.attempt.intentId;
+  const stripeAccount = target.config.account;
+  const fresh = () => ordinaryLiveBookingHoldReleaseEnabled(input.origin) && isDeepStrictEqual(scoped(input, Date.now()), target);
+  try {
+    const client = stripe(target);
+    const active = await client.paymentIntents.retrieve(id, { expand: ['latest_charge'] }, { stripeAccount });
+    const reviewed = Date.now();
+    const plan = planOrdinaryVisitBookingHold({ ...input, providerHold: evidence(active, target, reviewed), now: reviewed, bookingState: 'confirmed' });
+    if (plan.outcome !== 'held' || !fresh() || !await claimDispatch() || !fresh()
+      || Date.now() >= Math.min(plan.captureBeforeMs, reviewed + 60_000)) return null;
+    try {
+      await client.paymentIntents.cancel(id, { cancellation_reason: 'requested_by_customer' }, {
+        stripeAccount, idempotencyKey: ordinaryBookingHoldRequestKey(target.digest, target.attempt.generation) + ':cancel-booking-no-charge',
+      });
+    } catch { /* Stripe may have accepted; only retrieve below is evidence. */ }
+    const latest = await client.paymentIntents.retrieve(id, { expand: ['latest_charge'] }, { stripeAccount });
+    return fresh() ? evidence(latest, target, Date.now()) : null;
+  } catch { return null; }
+}
