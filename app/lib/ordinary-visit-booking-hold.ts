@@ -32,7 +32,9 @@ export function createOrdinaryBookingHoldConsent(booking: unknown, now: number) 
     currency: policy.currency, acceptedAtMs: now, renewAfterExpiry: true });
 }
 
-const attempt = z.object({
+export const ordinaryBookingHoldConsentKey = 'operationalOrdinaryStripeTestHoldConsent';
+export const ordinaryBookingHoldAttemptKey = 'operationalOrdinaryStripeTestHoldAttempt';
+export const ordinaryBookingHoldAttempt = z.object({
   bindingDigest: z.string().regex(/^[a-f0-9]{64}$/), generation: sequence,
   claimedAtMs: instant, intentId: intentId.nullable(), captureBeforeMs: instant.nullable(),
 }).strict();
@@ -62,7 +64,7 @@ export function ordinaryBookingHoldRequestKey(digest: string, generation: number
 
 export function readExactOrdinaryBookingHoldClaim(currentBooking: unknown, savedConsent: unknown, savedAttempt: unknown, now: number) {
   const scope = matchHoldConsent(currentBooking, savedConsent, now);
-  const saved = attempt.safeParse(savedAttempt);
+  const saved = ordinaryBookingHoldAttempt.safeParse(savedAttempt);
   return scope && saved.success && saved.data.bindingDigest === scope.digest
     && saved.data.claimedAtMs >= scope.acceptedAtMs && saved.data.claimedAtMs <= now
     ? { ...scope, attempt: saved.data } : null;
@@ -92,7 +94,7 @@ export function planOrdinaryVisitBookingHold(args: {
   if (args.savedAttempt === undefined) {
     return args.bookingState === 'pending' && args.providerHold === undefined ? claim(1) : attention;
   }
-  const saved = attempt.safeParse(args.savedAttempt);
+  const saved = ordinaryBookingHoldAttempt.safeParse(args.savedAttempt);
   if (!saved.success || saved.data.bindingDigest !== digest || saved.data.claimedAtMs < scope.acceptedAtMs
     || saved.data.claimedAtMs > now) return attention;
   if (saved.data.intentId === null) {
@@ -122,7 +124,7 @@ export function planOrdinaryVisitBookingHold(args: {
 
 
 function exactHoldReadback(providerHold: unknown, scope: Pick<NonNullable<ReturnType<typeof matchHoldConsent>>, 'booking' | 'digest'>,
-  saved: z.infer<typeof attempt>, now: number) {
+  saved: z.infer<typeof ordinaryBookingHoldAttempt>, now: number) {
   const provider = ordinaryBookingHoldEvidence.safeParse(providerHold);
   if (!provider.success || provider.data.bindingDigest !== scope.digest || provider.data.generation !== saved.generation
     || provider.data.intentId !== saved.intentId || !isDeepStrictEqual(provider.data.card, scope.booking.card)
@@ -132,7 +134,7 @@ function exactHoldReadback(providerHold: unknown, scope: Pick<NonNullable<Return
 }
 
 type HoldEvidence = z.infer<typeof ordinaryBookingHoldEvidence>;
-function activeUncapturedHold(result: HoldEvidence, saved: z.infer<typeof attempt>, now: number):
+function activeUncapturedHold(result: HoldEvidence, saved: z.infer<typeof ordinaryBookingHoldAttempt>, now: number):
   result is HoldEvidence & { captureBeforeMs: number } {
   return result.status === 'requires_capture' && result.amountCapturable === policy.amountCents
     && result.cancellationReason === null && result.canceledAtMs === null
@@ -151,7 +153,7 @@ export function planOrdinaryBookingHoldCheckout(args: {
 }) {
   const { now, checkout } = args;
   const scope = matchHoldConsent(args.currentBooking, args.savedConsent, now, false);
-  const saved = attempt.safeParse(args.savedAttempt);
+  const saved = ordinaryBookingHoldAttempt.safeParse(args.savedAttempt);
   const basis = ordinaryVisitPaymentApprovalBasis.safeParse(checkout.approvedBasis);
   if (!scope || !saved.success || !basis.success || checkout.settlementState !== 'none'
     || saved.data.bindingDigest !== scope.digest || saved.data.captureBeforeMs === null || !saved.data.intentId

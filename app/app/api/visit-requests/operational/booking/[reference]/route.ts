@@ -30,7 +30,8 @@ import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import { ordinaryVisitPaymentApprovalSettings } from '@/lib/ordinary-visit-payment-approval';
 import { customerApprovedCheckoutMode, savedVisitTotalReviewTerms, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold, readExactOrdinaryBookingHoldClaim,
-  readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
+  readOrdinaryBookingHoldConsent, ordinaryBookingHoldConsentKey as holdConsentKey,
+  ordinaryBookingHoldAttemptKey as holdAttemptKey } from '@/lib/ordinary-visit-booking-hold';
 import { ordinaryStripeTestBookingHoldEnabled, readOrdinaryStripeTestBookingHold,
   readOrdinaryStripeTestBookingHoldIssuerHandoff, startOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
 import { visitBookingHoldPolicy } from '@/lib/visit-pricing';
@@ -141,8 +142,6 @@ async function saveScopedStripeCard(
 type ScopedBooking = NonNullable<Awaited<ReturnType<typeof readScopedBooking>>>;
 type BookingProposal = NonNullable<ReturnType<typeof readOperationalProposal>>;
 type ScopeSettings = { origin: string; ownerId: string };
-const holdConsentKey = 'operationalOrdinaryStripeTestHoldConsent';
-const holdAttemptKey = 'operationalOrdinaryStripeTestHoldAttempt';
 const holdDispatchKey = 'operationalOrdinaryStripeTestHoldDispatch';
 const holdPreviousKey = 'operationalOrdinaryStripeTestHoldPrevious';
 const testHoldRequired = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED === 'true';

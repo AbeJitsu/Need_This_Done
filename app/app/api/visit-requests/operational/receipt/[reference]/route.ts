@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRehearsalSaved, type TravelRehearsalPin } from '@/lib/operational-travel-cancellation-rehearsal';
+import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
+  planBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { hostedStripeTestPreBookingCardSettings, readHostedPreviewBookedStripeTestPayment } from '@/lib/operational-pre-booking-stripe-test';
 import { localOperationalClockNoticeSettings, localOperationalTravelCancellationSettings } from '@/lib/operational-visit-clock';
@@ -378,13 +380,31 @@ async function saveHostedReceiptChoice(request: Request, params: Params) {
   } catch { return failed(); }
 }
 
-async function saveTravelCancellationRehearsal(request: Request, params: Params, pin: TravelRehearsalPin) {
-  if (!isDeepStrictEqual(localOperationalTravelCancellationSettings(), pin) || /[?#]/.test(request.url)
-    || !matchesVisitRequestPilotOrigin(request, pin.origin)) return unavailable();
+async function savePinnedReceiptRehearsal(request: Request, params: Params, pin: TravelRehearsalPin) {
+  if ((!isDeepStrictEqual(localOperationalTravelCancellationSettings(), pin)
+    && !isDeepStrictEqual(localBookingHoldCheckoutRehearsalSettings(), pin))
+    || /[?#]/.test(request.url) || !matchesVisitRequestPilotOrigin(request, pin.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);
   try {
     const json = await readBoundedVisitJson(request, 1024);
     if (!json.ok) return reply({ error: json.error }, json.status);
+    const checkout = bookingHoldCheckoutRehearsalInput.safeParse(json.data);
+    if (checkout.success) {
+      const enabled = () => isDeepStrictEqual(localBookingHoldCheckoutRehearsalSettings(), pin);
+      if (!enabled()) return unavailable();
+      const saved = await readOwned(params, pin.ownerId, pin, true);
+      if (!saved) return unavailable();
+      const now = Date.now();
+      const plan = planBookingHoldCheckoutRehearsal(saved.row, pin, now, checkout.data);
+      if (!plan || !enabled()) return conflict();
+      if (plan.state !== 'new') return reply(plan.view);
+      const committed = await persistPrivateReceiptChoice(saved, plan.next, now);
+      if (committed.outcome === 'conflict') return conflict();
+      return committed.outcome === 'saved' && enabled()
+        && planBookingHoldCheckoutRehearsal(committed.row, pin, now, checkout.data)?.state === 'unchanged'
+        ? reply(plan.view, 201) : failed();
+    }
+    if (!isDeepStrictEqual(localOperationalTravelCancellationSettings(), pin)) return unavailable();
     const input = travelRehearsalInput.safeParse(json.data);
     if (!input.success) return reply({ error: 'Invalid travel rehearsal choice.' }, 400);
     const saved = await readOwned(params, pin.ownerId, pin, true);
@@ -411,7 +431,7 @@ async function saveTravelCancellationRehearsal(request: Request, params: Params,
 export async function POST(request: Request, params: Params) {
   if (process.env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') return saveHostedReceiptChoice(request, params);
   const fictional = localOperationalClockNoticeSettings();
-  if (fictional) return saveTravelCancellationRehearsal(request, params, fictional);
+  if (fictional) return savePinnedReceiptRehearsal(request, params, fictional);
   const config = settings();
   if (!config || !matchesVisitRequestPilotOrigin(request, config.origin)) return unavailable();
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return reply({ error: 'JSON is required.' }, 415);

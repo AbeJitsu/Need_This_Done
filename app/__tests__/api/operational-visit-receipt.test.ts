@@ -32,6 +32,9 @@ import {
 } from '@/lib/operational-pre-booking-stripe-test';
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConsentKey } from '@/lib/operational-visit-test-payment-consent';
+import { createOrdinaryBookingHoldConsent, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
+  planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
+import { bookingHoldCheckoutRehearsalKey } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { projectOwnerOperationalCheckout } from '@/lib/owner-operational-checkout-summary';
@@ -563,6 +566,47 @@ describe('ordinary no-charge visit receipt', () => {
     }), params);
     expect(post.status).toBe(404);
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('records one protected fictional capture from the completed meter without calling payments', async () => {
+    enableLocalClockReceipt();
+    const inbox = 'customer@example.invalid';
+    const row = { ...fixture(), email: inbox };
+    const claimTime = Date.parse(stamp(-20));
+    const startsAtMs = Date.parse(row.visit_scheduled_start);
+    const currentBooking = { visitId: id, userId, proposalId: bookingId, quoteRevision: 2, startsAtMs,
+      card: { mode: 'test', stripeAccountId: 'acct_Fictional', stripeCustomerId: 'cus_Fictional', paymentMethodId: 'pm_Fictional' } };
+    const consent = createOrdinaryBookingHoldConsent(currentBooking, claimTime);
+    const hold = planOrdinaryVisitBookingHold({ currentBooking, savedConsent: consent, savedAttempt: undefined,
+      providerHold: undefined, now: claimTime, bookingState: 'pending' });
+    if (hold.outcome !== 'claim_authorization') throw new Error('Missing test hold claim');
+    row.intake_context.operationalBookingHoldCheckoutFixture = true;
+    row.intake_context[ordinaryBookingHoldConsentKey] = consent;
+    row.intake_context[ordinaryBookingHoldAttemptKey] = { ...hold.next, intentId: 'pi_FictionalHeld', captureBeforeMs: Date.parse(stamp(120)) };
+    const db = mockDb(row);
+    const identity = { user: { id: userId, email: inbox, email_confirmed_at: stamp(-10) } };
+    mocks.auth.mockResolvedValue(identity);
+    const confirm = (totalCents = 2000) => POST(new Request(localTestUrl, { method: 'POST',
+      headers: { origin: localTestOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'simulate_booking_hold_checkout', revision: 7, totalCents, approveExactTestTotal: true }),
+    }), params);
+    expect((await confirm()).status).toBe(404);
+    vi.stubEnv('CALMER_BOOKING_HOLD_CHECKOUT_REHEARSAL_ENABLED', 'true');
+    expect((await confirm(2100)).status).toBe(409);
+    mocks.auth.mockResolvedValueOnce({ user: { ...identity.user, id: ownerId } });
+    expect((await confirm()).status).toBe(404);
+    const result = await confirm();
+    expect(result.status).toBe(201);
+    expect(await result.json()).toEqual({ outcome: 'test_hold_capture_simulated', revision: 7, totalCents: 2000,
+      releasedCents: 3000, charge: 'disabled' });
+    expect((await confirm()).status).toBe(200);
+    expect(db.update).toHaveBeenCalledOnce();
+    expect(db.saved().intake_context[bookingHoldCheckoutRehearsalKey]).toMatchObject({
+      intentId: 'pi_FictionalHeld', totalCents: 2000, releaseRemainderCents: 3000,
+    });
+    expect(db.saved().intake_context.workflow).toEqual(row.intake_context.workflow);
+    expect(mocks.confirmIntent).not.toHaveBeenCalled();
+    expect(mocks.prepareIntent).not.toHaveBeenCalled();
   });
 
   it('records a fictional travel cancellation choice without changing the clock or reservation', async () => {
