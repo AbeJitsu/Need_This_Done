@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import OwnerExpensePreview from '@/components/dashboard/OwnerExpensePreview';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); window.sessionStorage.clear(); vi.unstubAllGlobals(); });
 
 it('records fictional job receipts and overhead, then filters without any upload', () => {
   const fetchMock = vi.fn();
@@ -56,4 +56,41 @@ it('defaults to the scoped visit reference while keeping the overhead option', (
   expect(select).toHaveValue(job);
   fireEvent.change(select, { target: { value: '' } });
   expect(select).toHaveValue('');
+});
+
+
+it('restores only mock metadata across reload in the same preview scope', async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  const previewScope = 'a'.repeat(64);
+  const job = 'b0f1f4e6-8c54-4137-b46e-6d9b2bf8c811';
+  const NativeFormData = FormData;
+  vi.stubGlobal('FormData', class extends NativeFormData {
+    constructor(form: HTMLFormElement) {
+      super(form);
+      this.set('receipt', new File(['private-data-never-store'], 'private-file.png', { type: 'image/png' }));
+    }
+  });
+  const first = render(<OwnerExpensePreview linkedJob={job} previewScope={previewScope} />);
+  const button = screen.getByRole('button', { name: 'Add fictional receipt' });
+  await waitFor(() => expect(button).not.toBeDisabled());
+  fireEvent.change(screen.getByLabelText('Description (optional)'), { target: { value: 'private description' } });
+  fireEvent.change(screen.getByLabelText('Amount in dollars (optional)'), { target: { value: '15.75' } });
+  fireEvent.submit(screen.getByLabelText('Receipt photo').closest('form')!);
+  expect(screen.getByText('private-file.png · $15.75')).toBeVisible();
+  const raw = window.sessionStorage.getItem('calmer.expense-preview.v1:' + previewScope);
+  expect(raw).toContain('"job":"linked"');
+  expect(raw).not.toMatch(/private|b0f1f4e6/i);
+  first.unmount();
+
+  const reopened = render(<OwnerExpensePreview linkedJob={job} previewScope={previewScope} />);
+  expect(await screen.findByText('Fictional receipt photo selected · $15.75')).toBeVisible();
+  expect(screen.getByText(new RegExp(job + ' ·'))).toBeVisible();
+  expect(screen.queryByText('private description')).toBeNull();
+  reopened.unmount();
+
+  render(<OwnerExpensePreview previewScope={'b'.repeat(64)} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add fictional receipt' })).not.toBeDisabled());
+  expect(screen.getByText('No matching receipts.')).toBeVisible();
+  expect(fetchMock).not.toHaveBeenCalled();
 });

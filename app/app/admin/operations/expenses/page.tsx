@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
@@ -28,8 +29,9 @@ export default async function OwnerExpensePreviewPage({ searchParams }: { search
     if (!scoped || scoped.error || scoped.data?.id !== ref.data) notFound();
     linkedJob = ref.data;
   }
+  const previewScope = createHash('sha256').update(JSON.stringify([ownerId, linkedJob ?? null])).digest('hex');
   return <section className="pf-wrap pf-feature-section space-y-5">
     <Link className="pf-text-link" href="/admin/operations">Back to Operations</Link>
-    <OwnerExpensePreview key={linkedJob ?? 'unlinked'} linkedJob={linkedJob} />
+    <OwnerExpensePreview key={linkedJob ?? 'unlinked'} linkedJob={linkedJob} previewScope={previewScope} />
   </section>;
 }

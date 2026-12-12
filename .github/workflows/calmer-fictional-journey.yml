@@ -80,6 +80,24 @@ jobs:
           __tests__/lib/ordinary-stripe-live-booking-hold.test.ts
           __tests__/lib/ordinary-paid-tip-authorization.test.ts
           __tests__/lib/ordinary-paid-tip-stripe-preparation.test.ts
+          __tests__/lib/ordinary-live-booking-hold-renewal.test.ts
+          __tests__/lib/ordinary-live-booking-hold-release.test.ts
+          __tests__/lib/ordinary-live-pending-hold-release.test.ts
+          __tests__/lib/ordinary-paid-reschedule.test.ts
+          __tests__/lib/operational-travel-cancellation.test.ts
+          __tests__/lib/owner-operational-hold-payment.test.ts
+      - name: Verify exact booking, payment, and owner controls before the browser walkthrough
+        working-directory: app
+        run: >-
+          env -i HOME="$HOME" PATH="$PATH" CI=true OFFLINE_ASSEMBLY_PROOF=true
+          ./node_modules/.bin/vitest run --config vitest.a11y.config.ts
+          __tests__/components/OperationalVisitBooking.a11y.test.tsx
+          __tests__/components/OperationalBookedHold.a11y.test.tsx
+          __tests__/components/OperationalVisitChange.a11y.test.tsx
+          __tests__/components/OperationalTravelCancellation.a11y.test.tsx
+          __tests__/components/OperationalVisitReceipt.a11y.test.tsx
+          __tests__/components/OperationalLifecycleEmailPanel.a11y.test.tsx
+          __tests__/components/OperationalOwnerClockPage.a11y.test.tsx
       - name: Report setup failure before test
         if: ${{ failure() && steps.journey.outcome == 'skipped' }}
         run: echo 'Integration checkpoints not reached. Check the first failed setup step above.' >> "$GITHUB_STEP_SUMMARY"

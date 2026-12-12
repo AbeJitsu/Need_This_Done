@@ -8,7 +8,7 @@ import { build, preview } from 'vite';
 
 // Fictional Vite walkthrough only. No Next deployment, user data, DB,
 // email, payment, or network providers participate in this browser lane.
-const width = 390;
+let width = 390;
 const configFile = fileURLToPath(new URL('./vite.config.mjs', import.meta.url));
 let checkpoint = '00 Start offline browser';
 let server;
@@ -134,17 +134,27 @@ try {
     await text('No new visit was requested. Thanks for walking through the preview.');
     await click('Restart walkthrough');
   });
-  // Use the same fixture again to verify that the tip can be skipped.
+  // Reuse the fixture on a narrow screen for the complete no-tip path.
+  width = 320;
+  await page.setViewportSize({ width, height: 700 });
   await requestToCheckout();
   await step('07 Skipping the tip still offers a return choice', async () => {
     await click('Continue to feedback');
     await click('Skip feedback');
     await click('No tip');
     await text('Thanks for trying the preview.');
-    await click('Not for now');
+    const notNow = button('Not for now');
+    await notNow.focus();
+    await notNow.press('Enter');
     await heading('You’re all set');
   });
-  console.log('Passed: complete fictional customer/owner browser journey with tipping and no-tip paths.');
+  await step('08 Desktop wrap-up remains readable', async () => {
+    width = 1280;
+    await page.setViewportSize({ width, height: 900 });
+    await heading('You’re all set');
+    await text('No new visit was requested. Thanks for walking through the preview.');
+  });
+  console.log('Passed: fictional customer/owner journey at 390px and 320px, keyboard exit, and desktop wrap-up.');
 } catch (error) {
   console.error('CALMER first failed checkpoint: ' + checkpoint);
   console.error(error);
