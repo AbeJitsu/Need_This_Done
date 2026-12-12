@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Add test-only Stripe authorization and readback
+A disabled-by-default, server-only Stripe test adapter uses a committed hold claim and the attached test card to request exactly one $50 manual-capture authorization. It reads back the exact provider result and verified expiry, separates bank verification from an active hold, and never captures or retries on an uncertain response. It requires the existing protected Stripe test-card settings and a separately enabled restricted test key, and has no customer route yet. Next: wire exact customer consent, an atomic dispatch claim, and verified test hold readback into the existing booking screen. Public booking and live providers remain unchanged.
+
 ### 2026-12-12 · Repair mobile menu readiness and fictional tip walkthrough
 The public mobile-menu button waits for its click handler before becoming interactive, so a short viewport can open the menu on the first enabled tap. The existing browser check still tests fit, scrollability, and navigation. Updated both fictional walkthrough drivers to use the new tip options, including an assertion that 7% is initially selected. Public bookings and all payment settings are unchanged. Next: the Stripe test booking hold.
 

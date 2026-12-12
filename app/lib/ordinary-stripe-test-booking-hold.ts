@@ -1,0 +1,116 @@
+import 'server-only';
+
+import { isDeepStrictEqual } from 'node:util';
+import Stripe from 'stripe';
+import { z } from 'zod';
+import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
+import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
+import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
+import { ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, readExactOrdinaryBookingHoldClaim } from '@/lib/ordinary-visit-booking-hold';
+import { isVerifiedAttachedSetupCard } from '@/lib/visit-card-setup';
+import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
+
+const intentId = z.string().regex(/^pi_[A-Za-z0-9]{1,120}$/);
+const maxClaimAge = 20 * 60 * 60 * 1000;
+const seconds = z.number().int().positive().max(Math.floor(Number.MAX_SAFE_INTEGER / 1000));
+const charge = z.object({
+  object: z.literal('charge'), livemode: z.literal(false), payment_intent: intentId,
+  payment_method: z.string(), amount: z.literal(policy.amountCents), currency: z.literal(policy.currency),
+  captured: z.literal(false), amount_captured: z.literal(0),
+  payment_method_details: z.object({ type: z.literal('card'), card: z.object({ capture_before: seconds }) }),
+});
+const result = z.object({
+  id: intentId, object: z.literal('payment_intent'), livemode: z.literal(false),
+  amount: z.literal(policy.amountCents), amount_received: z.literal(0), currency: z.literal(policy.currency),
+  capture_method: z.literal('manual'), confirmation_method: z.literal('automatic'),
+  customer: z.string(), payment_method: z.string(), payment_method_types: z.tuple([z.literal('card')]),
+  status: ordinaryBookingHoldEvidence.shape.status, amount_capturable: z.number().int().nonnegative(),
+  cancellation_reason: z.string().min(1).nullable(), canceled_at: seconds.nullable(),
+  metadata: z.record(z.string(), z.string()), latest_charge: z.unknown(),
+});
+type Input = { origin: string; ownerId: string; currentBooking: unknown; savedConsent: unknown; savedAttempt: unknown };
+type Scope = NonNullable<ReturnType<typeof scope>>;
+
+function settings() {
+  const setup = readOrdinaryStripeTestCardSetupSettings();
+  const key = z.string().regex(/^rk_test_[A-Za-z0-9]+$/).safeParse(process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_SECRET_KEY);
+  if (!setup || !key.success || process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED !== 'true') return null;
+  return { origin: setup.origin, ownerId: setup.ownerId, stripeAccountId: setup.stripeAccountId, key: key.data };
+}
+function scope(input: Input, now: number) {
+  const config = settings();
+  const saved = readExactOrdinaryBookingHoldClaim(input.currentBooking, input.savedConsent, input.savedAttempt, now);
+  if (!saved || !config || input.origin !== config.origin || input.ownerId !== config.ownerId
+    || saved.booking.userId.toLowerCase() === config.ownerId || saved.booking.card.mode !== 'test'
+    || saved.booking.card.stripeAccountId !== config.stripeAccountId) return null;
+  return { ...saved, config, metadata: {
+    calmer_purpose: 'ordinary_booking_hold_test_v1', calmer_hold_digest: saved.digest,
+    calmer_hold_generation: String(saved.attempt.generation),
+  } };
+}
+
+function evidence(raw: unknown, expected: Scope, now: number) {
+  const parsed = result.safeParse(raw);
+  if (!parsed.success) return null;
+  const found = parsed.data;
+  const { card } = expected.booking;
+  if ((expected.attempt.intentId && found.id !== expected.attempt.intentId) || found.customer !== card.stripeCustomerId
+    || found.payment_method !== card.paymentMethodId || !isDeepStrictEqual(found.metadata, expected.metadata)
+    || found.status === 'succeeded' || found.amount_capturable !== (found.status === 'requires_capture' ? policy.amountCents : 0)) return null;
+  let captureBeforeMs: number | null = null;
+  if (found.status === 'requires_capture') {
+    const last = charge.safeParse(found.latest_charge);
+    if (!last.success || last.data.payment_intent !== found.id || last.data.payment_method !== card.paymentMethodId
+      || found.canceled_at !== null || found.cancellation_reason !== null) return null;
+    captureBeforeMs = last.data.payment_method_details.card.capture_before * 1000;
+  }
+  const safe = ordinaryBookingHoldEvidence.safeParse({
+    bindingDigest: expected.digest, generation: expected.attempt.generation, intentId: found.id,
+    card, readAtMs: now, captureMethod: 'manual', amountCents: found.amount, currency: found.currency,
+    status: found.status, captureBeforeMs, amountCapturable: found.amount_capturable, amountReceived: found.amount_received,
+    cancellationReason: found.cancellation_reason, canceledAtMs: found.canceled_at === null ? null : found.canceled_at * 1000,
+  });
+  return safe.success ? safe.data : null;
+}
+const stripeClient = (config: Scope['config']) => new Stripe(config.key, { timeout: TIMEOUT_LIMITS.EXTERNAL_API, maxNetworkRetries: 0 });
+
+/** Test preview only. Caller must verify the quote/card setup and win a
+ * durable, one-time dispatch claim in canDispatch. Never capture or retry.
+ */
+export async function startOrdinaryStripeTestBookingHold(input: Input, canDispatch: () => Promise<boolean>) {
+  const target = scope(input, Date.now());
+  if (!target || target.attempt.intentId !== null || target.attempt.captureBeforeMs !== null) return null;
+  const { config, attempt, booking, digest, metadata } = target;
+  const fresh = () => Date.now() < attempt.claimedAtMs + maxClaimAge && isDeepStrictEqual(scope(input, Date.now()), target);
+  if (!fresh()) return null;
+  const { stripeCustomerId, paymentMethodId } = booking.card;
+  const stripeAccount = config.stripeAccountId;
+  try {
+    const link = await loadOrdinaryStripeCustomerLink({ userId: booking.userId, stripeAccountId: stripeAccount, mode: 'test' });
+    if (link?.customerId !== stripeCustomerId || !fresh()) return null;
+    const stripe = stripeClient(config);
+    const method = await stripe.customers.retrievePaymentMethod(stripeCustomerId, paymentMethodId, { stripeAccount });
+    if (!isVerifiedAttachedSetupCard({ customerId: stripeCustomerId, methodId: paymentMethodId, mode: 'test' }, method, Date.now())
+      || !fresh() || !await canDispatch() || !fresh()) return null;
+    const returnUrl = new URL('/my-visits', config.origin);
+    returnUrl.searchParams.set('visit', booking.visitId);
+    const raw = await stripe.paymentIntents.create({
+      amount: policy.amountCents, currency: policy.currency, capture_method: 'manual', confirmation_method: 'automatic',
+      customer: stripeCustomerId, payment_method: paymentMethodId, payment_method_types: ['card'],
+      confirm: true, metadata, expand: ['latest_charge'],
+      ...(attempt.generation === 1 ? { use_stripe_sdk: true, return_url: returnUrl.href } : { off_session: true }),
+    }, { stripeAccount, idempotencyKey: ordinaryBookingHoldRequestKey(digest, attempt.generation) });
+    return fresh() ? evidence(raw, target, Date.now()) : null;
+  } catch { return null; }
+}
+
+/** A fresh read of the linked hold. Returns no client secrets or raw Stripe data. */
+export async function readOrdinaryStripeTestBookingHold(input: Input) {
+  const target = scope(input, Date.now());
+  if (!target?.attempt.intentId) return null;
+  try {
+    const raw = await stripeClient(target.config).paymentIntents.retrieve(target.attempt.intentId, { expand: ['latest_charge'] },
+      { stripeAccount: target.config.stripeAccountId });
+    return isDeepStrictEqual(scope(input, Date.now()), target) ? evidence(raw, target, Date.now()) : null;
+  } catch { return null; }
+}

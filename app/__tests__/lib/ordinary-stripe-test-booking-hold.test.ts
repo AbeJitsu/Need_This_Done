@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
+import { planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
+
+const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
+  create: vi.fn(), capture: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('stripe', () => ({ default: class {
+  customers = { retrievePaymentMethod: mocks.method };
+  paymentIntents = { create: mocks.create, retrieve: mocks.read, capture: mocks.capture };
+} }));
+vi.mock('@/lib/ordinary-stripe-test-card-setup-settings', () => ({ readOrdinaryStripeTestCardSetupSettings: mocks.settings }));
+vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
+
+const now = Date.parse('2026-12-12T02:20:00Z');
+const uuid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
+const ownerId = uuid(4);
+const origin = 'https://feature.example.test';
+const card = { mode: 'test', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+const currentBooking = { visitId: uuid(1), userId: uuid(2), proposalId: uuid(3), quoteRevision: 2, startsAtMs: now + 10 * 86_400_000, card };
+const savedConsent = { booking: currentBooking, policy: 'visit_booking_hold_v1', amountCents: 5000, currency: 'usd', acceptedAtMs: now - 500, renewAfterExpiry: true };
+const first = planOrdinaryVisitBookingHold({ currentBooking, savedConsent, now, bookingState: 'pending', savedAttempt: undefined, providerHold: undefined });
+if (first.outcome !== 'claim_authorization') throw Error('Invalid booking hold fixture');
+const input = { origin, ownerId, currentBooking, savedConsent, savedAttempt: first.next };
+const expiry = now + 6 * 86_400_000;
+const metadata = { calmer_purpose: 'ordinary_booking_hold_test_v1', calmer_hold_digest: first.next.bindingDigest, calmer_hold_generation: '1' };
+const stripe = {
+  id: 'pi_Hold', object: 'payment_intent', livemode: false, amount: 5000, amount_received: 0, currency: 'usd',
+  capture_method: 'manual', confirmation_method: 'automatic', customer: 'cus_A', payment_method: 'pm_A', payment_method_types: ['card'],
+  status: 'requires_capture', amount_capturable: 5000, cancellation_reason: null, canceled_at: null, metadata,
+  client_secret: 'never-return-this',
+  latest_charge: { object: 'charge', livemode: false, payment_intent: 'pi_Hold', payment_method: 'pm_A', amount: 5000,
+    currency: 'usd', captured: false, amount_captured: 0, payment_method_details: { type: 'card', card: { capture_before: expiry / 1000 } } },
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(now);
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED', 'true');
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_SECRET_KEY', 'rk_test_Fictional');
+  mocks.settings.mockReturnValue({ origin, ownerId, stripeAccountId: 'acct_A' });
+  mocks.link.mockResolvedValue({ customerId: 'cus_A' });
+  mocks.method.mockResolvedValue({ id: 'pm_A', object: 'payment_method', livemode: false, type: 'card', customer: 'cus_A',
+    card: { exp_month: 12, exp_year: 2028 } });
+  mocks.create.mockResolvedValue(stripe);
+  mocks.read.mockResolvedValue(stripe);
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+it('authorizes only the saved test hold claim, and returns only normalized uncaptured evidence', async () => {
+  const guard = vi.fn(async () => true);
+  const saved = await startOrdinaryStripeTestBookingHold(input, guard);
+  expect(saved).toMatchObject({ intentId: 'pi_Hold', status: 'requires_capture', captureBeforeMs: expiry, amountReceived: 0 });
+  expect(JSON.stringify(saved)).not.toContain('never-return-this');
+  expect(mocks.method).toHaveBeenCalledWith('cus_A', 'pm_A', { stripeAccount: 'acct_A' });
+  expect(mocks.create).toHaveBeenCalledOnce();
+  expect(guard).toHaveBeenCalledOnce();
+  expect(mocks.create).toHaveBeenCalledWith({
+    amount: 5000, currency: 'usd', capture_method: 'manual', confirmation_method: 'automatic',
+    customer: 'cus_A', payment_method: 'pm_A', payment_method_types: ['card'], confirm: true, metadata,
+    expand: ['latest_charge'], use_stripe_sdk: true, return_url: origin + '/my-visits?visit=' + uuid(1),
+  }, { stripeAccount: 'acct_A', idempotencyKey: first.idempotencyKey });
+  expect(mocks.capture).not.toHaveBeenCalled();
+});
+
+it('never submits without the test flags, correct account/card, and fresh write permission', async () => {
+  const can = vi.fn(async () => false);
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED', 'false');
+  expect(await startOrdinaryStripeTestBookingHold(input, can)).toBeNull();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED', 'true');
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_SECRET_KEY', 'rk_live_NotAllowed');
+  expect(await startOrdinaryStripeTestBookingHold(input, can)).toBeNull();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_SECRET_KEY', 'rk_test_Fictional');
+  expect(await startOrdinaryStripeTestBookingHold({ ...input, origin: 'https://other.example.test' }, can)).toBeNull();
+  expect(mocks.link).not.toHaveBeenCalled();
+  mocks.method.mockResolvedValueOnce({ type: 'card', customer: 'cus_B' });
+  expect(await startOrdinaryStripeTestBookingHold(input, can)).toBeNull();
+  expect(can).not.toHaveBeenCalled();
+  expect(await startOrdinaryStripeTestBookingHold(input, can)).toBeNull();
+  expect(mocks.create).not.toHaveBeenCalled();
+  vi.setSystemTime(now + 21 * 60 * 60 * 1000);
+  expect(await startOrdinaryStripeTestBookingHold(input, async () => true)).toBeNull();
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it('uses an exact linked read for bank checks and expiration, never to submit again', async () => {
+  const old = { ...input, savedAttempt: { ...first.next, intentId: 'pi_Hold', captureBeforeMs: expiry } };
+  mocks.read.mockResolvedValueOnce({ ...stripe, status: 'requires_action', amount_capturable: 0, latest_charge: null });
+  expect(await readOrdinaryStripeTestBookingHold(old)).toMatchObject({ status: 'requires_action', captureBeforeMs: null });
+  expect(mocks.read).toHaveBeenCalledWith('pi_Hold', { expand: ['latest_charge'] }, { stripeAccount: 'acct_A' });
+  for (const bad of [{ livemode: true }, { id: 'pi_Other' }, { amount_received: 5000 }, { capture_method: 'automatic' },
+    { latest_charge: { ...stripe.latest_charge, captured: true } }, { latest_charge: null }]) {
+    mocks.read.mockResolvedValueOnce({ ...stripe, ...bad });
+    expect(await readOrdinaryStripeTestBookingHold(old)).toBeNull();
+  }
+  vi.setSystemTime(expiry);
+  mocks.read.mockResolvedValueOnce({ ...stripe, status: 'canceled', amount_capturable: 0,
+    cancellation_reason: 'automatic', canceled_at: expiry / 1000, latest_charge: null });
+  const canceled = await readOrdinaryStripeTestBookingHold(old);
+  const renewal = planOrdinaryVisitBookingHold({ currentBooking, savedConsent, bookingState: 'confirmed',
+    savedAttempt: old.savedAttempt, providerHold: canceled, now: expiry });
+  expect(renewal).toMatchObject({ outcome: 'claim_authorization', next: { generation: 2 } });
+  expect(mocks.create).not.toHaveBeenCalled();
+  if (renewal.outcome !== 'claim_authorization') throw Error('Expected renewal');
+  mocks.create.mockRejectedValueOnce(new Error('issuer requested a customer present'));
+  expect(await startOrdinaryStripeTestBookingHold({ ...input, savedAttempt: renewal.next }, async () => true)).toBeNull();
+  expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ off_session: true, capture_method: 'manual' }),
+    { stripeAccount: 'acct_A', idempotencyKey: renewal.idempotencyKey });
+  expect(mocks.create).toHaveBeenCalledOnce();
+  expect(mocks.capture).not.toHaveBeenCalled();
+});

@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Add test-only Stripe authorization and readback
+Six focused mocked hold tests and TypeScript passed. Tests verified test-only mode, scope and dispatch guards, exact amount and uncaptured status, proof of prior expiry, and no automatic retry or capture. The preceding commit passed the fictional GitHub journey; the full code gate was pending. No Stripe calls, live data changes or production deployment.
+
 ### 2026-12-12 · Repair mobile menu readiness and fictional tip walkthrough
 Two public-header tests, a demo receipt test, and TypeScript passed. The new header regression checks the server-rendered and interactive states; the demo test exercises the new 7%, 15%, 25%, and No tip choices through the no-charge result. Local Chromium could not start and the test-browser download was unavailable, so the full browser rerun is left to GitHub CI.
 
