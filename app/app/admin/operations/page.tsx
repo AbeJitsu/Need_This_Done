@@ -7,6 +7,7 @@ import { visitRequestPilotSettings } from '@/lib/visit-request-pilot';
 import DashboardWorkspace from '@/components/dashboard/DashboardWorkspace';
 import VisitTestWorkspace from '@/components/dashboard/VisitTestWorkspace';
 import { visitRequestOnlyRehearsalEnabled, visitRequestTestEnabled } from '@/lib/visit-request-test-mode';
+import { ownerExpensePreviewOwner } from '@/lib/owner-expense-preview';
 import { requireOperator } from '@/lib/operator-access';
 import OperationalRequestStatusRehearsal from '@/components/dashboard/OperationalRequestStatusRehearsal';
 import VisitStagingRehearsal from '@/components/dashboard/VisitStagingRehearsal';
@@ -48,19 +49,25 @@ export default async function OperationsPage() {
       </Link>
     </section>;
   }
+  const expenses = ownerExpensePreviewOwner() === operator.id
+    ? <nav className="pf-wrap" aria-label="Expense operations">
+      <Link className="pf-text-link" href="/admin/operations/expenses">Open expense receipts preview</Link>
+    </nav> : null;
   const pilot = visitRequestPilotSettings();
   if (pilot?.ownerId === operator.id) return <>
     <nav className="pf-wrap" aria-label="Visit operations">
       <Link className="pf-text-link" href="/admin/operations/visit-requests">Open private visit requests</Link>
     </nav>
+    {expenses}
     <DashboardWorkspace />
   </>;
-  if (!visitRequestTestEnabled()) return <DashboardWorkspace />;
+  if (!visitRequestTestEnabled()) return <>{expenses}<DashboardWorkspace /></>;
   const showStatusSimulation = process.env.CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED === 'true'
     && process.env.CALMER_REQUEST_PILOT_OWNER_ID === operator.id
     && process.env.SKIP_EMAILS === 'true' && process.env.STRIPE_INVOICE_PROVIDER === 'disabled'
     && process.env.TRANSACTIONAL_RESEND_PROVIDER === 'fake' && process.env.OFFLINE_ASSEMBLY_PROOF === 'true';
   return <>
+    {expenses}
     <VisitTestWorkspace requestOnlyQueue={visitRequestOnlyRehearsalEnabled()} />
     {showStatusSimulation && <div className="pf-wrap"><OperationalRequestStatusRehearsal /></div>}
   </>;

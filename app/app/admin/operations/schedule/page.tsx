@@ -1,4 +1,5 @@
 import { readOwnerOperationalChangeQueue } from '@/lib/owner-operational-change-queue';
+import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
 import { operationalVisitChangeSettings } from '@/lib/operational-visit-change';
 import Link from 'next/link';
 import { operationalOwnerInboxSettings } from '@/lib/owner-visit-request-queue';
@@ -74,6 +75,7 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
   const checkoutOwnerId = checkoutSettings?.ownerId === operator.id ? operator.id : null;
   const clockEnabled = Boolean(operationalOwnerClockSettings());
   const changeEnabled = operationalVisitChangeSettings()?.ownerId === operator.id;
+  const detailEnabled = changeEnabled || operationalVisitBookingSettings()?.ownerId === operator.id;
   const [schedule, pendingChanges] = await Promise.all([
     bounds ? daySchedule(bounds, checkoutOwnerId) : null,
     changeEnabled ? readOwnerOperationalChangeQueue(operator.id, Date.now()) : null,
@@ -118,7 +120,7 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
           <p>{schedule.bookedMinutes} of {MAX_BOOKED_MINUTES_PER_DAY} booking minutes reserved.</p>
           {full && <p>This day is at its booking limit.</p>}
           {schedule.windows.length === 0 ? <p>No visits are reserved.</p>
-            : <ul>{schedule.windows.map(({ start, end, reference, revision, showClock }) => <li key={reference}>{formatVisitStart(start)} to {formatVisitStart(end)}{clockEnabled && showClock && <>{' · '}<Link className="pf-text-link" href={`/admin/operations/clock/${encodeURIComponent(reference)}`}>Open visit timer</Link></>}{changeEnabled && showClock && <>{' · '}<Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(reference)}`}>Review appointment changes</Link></>}{readinessEnabled && <OwnerVisitDeliveryReadiness reference={reference} revision={revision} />}</li>)}</ul>}
+            : <ul>{schedule.windows.map(({ start, end, reference, revision, showClock }) => <li key={reference}>{formatVisitStart(start)} to {formatVisitStart(end)}{clockEnabled && showClock && <>{' · '}<Link className="pf-text-link" href={`/admin/operations/clock/${encodeURIComponent(reference)}`}>Open visit timer</Link></>}{detailEnabled && showClock && <>{' · '}<Link className="pf-text-link" href={`/admin/operations/visit-requests/${encodeURIComponent(reference)}`}>Open visit details and history</Link></>}{readinessEnabled && <OwnerVisitDeliveryReadiness reference={reference} revision={revision} />}</li>)}</ul>}
           <p>Unused capacity is not an available slot. Confirm notice, daylight, drive time and the separate {VISIT_BREAK_MINUTES}-minute break before booking.</p>
         </section>
         {schedule.ordinaryCheckout && <section aria-label="Ordinary checkout evidence" className="mt-6">

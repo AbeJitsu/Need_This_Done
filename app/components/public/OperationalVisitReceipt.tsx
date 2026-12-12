@@ -81,8 +81,8 @@ const testHoldPreviewReceiptSchema = receiptFields.extend({
 type TestHoldReceipt = z.infer<typeof testHoldPreviewReceiptSchema>;
 const exactTestTip = z.object({ percent: visitTipPercent, cents: amount }).strict();
 const testTipPreparation = z.enum(['prepare', 'check']).optional();
-const testTipConfirmation = z.enum(['ready', 'check']).optional();
-const testHoldTipReview = z.object({ saved: exactTestTip.nullable(), preparation: testTipPreparation, confirmation: z.literal('check').optional() }).strict()
+const testTipConfirmation = z.enum(['ready', 'execute', 'check']).optional();
+const testHoldTipReview = z.object({ saved: exactTestTip.nullable(), preparation: testTipPreparation, confirmation: z.enum(['execute', 'check']).optional() }).strict()
   .refine(tip => (!tip.preparation || (tip.saved !== null && tip.saved.percent > 0 && tip.saved.cents > 0))
     && (!tip.confirmation || tip.preparation === 'check'));
 const testTipPreparationReply = z.object({
@@ -90,12 +90,13 @@ const testTipPreparationReply = z.object({
   outcome: z.enum(['test_hold_tip_prepared', 'test_hold_tip_preparation_unverified', 'test_hold_tip_not_prepared', 'test_hold_tip_confirmation_recorded']),
   confirmation: testTipConfirmation,
 }).strict().refine(result => (result.confirmation !== 'ready' || result.outcome === 'test_hold_tip_prepared')
-  && (result.outcome !== 'test_hold_tip_confirmation_recorded' || result.confirmation === 'check'));
+  && (result.outcome !== 'test_hold_tip_confirmation_recorded' || ['execute', 'check'].includes(result.confirmation ?? '')));
 const testTipConfirmationReply = z.object({
   revision: amount, totalCents: amount, tipCents: amount, charge: z.literal('disabled'),
+  confirmation: z.literal('execute').optional(),
   outcome: z.enum(['test_hold_tip_confirmation_saved', 'test_hold_tip_settlement_verified',
     'test_hold_tip_settlement_unverified', 'test_hold_tip_not_confirmed']),
-}).strict();
+}).strict().refine(result => !result.confirmation || result.outcome === 'test_hold_tip_confirmation_saved');
 const testTipConfirmationCopy: Record<z.infer<typeof testTipConfirmationReply>['outcome'], string> = {
   test_hold_tip_confirmation_saved: 'Thanks. Your test tip confirmation was saved. No real money was charged.',
   test_hold_tip_settlement_verified: 'Thank you. The test tip payment was verified. No real money was charged.',
@@ -486,12 +487,13 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       || !tipConfirmation || active.current || message || tipConfirmationOutcome === 'test_hold_tip_not_confirmed'
       || tipConfirmationOutcome === 'test_hold_tip_settlement_verified') return;
     const save = tipConfirmation === 'ready';
+    const execute = tipConfirmation === 'execute';
     active.current = true;
     setBusy(true);
     setTipConfirmation('check');
     const { revision, totalCents } = holdReceipt;
     try {
-      const action = save ? { action: 'save_test_hold_tip_confirmation', confirmExactTestTip: true,
+      const action = save || execute ? { action: save ? 'save_test_hold_tip_confirmation' : 'execute_test_hold_tip_confirmation', confirmExactTestTip: true,
         percent: saved.percent, tipCents: saved.cents } : { action: 'check_test_hold_tip_settlement' };
       const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...action, revision, totalCents }) });
@@ -500,6 +502,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
         || parsed.data.tipCents !== saved.cents || save !== (parsed.data.outcome === 'test_hold_tip_confirmation_saved')) {
         throw new Error('Test tip confirmation unverified');
       }
+      if (save && parsed.data.confirmation === 'execute') setTipConfirmation('execute');
       setTipConfirmationOutcome(parsed.data.outcome);
     } catch { setTipConfirmationOutcome('test_hold_tip_settlement_unverified'); }
     finally { active.current = false; setBusy(false); }
@@ -511,6 +514,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   async function saveFictionalCheckout(nextVisit?: z.infer<typeof fictionalNextVisit>) {
     if (!fictional || active.current || message) return;
     const choice = fictional.stage === 'review_total' ? { action: 'simulate_booking_hold_checkout', approveExactTestTotal: true }
+      : fictional.stage === 'replacement_required' && acknowledgeTestHoldOverlap
+        ? { action: 'simulate_booking_hold_checkout', approveExactTestTotal: true, acknowledgeTemporaryOverlap: true }
       : fictional.stage === 'choose_tip' && fictionalTip ? { action: 'simulate_booking_hold_tip', confirmExactTestTip: true,
         percent: fictionalTip.percent, tipCents: fictionalTip.cents }
         : fictional.stage === 'tip_saved' && !fictional.nextVisit && nextVisit ? { action: 'save_fictional_next_visit', nextVisit } : null;
@@ -612,7 +617,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           {tipConfirmation && !message && tipConfirmationOutcome !== 'test_hold_tip_not_confirmed'
             && tipConfirmationOutcome !== 'test_hold_tip_settlement_verified' &&
               <button type="button" className="pf-button" disabled={busy} onClick={() => { void saveOrCheckTipConfirmation(); }}>
-                {tipConfirmation === 'ready' ? 'Save ' + formatVisitPrice(holdTip.saved.cents) + ' test tip confirmation' : 'Check test tip payment'}
+                {tipConfirmation === 'ready' ? 'Save ' + formatVisitPrice(holdTip.saved.cents) + ' test tip confirmation' : tipConfirmation === 'execute' ? 'Pay ' + formatVisitPrice(holdTip.saved.cents) + ' test tip' : 'Check test tip payment'}
               </button>}
         </>
           : <fieldset disabled={busy || !!message}>
@@ -677,7 +682,17 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       {fictional && <div className="space-y-2 border-t pt-4">
         <h4>Fictional checkout</h4>
         <p>No real money will be collected.</p>
-        {fictional.stage === 'replacement_required' && <p>This test total needs a replacement hold. No payment was collected.</p>}
+        {fictional.stage === 'replacement_required' && !message && <fieldset disabled={busy}>
+          <legend>Confirm the replacement test hold</legend>
+          <p>The replacement covers the full {formatVisitPrice(fictional.totalCents)}. The original hold is released without payment before the replacement is settled. This is a simulation.</p>
+          <label className="block">
+            <input type="checkbox" checked={acknowledgeTestHoldOverlap}
+              onChange={event => setAcknowledgeTestHoldOverlap(event.target.checked)} /> I understand that both holds can briefly appear.
+          </label>
+          <button type="button" className="pf-button" disabled={!acknowledgeTestHoldOverlap} onClick={() => { void saveFictionalCheckout(); }}>
+            Simulate {formatVisitPrice(fictional.totalCents)} replacement checkout
+          </button>
+        </fieldset>}
         {fictional.stage === 'review_total' && !message &&
           <button type="button" className="pf-button" disabled={busy} onClick={() => { void saveFictionalCheckout(); }}>
             Simulate {formatVisitPrice(fictional.totalCents)} checkout

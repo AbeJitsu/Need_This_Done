@@ -25,6 +25,7 @@ export const operationalChangeInput = z.discriminatedUnion('action', [
   proposal.extend({ action: z.literal('suggest'), changeId: z.uuid() }).strict(),
   accepted.extend({ action: z.literal('replace'), changeId: z.uuid() }).strict(),
   z.object({ action: z.literal('cancel'), revision, changeId: z.uuid() }).strict(),
+  z.object({ action: z.literal('cancel_before_departure'), revision, confirmCancellation: z.literal(true) }).strict(),
   z.object({ action: z.literal('dismiss'), revision, changeId: z.uuid() }).strict(),
   z.object({ action: z.literal('keep_original'), revision, changeId: z.uuid(), suggestionId: z.uuid() }).strict(),
 ]);

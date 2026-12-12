@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
+import { currentProtectedVisitDeliveryNotice, protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
 import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
 
 vi.mock('server-only', () => ({}));
@@ -59,6 +59,17 @@ describe('saved lifecycle email handoff', () => {
       expect(result.email[field]).toContain(siteUrl + '/my-visits?receipt=' + reference);
       expect(result.email[field]).not.toMatch(/\/visit(?:\/claim)?#|\/my-visits#visit-/);
     }
+  });
+
+  it('keeps only a completed checkout eligible across later unstaged revisions', () => {
+    const checkout = protectedVisitNoticePatch({}, 'checkout', 5);
+    const workflow = { state: 'completed', revision: 6 };
+    expect(currentProtectedVisitDeliveryNotice({ ...checkout, workflow })).toMatchObject({ event: 'checkout', revision: 5 });
+    expect(currentProtectedVisitDeliveryNotice({ ...checkout, workflow: { ...workflow, state: 'accepted' } })).toBeNull();
+    expect(currentProtectedVisitDeliveryNotice({ ...protectedVisitNoticePatch({}, 'quote_ready', 5), workflow })).toBeNull();
+    expect(currentProtectedVisitDeliveryNotice({
+      ...protectedVisitNoticePatch(checkout, 'canceled', 6), workflow,
+    })).toMatchObject({ event: 'canceled', revision: 6 });
   });
 
   it('fails closed before reading the ledger if disabled, mismatched or stale', async () => {

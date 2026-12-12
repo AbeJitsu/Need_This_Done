@@ -2,13 +2,10 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import {
-  protectedVisitNoticeAtRevision,
-  summarizeProtectedVisitNotices,
-} from '@/lib/protected-visit-notice-intents';
+import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
 import { visitStatusPath } from '@/lib/visit-receipt-link';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
-import { configuredVisitEmailLinks, describeVisitEmail, renderVisitEmail } from '@/lib/visit-email-content';
+import { configuredVisitEmailLinks, describeVisitEmail, renderVisitEmail, type VisitEmailKind, type VisitEmailLinks } from '@/lib/visit-email-content';
 
 type SavedVisit = {
   reference: string;
@@ -27,7 +24,6 @@ type LedgerEvidence = {
   request_metadata?: unknown;
 };
 
-const workflowRevision = z.object({ workflow: z.object({ revision: z.number().int().nonnegative() }) });
 const emailAddress = z.string().trim().email().transform(value => value.toLowerCase());
 const evidenceMetadata = z.object({
   domain_reference: z.string(),
@@ -53,32 +49,39 @@ export async function prepareVisitLifecycleDelivery(input: SavedVisit, options: 
   const appointmentPath = visitStatusPath(input.reference);
   if (!appointmentPath || !links.help) return { outcome: 'disabled' };
 
-  const snapshot = workflowRevision.safeParse(input.savedContext);
   const recipient = emailAddress.safeParse(input.savedCustomerEmail);
   const account = emailAddress.safeParse(input.verifiedLinkedEmail);
-  if (!snapshot.success || snapshot.data.workflow.revision !== input.revision
-    || !recipient.success || !account.success || recipient.data !== account.data) return { outcome: 'needs_review' };
+  if (!recipient.success || !account.success || recipient.data !== account.data) return { outcome: 'needs_review' };
 
-  const revisions = summarizeProtectedVisitNotices(input.savedContext);
-  const notice = revisions?.[revisions.length - 1]?.revision === input.revision
-    ? protectedVisitNoticeAtRevision(input.savedContext, input.revision) : null;
-  if (!notice) return { outcome: 'needs_review' };
+  const notice = currentProtectedVisitDeliveryNotice(input.savedContext);
+  if (!notice || notice.revision !== input.revision) return { outcome: 'needs_review' };
 
   const operationKey = 'visit-v2:' + input.reference + ':' + notice.revision + ':' + notice.event + ':customer';
   // Never attach a guest capability to this account-scoped path. Guest
   // request/arrival notices use their separate verified-token contracts.
   const appointment = new URL(appointmentPath, links.help).href;
   const destinations = { portal: appointment, suggestion: appointment, help: links.help, receipt: links.receipt };
+  return prepareLedgerBackedVisitEmail(input.reference, recipient.data, operationKey, notice.template, destinations, options.readOperations);
+}
+
+export async function prepareLedgerBackedVisitEmail(reference: string, recipient: string, operationKey: string,
+  template: VisitEmailKind, destinations: VisitEmailLinks, readOperations: (operationKey: string) => Promise<readonly LedgerEvidence[]>,
+  test = false): Promise<
+  | { outcome: 'needs_review' }
+  | { outcome: 'already_accepted'; operationKey: string }
+  | { outcome: 'prepared'; email: DurableTransactionalEmail }
+> {
+  const subject = (test ? '[Test] ' : '') + describeVisitEmail(template, destinations, test).title;
   try {
-    const existing = await options.readOperations(operationKey);
+    const existing = await readOperations(operationKey);
     if (existing.length > 0) {
       const operation = existing[0];
       const metadata = evidenceMetadata.safeParse(operation.request_metadata);
       if (existing.length !== 1 || operation.idempotency_key !== operationKey
         || !['succeeded', 'reconciled'].includes(operation.status) || !operation.provider_reference?.trim()
         || !metadata.success || metadata.data.domain_reference !== operationKey
-        || metadata.data.subject !== describeVisitEmail(notice.template, destinations, false).title
-        || metadata.data.recipient_hash !== createHash('sha256').update(recipient.data).digest('hex')) {
+        || metadata.data.subject !== subject
+        || metadata.data.recipient_hash !== createHash('sha256').update(recipient).digest('hex')) {
         return { outcome: 'needs_review' };
       }
       return { outcome: 'already_accepted', operationKey };
@@ -87,9 +90,9 @@ export async function prepareVisitLifecycleDelivery(input: SavedVisit, options: 
     return {
       outcome: 'prepared',
       email: {
-        ...await renderVisitEmail(notice.template, destinations, false),
-        to: recipient.data,
-        projectId: input.reference,
+        ...await renderVisitEmail(template, destinations, test),
+        to: recipient,
+        projectId: reference,
         operationKey,
         domainReference: operationKey,
       },

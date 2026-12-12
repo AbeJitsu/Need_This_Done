@@ -18,6 +18,8 @@ const quoteSchema = z.object({
   charge: z.literal('disabled'), cardSetup: z.enum(['required', 'test_verified', 'verified']).optional(),
   cardSetupUnavailable: z.literal(true).optional(),
   simulateCardSetup: z.boolean().optional(),
+  fictionalBookingHold: z.object({ amountCents: z.literal(visitBookingHoldPolicy.amountCents),
+    version: z.literal(visitBookingHoldPolicy.version) }).strict().optional(),
   stripeTestCardSetup: z.boolean().optional(), stripeTestCardStarted: z.boolean().optional(),
   ordinaryStripeTestCardSetup: z.literal(true).optional(), ordinaryStripeTestCardStarted: z.literal(true).optional(),
   ordinaryStripeTestAccepted: z.literal(true).optional(),
@@ -33,6 +35,8 @@ const quoteSchema = z.object({
   && (!q.cardSetupUnavailable || (q.cardSetup === 'required' && q.simulateCardSetup !== true
     && q.stripeTestCardSetup !== true && q.stripeTestCardStarted !== true && !q.ordinaryStripeTestCardSetup))
   && (!(q.ordinaryLiveCardStarted || q.ordinaryLiveReservation || q.cardSetup === 'verified') || q.ordinaryLiveCardSetup)
+  && (!q.fictionalBookingHold || (q.simulateCardSetup === true && (q.cardSetup === 'required' || q.cardSetup === 'test_verified')
+    && !q.ordinaryLiveCardSetup && !q.ordinaryStripeTestCardSetup && !q.stripeTestCardSetup))
   && (!q.reviewTermsVersion || (q.ordinaryLiveCardSetup && q.ordinaryLiveReservation))
   && (!q.ordinaryLiveCardSetup || ((q.cardSetup === 'required' || q.cardSetup === 'verified') && !q.cardSetupUnavailable
     && !q.ordinaryStripeTestCardSetup && !q.ordinaryStripeTestCardStarted && !q.ordinaryStripeTestAccepted
@@ -283,7 +287,10 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
           revision: quote.revision, suggestionId: quote.suggestionId,
           ...(action === 'accept' ? { termsVersion: quote.rates.version,
             ...(quote.reviewTermsVersion ? { acceptTotalReviewTerms: true, reviewTermsVersion: quote.reviewTermsVersion }
-              : { acceptNoChargeTerms: true }) } : {}),
+              : { acceptNoChargeTerms: true, ...(quote.fictionalBookingHold ? { fictionalHoldConsent: {
+                amountCents: quote.fictionalBookingHold.amountCents, policyVersion: quote.fictionalBookingHold.version,
+                renewAfterExpiry: true,
+              } } : {}) }) } : {}),
           ...(requestedTime ? { alternate: requestedTime } : {}) }),
       });
       if (action === 'accept' && response.status === 428) {
@@ -304,11 +311,16 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         return;
       }
       const body = await response.json();
+      if (action === 'decline' && response.status === 409 && body?.code === 'booking_hold_needs_review') {
+        keepQuote = true;
+        setMessage({ text: 'The earlier card hold needs review before this time can be changed. Your quote is unchanged.', error: true });
+        return;
+      }
       if (!response.ok || body?.booked !== (action === 'accept')
         || body?.revision !== quote.revision + 1 || body?.charge !== 'disabled'
         || (requestedTime && body?.alternateRequested !== true)) throw new Error('Decision unverified');
       const text = requestedTime ? 'Your preferred time was saved for review. No appointment was booked.'
-        : action === 'accept' ? (hostedTestCard ? 'Test visit reserved. No payment was taken.' : 'Visit reserved. No payment was taken.') : 'Time declined. No appointment was booked.';
+        : action === 'accept' ? (hostedTestCard || quote.fictionalBookingHold ? 'Test visit reserved. No payment was taken.' : 'Visit reserved. No payment was taken.') : 'Time declined. No appointment was booked.';
       setMessage({ text, error: false });
       router.refresh();
     } catch {
@@ -353,7 +365,9 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       <p className="whitespace-pre-wrap break-words">Visit scope: {quote.scope}</p>
       {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve && <label className="block"><input type="checkbox" disabled={quote.cardSetup === 'required'} checked={accepted} onChange={event => setAccepted(event.target.checked)} /> {hostedTestCard ? 'I agree to reserve this test time and quote without authorizing payment.'
         : quote.reviewTermsVersion ? 'I agree to this time and these rates. I’ll review the final total after the visit. Reserving does not authorize a charge.'
-          : 'I agree to this time and quote without payment authorization.'}</label>}
+          : quote.fictionalBookingHold
+            ? 'I agree to this time and the ' + formatVisitPrice(quote.fictionalBookingHold.amountCents) + ' fictional booking hold (renewed only if it expires). No real funds will be held or charged.'
+            : 'I agree to this time and quote without payment authorization.'}</label>}
       {quote.cardSetupUnavailable && <>
         {!message && <p role="status">{cardUnavailableCopy}</p>}
         <button className="pf-button" type="button" onClick={reloadQuote}>Reload quote</button>
@@ -439,7 +453,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       {quote.cardSetup === 'test_verified' && <p>Test card setup verified. You won’t be charged.</p>}
       {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve
         && <button className="pf-button" type="button" disabled={!accepted || quote.cardSetup === 'required'}
-          onClick={() => { void decide('accept'); }}>{hostedTestCard ? 'Reserve this test time' : 'Reserve this time'}</button>}{' '}
+          onClick={() => { void decide('accept'); }}>{hostedTestCard || quote.fictionalBookingHold ? 'Reserve this test time' : 'Reserve this time'}</button>}{' '}
       {!hostedTestCard && <><button className="pf-button" type="button" onClick={() => { void decide('decline'); }}>Decline this time</button>{' '}
       {!showAlternate ? <button className="pf-button" type="button" onClick={() => setShowAlternate(true)}>Request another time</button>
         : <fieldset>

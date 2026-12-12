@@ -25,6 +25,20 @@ describe('owner appointment change controls', () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it('offers an owner-initiated cancellation only with explicit confirmation', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ outcome: 'canceled', revision: 2, charge: 'disabled' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitOwnerChange {...props} pending={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Review cancellation' }));
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Visit canceled');
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+      action: 'cancel_before_departure', revision: 1, confirmCancellation: true,
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it('fails closed on a stale cancellation without claiming anything was released', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({}, { status: 409 })));
     render(<OperationalVisitOwnerChange {...props} pending={{ id: changeId, kind: 'cancel' }} />);

@@ -1,12 +1,18 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { verifyAdmin, db, send } = vi.hoisted(() => ({ verifyAdmin: vi.fn(), db: vi.fn(), send: vi.fn() }));
+const { verifyAdmin, db, send, readSettlement, settlementSettings } = vi.hoisted(() => ({
+  verifyAdmin: vi.fn(), db: vi.fn(), send: vi.fn(), readSettlement: vi.fn(), settlementSettings: vi.fn(),
+}));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: db }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 
+vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({
+  ordinaryTestSettlementSettings: settlementSettings, loadOrdinaryVisitTestSettlementStatus: readSettlement,
+}));
+import { readOperationalPaidReceiptReadiness } from '@/lib/operational-paid-receipt-readiness';
 import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
 import { POST } from '@/app/api/visit-requests/owner/lifecycle-delivery/[reference]/send/route';
 import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle-notice-kind';
@@ -15,7 +21,7 @@ import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.
 
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
-import type { ReceiptRow } from '@/lib/operational-visit-receipt';
+import { planOperationalReceiptFeedback, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 
@@ -149,6 +155,69 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
       readiness: 'prepared', revision: 7, delivery: 'disabled',
     });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original completion email and idempotency key after private feedback', async () => {
+    const row = checkoutRow();
+    const feedback = planOperationalReceiptFeedback(row, owner, Date.now(), { action: 'rating', revision: 7, rating: 'happy' });
+    if (!feedback || feedback.unchanged) throw Error('Expected valid post-checkout feedback');
+    row.intake_context = feedback.next;
+    expect(row.intake_context.workflow).toMatchObject({ state: 'completed', revision: 8 });
+    project.maybeSingle.mockResolvedValue({ data: row });
+    operations.limit.mockResolvedValueOnce({ data: [] })
+      .mockResolvedValue({ data: [entry('checkout', 'How did the visit go?')] });
+    expect((await POST(input('"checkout:8"'), context)).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    expect(await (await POST(input('"checkout:7"'), context)).json()).toEqual({
+      outcome: 'accepted', delivery: 'provider_accepted',
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      operationKey: operationKey('checkout'), to: email, text: expect.stringContaining('/my-visits?receipt=' + reference),
+    }));
+    expect((await POST(input('"checkout:7"'), context)).status).toBe(200);
+    expect(send).toHaveBeenCalledOnce();
+    vi.stubEnv('SKIP_EMAILS', 'true');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    vi.stubEnv('CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED', 'true');
+    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+      readiness: 'already_accepted', revision: 7, delivery: 'disabled',
+    });
+  });
+
+  it('stages a test-paid receipt email only from exact signed settlement evidence, never sending', async () => {
+    const row = checkoutRow();
+    project.maybeSingle.mockResolvedValue({ data: row });
+    settlementSettings.mockReturnValue({ ownerId: owner, origin, accountId: 'acct_Test' });
+    vi.stubEnv('CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED', 'true');
+    vi.stubEnv('CALMER_PAID_RECEIPT_EMAIL_READINESS_ENABLED', '');
+    vi.stubEnv('SKIP_EMAILS', 'true');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    const status = () => readOperationalPaidReceiptReadiness(reference, owner);
+    expect(await status()).toBeNull();
+    expect(readSettlement).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_PAID_RECEIPT_EMAIL_READINESS_ENABLED', 'true');
+    readSettlement.mockResolvedValueOnce('awaiting_confirmation').mockResolvedValueOnce('needs_review').mockResolvedValue('verified');
+    expect(await status()).toBe('settlement_pending');
+    expect(await status()).toBe('needs_review');
+    expect(operations.limit).not.toHaveBeenCalled();
+    expect(await status()).toBe('prepared');
+    expect(readSettlement).toHaveBeenLastCalledWith(expect.objectContaining({
+      visitId: reference, userId: customer, currency: 'usd', totalCents: 2000,
+    }));
+    const key = operations.eq.mock.calls.find(([name]) => name === 'idempotency_key')?.[1];
+    expect(key).toMatch(new RegExp('^visit-v2:' + reference + ':paid-test-receipt:[a-f0-9]{64}:customer$'));
+    expect(key).not.toBe(operationKey('checkout'));
+    operations.limit.mockResolvedValueOnce({ data: [{
+      idempotency_key: key, status: 'succeeded', provider_reference: providerId,
+      request_metadata: { domain_reference: key, subject: '[Test] Your receipt is ready',
+        recipient_hash: createHash('sha256').update(email).digest('hex') },
+    }] });
+    expect(await status()).toBe('already_accepted');
+    project.maybeSingle.mockResolvedValueOnce({ data: row }).mockResolvedValueOnce({ data: { ...row, email: 'changed@example.com' } });
+    expect(await status()).toBe('needs_review');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
+    expect(await status()).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
 

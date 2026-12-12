@@ -36,6 +36,7 @@ import { ordinaryStripeTestBookingHoldEnabled, readOrdinaryStripeTestBookingHold
   readOrdinaryStripeTestBookingHoldIssuerHandoff, startOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
 import { visitBookingHoldPolicy } from '@/lib/visit-pricing';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
+import { localBookingHoldCheckoutRehearsalSettings, planFictionalBookingHold } from '@/lib/operational-booking-hold-checkout-rehearsal';
 
 export const dynamic = 'force-dynamic';
 const respond = (body: object, status = 200) => NextResponse.json(body, { status, headers: {
@@ -309,6 +310,13 @@ function bookingNoticePin(settings: { origin: string; ownerId: string }, referen
   return pin?.visitId === reference && pin.origin === settings.origin && pin.ownerId === settings.ownerId ? pin : null;
 }
 
+function fictionalHoldBookingAllowed(local: ReturnType<typeof localPreBookingCardSettings>, saved: ScopedBooking) {
+  const pin = localBookingHoldCheckoutRehearsalSettings();
+  return Boolean(local && pin && isDeepStrictEqual(local, pin)
+    && saved.row.id === pin.visitId && saved.row.user_id === pin.userId && saved.row.email.endsWith('.invalid')
+    && saved.context.operationalBookingHoldCheckoutFixture === true);
+}
+
 function authenticatedBookingEmail(user: Parameters<typeof verifiedOperationalVisitEmail>[0], local: boolean) {
   const testEmail = local ? verifiedVisitTrackingEmail(user) : null;
   return testEmail?.endsWith('.invalid') ? testEmail : verifiedOperationalVisitEmail(user);
@@ -364,6 +372,9 @@ export async function GET(request: Request, { params }: Params) {
           ? { ordinaryStripeTestAccepted: true } : {}) }
         : (ordinary || ordinaryCardSetupUnavailable(Boolean(exact))) ? { cardSetupUnavailable: true } : {}),
       ...(local ? { simulateCardSetup: true } : {}),
+      ...(fictionalHoldBookingAllowed(local, saved) ? { fictionalBookingHold: {
+        amountCents: visitBookingHoldPolicy.amountCents, version: visitBookingHoldPolicy.version,
+      } } : {}),
       ...(stripe ? { stripeTestCardSetup: true,
         ...(stripeCard?.state === 'started' ? { stripeTestCardStarted: true } : {}) } : {}) });
   } catch { return failed(); }
@@ -413,6 +424,13 @@ export async function POST(request: Request, { params }: Params) {
       || (saved.context.operationalHostedCardTestFixture === true) !== (stripe?.lane === 'hosted-preview')
       || (saved.context.operationalOrdinaryCardTestEligible === true) !== Boolean(ordinary)) return unavailable();
     const { db, row, context } = saved;
+    const fictionalHold = input.action === 'accept' && fictionalHoldBookingAllowed(local, saved);
+    if (input.action === 'accept' && input.fictionalHoldConsent && !fictionalHold) return unavailable();
+    if (accepting && (context.operationalBookingHoldCheckoutFixture === true || fictionalHold)
+      && (!fictionalHold || input.action !== 'accept' || !input.fictionalHoldConsent || /[?#]/.test(request.url))) {
+      return respond({ error: 'Accept the fictional booking hold before reserving this test time.',
+        code: 'fictional_booking_hold_consent_required' }, 428);
+    }
     if (context.workflow.revision !== input.revision) return conflict();
     const now = Date.now();
     if (input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup') {
@@ -689,6 +707,11 @@ export async function POST(request: Request, { params }: Params) {
             || ordinaryTotalReviewReservationEnabled(settings.origin) !== totalReview))) return conflict();
         const agreement = operationalBookingAgreement(offer, randomUUID(), auth.user.id, acceptedAt);
         if (!agreement) return failed();
+        const fictionalHoldProof = fictionalHold && fictionalHoldBookingAllowed(local, saved)
+          ? planFictionalBookingHold({ visitId: reference.data, userId: auth.user.id, proposalId: suggestion.id,
+            quoteRevision: offer.approvalRevision, startsAtMs: Date.parse(suggestion.start) }, Date.parse(suggestion.end), acceptedAt) : null;
+        if (fictionalHold && (!fictionalHoldProof || !verified || Object.prototype.hasOwnProperty.call(context, holdConsentKey)
+          || Object.prototype.hasOwnProperty.call(context, holdAttemptKey))) return conflict();
         const bookedStripe = stripe ? associateOperationalBookedStripeTestCard({
           visitId: reference.data, userId: auth.user.id, bookingId: suggestion.id, agreementId: agreement.agreementId,
           approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version,
@@ -710,10 +733,15 @@ export async function POST(request: Request, { params }: Params) {
           operationalBookingOffer: null, customerBookedSuggestionId: suggestion.id, billingApprovalRevision: offer.approvalRevision,
           meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
           ...(bookedStripe ? { [operationalBookedStripeTestCardKey]: bookedStripe } : {}),
+          ...(fictionalHoldProof ?? {}),
           ...(reviewTerms && bookedLiveCard ? { [visitTotalReviewTermsKey]: reviewTerms, [ordinaryBookedLiveCardKey]: bookedLiveCard } : {}),
           operationalBookingPaymentMode: reviewTerms ? customerApprovedCheckoutMode : 'no_charge', ...protectedVisitNoticePatch(context, 'booked', workflow.revision) },
         visit_scheduled_start: suggestion.start, visit_scheduled_end: suggestion.end, visit_route_check: check.routeCheck };
       } else if (input.action === 'decline') {
+        if (Object.prototype.hasOwnProperty.call(context, holdAttemptKey)) return respond({
+          error: 'The earlier card hold must be reconciled before changing this quote.',
+          code: 'booking_hold_needs_review',
+        }, 409);
         const alternate = input.alternate;
         if (alternate && !buildVisitWindow(alternate.date, alternate.time, MIN_VISIT_RESERVATION_MINUTES, now)) {
           return respond({ error: 'Choose a valid future date and time (Eastern).' }, 400);
@@ -735,13 +763,13 @@ export async function POST(request: Request, { params }: Params) {
       .eq('email', row.email).eq('updated_at', row.updated_at).eq('intake_context', JSON.stringify(row.intake_context))
       .eq('intake_context->>requestMode', operationalVisitMode)
       .is('visit_scheduled_start', null).is('visit_scheduled_end', null).is('visit_change_request', null)
-      .select(localNotice || totalReview ? 'id,intake_context' : 'id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save operational booking');
+      .select(localNotice || totalReview || fictionalHold ? 'id,intake_context' : 'id').maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Save operational booking');
     if (written.error?.code === '23P01' || (written.error?.code === 'P0001' && [
       'visit_daily_capacity_exceeded', 'visit_route_check_stale', 'visit_travel_gap_too_short',
     ].includes(written.error.message))) return conflict();
     if (written.error) return failed();
     const committed = written.data as { id: string; intake_context?: unknown } | null;
-    if (committed?.id !== reference.data || (totalReview && !isDeepStrictEqual(committed.intake_context, patch.intake_context))) return conflict();
+    if (committed?.id !== reference.data || ((totalReview || fictionalHold) && !isDeepStrictEqual(committed.intake_context, patch.intake_context))) return conflict();
     if (localNotice && noticeEvent && typeof result.revision === 'number'
       && isDeepStrictEqual(committed.intake_context, patch.intake_context)
       && protectedVisitNoticeAtRevision(committed.intake_context, result.revision)?.event === noticeEvent) {

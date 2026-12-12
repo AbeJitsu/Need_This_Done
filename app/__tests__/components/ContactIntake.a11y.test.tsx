@@ -4,6 +4,8 @@ import { axe, toHaveNoViolations } from 'jest-axe';
 import ContactPage from '@/app/contact/page';
 import CalmerQuoteRequest from '@/components/public/CalmerQuoteRequest';
 
+vi.mock("server-only", () => ({}));
+
 expect.extend(toHaveNoViolations);
 
 function fillFictionalDraft(form: HTMLElement, time = '2 hours') {
@@ -104,7 +106,9 @@ describe('CALMER inquiry and quote preview', () => {
     const submit = view.getByRole('button', { name: 'Send visit request' });
     fireEvent.click(submit);
     expect(await view.findByRole('alert')).toHaveTextContent('Could not verify receipt');
-    fireEvent.click(submit);
+    expect(view.getByRole('button', { name: 'Edit request' })).toBeDisabled();
+    expect(view.getByRole('button', { name: 'Clear draft' })).toBeDisabled();
+    fireEvent.click(view.getByRole('button', { name: 'Retry original request' }));
     expect(await view.findByText('Request received. You’re not booked yet.')).toBeVisible();
     expect(view.getByText('Nothing was booked or charged. Keep this reference for your records.')).toBeVisible();
     expect(view.getByText('We haven’t confirmed a status email. There’s no need to send another request.')).toBeVisible();

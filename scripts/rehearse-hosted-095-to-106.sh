@@ -281,6 +281,17 @@ if [ "${#post_visit_migrations[@]}" -gt 0 ]; then
 fi
 verify_history "$expected_history"
 
+# Reuse the same read-only metadata gate an operator can run before hosted
+# rollout. The local job must cover operational claim and the browser denial
+# added after the original reviewed schedule/claim column batch.
+echo "Checking CALMER operational visit schema and grants at the disposable head."
+calmer_readiness="$(run_local_sql "$(cat scripts/calmer-hosted-visit-readiness.sql)")"
+if [ -z "$calmer_readiness" ] || grep -qv '|t$' <<< "$calmer_readiness"; then
+  printf '%s\n' "$calmer_readiness" >&2
+  echo "CALMER operational visit database prerequisites did not pass." >&2
+  exit 1
+fi
+
 echo "Running the real schema, RLS, grant, and provider-workflow database gate at the repository head."
 npm run verify:database
 

@@ -652,6 +652,60 @@ describe('ordinary visit booking', () => {
     expect(write).toHaveBeenCalledTimes(3);
   });
 
+  it('requires exact fictional hold consent and writes the reservation and synthetic hold together', async () => {
+    const site = 'http://127.0.0.1:3000';
+    const localUrl = url.replace(origin, site);
+    const fakeEmail = 'customer@example.invalid';
+    for (const [key, value] of Object.entries({
+      CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true', CALMER_LOCAL_PRE_BOOKING_CARD_ENABLED: 'true',
+      CALMER_LOCAL_TEST_CARD_BROWSER_ENABLED: 'true', ENV_TARGET: 'local', VERCEL_ENV: 'preview',
+      NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', OFFLINE_ASSEMBLY_PROOF: 'true',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
+      CALMER_REQUEST_PILOT_OWNER_ID: owner, CALMER_OPERATIONAL_VISIT_CLOCK_ENABLED: 'true', VISIT_REQUEST_TEST_MODE: 'true',
+      CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED: 'true', CALMER_BOOKING_HOLD_CHECKOUT_REHEARSAL_ENABLED: 'true',
+      TRANSACTIONAL_RESEND_PROVIDER: 'fake',
+    })) vi.stubEnv(key, value);
+    notices.settings.mockReturnValue({ visitId: reference, userId: customer, ownerId: owner, origin: site });
+    verifyAuth.mockResolvedValue({ user: { id: customer, email: fakeEmail, email_confirmed_at: '2025-12-01' } });
+    const post = (body: object) => POST(new Request(localUrl, {
+      method: 'POST', headers: { origin: site, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }), params);
+    const select = (context: object) => selectRow.mockResolvedValue({ data: { ...row(), email: fakeEmail, intake_context: context } });
+    select({ ...row().intake_context, operationalBookingHoldCheckoutFixture: true });
+    expect((await post(proposed)).status).toBe(200);
+    const quote = write.mock.calls.at(-1)?.[0].intake_context;
+    select(quote);
+    const id = quote.timeSuggestion.id;
+    const book = accepted(id);
+    const fictionalHoldConsent = { amountCents: 5000, policyVersion: 'visit_booking_hold_v1', renewAfterExpiry: true };
+    expect(await (await GET(new Request(localUrl), params)).json()).toMatchObject({
+      fictionalBookingHold: { amountCents: 5000, version: fictionalHoldConsent.policyVersion }, cardSetup: 'required',
+    });
+    expect((await post(book)).status).toBe(428);
+    expect((await post({ ...book, fictionalHoldConsent })).status).toBe(428);
+    expect((await post({ ...book, fictionalHoldConsent: { ...fictionalHoldConsent, amountCents: 4900 } })).status).toBe(400);
+    expect((await post({ action: 'simulate_card_setup', revision: 1, suggestionId: id })).status).toBe(200);
+    const setup = write.mock.calls.at(-1)?.[0].intake_context;
+    select({ ...setup, operationalOrdinaryStripeTestHoldAttempt: { intentId: null } });
+    expect((await post({ action: 'decline', revision: 1, suggestionId: id })).status).toBe(409);
+    expect(write).toHaveBeenCalledTimes(2);
+    select(setup);
+    expect((await post({ ...book, fictionalHoldConsent })).status).toBe(200);
+    const booked = write.mock.calls.at(-1)?.[0];
+    expect(booked).toMatchObject({ visit_scheduled_start: quote.timeSuggestion.start, visit_scheduled_end: quote.timeSuggestion.end,
+      intake_context: { operationalBookingPaymentMode: 'no_charge', workflow: { state: 'accepted' },
+        operationalOrdinaryStripeTestHoldAttempt: { intentId: expect.stringMatching(/^pi_Fictional/), generation: 1 },
+        operationalOrdinaryStripeTestHoldConsent: { booking: { visitId: reference, proposalId: id, userId: customer },
+          amountCents: 5000, renewAfterExpiry: true },
+      },
+    });
+    expect(holds.start).not.toHaveBeenCalled();
+    selectRow.mockResolvedValue({ data: { ...row(), ...booked, email: fakeEmail } });
+    expect((await post({ ...book, fictionalHoldConsent })).status).toBe(404);
+    expect(write).toHaveBeenCalledTimes(3);
+  });
+
   it('opens and verifies only the persisted Stripe test session for one account and quote before booking', async () => {
     const site = 'http://127.0.0.1:3000';
     const localUrl = url.replace(origin, site);

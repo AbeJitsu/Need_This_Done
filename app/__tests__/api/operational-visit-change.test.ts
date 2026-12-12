@@ -183,6 +183,49 @@ describe('ordinary appointment changes', () => {
     expect(row.intake_context.workflow.state).toBe('canceled');
   });
 
+  it('lets only the exact owner explicitly release a pre-departure reservation without a pending change', async () => {
+    const start = row.visit_scheduled_start;
+    const originalContext = structuredClone(row.intake_context);
+    const input = { action: 'cancel_before_departure', revision: 2, confirmCancellation: true };
+    expect((await post({ ...input, confirmCancellation: false })).status).toBe(400);
+    mocks.verifyAdmin.mockResolvedValueOnce({ user: { id: customer } });
+    expect((await post(input)).status).toBe(404);
+    conflict = true;
+    expect((await post(input)).status).toBe(409);
+    expect(row.visit_scheduled_start).toBe(start);
+    conflict = false;
+    const response = await post(input);
+    expect(await response.json()).toEqual({ outcome: 'canceled', revision: 3, charge: 'disabled' });
+    expect(row.visit_scheduled_start).toBeNull();
+    expect(row.visit_scheduled_end).toBeNull();
+    expect(row.visit_change_request).toBeNull();
+    expect(row.intake_context).toMatchObject({
+      workflow: { state: 'canceled', revision: 3 },
+      meteredBillingConsentHistory: originalContext.meteredBillingConsentHistory,
+      protectedNoticeIntents: [{ event: 'canceled', revision: 3, delivery: 'disabled' }],
+    });
+    expect(JSON.parse(mocks.cas.mock.calls.find(([field]) => field === 'intake_context')?.[1])).toEqual(originalContext);
+    expect((await post(input)).status).not.toBe(200);
+    expect(mocks.write).toHaveBeenCalledTimes(2);
+    expect(notices.after).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending request, an unresolved hold, and an underway appointment unchanged', async () => {
+    const input = { action: 'cancel_before_departure', revision: 2, confirmCancellation: true };
+    await requestChange('reschedule');
+    expect((await post({ ...input, revision: 3 })).status).toBe(409);
+    expect(mocks.write).toHaveBeenCalledOnce();
+
+    row = fixture();
+    Object.assign(row.intake_context, { operationalOrdinaryStripeTestHoldAttempt: { intentId: null } });
+    expect((await (await post(input)).json()).code).toBe('booking_hold_needs_review');
+    row = fixture();
+    Object.assign(row.intake_context, { workflow: { ...row.intake_context.workflow, startedAt: now, state: 'in_progress' } });
+    expect((await post(input)).status).toBe(409);
+    expect(mocks.write).toHaveBeenCalledOnce();
+    expect(notices.after).not.toHaveBeenCalled();
+  });
+
   it('uses saved fictional decisions for replacement, reschedule and cancellation emails, not requests or failed writes', async () => {
     const fakeEmail = 'customer@example.invalid';
     notices.settings.mockReturnValue({ origin, visitId: reference, ownerId: owner, userId: customer });

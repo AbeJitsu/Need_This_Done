@@ -175,6 +175,24 @@ describe('Read-only fictional summary', () => {
     expect(screen.queryByRole('button', { name: 'Save test tip choice' })).toBeNull();
   });
 
+  it('requires explicit overlap acknowledgment before simulating a full replacement', async () => {
+    const summary = { ...initial, tipAllowed: false, totalCents: 5500, onSiteCents: 4000 };
+    const view = (stage: string) => json({ ...summary, fictionalHoldCheckout: { stage, revision: 4, totalCents: 5500, charge: 'disabled' } });
+    const request = vi.fn().mockResolvedValueOnce(view('replacement_required')).mockResolvedValueOnce(json({}, 201))
+      .mockResolvedValueOnce(view('choose_tip'));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" readOnly />);
+    const button = await screen.findByRole('button', { name: 'Simulate $55 replacement checkout' });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /both holds/i }));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await screen.findByRole('radio', { name: '7% ($2.8)' });
+    expect(request.mock.calls[1][1]).toMatchObject({ method: 'POST',
+      body: JSON.stringify({ action: 'simulate_booking_hold_checkout', approveExactTestTotal: true,
+        acknowledgeTemporaryOverlap: true, revision: 4, totalCents: 5500 }) });
+  });
+
   it('fails closed when a live-feedback or payment approval payload appears', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...initial, testPaymentApproval: 'required' })));
     render(<OperationalVisitReceipt reference="receipt-ref" readOnly />);
@@ -688,4 +706,27 @@ it('only checks a recorded test tip confirmation after reopening the receipt', a
   expect(await screen.findByRole('button', { name: 'Check test tip payment' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: /save.*test tip confirmation/i })).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('takes one explicit exact test tip payment action and only checks after a lost reply', async () => {
+  const summary = { ...initial, tipAllowed: false, testHoldCheckout: 'check_payment' };
+  const base = { revision: 4, totalCents: 4500, charge: 'disabled' };
+  const request = vi.fn().mockResolvedValueOnce(json(summary))
+    .mockResolvedValueOnce(json({ ...base, outcome: 'test_hold_capture_verified', releasedRemainderCents: 500,
+      optionalTip: { saved: { percent: 7, cents: 210 }, preparation: 'check', confirmation: 'execute' } }))
+    .mockRejectedValueOnce(new Error('lost response'))
+    .mockResolvedValueOnce(json({ ...base, tipCents: 210, outcome: 'test_hold_tip_settlement_verified' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check test payment' }));
+  const pay = await screen.findByRole('button', { name: 'Pay $2.1 test tip' });
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.click(pay);
+  await screen.findByText(/Test tip payment was not verified/);
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ action: 'execute_test_hold_tip_confirmation',
+    confirmExactTestTip: true, percent: 7, tipCents: 210, revision: 4, totalCents: 4500 });
+  expect(screen.queryByRole('button', { name: 'Pay $2.1 test tip' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check test tip payment' }));
+  await screen.findByText(/The test tip payment was verified. No real money was charged./);
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ action: 'check_test_hold_tip_settlement', revision: 4, totalCents: 4500 });
 });

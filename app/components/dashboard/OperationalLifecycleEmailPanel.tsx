@@ -4,16 +4,15 @@ import { z } from 'zod';
 import OperationalVisitEmailControl from '@/components/dashboard/OperationalVisitEmailControl';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { isOperationalClockNotice, operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
+import { readOperationalPaidReceiptReadiness } from '@/lib/operational-paid-receipt-readiness';
 import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalBookingContext, readOperationalProposal } from '@/lib/operational-visit-booking';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
-import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
+import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
-
-const snapshot = z.object({ workflow: z.object({ revision: z.number().int().positive() }) });
 
 export default async function OperationalLifecycleEmailPanel({ reference, owner, section }: {
   reference: string; owner: string; section: 'booking' | 'clock';
@@ -24,14 +23,25 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
   try {
     if (!settings) {
       if (section !== 'clock') return null;
-      const result = await readOperationalLifecycleReadiness(reference, owner, true);
-      if (!result || result.readiness === 'disabled') return null;
-      return <section aria-label="Completion email" className="space-y-2">
-        <h2>Completion email</h2>
-        <p role="status">{result.readiness === 'prepared' ? 'The completion email passed its readiness check. Sending is off.'
-          : result.readiness === 'already_accepted' ? 'An earlier send was accepted. Sending is off.'
-            : 'The receipt or delivery record needs review. Sending is off.'}</p>
-      </section>;
+      const [result, paidReceipt] = await Promise.all([
+        readOperationalLifecycleReadiness(reference, owner, true),
+        readOperationalPaidReceiptReadiness(reference, owner),
+      ]);
+      return <>
+        {result && result.readiness !== 'disabled' && <section aria-label="Completion email" className="space-y-2">
+          <h2>Completion email</h2>
+          <p role="status">{result.readiness === 'prepared' ? 'The completion email passed its readiness check. Sending is off.'
+            : result.readiness === 'already_accepted' ? 'An earlier send was accepted. Sending is off.'
+              : 'The receipt or delivery record needs review. Sending is off.'}</p>
+        </section>}
+        {paidReceipt && <section aria-label="Test paid receipt email" className="space-y-2">
+          <h2>Test paid receipt email</h2>
+          <p role="status">{paidReceipt === 'prepared' ? 'The test paid receipt email is ready. Sending is off.'
+            : paidReceipt === 'settlement_pending' ? 'Waiting for verified test payment. Sending is off.'
+              : paidReceipt === 'already_accepted' ? 'A previous test receipt email was accepted. Sending is off.'
+                : 'The test payment or receipt email needs review. Sending is off.'}</p>
+        </section>}
+      </>;
     }
     if (settings.ownerId !== owner) return null;
     const db = getSupabaseAdmin();
@@ -41,12 +51,11 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     if (row.error) return review;
     const saved = row.data;
     if (!saved?.user_id || saved.user_id === owner || !saved.email) return null;
-    const parsed = snapshot.safeParse(saved.intake_context);
-    if (!parsed.success) return null;
-    const { revision } = parsed.data.workflow;
-    const supported = z.enum(operationalLifecycleNoticeKinds).safeParse(
-      protectedVisitNoticeAtRevision(saved.intake_context, revision)?.event);
-    if (!supported.success) return null;
+    const notice = currentProtectedVisitDeliveryNotice(saved.intake_context);
+    if (!notice) return null;
+    const { revision } = notice;
+    const supported = z.enum(operationalLifecycleNoticeKinds).safeParse(notice.event);
+    if (!supported.success || revision < 1) return null;
     const event = supported.data;
     if ((section === 'clock') !== isOperationalClockNotice(event)
       || !operationalLifecycleDestinationEnabled(event)) return null;

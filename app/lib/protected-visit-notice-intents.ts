@@ -54,6 +54,20 @@ export function summarizeProtectedVisitNotices(context: unknown) {
   return protectedNoticeIntents.map(({ revision, event }) => ({ revision, event })).sort((a, b) => a.revision - b.revision);
 }
 
+// Receipt choices may advance the workflow revision without changing the
+// completed visit or staging a new email. Keep the original checkout identity
+// (and delivery key), but never revive a stale quote or older notice.
+export function currentProtectedVisitDeliveryNotice(context: unknown) {
+  const state = z.object({ workflow: z.object({ revision: z.number().int().nonnegative(), state: z.string().optional() }) })
+    .safeParse(context);
+  const entries = summarizeProtectedVisitNotices(context);
+  const latest = entries?.at(-1);
+  if (!latest || !state.success) return null;
+  const workflow = state.data.workflow;
+  if (latest.revision !== workflow.revision && (latest.event !== 'checkout' || workflow.state !== 'completed')) return null;
+  return protectedVisitNoticeAtRevision(context, latest.revision);
+}
+
 export function protectedVisitNoticeRevisions(context: unknown) {
   return summarizeProtectedVisitNotices(context)?.map(entry => entry.revision) ?? null;
 }

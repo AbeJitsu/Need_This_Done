@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
   type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip,
-  planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, recoverOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+  executeOrdinaryStripeTestHoldTip, planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, recoverOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldTipBase, ordinaryTestHoldCaptureDispatchSchema, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
-  create: vi.fn(), capture: vi.fn(), list: vi.fn(), cancel: vi.fn() }));
+  create: vi.fn(), capture: vi.fn(), confirm: vi.fn(), list: vi.fn(), cancel: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: class {
   customers = { retrievePaymentMethod: mocks.method };
-  paymentIntents = { create: mocks.create, retrieve: mocks.read, capture: mocks.capture, list: mocks.list, cancel: mocks.cancel };
+  paymentIntents = { create: mocks.create, retrieve: mocks.read, capture: mocks.capture, confirm: mocks.confirm, list: mocks.list, cancel: mocks.cancel };
 } }));
 vi.mock('@/lib/ordinary-stripe-test-card-setup-settings', () => ({ readOrdinaryStripeTestCardSetupSettings: mocks.settings }));
 vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
@@ -267,7 +267,7 @@ describe('test-only capture of the exact booking hold', () => {
       .toMatchObject({ dispatch: { ...choice, baseIntentId: 'pi_Hold' }, tipIntentId: 'pi_Tip' });
     expect(durable).toHaveBeenCalledOnce();
     expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      amount: 140, confirm: false, payment_method: 'pm_A', customer: 'cus_A',
+      amount: 140, confirm: false, capture_method: 'automatic', payment_method: 'pm_A', customer: 'cus_A',
     }), { stripeAccount: 'acct_A', idempotencyKey: expect.stringMatching(/^calmer-test-hold-tip-v1:[a-f0-9]{64}$/) });
     expect(mocks.read).toHaveBeenLastCalledWith('pi_Tip', { stripeAccount: 'acct_A' });
     expect(mocks.capture).not.toHaveBeenCalled();
@@ -314,6 +314,28 @@ describe('test-only capture of the exact booking hold', () => {
       mocks.read.mockImplementation(async id => id === 'pi_Tip' ? { ...paid, latest_charge: { ...paid.latest_charge, ...patch } } : captured);
       expect(await verify()).toBeNull();
     }
+    const settle = (lock: () => Promise<boolean>) => executeOrdinaryStripeTestHoldTip(linked, started, verifiedBase, choice, stored, claim, lock);
+    const lock = vi.fn(async () => false);
+    mocks.read.mockImplementation(async id => id === 'pi_Tip' ? pending : captured);
+    expect(await settle(lock)).toBeNull();
+    expect(lock).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_EXECUTION_ENABLED', 'true');
+    expect(await settle(lock)).toBeNull();
+    expect(lock).toHaveBeenCalledOnce();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    lock.mockResolvedValueOnce(true);
+    mocks.confirm.mockResolvedValueOnce(paid); // Response alone must not mark it paid.
+    expect(await settle(lock)).toBeNull();
+    expect(mocks.confirm).toHaveBeenCalledExactlyOnceWith('pi_Tip', { error_on_requires_action: true },
+      { stripeAccount: 'acct_A', idempotencyKey: metadata.calmer_hold_tip_key + ':confirm' });
+    lock.mockResolvedValueOnce(true);
+    mocks.confirm.mockImplementationOnce(async () => {
+      mocks.read.mockImplementation(async id => id === 'pi_Tip' ? paid : captured);
+      throw Error('lost response');
+    });
+    expect(await settle(lock)).toBeNull();
+    expect(await settle(lock)).toBeNull();
+    expect(mocks.confirm).toHaveBeenCalledTimes(2);
     mocks.read.mockImplementation(async id => id === 'pi_Tip' ? paid : captured);
     expect(await verify()).toEqual({ outcome: 'test_hold_tip_settlement_verified', tipCents: 140 });
     expect(mocks.read).toHaveBeenLastCalledWith('pi_Tip', { expand: ['latest_charge'] }, { stripeAccount: 'acct_A' });

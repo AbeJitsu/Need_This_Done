@@ -4,6 +4,7 @@ import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
+import { ordinaryBookingHoldAttemptKey } from '@/lib/ordinary-visit-booking-hold';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, planOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
 import { operationalChangeFields, operationalChangeInput, operationalChangeRow, operationalReplacementDraft,
@@ -87,7 +88,8 @@ export async function POST(request: Request, { params }: Params) {
     const parsed = operationalChangeInput.safeParse(body.data);
     if (!parsed.success) return respond({ error: 'Invalid appointment change.' }, 400);
     const input = parsed.data;
-    const isOwner = input.action === 'suggest' || input.action === 'cancel' || input.action === 'dismiss';
+    const isOwner = input.action === 'suggest' || input.action === 'cancel' || input.action === 'dismiss'
+      || input.action === 'cancel_before_departure';
     const auth = isOwner ? await verifyAdmin() : await verifyAuth();
     if (auth.error || (isOwner ? auth.user.id !== config.ownerId : auth.user.id === config.ownerId)) return unavailable();
     if (local && !isOwner && auth.user.id !== local.userId) return unavailable();
@@ -117,6 +119,20 @@ export async function POST(request: Request, { params }: Params) {
       delete context[operationalReschedulePreferenceKey];
       if (input.preferred) context[operationalReschedulePreferenceKey] = { changeId: pending.id, ...input.preferred };
       outcome = 'requested';
+    } else if (input.action === 'cancel' || input.action === 'cancel_before_departure') {
+      if (input.action === 'cancel' ? pending?.kind !== 'cancel' || input.changeId !== pending.id : pending !== null) return conflict();
+      if ([ordinaryBookingHoldAttemptKey, 'operationalOrdinaryStripeTestHoldDispatch'].some(key =>
+        Object.prototype.hasOwnProperty.call(saved.context, key))) return respond({
+        error: 'Review the existing card hold before canceling this appointment.', code: 'booking_hold_needs_review',
+      }, 409);
+      workflow.state = 'canceled';
+      workflow.events = [...workflow.events, { state: 'canceled', at, actor: auth.user.id }];
+      Object.assign(context, protectedVisitNoticePatch(saved.context, 'canceled', workflow.revision));
+      if (protectedVisitNoticeAtRevision(context, workflow.revision)?.event !== 'canceled') return conflict();
+      context.operationalVisitReplacement = null;
+      Object.assign(patch, { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null });
+      pending = null;
+      outcome = 'canceled';
     } else {
       if (!pending || input.changeId !== pending.id) return conflict();
       if (input.action === 'suggest') {
@@ -150,15 +166,6 @@ export async function POST(request: Request, { params }: Params) {
         Object.assign(patch, { visit_scheduled_start: suggestion.start, visit_scheduled_end: suggestion.end, visit_route_check: check.routeCheck });
         pending = null;
         outcome = 'rescheduled';
-      } else if (input.action === 'cancel') {
-        if (pending.kind !== 'cancel') return conflict();
-        workflow.state = 'canceled';
-        workflow.events = [...workflow.events, { state: 'canceled', at, actor: auth.user.id }];
-        Object.assign(context, protectedVisitNoticePatch(saved.context, 'canceled', workflow.revision));
-        context.operationalVisitReplacement = null;
-        Object.assign(patch, { visit_scheduled_start: null, visit_scheduled_end: null, visit_route_check: null });
-        pending = null;
-        outcome = 'canceled';
       } else {
         if (input.action === 'keep_original' && readOperationalReplacement(saved, now)?.suggestion.id !== input.suggestionId) return conflict();
         context.operationalVisitReplacement = null;

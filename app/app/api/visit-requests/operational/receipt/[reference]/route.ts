@@ -8,13 +8,14 @@ import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSet
   planBookingHoldCheckoutRehearsal, bookingHoldTipRehearsalInput, planBookingHoldTipRehearsal, readBookingHoldCheckoutRehearsal,
   bookingHoldNextVisitRehearsalInput, planBookingHoldNextVisitRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings,
-  readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey, testHoldTipChoiceKey, testHoldTipReview, testHoldTipPaymentKey, readTestHoldTipPayment, testHoldTipConfirmationKey, readTestHoldTipConfirmation } from '@/lib/operational-stripe-test-hold-receipt';
+  readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey, testHoldTipChoiceKey, testHoldTipReview, testHoldTipPaymentKey, readTestHoldTipPayment, testHoldTipConfirmationKey, readTestHoldTipConfirmation, testHoldTipExecutionKey } from '@/lib/operational-stripe-test-hold-receipt';
 import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture,
   ordinaryStripeTestBookingHoldReplacementEnabled, startOrdinaryStripeTestBookingHoldReplacement,
   recoverOrdinaryStripeTestBookingHoldReplacement, ordinaryStripeTestBookingHoldReplacementSettlementEnabled,
   advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
   ordinaryStripeTestHoldTipPaymentEnabled, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip,
   ordinaryStripeTestHoldTipConfirmationEnabled, planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip,
+  executeOrdinaryStripeTestHoldTip, ordinaryStripeTestHoldTipExecutionEnabled,
   type TestHoldTipPaymentDispatch } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryTestHoldCaptureDispatchKey, readOrdinaryTestHoldCaptureDispatch,
   ordinaryTestHoldReplacementDispatchKey, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
@@ -522,12 +523,14 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const savedTip = readTestHoldTipPayment(row, scope, now);
       return savedTip ? savedTip.payment ? 'check' as const : 'prepare' as const : undefined;
     };
+    const tipExecutionAvailable = (row: typeof expected) => ordinaryStripeTestHoldTipExecutionEnabled(pin.origin)
+      && !Object.prototype.hasOwnProperty.call(row.intake_context, testHoldTipExecutionKey);
     const optionalTipView = (tip: NonNullable<ReturnType<typeof testHoldTipReview>>, row: typeof expected, scope: typeof exact, now: number) => {
       const preparation = tipPreparation(row, scope, now);
       const savedTip = preparation === 'check' && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin)
         ? readTestHoldTipPayment(row, scope, now) : null;
       const confirmed = savedTip?.payment && readTestHoldTipConfirmation(row, scope, savedTip.payment, now);
-      return { ...tip.view, ...(preparation ? { preparation } : {}), ...(confirmed ? { confirmation: 'check' } : {}) };
+      return { ...tip.view, ...(preparation ? { preparation } : {}), ...(confirmed ? { confirmation: tipExecutionAvailable(row) ? 'execute' : 'check' } : {}) };
     };
     if (chosen.action === 'save_test_hold_tip_choice') {
       const now = Date.now();
@@ -569,7 +572,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
           || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
         // The intent might no longer be in its original prepared state. Use
         // the dedicated read-only settlement action; don't prepare it again.
-        return reply({ ...view, tipCents: tip.cents, outcome: 'test_hold_tip_confirmation_recorded', confirmation: 'check' });
+        return reply({ ...view, tipCents: tip.cents, outcome: 'test_hold_tip_confirmation_recorded', confirmation: tipExecutionAvailable(latest.row) ? 'execute' : 'check' });
       }
       const savePayment = async (dispatch: TestHoldTipPaymentDispatch, tipIntentId: string | null) => {
         const next = { dispatch, tipIntentId };
@@ -599,7 +602,8 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
         : final.payment ? 'test_hold_tip_preparation_unverified' : 'test_hold_tip_not_prepared',
         ...(next ? { confirmation: next } : {}) });
     }
-    if (chosen.action === 'save_test_hold_tip_confirmation' || chosen.action === 'check_test_hold_tip_settlement') {
+    if (chosen.action === 'save_test_hold_tip_confirmation' || chosen.action === 'execute_test_hold_tip_confirmation'
+      || chosen.action === 'check_test_hold_tip_settlement') {
       const allowed = () => enabled() && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin);
       if (!allowed()) return unavailable();
       const now = Date.now();
@@ -624,7 +628,24 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
         }
         const latest = await load();
         if (!allowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
-        return reply({ ...view, tipCents: tip.cents, outcome: 'test_hold_tip_confirmation_saved' });
+        return reply({ ...view, tipCents: tip.cents, outcome: 'test_hold_tip_confirmation_saved',
+          ...(tipExecutionAvailable(latest.row) ? { confirmation: 'execute' } : {}) });
+      }
+
+      if (chosen.action === 'execute_test_hold_tip_confirmation') {
+        const executionAllowed = () => allowed() && ordinaryStripeTestHoldTipExecutionEnabled(pin.origin);
+        if (!executionAllowed()) return unavailable();
+        if (!recorded || chosen.percent !== tip.percent || chosen.tipCents !== tip.cents) return conflict();
+        if (Object.prototype.hasOwnProperty.call(saved.row.intake_context, testHoldTipExecutionKey)) return conflict();
+        const marker = { ...recorded, kind: 'ordinary_test_hold_tip_execution_v1', startedAtMs: Date.now() };
+        const verified = await executeOrdinaryStripeTestHoldTip(exact.input, exact.checkout, proof, tip, payment, recorded,
+          async () => !Object.prototype.hasOwnProperty.call(expected.intake_context, testHoldTipExecutionKey)
+            && await persist(testHoldTipExecutionKey, marker, executionAllowed));
+        const latest = await load();
+        if (!executionAllowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+        return reply({ ...view, tipCents: tip.cents,
+          outcome: verified?.tipCents === tip.cents && isDeepStrictEqual(latest.row.intake_context[testHoldTipExecutionKey], marker)
+            ? 'test_hold_tip_settlement_verified' : 'test_hold_tip_settlement_unverified' });
       }
 
       const verified = recorded ? await readSettledOrdinaryStripeTestHoldTip(exact.input, exact.checkout, proof, tip, payment, recorded) : null;

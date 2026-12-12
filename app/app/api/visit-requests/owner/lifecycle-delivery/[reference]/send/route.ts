@@ -6,7 +6,7 @@ import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledg
 import { operationalLifecycleNoticeKinds } from '@/lib/operational-lifecycle-notice-kind';
 import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleDeliverySettings, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
-import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
+import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { sendDurableTransactionalEmail } from '@/lib/transactional-email-service';
 import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
@@ -42,7 +42,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     if (read.error) return review();
     const row = read.data;
     if (!row?.user_id || !row.email || !row.updated_at) return unavailable();
-    if (protectedVisitNoticeAtRevision(row.intake_context, revision)?.event !== event.data) return review();
+    const notice = currentProtectedVisitDeliveryNotice(row.intake_context);
+    if (notice?.event !== event.data || notice.revision !== revision) return review();
 
     if (event.data === 'checkout' && !operationalCheckoutNoticeReadable(row, reference.data, settings.ownerId, Date.now())) return review();
 
@@ -71,7 +72,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
       .eq('email', row.email).eq('updated_at', row.updated_at)
       .eq('intake_context', JSON.stringify(row.intake_context)).maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Recheck saved visit notice');
     const freshSettings = operationalLifecycleDeliverySettings();
+    const currentNotice = currentProtectedVisitDeliveryNotice(current.data?.intake_context);
     if (current.error || !current.data || freshSettings?.ownerId !== settings.ownerId || freshSettings.origin !== settings.origin
+      || currentNotice?.event !== event.data || currentNotice.revision !== revision
       || !operationalLifecycleDestinationEnabled(event.data)
       || (event.data === 'checkout' && !operationalCheckoutNoticeReadable(current.data, reference.data, settings.ownerId, Date.now()))) return review();
     const providerReceipt = await sendDurableTransactionalEmail({ ...prepared.email, redactProviderFailure: true });

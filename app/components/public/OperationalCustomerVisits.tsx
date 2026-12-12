@@ -98,6 +98,7 @@ export default async function OperationalCustomerVisits({ ownerId, receiptRefere
       : visits.length === 0 ? <p>{isReceipt ? 'This visit summary isn’t available.' : hostedCardFixture ? 'Card setup isn’t available for this account or visit.' : noticeFixture ? 'This fictional visit link isn’t available.' : visitReference ? 'This appointment link isn’t available.' : 'No visits have been linked to this account.'}</p>
       : visits.map(visit => <article key={visit.id} id={visitPanelId(visit.id)} className="calmer-request-panel">
         <h2 className="whitespace-pre-wrap break-words">{visit.goals}</h2>
+        {visit.state === 'declined' && <p>We couldn’t confirm this request. No appointment was booked.</p>}
         {visit.state === 'canceled' && <p>This visit was canceled. You’re welcome to request another visit when you’re ready.</p>}
         {visit.startsAt && visit.endsAt && <p>Reserved: {formatVisitStart(visit.startsAt)} to {formatVisitStart(visit.endsAt)} (Eastern).</p>}
         {visit.hostedReservation && <p role="status">Test visit reserved. No payment was taken.</p>}

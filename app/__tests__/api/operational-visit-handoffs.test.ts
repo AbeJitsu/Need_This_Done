@@ -44,7 +44,8 @@ import { associateOperationalBookedStripeTestCard, operationalBookedStripeTestCa
   verifiedOperationalPreBookingStripeTest } from '@/lib/operational-pre-booking-stripe-test';
 import { projectOperationalVisitTestSettlement } from '@/lib/operational-visit-test-settlement';
 import { projectOperationalSignedInVisitClock } from '@/lib/operational-signed-in-visit-clock';
-import { receiptRow } from '@/lib/operational-visit-receipt';
+import { planFictionalBookingHold } from '@/lib/operational-booking-hold-checkout-rehearsal';
+import { readFrozenOperationalVisitCheckout, receiptRow } from '@/lib/operational-visit-receipt';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
 const origin = 'https://service.example';
@@ -426,6 +427,60 @@ it('follows one fictional record through handoffs including a simulated account 
       row = persisted;
     } finally {
       nextCheckoutCasLoss = undefined;
+      for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
+    }
+  });
+  await checkpoint('07c1 Fictional hold checkout, tip, and next visit stay on the same owned receipt', async () => {
+    const localOrigin = 'http://localhost:3000';
+    const fictionalEmail = 'customer@example.invalid';
+    const url = localOrigin + path + receiptPath;
+    const initialRow = structuredClone(row!);
+    const initialReceipt = receiptRow.parse(initialRow);
+    const finished = readFrozenOperationalVisitCheckout(initialReceipt, owner, Date.now(), 'no_charge');
+    if (!finished) throw new Error('Missing frozen checkout');
+    const startsAtMs = Date.parse(finished.booking.start);
+    // Model the local rehearsal handoff with the exact same booked row and
+    // frozen clock. The $50 hold-to-reservation writer has its own ordinary
+    // booking route checks; this checkpoint exercises the customer receipt.
+    const hold = planFictionalBookingHold({ visitId: reference, userId: customer,
+      proposalId: finished.booking.id, startsAtMs, quoteRevision: finished.agreement.approvalRevision },
+    Date.parse(finished.booking.end), Date.parse(finished.agreement.consentedAt));
+    if (!hold) throw new Error('Missing matching fictional hold');
+    row = { ...row, email: fictionalEmail,
+      intake_context: { ...initialReceipt.intake_context, ...hold, operationalBookingHoldCheckoutFixture: true } };
+    const settings = {
+      ENV_TARGET: 'local', VERCEL_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      NEXT_PUBLIC_SITE_URL: localOrigin, VISIT_REQUEST_TEST_MODE: 'true', TRANSACTIONAL_RESEND_PROVIDER: 'fake',
+      CALMER_LOCAL_TEST_CARD_EVIDENCE_VISIT_ID: reference, CALMER_LOCAL_TEST_CARD_EVIDENCE_USER_ID: customer,
+      CALMER_OPERATIONAL_VISIT_LIFECYCLE_SIMULATION_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_CLOCK_NOTICE_SIMULATION_ENABLED: 'true',
+      CALMER_BOOKING_HOLD_CHECKOUT_REHEARSAL_ENABLED: 'true',
+    };
+    const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+    for (const [key, value] of Object.entries(settings)) vi.stubEnv(key, value);
+    fakes.auth.mockResolvedValue({ user: { ...verified.user, email: fictionalEmail } });
+    try {
+      const binding = { revision: finished.revision, totalCents: finished.checkout.totalCents };
+      const act = (action: object) => feedback(new Request(url, { method: 'POST',
+        headers: { origin: localOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ ...binding, ...action }) }), params);
+      const load = async () => await expectStatus(await receipt(new Request(url), params), 200);
+      expect((await load()).fictionalHoldCheckout).toMatchObject({ stage: 'review_total' });
+      const nextVisit = { action: 'save_fictional_next_visit', nextVisit: { choice: 'not_now' } };
+      expect((await act(nextVisit)).status).toBe(409);
+      await expectStatus(await act({ action: 'simulate_booking_hold_checkout', approveExactTestTotal: true }), 201);
+      expect((await load()).fictionalHoldCheckout).toMatchObject({ stage: 'choose_tip' });
+      await expectStatus(await act({ action: 'simulate_booking_hold_tip', confirmExactTestTip: true, percent: 0, tipCents: 0 }), 201);
+      const saved = await expectStatus(await act(nextVisit), 201);
+      expect(saved).toMatchObject({ reserved: false, charge: 'disabled' });
+      expect(await expectStatus(await act(nextVisit), 200)).toEqual(saved);
+      expect(await load()).toMatchObject({ payment: 'not_collected', fictionalHoldCheckout: {
+        stage: 'tip_saved', tip: { percent: 0, cents: 0 }, nextVisit: { choice: 'not_now' },
+      } });
+      expect(row.visit_scheduled_start).toBe(initialRow.visit_scheduled_start);
+      fakes.auth.mockResolvedValueOnce({ user: { ...verified.user, id: uid(4), email: fictionalEmail } });
+      expect((await receipt(new Request(url), params)).status).toBe(404);
+    } finally {
+      row = initialRow;
+      fakes.auth.mockResolvedValue(verified);
       for (const [key, value] of Object.entries(previous)) vi.stubEnv(key, value);
     }
   });

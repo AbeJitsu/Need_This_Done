@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Code completion: first integrated milestone batch
+[Master checklist](../ROADMAP.md#master-development-checklist) consolidates 24 functional requirements; 11 are checked after this batch. This batch connects ordinary owner decline and pre-departure cancellation, no-charge checkout above $50, and completion email readiness after customer feedback, and adds the authorized private expense-receipt prototype. It also connects owner paid-receipt readiness to saved signed test settlement and adds operational claim/RLS parity to disposable CI. Request retry reuses the exact draft after an ambiguous result. None of this activates public bookings or calls live providers. The same batch adds the protected hold-to-booking rehearsal, explicit restricted test tip confirmation under mocks, private owner history links, fictional inquiry, and a connected hold checkout-to-next-visit checkpoint. The full ordinary path and hosted integrations remain open.
+
 ### 2026-12-12 · Record the next-visit choice after a fictional tip
 After an exact saved fictional tip or No tip, the same private receipt can save a preferred date or Not for now. Reloads restore the choice, retries cannot create another record, and the existing booking and payment evidence stay unchanged. This does not request or reserve another appointment.
 

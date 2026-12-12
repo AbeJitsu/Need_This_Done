@@ -16,6 +16,24 @@ const json = (payload: unknown, status = 200) => Response.json(payload, { status
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); refresh.mockClear(); });
 
 describe('ordinary no-charge booking controls', () => {
+  it('reserves only after explicit consent to the exact fictional hold', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...quote, cardSetup: 'test_verified', simulateCardSetup: true,
+      fictionalBookingHold: { amountCents: 5000, version: 'visit_booking_hold_v1' } }))
+      .mockResolvedValueOnce(json({ booked: true, revision: quote.revision + 1, charge: 'disabled' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference="visit-ref" />);
+    const button = await screen.findByRole('button', { name: 'Reserve this test time' });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /fictional booking hold/ }));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await screen.findByText('Test visit reserved. No payment was taken.');
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toMatchObject({
+      action: 'accept', acceptNoChargeTerms: true,
+      fictionalHoldConsent: { amountCents: 5000, policyVersion: 'visit_booking_hold_v1', renewAfterExpiry: true },
+    });
+  });
+
   it('requires explicit agreement and sends only the shown decision revision', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(json(quote)).mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
     vi.stubGlobal('fetch', fetcher);

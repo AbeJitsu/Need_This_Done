@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn(), confirmEnabled: vi.fn(), confirmIntent: vi.fn(), readConfirmation: vi.fn(), customerPayEnabled: vi.fn(), handoff: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn(), replacementEnabled: vi.fn(), replacement: vi.fn(), recoverReplacement: vi.fn(), settlementEnabled: vi.fn(), advance: vi.fn(), checkSettlement: vi.fn(), tipPaymentEnabled: vi.fn(), prepareTip: vi.fn(), readTip: vi.fn(), tipConfirmationEnabled: vi.fn(), planTipConfirmation: vi.fn(), readSettledTip: vi.fn() }));
+const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn(), replacementEnabled: vi.fn(), replacement: vi.fn(), recoverReplacement: vi.fn(), settlementEnabled: vi.fn(), advance: vi.fn(), checkSettlement: vi.fn(), tipPaymentEnabled: vi.fn(), prepareTip: vi.fn(), readTip: vi.fn(), tipConfirmationEnabled: vi.fn(), planTipConfirmation: vi.fn(), readSettledTip: vi.fn(), tipExecutionEnabled: vi.fn(), executeTip: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-test-booking-hold', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ordinary-stripe-test-booking-hold')>(),
   ordinaryStripeTestBookingHoldCaptureEnabled: mockHold.enabled, captureOrdinaryStripeTestBookingHold: mockHold.capture,
@@ -17,6 +17,7 @@ vi.mock('@/lib/ordinary-stripe-test-booking-hold', async importOriginal => ({
   ordinaryStripeTestHoldTipPaymentEnabled: mockHold.tipPaymentEnabled,
   prepareOrdinaryStripeTestHoldTip: mockHold.prepareTip, readPreparedOrdinaryStripeTestHoldTip: mockHold.readTip,
   ordinaryStripeTestHoldTipConfirmationEnabled: mockHold.tipConfirmationEnabled,
+  ordinaryStripeTestHoldTipExecutionEnabled: mockHold.tipExecutionEnabled, executeOrdinaryStripeTestHoldTip: mockHold.executeTip,
   planOrdinaryStripeTestHoldTipConfirmation: mockHold.planTipConfirmation, readSettledOrdinaryStripeTestHoldTip: mockHold.readSettledTip,
 }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
@@ -750,6 +751,24 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).toHaveBeenCalledTimes(5);
     expect(mockHold.prepareTip).toHaveBeenCalledOnce();
     expect(mockHold.capture).toHaveBeenCalledOnce();
+
+    const execute = (tipCents = claim.tipCents) => request('execute_test_hold_tip_confirmation',
+      { percent: 7, tipCents, confirmExactTestTip: true });
+    expect((await execute()).status).toBe(404);
+    mockHold.tipExecutionEnabled.mockReturnValueOnce(true).mockReturnValue(true);
+    expect((await execute(claim.tipCents + 1)).status).toBe(409);
+    expect(mockHold.executeTip).not.toHaveBeenCalled();
+    mockHold.executeTip.mockImplementationOnce(async (_input, _checkout, _proof, _tip, _payment, confirmed, claimOnce) => {
+      expect(confirmed).toEqual(claim);
+      expect(await claimOnce()).toBe(true);
+      expect(await claimOnce()).toBe(false);
+      return null; // Unknown reply: never dispatch again.
+    });
+    expect(await (await execute()).json()).toMatchObject({ outcome: 'test_hold_tip_settlement_unverified' });
+    expect((await execute()).status).toBe(409);
+    expect(mockHold.executeTip).toHaveBeenCalledOnce();
+    expect(db.update).toHaveBeenCalledTimes(6);
+    expect(await (await checkSettlement()).json()).toMatchObject({ outcome: 'test_hold_tip_settlement_verified' });
   });
 
   it('persists one full-replacement dispatch and checks it without reauthorizing after a lost reply', async () => {
@@ -961,6 +980,58 @@ describe('ordinary no-charge visit receipt', () => {
     expect((await get()).fictionalHoldCheckout).toMatchObject({ stage: 'tip_saved', nextVisit: { choice: 'not_now' } });
     expect(mocks.confirmIntent).not.toHaveBeenCalled();
     expect(mocks.prepareIntent).not.toHaveBeenCalled();
+  });
+
+  it('uses an exact fictional replacement checkout above $50 before tips, with no provider action', async () => {
+    enableLocalClockReceipt();
+    vi.stubEnv('CALMER_BOOKING_HOLD_CHECKOUT_REHEARSAL_ENABLED', 'true');
+    vi.setSystemTime(base + 56 * 60_000);
+    const inbox = 'customer@example.invalid';
+    const row = { ...fixture(false, false, 55), email: inbox };
+    const claimTime = Date.parse(stamp(-20));
+    const booking = { visitId: id, userId, proposalId: bookingId, quoteRevision: 2, startsAtMs: Date.parse(row.visit_scheduled_start),
+      card: { mode: 'test', stripeAccountId: 'acct_Fictional', stripeCustomerId: 'cus_Fictional', paymentMethodId: 'pm_Fictional' } };
+    const consent = createOrdinaryBookingHoldConsent(booking, claimTime);
+    const hold = planOrdinaryVisitBookingHold({ currentBooking: booking, savedConsent: consent, savedAttempt: undefined,
+      providerHold: undefined, now: claimTime, bookingState: 'pending' });
+    if (hold.outcome !== 'claim_authorization') throw new Error('Missing fictional hold');
+    row.intake_context.operationalBookingHoldCheckoutFixture = true;
+    row.intake_context[ordinaryBookingHoldConsentKey] = consent;
+    row.intake_context[ordinaryBookingHoldAttemptKey] = { ...hold.next, intentId: 'pi_FictionalHeld', captureBeforeMs: Date.parse(stamp(120)) };
+    const db = mockDb(row);
+    mocks.auth.mockResolvedValue({ user: { id: userId, email: inbox, email_confirmed_at: stamp(-10) } });
+    const submit = (body: object) => POST(new Request(localTestUrl, { method: 'POST',
+      headers: { origin: localTestOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ revision: 7, totalCents: 5500, ...body }),
+    }), params);
+    const state = async () => (await (await GET(new Request(localTestUrl), params)).json()).fictionalHoldCheckout;
+    const checkout = { action: 'simulate_booking_hold_checkout', approveExactTestTotal: true };
+    const tip = { action: 'simulate_booking_hold_tip', confirmExactTestTip: true, percent: 7, tipCents: 329 };
+    expect(await state()).toMatchObject({ stage: 'replacement_required', totalCents: 5500 });
+    expect(await (await submit(checkout)).json()).toMatchObject({ outcome: 'test_hold_replacement_required' });
+    expect((await submit({ ...checkout, acknowledgeTemporaryOverlap: false })).status).not.toBe(201);
+    expect((await submit({ ...checkout, acknowledgeTemporaryOverlap: true, totalCents: 5400 })).status).toBe(409);
+    expect((await submit(tip)).status).toBe(409);
+    expect(db.update).not.toHaveBeenCalled();
+
+    const exact = { ...checkout, acknowledgeTemporaryOverlap: true };
+    const committed = await submit(exact);
+    expect(committed.status).toBe(201);
+    expect(await committed.json()).toEqual({ outcome: 'test_hold_replacement_checkout_simulated', revision: 7,
+      totalCents: 5500, charge: 'disabled' });
+    expect((await submit(exact)).status).toBe(200);
+    expect(db.update).toHaveBeenCalledOnce();
+    expect(db.saved().intake_context[bookingHoldCheckoutRehearsalKey]).toMatchObject({
+      totalCents: 5500, acknowledgedTemporaryOverlap: true, original: 'released_without_payment', replacement: 'full_amount_settled',
+    });
+    expect(await state()).toMatchObject({ stage: 'choose_tip' });
+    expect((await submit({ ...tip, tipCents: 385 })).status).toBe(409);
+    expect((await submit(tip)).status).toBe(201);
+    expect(await state()).toMatchObject({ stage: 'tip_saved', tip: { percent: 7, cents: 329 } });
+    expect(mockHold.capture).not.toHaveBeenCalled();
+    expect(mockHold.replacement).not.toHaveBeenCalled();
+    expect(mockHold.advance).not.toHaveBeenCalled();
+    expect(mockHold.prepareTip).not.toHaveBeenCalled();
   });
 
   it('records a fictional travel cancellation choice without changing the clock or reservation', async () => {

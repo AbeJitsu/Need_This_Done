@@ -27,6 +27,7 @@ export const stripeTestHoldReceiptInput = z.discriminatedUnion('action', [
     percent: visitTipPercent, tipCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict(),
   request.extend({ action: z.literal('check_test_hold_tip_payment') }).strict(),
   request.extend({ action: z.literal('save_test_hold_tip_confirmation'), ...testTipConfirmationChoice.shape }).strict(),
+  request.extend({ action: z.literal('execute_test_hold_tip_confirmation'), ...testTipConfirmationChoice.shape }).strict(),
   request.extend({ action: z.literal('check_test_hold_tip_settlement') }).strict(),
 ]);
 
@@ -165,3 +166,5 @@ export function readTestHoldTipConfirmation(row: ReceiptRow, scope: ReceiptScope
   return parsed.success && parsed.data.preparationKey === key && parsed.data.tipIntentId === payment.tipIntentId && parsed.data.tipCents === payment.dispatch.cents
     && parsed.data.confirmedAtMs >= payment.dispatch.dispatchMs && parsed.data.confirmedAtMs <= now ? parsed.data : undefined;
 }
+
+export const testHoldTipExecutionKey = 'operationalOrdinaryTestHoldTipExecution';

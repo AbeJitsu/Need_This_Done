@@ -21,6 +21,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [submissionUncertain, setSubmissionUncertain] = useState(false);
   const [receipt, setReceipt] = useState<{ reference: string; confirmationEmailScheduled?: true; estimatedLaborCents?: number; trackingPath?: string; simulatedClaimPath?: string } | null>(null);
   const requestKey = useRef<string | null>(null);
   const submitting = useRef(false);
@@ -46,7 +47,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
     change("categories", draft.categories.includes(id) ? draft.categories.filter(item => item !== id) : [...draft.categories, id]);
   }
   function showReview() {
-    if (busy || receipt || !draft.goals.trim() || estimate === null) return;
+    if (busy || receipt || submissionUncertain || !draft.goals.trim() || estimate === null) return;
     if (collectOperationalContact) {
       const phone = draft.phone.trim();
       if (draft.serviceAddress.trim().length < 3) { setError("Enter the street address for the visit."); return; }
@@ -82,6 +83,13 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      // After an ambiguous reply the original draft must stay available for
+      // an exact replay. Editing or clearing it could strand a saved request
+      // or submit a second appointment request with a new key.
+      if (realIntakeOpen && !receipt) {
+        const rejectedBeforeSave = [400, 403, 413, 415, 422, 429].includes(result.status);
+        if (!rejectedBeforeSave) setSubmissionUncertain(true);
+      }
       const body = await result.json();
       if (realIntakeOpen) {
         const validReceipt = operationalIntakeOpen ? body?.appointmentConfirmed === false : body?.requestOnly === true;
@@ -90,6 +98,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           setError(typeof body?.error === 'string' ? body.error : 'Could not verify receipt. Retry the same draft.');
           return;
         }
+        setSubmissionUncertain(false);
         setReceipt({ reference: body.reference,
           ...(operationalIntakeOpen && result.status === 201 && body.confirmationEmailScheduled === true
             ? { confirmationEmailScheduled: true } : {}) });
@@ -101,7 +110,10 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         return;
       }
       setReceipt({ reference: body.reference, estimatedLaborCents: body.estimatedLaborCents, trackingPath: typeof body.trackingPath === 'string' && /^\/visit#[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(body.trackingPath) ? body.trackingPath : undefined, simulatedClaimPath: isVisitClaimPath(body.simulatedClaimPath) ? body.simulatedClaimPath : undefined });
-    } catch { setError('Could not verify receipt. Retry the same draft.'); }
+    } catch {
+      if (realIntakeOpen) setSubmissionUncertain(true);
+      setError('Could not verify receipt. Retry the same draft.');
+    }
     finally { submitting.current = false; setBusy(false); }
   }
 
@@ -110,7 +122,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
       <p className="calmer-preview-notice">{realIntakeOpen ? <><strong>Request a visit.</strong> {operationalIntakeOpen ? "Abe reviews requests before booking." : "Abe will reply by email to confirm the details."} No appointment or payment is created here.</>
         : testSubmissionEnabled ? <><strong>Local database test only.</strong> Use fictional details and an email ending in .invalid. No messages or charges.</> : <><strong>{CALMER_BOOKING_COMING_SOON}</strong> In the meantime, try the estimate. Nothing is sent, saved or charged.</>}</p>
       <form ref={form} onSubmit={event => { event.preventDefault(); showReview(); }} className="calmer-request-form" aria-label={realIntakeOpen ? "Request a visit" : "Preview visit request"}>
-        <fieldset disabled={busy || receipt !== null}>
+        <fieldset disabled={busy || receipt !== null || submissionUncertain}>
           <legend>1. What would you like to accomplish?</legend>
           <p>Choose any categories, or leave them unselected. If there’s a deadline or a task you want done first, tell us below.</p>
           <div className="calmer-choice-grid">
@@ -126,7 +138,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           <label htmlFor="quote-participation">How would you like to work?</label>
           <select id="quote-participation" value={draft.participation} onChange={event => change("participation", event.target.value)}><option>Flexible</option><option>Work together</option><option>Delegate agreed tasks</option></select>
         </fieldset>
-        <fieldset disabled={busy || receipt !== null}>
+        <fieldset disabled={busy || receipt !== null || submissionUncertain}>
           <legend>2. How much time would you like to start with?</legend>
           <p>{legacyTest ? LEGACY_CALMER_RATE_MESSAGE : CALMER_RATE_MESSAGE}</p>
           {legacyTest ? <>
@@ -140,7 +152,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
             onWork={minutes => change("minutes", minutes)} onTravel={minutes => { setTravel(minutes); setReview(false); }} />}
           <p>A rough estimate is fine. If you want more time and we both agree, we can keep going if the schedule allows. Materials and agreed expenses are separate.</p>
         </fieldset>
-        <fieldset disabled={busy || receipt !== null}>
+        <fieldset disabled={busy || receipt !== null || submissionUncertain}>
           <legend>3. Preferred visit</legend>
           {repeatVisit && <p id="repeat-visit-note"><strong>Plan another visit.</strong> Pick a preferred date and time, then tell us what you need. This is a fresh request, not a confirmed booking.</p>}
           <div className="calmer-choice-grid">
@@ -159,7 +171,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
           {testSubmissionEnabled && !requestOnlyRehearsal && !realIntakeOpen && <div><label htmlFor="quote-service-address">Fictional service address (optional)</label><input id="quote-service-address" maxLength={200} value={draft.serviceAddress} onChange={event => change("serviceAddress", event.target.value)} placeholder="123 Sample Lane" /></div>}
           <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
         </fieldset>
-        <fieldset disabled={busy || receipt !== null}>
+        <fieldset disabled={busy || receipt !== null || submissionUncertain}>
           <legend>4. {realIntakeOpen ? "Contact details" : "Example contact details"}</legend>
           <p>{collectOperationalContact ? "Use an email you check regularly for updates about this visit. Don’t enter payment details."
             : realIntakeOpen ? "Enter the email where Abe should reply. Don’t include a street address, phone number, or payment details."
@@ -179,7 +191,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
         </fieldset>
         {!review && error && <p role="alert">{error}</p>}
         <p>{CALMER_SCOPE_MESSAGE} Every visit requires scope and price agreement.</p>
-        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy} onClick={() => { setDraft(previewDraft); setTravel(visitEstimateSettings.defaultTravelMinutes); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
+        <div className="pf-actions"><button type="submit" className="pf-button pf-button--green" disabled={busy || receipt !== null || submissionUncertain}>Review quote request</button><button type="button" className="pf-text-link" disabled={busy || submissionUncertain} onClick={() => { setDraft(previewDraft); setTravel(visitEstimateSettings.defaultTravelMinutes); setReview(false); setReceipt(null); setError(""); requestKey.current = null; }}>Clear draft</button></div>
       </form>
       <section className="calmer-request-review" aria-labelledby="quote-review-heading" hidden={!review}>
         <h3 id="quote-review-heading" ref={reviewHeading} tabIndex={-1}>5. Review your draft</h3>
@@ -205,11 +217,11 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
               : <p>We haven’t confirmed a status email. There’s no need to send another request.</p>)}
             <p>Reference: {receipt.reference}</p>
           </div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitRequest}>
-            {busy ? "Sending…" : "Send visit request"}
+            {busy ? "Sending…" : submissionUncertain ? "Retry original request" : "Send visit request"}
           </button>}
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{error}{submissionUncertain ? " Retry this exact request before making changes." : ""}</p>}
         </> : testSubmissionEnabled ? <><p>Test request only. No real confirmation, email, text or charge will be created.</p>{receipt ? <div role="status"><strong>{requestOnlyRehearsal ? "Test request received. You’re not booked yet." : "Test request saved."}</strong>{requestOnlyRehearsal && <p>For the pilot, Abe reviews each request and follows up personally. This rehearsal sends no email.</p>}<p>Reference: {receipt.reference}</p><p>{meteredTestSubmission ? <>On-site estimate saved: {money(receipt.estimatedLaborCents ?? 0)}. Travel and the final quote are not confirmed.</> : <>Server estimate: {money(receipt.estimatedLaborCents ?? 0)}. Not confirmed.</>}</p>{receipt.trackingPath && <a href={receipt.trackingPath}>Open private test status link</a>}{receipt.simulatedClaimPath && <p><a href={receipt.simulatedClaimPath}>Open link from simulated invitation</a></p>}</div> : <button type="button" className="pf-button pf-button--green" disabled={busy} onClick={submitRequest}>{busy ? "Saving..." : "Save fictional test request"}</button>}{error && <p role="alert">{error}</p>}</> : <p><strong>Preview only.</strong> This request has not been submitted. No confirmation, email, appointment or charge has been created.</p>}
-        <button type="button" className="pf-button pf-button--green" disabled={busy || receipt !== null} onClick={() => { setReview(false); form.current?.querySelector("textarea")?.focus(); }}>Edit request</button>
+        <button type="button" className="pf-button pf-button--green" disabled={busy || receipt !== null || submissionUncertain} onClick={() => { setReview(false); form.current?.querySelector("textarea")?.focus(); }}>Edit request</button>
       </section>
     </div>
   );

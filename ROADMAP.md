@@ -1,5 +1,50 @@
 # CALMER Home Services — Master Roadmap
 
+## Master development checklist
+
+**Goal:** Finish, connect, and simulate the approved application on the dated feature branch. Public bookings remain closed. This is the only active checklist; the rest of this document preserves detailed requirements, decisions, and earlier evidence. An older box below does not change the status here.
+
+**How to read progress:** A code check means the **approved path is implemented and connected**; a prototype or isolated helper is not enough. Simulation is tracked separately: **Pass** means the applicable connected scenario passed with disposable data, **Partial** means only some branches or layer-specific tests passed, and **Pending** means not yet demonstrated. Hosted verification is **not run** for all operational milestones; the informational site release does not count. The code percentage is the count of checked rows divided by all 24 rows, with no extra weighting for commits or test counts.
+
+### 1. Customer journey and public entry points
+
+- [x] **C1 · Service discovery and starting estimate.** Shared four categories, recognizable examples, no-minimum per-minute estimate, separate materials, and clear request-not-confirmation language. Simulation: **Pass** (public walkthroughs).
+- [x] **C2 · Request and durable acknowledgment.** Shared homepage/booking form, editable review, approved contact fields, service-area escalation for outside requests, authoritative input checks and single saved reference; acknowledge without promising booking or delivery. Simulation: **Pass** (fictional journey and intake tests).
+- [ ] **C3 · Private customer access.** Account-bound detail, guest status-only link, verified claim, revocation, expiry and renewal; confirm a consistent request-to-link-to-account journey and disabled-mode defaults. Simulation: **Partial** (isolated guest, claim and arrival paths; full operational handoff not yet proven).
+- [x] **C4 · Quote, customer decision and booking changes.** Review the proposed time, travel and estimate; accept, decline or ask for another time; recheck availability, preserve the original slot until an accepted replacement, and support pre-departure cancellation. Payment gates are tracked separately. Simulation: **Pass** (fictional journey and change tests).
+- [x] **C5 · Customer status and visit summary.** Signed-in appointment and itemized frozen receipt; separate scoped elapsed-time view, no owner location or private notes. Simulation: **Pass** (fictional journey and guest arrival checks).
+- [x] **C6 · Feedback, permission and next visit.** Optional rating/comment, explicit permission with public name or anonymous, withdrawal, and a new editable next-visit request or Not for now. No automatic publication; separate tip collection is P4. Simulation: **Pass** (receipt and next-visit flows).
+- [ ] **C7 · General inquiry and route consistency.** Finish the approved inquiry path independently of booking, and resolve current public navigation, empty/loading/error states, canonical metadata, sitemap and legacy redirects. Simulation: **Partial** (the separate fictional Contact form validates end to end; durable inquiry intake and inbox remain open).
+- [ ] **C8 · Approved provider preference.** Reuse the existing catalog and quote for approved first-name profiles, request Abe/Andrea/both, and show it as a preference, not an assignment. Keep two-person travel and live assignment/billing gated until policy is settled. Simulation: **Pending** for connected provider selection.
+
+### 2. Owner operations
+
+- [x] **O1 · Private request and appointment workspace.** Authorized queue and request detail, workflow history, current service area and customer-contact controls. Simulation: **Pass** (fictional owner entry and private route tests).
+- [x] **O2 · Owner proposal and exception paths.** Complete confirm/suggest/decline and reconfirm paths, including ordinary decline before booking; unresolved holds must not be orphaned. Simulation: **Pass** (existing proposal/reconfirmation tests plus new owner decline and pre-departure cancellation tests). Holds are preserved on both owner and customer paths; en-route settlement is tracked under O5.
+- [x] **O3 · Capacity and schedule rules.** Eastern dates, overlap, daily caps, manual driving estimates and separate unpaid 30-minute break; stale/conflicting writes do not reserve. Simulation: **Pass** (booking, replacement and scheduling checks).
+- [x] **O4 · Owner travel, arrival, work and closeout.** Departure/arrival/work, pause/resume, no-answer, review and freeze; stable totals across reload. Simulation: **Pass** (fictional journey and clock tests).
+- [ ] **O5 · Billing, cancellation and owner summaries.** Complete owner visibility from exact settlement evidence to receipts/revenue and undo/attention states. Simulate approved en-route travel cancellation; no real charge, unsupported no-answer fee, or invented amount. Simulation: **Partial**.
+- [ ] **O6 · Approved administrative records.** Close the authorized owner requirements: private review queue/permissions, job references, and the approved job-linked expense/receipt prototype. No real uploads, retention changes or reimbursement policy without approval. Simulation: **Partial** (review queue exists; protected local-only receipt prototype is wired; job/expense persistence is still separate).
+
+### 3. Payments and appointment communications
+
+- [x] **P1 · Card setup and exact account binding.** Customer-owned verified card gate, reuse or replace with an explicitly valid card; reject invalid, detached, foreign or wrong-mode evidence. Configuration and actual bank behavior are external gates. Simulation: **Pass** (card-to-booking tests).
+- [ ] **P2 · $50 hold to booking.** Connect exact amount and consent to booked time; authorize at booking, renew only on independently verified expiry, recover ambiguous replies without repeating, and prove no conflicting hold. Simulation: **Partial** (the protected fictional booking now atomically saves the approved $50 hold and reservation; the ordinary provider handoff is still open).
+- [ ] **P3 · Exact total to settlement and receipt.** Review frozen labor/travel (approved expenses separate); handle zero, declined/interrupted/authentication, exact capture or full replacement, release the original before settling and only show paid on evidence. Connect the ordinary receipt and owner states without adding live activation. Simulation: **Partial** (the protected no-charge receipt now simulates both payment amounts, including full replacement above $50; ordinary handoffs are still open).
+- [ ] **P4 · Separate optional tip settlement.** No tip, 7%, 15%, 25%; 7% only suggested, work-only basis, separate authorization, operation key and receipt, never auto-add. The pinned, default-off Stripe test lane now connects explicit payment to verified settlement under mocks; the ordinary customer path and issuer authentication remain open. Simulation: **Partial**.
+- [ ] **P5 · Lifecycle and recovery.** Appointment email at the correct saved transition, independently verified status/arrival links, owner alert, change/cancel/decline and completion. Use the existing Resend ledger; distinguish prepared/accepted/delivered and recover without duplicate sends. Simulation: **Partial** (mocked/fake transport and guarded completion; the original completion event survives later feedback; combine remaining handoffs).
+- [ ] **P6 · Verified payment receipt and follow-up.** Separate visit-complete notice from verified-paid receipt; connect post-settlement notification and preserve reachability even after optional feedback. Simulation: **Partial** (owner readiness now prepares only from a verified saved test payment; delivery is not wired).
+
+### 4. Data, safeguards and integrated acceptance
+
+- [x] **D1 · Reuse existing records and additive schema.** Reviewed visit/request, scheduling, claim and operation-record foundations exist in versioned migrations, with the existing database as system of record. Simulation: **Pass** (disposable migrations/RLS baseline). No hosted migration applied.
+- [ ] **D2 · Complete schema/validation parity for the final candidate.** Reconcile every enabled route with migrations, exact compare-and-save, role/RLS and no public reads; test against a fresh disposable schema. Simulation: **Partial**; disposable schema preflight now checks the claim grant and browser denial, but the exact candidate must pass in CI.
+- [ ] **D3 · Integrated customer and owner simulation.** One journey on the same fictional record, with owner review and customer recovery branches, muted providers, resources off, explicit absent/not-reached checkpoints and cross-account privacy. Simulation: **Partial** (the connected route journey now includes fictional hold checkout, tip and next visit on the same owned row; browser and remaining branches are still required).
+- [ ] **D4 · Approved requirements and release-candidate review.** Exercise each actionable page/button/form and primary state transition, verify responsive/keyboard behavior and private/public boundaries, and record code plus scenario evidence. Do not count provider configuration, physical device acceptance or launch as code requirements. Simulation: **Partial**.
+
+**Separate after code completion:** Existing Supabase backup and TLS/schema verification, separately approved migration and setup, Google sign-in configuration/real callback proof, Stripe/Resend verification in the protected journey, device acceptance and promotion/launch approval. Park GPS/live routing, SMS, AI/Dot bridge and nonessential cosmetic work. Do not infer new policy from roadmap ideas: joint travel, regulated work, final materials/expense handling, no-answer charges, insurance and other explicit launch decisions remain separate.
+
+
 ### Current launch gates (Dec 9, Eastern)
 
 - **Front end:** Public informational release only. Customer and owner workflows are wired behind gates; a fictional walkthrough and an in-memory route rehearsal are not hosted proof.
@@ -211,9 +256,9 @@ Updated: 2026-12-08 UTC
 Working branch: `feature/calmer-home-services-2026-12-09`
 Status: **Informational site is live; hosted intake and paid bookings remain off.** The dated branch passed the [fictional request-to-feedback walkthrough and all required checks](https://github.com/AbeJitsu/Need_This_Done/actions/runs/47486656667). This is disposable evidence, not a hosted or paid launch.
 
-## Build checklist
+## Historical build checkpoints and acceptance evidence
 
-**Next coding task:** Complete and review the connected fictional frontend walkthrough, including responsive spacing and alternate paths. Operational notification delivery, payment handoffs and hosted database integration remain separate until walkthrough review.
+**Historical Dec 9 handoff:** The remaining work at this point was the connected fictional browser walkthrough, notification delivery, payment handoffs and hosted database integration. Use the master checklist above for current priorities.
 
 **Next after code complete:** Use the existing Supabase project for one private fictional walkthrough. Abe deferred a second project. The public request route stays closed. The [read-only hosted preflight](scripts/calmer-hosted-visit-readiness.sql) found that the base request field exists, but the visit schedule and customer-claim fields do not. Review the exact visit migrations and a recoverable backup before any separate hosted change approval. Then run one protected request-to-tip rehearsal with payments and messages disabled, stopping at the first failure. This does not open the [request-only pilot](docs/launch/LAUNCH_CHECKLIST.md#request-only-pilot-first-launch).
 
@@ -694,7 +739,7 @@ These are target requirements; milestone checkboxes and the implementation snaps
 | /admin/reports, /admin/settings, /admin/users (M4) | Owner-only revenue reporting, approved business settings and existing user management. | Accurate recorded totals; role and ownership checks; no unsupported financial claims. |
 | Legacy routes (M2/M5) | Apply individual dispositions in route inventory; review old redirects, blog content, reports, examples and private paused tools. Retain relevant technical evidence. | No stale portfolio navigation or misleading offer; no exposed private data or obsolete public execution paths; old code recoverable via Git. |
 
-Recommended implementation order from current checkpoint: (1) M3.1 schema/security discovery and design, then M3.2 durable test intake and M3.3 owner inbox; (2) M3.4 notifications, M3.5 customer portal and M3.6 integration verification; (3) finish outstanding M1/M2 public-page, legal, scope, metadata and accessibility work before enabling live intake; (4) M4 arrival timer, checkout, authorized payment and receipts; (5) M5 full validation and separate launch approval. Keep all work on the dated branch and non-live until approved. Review each coherent slice and update factual ledgers.
+Historical implementation order from the December 2 checkpoint: (1) M3.1 schema/security discovery and design, then M3.2 durable test intake and M3.3 owner inbox; (2) M3.4 notifications, M3.5 customer portal and M3.6 integration verification; (3) finish outstanding M1/M2 public-page, legal, scope, metadata and accessibility work before enabling live intake; (4) M4 arrival timer, checkout, authorized payment and receipts; (5) M5 full validation and separate launch approval. Keep all work on the dated branch and non-live until approved. Review each coherent slice and update factual ledgers.
 
 ## 4. Customer experience and operational boundaries
 

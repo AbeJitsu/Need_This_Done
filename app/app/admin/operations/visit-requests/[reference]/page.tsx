@@ -18,6 +18,10 @@ import { workflowSchema } from '@/lib/visit-workflow';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 import { operationalChangeRow, operationalVisitChangeSettings, readOperationalChange, readOperationalReplacement, readOperationalReschedulePreference } from '@/lib/operational-visit-change';
 import OperationalVisitOwnerChange from '@/components/dashboard/OperationalVisitOwnerChange';
+import { projectOwnerOperationalVisitHistory } from '@/lib/owner-operational-visit-history';
+import { protectedVisitHistoryLabels } from '@/lib/protected-visit-history';
+import { operationalOwnerClockSettings } from '@/lib/operational-visit-clock';
+import OperationalVisitDecline from '@/components/dashboard/OperationalVisitDecline';
 import OperationalVisitProposal from '@/components/dashboard/OperationalVisitProposal';
 
 export const dynamic = 'force-dynamic';
@@ -49,13 +53,18 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   if (!row.data || row.data.id !== ref.data) notFound();
   const data = row.data;
   const context = readOperationalBookingContext(data.intake_context);
-  // Intake-only access must not open other lifecycle rows or enable actions.
-  if (inboxOnly && !context) notFound();
   const parsedContact = isOperationalVisitContactEnabled() ? savedOwnerContact.safeParse(data.intake_context) : null;
   const contact = parsedContact?.success ? parsedContact.data : null;
   const allowedToText = contact?.smsConsent === true && contact.smsConsentVersion === operationalVisitTextConsentVersion
     && (contact.phone?.replace(/\D/g, '').length ?? 0) >= 10;
   const workflow = workflowSchema.safeParse(data.intake_context?.workflow);
+  const declined = workflow.success && workflow.data.state === 'declined'
+    && protectedVisitNoticeAtRevision(data.intake_context, workflow.data.revision)?.event === 'declined';
+  // Intake-only access must not open other lifecycle rows or enable actions.
+  if (inboxOnly && !context && !declined) notFound();
+  const canDecline = bookingSettings && context && data.visit_scheduled_start === null
+    && data.visit_scheduled_end === null && data.visit_change_request === null
+    && context.operationalHostedCardTestFixture !== true && context.operationalOrdinaryCardTestEligible !== true;
   const canceled = workflow.success && workflow.data.state === 'canceled'
     && protectedVisitNoticeAtRevision(data.intake_context, workflow.data.revision)?.event === 'canceled';
   const proposal = context ? readOperationalProposal(context, Date.now()) : null;
@@ -63,11 +72,18 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   const alternate = bookingSettings && context && linked ? readOperationalBookingAlternate(context) : null;
   const changeRow = changeSettings && linked ? operationalChangeRow.safeParse(data) : null;
   const now = Date.now();
+  const history = projectOwnerOperationalVisitHistory(data, owner.id, now);
+  const showClock = operationalOwnerClockSettings()?.ownerId === owner.id
+    && linked && workflow.success && ['accepted', 'card_ready', 'in_progress', 'completed'].includes(workflow.data.state)
+    && data.visit_scheduled_start !== null && data.visit_change_request === null;
   const change = changeRow?.success ? readOperationalChange(changeRow.data, now) : null;
   const replacement = change ? readOperationalReplacement(change, now) : null;
   return <main id="main-content" className="pf-wrap pf-feature-section">
     <Link className="pf-text-link" href="/admin/operations/visit-requests?queue=operational">Back to online requests</Link>
-    <h1>{canceled ? "Visit canceled" : change ? "Manage visit" : inboxOnly ? "Visit request" : "Visit proposal"}</h1>
+    <h1>{declined ? "Request declined" : canceled ? "Visit canceled" : change ? "Manage visit"
+      : workflow.success && workflow.data.state === 'completed' ? "Completed visit" : showClock ? "Booked visit"
+        : inboxOnly ? "Visit request" : "Visit proposal"}</h1>
+    {showClock && <p><Link className="pf-text-link" href={'/admin/operations/clock/' + ref.data}>Open timer and checkout</Link></p>}
     {context && <p className="whitespace-pre-wrap break-words">{context.goals}</p>}
     {contact && <section aria-label="Private visit contact">
       <h2>Visit contact</h2>
@@ -80,12 +96,19 @@ export default async function OperationalVisitProposalPage({ params }: { params:
     {alternate && <p>The customer requested another time. Their preference is filled in below. No time is reserved.</p>}
     {proposal && <p>Current proposal: {formatVisitStart(proposal.offer.startsAt)}. Not reserved.</p>}
     {canceled && <p>The reserved time was released. Canceling did not send an email or collect payment.</p>}
-    {inboxOnly && <p>Request received. This is not a confirmed appointment.</p>}
+    {declined && <p>This request was closed without a reservation, email, or payment.</p>}
+    {inboxOnly && !declined && <p>Request received. This is not a confirmed appointment.</p>}
     {!canceled && bookingSettings && context && linked && data.visit_scheduled_start === null && data.visit_scheduled_end === null && data.visit_change_request === null
       ? <OperationalVisitProposal key={context.workflow.revision} reference={ref.data} revision={context.workflow.revision} estimatedWork={context.estimatedMinutes}
         preferredTime={alternate?.time ?? visitPreferredClockTime.safeParse(context.preferredTime).data}
         preferredDate={alternate?.date ?? (typeof context.preferredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(context.preferredDate) ? context.preferredDate : undefined)} />
-      : !inboxOnly && !change && !canceled && <p>{!linked ? 'The customer must link this visit to a verified account before you can propose a time.' : 'This request is not open for a new proposal.'}</p>}
+      : !inboxOnly && !change && !canceled && !declined && <p>{!linked ? 'The customer must link this visit to a verified account before you can propose a time.' : 'This request is not open for a new proposal.'}</p>}
+    {canDecline && <OperationalVisitDecline key={context.workflow.revision} reference={ref.data} revision={context.workflow.revision} />}
+    {history.length > 0 && <section aria-labelledby="visit-history-heading" className="calmer-request-panel">
+      <h2 id="visit-history-heading">Visit history</h2>
+      <ul>{history.map((event, index) =>
+        <li key={event.kind + event.at + index}>{protectedVisitHistoryLabels[event.kind]} · {formatVisitStart(event.at)} (Eastern)</li>)}</ul>
+    </section>}
     {change && <OperationalVisitOwnerChange key={change.workflow.revision}
       reference={ref.data} revision={change.workflow.revision} startsAt={change.current.start}
       estimatedWork={change.context.estimatedMinutes}
@@ -94,7 +117,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
       replacementStartsAt={replacement?.suggestion.start} />}
     <OperationalOwnerIntakeAlertStatus ownerId={owner.id} reference={ref.data} savedContext={data.intake_context} />
     <OperationalCustomerIntakeNoticeStatus ownerId={owner.id} reference={ref.data} email={data.email}
-      savedContext={data.intake_context} isUnlinked={data.user_id === null} />
+      savedContext={data.intake_context} isUnlinked={!declined && data.user_id === null} />
     <OperationalLifecycleEmailPanel reference={ref.data} owner={owner.id} section="booking" />
   </main>;
 }

@@ -22,7 +22,7 @@ const request = (url = origin + path, site = 'same-origin') => new Request(url, 
   headers: { 'sec-fetch-site': site },
 });
 const email = 'customer@example.com';
-const intake = { workflow: { revision: 3 } };
+const intake = { workflow: { revision: 3 }, ...protectedVisitNoticePatch({}, 'quote_ready', 3) };
 
 function query() {
   const result = { select: vi.fn(), eq: vi.fn(), limit: vi.fn(), maybeSingle: vi.fn() };
@@ -84,7 +84,7 @@ describe('owner lifecycle delivery readiness', () => {
   });
 
   it('does not report ready for completion until the exact receipt can be opened', async () => {
-    const checkout = { ...intake, ...protectedVisitNoticePatch(intake, 'checkout', 3) };
+    const checkout = { ...intake, ...protectedVisitNoticePatch({}, 'checkout', 3) };
     project.maybeSingle.mockResolvedValue({ data: { id: reference, user_id: customer, email, intake_context: checkout } });
     const response = await GET(request(), context);
     expect(await response.json()).toEqual({ readiness: 'needs_review', revision: 3, delivery: 'disabled' });

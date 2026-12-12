@@ -5,11 +5,9 @@ import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
-import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
+import { currentProtectedVisitDeliveryNotice } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { prepareVisitLifecycleDelivery } from '@/lib/visit-lifecycle-delivery';
-
-const workflow = z.object({ workflow: z.object({ revision: z.number().int().nonnegative() }) });
 
 export function operationalLifecycleReadinessSettings() {
   if (process.env.CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED !== 'true'
@@ -35,11 +33,9 @@ export async function readOperationalLifecycleReadiness(reference: string, owner
   if (row.error) throw new Error('Notice snapshot unavailable.');
   const saved = row.data;
   if (!saved?.user_id || saved.user_id === owner || !saved.email) return null;
-  const parsed = workflow.safeParse(saved.intake_context);
-  if (!parsed.success) throw new Error('Notice snapshot unreadable.');
-  const revision = parsed.data.workflow.revision;
-  const event = protectedVisitNoticeAtRevision(saved.intake_context, revision)?.event;
-  if (checkoutOnly && event !== 'checkout') return null;
+  const notice = currentProtectedVisitDeliveryNotice(saved.intake_context);
+  if (!notice || (checkoutOnly && notice.event !== 'checkout')) return null;
+  const { revision, event } = notice;
   const result = (readiness: Readiness['readiness']): Readiness => ({ readiness, revision, delivery: 'disabled' });
   if (event === 'checkout') {
     if (!operationalCheckoutNoticeReadable(saved, reference, owner, Date.now())) return result('needs_review');

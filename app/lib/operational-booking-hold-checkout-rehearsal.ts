@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
 import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
 import { ordinaryBookingHoldAttempt, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
-  planOrdinaryBookingHoldCheckout, readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
+  createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold, planOrdinaryBookingHoldCheckout, readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
 import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
 import { visitPreferenceDateAllowed } from '@/lib/visit-scheduling';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
@@ -15,9 +15,10 @@ export const bookingHoldCheckoutRehearsalInput = z.object({
   action: z.literal('simulate_booking_hold_checkout'),
   revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: cents, approveExactTestTotal: z.literal(true),
+  acknowledgeTemporaryOverlap: z.literal(true).optional(),
 }).strict();
 
-export const bookingHoldTipRehearsalInput = bookingHoldCheckoutRehearsalInput.omit({ approveExactTestTotal: true }).extend({
+export const bookingHoldTipRehearsalInput = bookingHoldCheckoutRehearsalInput.omit({ approveExactTestTotal: true, acknowledgeTemporaryOverlap: true }).extend({
   action: z.literal('simulate_booking_hold_tip'),
   confirmExactTestTip: z.literal(true),
   percent: visitTipPercent,
@@ -28,7 +29,7 @@ const nextVisitChoice = z.discriminatedUnion('choice', [
   z.object({ choice: z.literal('not_now') }).strict(),
   z.object({ choice: z.literal('preferred_date'), date: z.iso.date() }).strict(),
 ]);
-export const bookingHoldNextVisitRehearsalInput = bookingHoldCheckoutRehearsalInput.omit({ approveExactTestTotal: true }).extend({
+export const bookingHoldNextVisitRehearsalInput = bookingHoldCheckoutRehearsalInput.omit({ approveExactTestTotal: true, acknowledgeTemporaryOverlap: true }).extend({
   action: z.literal('save_fictional_next_visit'), nextVisit: nextVisitChoice,
 }).strict();
 export const bookingHoldNextVisitRehearsalKey = 'operationalBookingHoldNextVisitRehearsal';
@@ -42,6 +43,31 @@ export function localBookingHoldCheckoutRehearsalSettings() {
 }
 
 type Pin = NonNullable<ReturnType<typeof localBookingHoldCheckoutRehearsalSettings>>;
+
+const fictionalHoldCard = { mode: 'test', stripeAccountId: 'acct_Fictional', stripeCustomerId: 'cus_Fictional',
+  paymentMethodId: 'pm_Fictional' } as const;
+
+export function planFictionalBookingHold(booking: {
+  visitId: string; userId: string; proposalId: string; quoteRevision: number; startsAtMs: number;
+}, endsAtMs: number, now: number) {
+  const currentBooking = { ...booking, card: fictionalHoldCard };
+  const consent = createOrdinaryBookingHoldConsent(currentBooking, now);
+  if (!consent || !Number.isSafeInteger(endsAtMs) || endsAtMs <= currentBooking.startsAtMs) return null;
+  const draft = planOrdinaryVisitBookingHold({ currentBooking, savedConsent: consent, now,
+    bookingState: 'pending', savedAttempt: undefined, providerHold: undefined });
+  if (draft.outcome !== 'claim_authorization') return null;
+  const attempt = { ...draft.next, intentId: 'pi_Fictional' + draft.next.bindingDigest,
+    captureBeforeMs: endsAtMs + 60 * 60 * 1000 };
+  const hold = planOrdinaryVisitBookingHold({ currentBooking, savedConsent: consent, now,
+    bookingState: 'pending', savedAttempt: attempt,
+    providerHold: { intentId: attempt.intentId, bindingDigest: attempt.bindingDigest, generation: attempt.generation,
+      card: fictionalHoldCard, readAtMs: now, amountCents: policy.amountCents, currency: policy.currency,
+      status: 'requires_capture', captureMethod: 'manual', captureBeforeMs: attempt.captureBeforeMs,
+      amountCapturable: policy.amountCents, amountReceived: 0, cancellationReason: null, canceledAtMs: null },
+  });
+  return hold.outcome === 'held' ? { [ordinaryBookingHoldConsentKey]: consent, [ordinaryBookingHoldAttemptKey]: attempt } : null;
+}
+
 
 /** Connect the real frozen meter calculation to a fictional hold on a pinned
  * loopback fixture. This module cannot contact a payment provider. */
@@ -57,10 +83,8 @@ export function planBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
   const stored = ordinaryBookingHoldAttempt.safeParse(context[ordinaryBookingHoldAttemptKey]);
   const consent = readOrdinaryBookingHoldConsent(context[ordinaryBookingHoldConsentKey]);
   const card = consent?.booking.card;
-  if (!stored.success || !consent || card?.mode !== 'test'
-    || card.stripeAccountId !== 'acct_Fictional' || card.stripeCustomerId !== 'cus_Fictional'
-    || card.paymentMethodId !== 'pm_Fictional' || !stored.data.intentId?.startsWith('pi_Fictional')
-    || stored.data.captureBeforeMs === null) return null;
+  if (!stored.success || !consent || !card || !isDeepStrictEqual(card, fictionalHoldCard)
+    || !stored.data.intentId?.startsWith('pi_Fictional') || stored.data.captureBeforeMs === null) return null;
   const { agreement, booking, checkout, end } = current;
   const currentBooking = { visitId: row.id, userId: row.user_id, proposalId: booking.id,
     quoteRevision: agreement.approvalRevision, startsAtMs: Date.parse(booking.start), card };
@@ -77,15 +101,24 @@ export function planBookingHoldCheckoutRehearsal(row: ReceiptRow, pin: Pin, now:
         travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents } },
   });
   if (plan.outcome === 'needs_review') return null;
-  if (plan.outcome === 'authorize_replacement') {
-    if (Object.prototype.hasOwnProperty.call(context, bookingHoldCheckoutRehearsalKey)) return null;
+  const replacing = plan.outcome === 'authorize_replacement';
+  if (!replacing && input.acknowledgeTemporaryOverlap) return null;
+  const hasSavedCheckout = Object.prototype.hasOwnProperty.call(context, bookingHoldCheckoutRehearsalKey);
+  if (replacing && !hasSavedCheckout && !input.acknowledgeTemporaryOverlap) {
     return { state: 'replacement_required', view: { outcome: 'test_hold_replacement_required', revision: current.revision,
       totalCents, charge: 'disabled' } } as const;
   }
-  const record = { kind: 'fictional_hold_checkout_v1', revision: current.revision, ...plan } as const;
-  const view = { outcome: 'test_hold_capture_simulated', revision: current.revision, totalCents,
-    releasedCents: plan.releaseRemainderCents, charge: 'disabled' } as const;
-  if (Object.prototype.hasOwnProperty.call(context, bookingHoldCheckoutRehearsalKey)) {
+  // One local compare-and-swap records the completed simulation. No step
+  // can contact a provider, take a partial payment, or leave a second hold.
+  const record = replacing
+    ? { kind: 'fictional_hold_replacement_checkout_v1', revision: current.revision, ...plan,
+      acknowledgedTemporaryOverlap: true, original: 'released_without_payment', replacement: 'full_amount_settled' } as const
+    : { kind: 'fictional_hold_checkout_v1', revision: current.revision, ...plan } as const;
+  const view = replacing
+    ? { outcome: 'test_hold_replacement_checkout_simulated', revision: current.revision, totalCents, charge: 'disabled' } as const
+    : { outcome: 'test_hold_capture_simulated', revision: current.revision, totalCents,
+      releasedCents: plan.releaseRemainderCents, charge: 'disabled' } as const;
+  if (hasSavedCheckout) {
     return isDeepStrictEqual(context[bookingHoldCheckoutRehearsalKey], record) ? { state: 'unchanged', view } as const : null;
   }
   return { state: 'new', view, next: { ...context, [bookingHoldCheckoutRehearsalKey]: record } } as const;

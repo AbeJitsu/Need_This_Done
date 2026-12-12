@@ -573,7 +573,7 @@ export async function prepareOrdinaryStripeTestHoldTip(input: Input, checkout: C
     const metadata = tipPaymentMetadata(target, basis.visitId, dispatch);
     if (!await canDispatch(dispatch) || !fresh() || Date.now() >= now + 60_000) return null;
     const attempt = await stripe.paymentIntents.create({
-      amount: dispatch.cents, currency: policy.currency, confirm: false, payment_method_types: ['card'],
+      amount: dispatch.cents, currency: policy.currency, confirm: false, capture_method: 'automatic', payment_method_types: ['card'],
       customer: stripeCustomerId, payment_method: paymentMethodId, metadata,
     }, { stripeAccount, idempotencyKey: metadata.calmer_hold_tip_key });
     if (!fresh() || attempt.livemode !== false || !intentId.safeParse(attempt.id).success || (attempt.id === baseIntentId || attempt.id === target.attempt.intentId)) return null;
@@ -693,5 +693,39 @@ export async function readSettledOrdinaryStripeTestHoldTip(input: Input, checkou
       || paid.amount !== dispatch.cents || paid.amount_captured !== dispatch.cents
       || paid.created < Math.floor(claim.data.confirmedAtMs / 1000) || paid.created > Math.floor(Date.now() / 1000)) return null;
     return { outcome: 'test_hold_tip_settlement_verified', tipCents: dispatch.cents } as const;
+  } catch { return null; }
+}
+
+export const ordinaryStripeTestHoldTipExecutionEnabled = (origin: string) =>
+  process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_EXECUTION_ENABLED === 'true'
+  && ordinaryStripeTestHoldTipConfirmationEnabled(origin);
+
+/** Confirm only the previously prepared restricted-test intent. Consume one
+ * durable dispatch before confirmation; an uncertain response is read-only. */
+export async function executeOrdinaryStripeTestHoldTip(input: Input, checkout: Checkout, basePayment: TestHoldBase,
+  savedChoice: unknown, stored: unknown, confirmation: unknown, claimDispatch: () => Promise<boolean>) {
+  const now = Date.now();
+  const exact = storedTestTipScope(input, checkout, basePayment, savedChoice, stored);
+  const claim = testTipConfirmationClaim.safeParse(confirmation);
+  if (!ordinaryStripeTestHoldTipExecutionEnabled(input.origin) || !exact?.tipIntentId || !claim.success) return null;
+  const { target, basis, dispatch, tipIntentId } = exact;
+  const metadata = tipPaymentMetadata(target, basis.visitId, dispatch);
+  if (claim.data.tipIntentId !== tipIntentId || claim.data.tipCents !== dispatch.cents
+    || claim.data.preparationKey !== metadata.calmer_hold_tip_key
+    || claim.data.confirmedAtMs < dispatch.dispatchMs || claim.data.confirmedAtMs > now) return null;
+
+  const fresh = () => ordinaryStripeTestHoldTipExecutionEnabled(input.origin)
+    && Date.now() < now + 60_000 && isDeepStrictEqual(scope(input, Date.now(), 'checkout'), target);
+  try {
+    if (!await readPreparedOrdinaryStripeTestHoldTip(input, checkout, basePayment, savedChoice, stored) || !fresh()) return null;
+    const { stripeCustomerId, paymentMethodId, stripeAccountId: stripeAccount } = target.booking.card;
+    const stripe = stripeClient(target.config);
+    const method = await stripe.customers.retrievePaymentMethod(stripeCustomerId, paymentMethodId, { stripeAccount });
+    if (!fresh() || !isVerifiedAttachedSetupCard({ customerId: stripeCustomerId, methodId: paymentMethodId, mode: 'test' }, method, Date.now())
+      || !await claimDispatch() || !fresh()) return null;
+    await stripe.paymentIntents.confirm(tipIntentId, { error_on_requires_action: true },
+      { stripeAccount, idempotencyKey: metadata.calmer_hold_tip_key + ':confirm' });
+    if (!fresh()) return null;
+    return await readSettledOrdinaryStripeTestHoldTip(input, checkout, basePayment, savedChoice, stored, claim.data);
   } catch { return null; }
 }
