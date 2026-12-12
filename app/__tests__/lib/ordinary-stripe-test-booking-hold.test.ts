@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+import { startOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
@@ -216,5 +216,77 @@ describe('test-only capture of the exact booking hold', () => {
     expect(await captureOrdinaryStripeTestBookingHold(linked, checkout, async () => true)).toBeNull();
     expect(mocks.capture).toHaveBeenCalledOnce();
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('test checkout above the original hold', () => {
+  const checkoutAt = currentBooking.startsAtMs + 120_000;
+  const deadline = checkoutAt + 60_000;
+  const total = 5500;
+  const linked = { ...input, savedAttempt: { ...first.next, intentId: 'pi_Hold', captureBeforeMs: deadline } };
+  const checkout = { approvedBasis: { visitId: currentBooking.visitId, userId: currentBooking.userId, bookingId: currentBooking.proposalId,
+    agreementId: uuid(5), approvalRevision: 2, currency: 'usd', rateVersion: 'visit-travel-work-v2', endedAtMs: checkoutAt,
+    travelMinutes: 5, onSiteMinutes: 50, travelCents: 500, onSiteCents: 5000, totalCents: total },
+    approvedAtMs: checkoutAt, authorizedTotalCents: total, settlementState: 'none' } as const;
+  const freshCharge = { ...stripe.latest_charge, payment_method_details: { type: 'card', card: { capture_before: deadline / 1000 } } };
+  const freshHold = { ...stripe, latest_charge: freshCharge };
+
+  beforeEach(() => {
+    vi.setSystemTime(checkoutAt);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_REPLACEMENT_ENABLED', 'true');
+    mocks.read.mockReset().mockResolvedValue(freshHold);
+  });
+
+  const replace = (different: object = {}) => {
+    mocks.create.mockImplementationOnce(async data => {
+      mocks.read.mockResolvedValueOnce({ ...stripe, id: 'pi_Replacement', amount: total, amount_capturable: total, metadata: data.metadata,
+        latest_charge: { ...freshCharge, payment_intent: 'pi_Replacement', amount: total }, ...different });
+      return { id: 'pi_Replacement', livemode: false };
+    });
+  };
+
+  it('authorizes the exact larger total once and records only an independently read uncaptured test hold', async () => {
+    replace();
+    const claim = vi.fn(async () => true);
+    const saved = await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, claim);
+    expect(claim).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      intentId: 'pi_Hold', replacementIntentId: null, basis: checkout.approvedBasis,
+    }));
+    expect(saved).toMatchObject({ intentId: 'pi_Hold', replacementIntentId: 'pi_Replacement' });
+    expect(JSON.stringify(saved)).not.toContain('never-return-this');
+    const requestKey = expect.stringMatching(/^calmer-test-hold-replacement-v1:[a-f0-9]{64}$/);
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ amount: total, capture_method: 'manual',
+      customer: 'cus_A', payment_method: 'pm_A', confirm: true, return_url: origin + '/my-visits?receipt=' + uuid(1),
+      metadata: { calmer_purpose: 'ordinary_booking_hold_replacement_test_v1', calmer_hold_replacement_key: requestKey } }),
+    { stripeAccount: 'acct_A', idempotencyKey: requestKey });
+    expect(mocks.read).toHaveBeenLastCalledWith('pi_Replacement', { expand: ['latest_charge'] }, { stripeAccount: 'acct_A' });
+    expect(mocks.capture).not.toHaveBeenCalled();
+  });
+
+  it('never creates without a durable claim, when disabled, or when the old authorization is stale', async () => {
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_REPLACEMENT_ENABLED', 'false');
+    const claim = vi.fn(async () => false);
+    expect(await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, claim)).toBeNull();
+    expect(mocks.read).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_REPLACEMENT_ENABLED', 'true');
+    expect(await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, claim)).toBeNull();
+    expect(await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, async () => {
+      vi.setSystemTime(deadline);
+      return true;
+    })).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unknown reply for reconciliation and rejects mismatched readback', async () => {
+    mocks.create.mockRejectedValueOnce(new Error('Network reply lost'));
+    expect(await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, async () => true)).toBeNull();
+    expect(await startOrdinaryStripeTestBookingHoldReplacement(linked, { ...checkout, settlementState: 'started' }, async () => true)).toBeNull();
+    expect(mocks.create).toHaveBeenCalledOnce();
+    for (const changed of [{ livemode: true }, { customer: 'cus_Other' }, { amount_capturable: 500 }, { amount_received: total }]) {
+      replace(changed);
+      expect(await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, async () => true)).toBeNull();
+    }
+    expect(mocks.capture).not.toHaveBeenCalled();
   });
 });

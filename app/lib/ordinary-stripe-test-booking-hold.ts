@@ -7,7 +7,8 @@ import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
 import { ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, readExactOrdinaryBookingHoldClaim, planOrdinaryBookingHoldCheckout,
-  readOrdinaryTestHoldCaptureDispatch, stageOrdinaryTestHoldCapture, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
+  readOrdinaryTestHoldCaptureDispatch, stageOrdinaryTestHoldCapture, type OrdinaryTestHoldCaptureDispatch,
+  stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementRequestKey, planOrdinaryTestHoldReplacementProgress } from '@/lib/ordinary-visit-booking-hold';
 import { isVerifiedAttachedSetupCard } from '@/lib/visit-card-setup';
 import { stripeTestHoldIssuerVerificationResult } from '@/lib/visit-payment-review';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
@@ -221,5 +222,80 @@ export async function readOrdinaryStripeTestBookingHoldCapture(input: Input, che
     if (!captureEnabled() || !isDeepStrictEqual(scope(input, readAt, 'checkout'), target)
       || !isDeepStrictEqual(readOrdinaryTestHoldCaptureDispatch({ ...input, checkout, now: readAt }, storedDispatch), old)) return null;
     return verifiedCapture(raw, target, old.basis.totalCents);
+  } catch { return null; }
+}
+
+
+const replacementEnabled = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_REPLACEMENT_ENABLED === 'true';
+type ReplacementDispatch = NonNullable<ReturnType<typeof stageOrdinaryTestHoldReplacement>>;
+const uncapturedReplacementCharge = charge.extend({ amount: z.number().int().min(policy.amountCents + 1) });
+const uncapturedReplacementIntent = result.extend({
+  amount: uncapturedReplacementCharge.shape.amount, status: z.literal('requires_capture'),
+  canceled_at: z.null(), cancellation_reason: z.null(), latest_charge: uncapturedReplacementCharge,
+});
+
+function replacementMetadata(dispatch: ReplacementDispatch) {
+  return { calmer_purpose: 'ordinary_booking_hold_replacement_test_v1',
+    calmer_hold_replacement_key: ordinaryTestHoldReplacementRequestKey(dispatch) };
+}
+
+function normalizeReplacement(raw: unknown, expectedId: string, target: Scope, dispatch: ReplacementDispatch, now: number) {
+  const parsed = uncapturedReplacementIntent.safeParse(raw);
+  if (!parsed.success) return null;
+  const found = parsed.data;
+  const { card } = target.booking;
+  const total = dispatch.basis.totalCents;
+  if (found.id !== expectedId || found.id === dispatch.intentId || found.customer !== card.stripeCustomerId
+    || found.payment_method !== card.paymentMethodId || found.amount !== total || found.amount_capturable !== total
+    || !isDeepStrictEqual(found.metadata, replacementMetadata(dispatch))
+    || found.latest_charge.payment_intent !== found.id || found.latest_charge.payment_method !== card.paymentMethodId
+    || found.latest_charge.amount !== total) return null;
+  return { intentId: found.id, requestKey: found.metadata.calmer_hold_replacement_key, card, readAtMs: now,
+    status: found.status, captureMethod: found.capture_method, currency: found.currency, amountCents: found.amount,
+    amountCapturable: found.amount_capturable, amountReceived: found.amount_received,
+    captureBeforeMs: found.latest_charge.payment_method_details.card.capture_before * 1000 };
+}
+
+/** Test preview only. Creates one full replacement authorization after the
+ * receipt wins a durable dispatch. Never cancels, captures, or retries. An
+ * ambiguous reply leaves the original hold alone for read-only recovery. */
+export async function startOrdinaryStripeTestBookingHoldReplacement(input: Input, checkout: Checkout,
+  canDispatch: (dispatch: ReplacementDispatch) => Promise<boolean>) {
+  if (!replacementEnabled() || checkout.settlementState !== 'none') return null;
+  const target = scope(input, Date.now(), 'checkout');
+  if (!target?.attempt.intentId) return null;
+  const stripe = stripeClient(target.config);
+  const { stripeCustomerId, paymentMethodId, stripeAccountId: stripeAccount } = target.booking.card;
+  const retrieve = (id: string) => stripe.paymentIntents.retrieve(id, { expand: ['latest_charge'] }, { stripeAccount });
+  const fresh = () => replacementEnabled() && isDeepStrictEqual(scope(input, Date.now(), 'checkout'), target);
+  try {
+    const link = await loadOrdinaryStripeCustomerLink({ userId: target.booking.userId, stripeAccountId: stripeAccount, mode: 'test' },
+      'ordinary-test-preview');
+    if (!fresh() || link?.customerId !== stripeCustomerId) return null;
+    const method = await stripe.customers.retrievePaymentMethod(stripeCustomerId, paymentMethodId, { stripeAccount });
+    if (!fresh() || !isVerifiedAttachedSetupCard({ customerId: stripeCustomerId, methodId: paymentMethodId, mode: 'test' }, method, Date.now())) return null;
+    const original = await retrieve(target.attempt.intentId);
+    if (!fresh()) return null;
+    const now = Date.now();
+    const providerHold = evidence(original, target, now);
+    const dispatch = stageOrdinaryTestHoldReplacement({ ...input, checkout, providerHold, now });
+    if (!dispatch || !await canDispatch(dispatch) || !fresh()
+      || Date.now() >= Math.min(dispatch.deadlineMs, dispatch.dispatchedAtMs + 60_000)) return null;
+    const returnUrl = new URL('/my-visits', target.config.origin);
+    returnUrl.searchParams.set('receipt', target.booking.visitId);
+    const attempted = await stripe.paymentIntents.create({
+      amount: dispatch.basis.totalCents, currency: policy.currency, capture_method: 'manual', confirmation_method: 'automatic',
+      customer: stripeCustomerId, payment_method: paymentMethodId, payment_method_types: ['card'],
+      confirm: true, use_stripe_sdk: true, return_url: returnUrl.href, metadata: replacementMetadata(dispatch),
+    }, { stripeAccount, idempotencyKey: ordinaryTestHoldReplacementRequestKey(dispatch) });
+    if (!fresh() || attempted.livemode !== false || !intentId.safeParse(attempted.id).success || attempted.id === dispatch.intentId) return null;
+    const raw = await retrieve(attempted.id);
+    if (!fresh()) return null;
+    const readAt = Date.now();
+    const providerReplacement = normalizeReplacement(raw, attempted.id, target, dispatch, readAt);
+    const advanced = planOrdinaryTestHoldReplacementProgress({ ...input, now: readAt, checkout: { ...checkout, settlementState: 'started' },
+      storedDispatch: dispatch, providerHold: null, providerReplacement });
+    // This private record still has to be saved and read back, never returned to the browser.
+    return advanced.outcome === 'record_replacement' ? advanced.next : null;
   } catch { return null; }
 }

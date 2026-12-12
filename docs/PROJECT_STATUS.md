@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Add the restricted test adapter for a larger authorization
+The existing Stripe test adapter can now prepare one full replacement authorization for an exact approved total above $50, after checking the booked test card and original hold and winning a durable dispatch. Only a separate exact Stripe read can return a verified private record. An uncertain result creates no fallback and leaves the original hold alone. This helper is disabled by default, not reachable from a route, and never releases or captures either hold. Next: wire receipt persistence, read-only recovery, and the ordered release/settlement steps. Public bookings remain closed.
+
+
 ### 2026-12-12 · Bind a larger test authorization to the approved total
 The test checkout planner now creates a distinct replacement dispatch for the full approved total above $50. It matches the original hold, customer, card, booking and frozen checkout. A replacement must be verified and recorded before releasing the original, and capture is allowed by the planner only after a fresh read proves the original is canceled and uncaptured. No route calls this planner yet and it performs no provider or database operations. Next: connect the restricted Stripe test adapter and atomic receipt writes; public bookings remain closed.
 
