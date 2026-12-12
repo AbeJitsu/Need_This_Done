@@ -245,7 +245,7 @@ it('shows the exact saved ordinary checkout even after timer actions disappear',
   const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
     maybeSingle: vi.fn().mockResolvedValue({ data: row }) };
   mocks.cloud.mockReturnValue({ origin: 'https://service.example', ownerId });
-  mocks.checkoutSettings.mockReturnValue({ ownerId });
+  mocks.checkoutSettings.mockReturnValue({ ownerId, origin: 'https://feature.example' });
   mocks.operator.mockResolvedValue({ id: ownerId });
   mocks.from.mockReturnValue(query);
   mocks.project.mockReturnValue(null);
@@ -258,12 +258,19 @@ it('shows the exact saved ordinary checkout even after timer actions disappear',
   expect(screen.getByText('12 min · $12')).toBeVisible();
   expect(screen.getByText('The timer did not collect a payment.')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Register existing test payment' })).toBeVisible();
-  expect(mocks.checkout).toHaveBeenCalledWith(row, ownerId, expect.any(Number));
+  expect(mocks.checkout).toHaveBeenCalledWith({ ...row, email: null }, ownerId, expect.any(Number), 'https://feature.example');
   expect(screen.queryByRole('button', { name: 'On my way' })).toBeNull();
   expect(mocks.settlement).not.toHaveBeenCalled();
   cleanup();
 
   mocks.settlementSettings.mockReturnValue({ ownerId });
+  mocks.checkout.mockReturnValueOnce({ outcome: 'hold_payment_verified', travelMinutes: 8, onSiteMinutes: 12,
+    travelCents: 800, onSiteCents: 1200, totalCents: 2000 });
+  render(await Page(props()));
+  expect(screen.getByRole('heading', { name: 'Visit payment verified' })).toBeVisible();
+  expect(screen.getByText('Verified service payment collected against the booking hold. A separate tip is not included.')).toBeVisible();
+  cleanup();
+
   mocks.checkout.mockReturnValueOnce({ outcome: 'no_answer' });
   render(await Page(props()));
   expect(screen.getByRole('heading', { name: 'Visit ended without contact' })).toBeVisible();
@@ -305,7 +312,7 @@ it.each([
       data: changed ? { ...row, updated_at: '2026-12-09T16:00:00.000Z' } : row,
     }) };
   mocks.cloud.mockReturnValue({ ownerId });
-  mocks.checkoutSettings.mockReturnValue({ ownerId });
+  mocks.checkoutSettings.mockReturnValue({ ownerId, origin: 'https://feature.example' });
   mocks.operator.mockResolvedValue({ id: ownerId });
   mocks.from.mockReturnValue(query);
   mocks.checkout.mockReturnValue({ outcome: 'completed', travelMinutes: 8, onSiteMinutes: 12,

@@ -9,13 +9,15 @@ import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldFinalCaptureKey, ordinaryLiveHoldPaidWitnessKey,
+  ordinaryLiveHoldReplacementKey, startOrdinaryLiveHoldReplacement, releaseOrdinaryLiveHoldForReplacement,
+  captureOrdinaryLiveHoldReplacement, readOrdinaryLiveHoldReplacementSettlement,
   planOrdinaryLiveHoldPaidWitness, readOrdinaryLiveHoldPaidCheckout, readOrdinaryStripeLiveBookingHoldCaptureWitness,
   readOrdinaryStripeLiveBookingHoldCapture, readOrdinaryStripeLiveBookingHold, recoverOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 
-const mocks = vi.hoisted(() => ({ confirm: vi.fn(), list: vi.fn(), link: vi.fn(), create: vi.fn(), retrieve: vi.fn(), capture: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn(), review: vi.fn() }));
+const mocks = vi.hoisted(() => ({ confirm: vi.fn(), cancel: vi.fn(), list: vi.fn(), link: vi.fn(), create: vi.fn(), retrieve: vi.fn(), capture: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn(), review: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { confirm: mocks.confirm, list: mocks.list, create: mocks.create, retrieve: mocks.retrieve, capture: mocks.capture }; } }));
+vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { confirm: mocks.confirm, cancel: mocks.cancel, list: mocks.list, create: mocks.create, retrieve: mocks.retrieve, capture: mocks.capture }; } }));
 vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
 vi.mock('@/lib/operational-visit-booking', () => ({ operationalVisitBookingSettings: mocks.booking }));
 vi.mock('@/lib/ordinary-visit-payment-approval', async importOriginal => ({
@@ -147,7 +149,7 @@ describe('ordinary live booking authorization adapter (SDK fully mocked)', () =>
 
 
 describe('ordinary live hold final checkout (SDK fully mocked)', () => {
-  function checkoutFixture() {
+  function checkoutFixture(total = 2000) {
     const starts = now + 10_000;
     const ends = starts + 60_000;
     const clock = ends + 10_000;
@@ -162,7 +164,7 @@ describe('ordinary live hold final checkout (SDK fully mocked)', () => {
       bookingId: booking.proposalId, agreementId: uuid(5), approvalRevision: booking.quoteRevision, rateVersion: 'rate',
       acceptedAt: new Date(now).toISOString() };
     const basis = { ...terms, endedAtMs: ends, currency: 'usd', travelMinutes: 5, onSiteMinutes: 15,
-      travelCents: 500, onSiteCents: 1500, totalCents: 2000 };
+      travelCents: 500, onSiteCents: total - 500, totalCents: total };
     const { version: _version, acceptedAt: _acceptedAt, ...basisFields } = basis;
     mocks.review.mockReturnValue({ approvedAt: new Date(ends + 500).toISOString(), basis: basisFields,
       view: { revision: 7, approval: 'approved' }, terms });
@@ -180,7 +182,7 @@ describe('ordinary live hold final checkout (SDK fully mocked)', () => {
     const paid = { ...held, status: 'succeeded', amount_capturable: 0, amount_received: 2000,
       latest_charge: { ...held.latest_charge, id: 'ch_A', captured: true, amount_captured: 2000,
         disputed: false, refunded: false, paid: true, status: 'succeeded' } };
-    const request = { revision: 7, totalCents: 2000, authorizeExactCharge: true };
+    const request = { revision: 7, totalCents: total, authorizeExactCharge: true };
     return { row, held, paid, request };
   }
 
@@ -286,6 +288,57 @@ describe('ordinary live hold final checkout (SDK fully mocked)', () => {
     expect(current.intake_context[ordinaryPaidTipExecutionDispatchKey]).toMatchObject({ intentId: 'pi_Tip', tipCents: 105 });
     expect(await executeOrdinaryPaidTip(current, ownerId, origin, link, { ...choice, confirmExactTip: true }, save, () => true)).toBeNull();
     expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('authorizes the full larger amount only with consent, releases original with no funds taken, then separately captures once', async () => {
+    const { row, held, request: quoted } = checkoutFixture(6200);
+    const request = { ...quoted, acknowledgeHoldOverlap: true };
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_REPLACEMENT_ENABLED', 'true');
+    let saved = row;
+    const save = (record: unknown) => {
+      saved = { ...saved, intake_context: { ...saved.intake_context, [ordinaryLiveHoldReplacementKey]: record } };
+      return saved;
+    };
+    const claim = vi.fn(async expected => save(expected));
+    const released = { ...held, status: 'canceled', amount_capturable: 0, canceled_at: Date.now() / 1000,
+      cancellation_reason: 'requested_by_customer', latest_charge: null };
+    let replacement: Record<string, unknown> = {};
+    mocks.create.mockImplementationOnce(async input => {
+      replacement = { ...held, id: 'pi_B', amount: 6200, amount_capturable: 6200, metadata: input.metadata,
+        latest_charge: { ...held.latest_charge, payment_intent: 'pi_B', amount: 6200 } };
+      return replacement;
+    });
+    mocks.retrieve.mockResolvedValue(held);
+    expect(await startOrdinaryLiveHoldReplacement(row, ownerId, origin, quoted, claim)).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    const started = await startOrdinaryLiveHoldReplacement(row, ownerId, origin, request, claim);
+    expect(started).toMatchObject({ replacementIntentId: 'pi_B', originalReleasedAtMs: null });
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ amount: 6200, capture_method: 'manual' }),
+      expect.objectContaining({ stripeAccount: 'acct_A' }));
+    save(started);
+    expect(await captureOrdinaryLiveHoldReplacement(saved, ownerId, origin, request, claim)).toBeNull();
+    expect(mocks.capture).not.toHaveBeenCalled();
+    mocks.retrieve.mockResolvedValueOnce(replacement).mockResolvedValueOnce(held).mockResolvedValueOnce(released);
+    mocks.cancel.mockImplementationOnce(async () => { throw Error('lost response'); });
+    const release = await releaseOrdinaryLiveHoldForReplacement(saved, ownerId, origin, request, claim);
+    expect(release).toMatchObject({ originalReleasedAtMs: Date.now() });
+    expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith('pi_A', { cancellation_reason: 'requested_by_customer' },
+      expect.objectContaining({ stripeAccount: 'acct_A' }));
+    save(release);
+    mocks.retrieve.mockResolvedValueOnce({ ...released, amount_received: 1 }).mockResolvedValueOnce(replacement);
+    expect(await captureOrdinaryLiveHoldReplacement(saved, ownerId, origin, request, claim)).toBeNull();
+    expect(mocks.capture).not.toHaveBeenCalled();
+    const paid = { ...replacement, status: 'succeeded', amount_capturable: 0, amount_received: 6200,
+      latest_charge: { ...(replacement.latest_charge as object), id: 'ch_B', captured: true, amount_captured: 6200,
+        disputed: false, refunded: false, paid: true, status: 'succeeded' } };
+    mocks.retrieve.mockResolvedValueOnce(released).mockResolvedValueOnce(replacement).mockResolvedValueOnce(released).mockResolvedValueOnce(paid);
+    expect(await captureOrdinaryLiveHoldReplacement(saved, ownerId, origin, request, claim)).toMatchObject({ totalCents: 6200, chargeId: 'ch_B' });
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith('pi_B', { amount_to_capture: 6200, final_capture: true },
+      expect.objectContaining({ stripeAccount: 'acct_A' }));
+    expect(await captureOrdinaryLiveHoldReplacement(saved, ownerId, origin, request, claim)).toBeNull();
+    mocks.retrieve.mockResolvedValueOnce(released).mockResolvedValueOnce({ ...paid, amount_received: 6100 });
+    expect(await readOrdinaryLiveHoldReplacementSettlement(saved, ownerId, origin, request)).toBeNull();
     expect(mocks.capture).toHaveBeenCalledTimes(1);
   });
 

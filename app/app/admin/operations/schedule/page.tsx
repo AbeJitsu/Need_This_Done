@@ -22,10 +22,12 @@ import {
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Private visit schedule', robots: { index: false, follow: false } };
 
-async function daySchedule(bounds: { start: string; end: string }, checkoutOwnerId: string | null) {
+async function daySchedule(bounds: { start: string; end: string }, checkoutScope: { ownerId: string; origin: string } | null) {
   try {
-    const rows = await withTimeout(Promise.resolve(getSupabaseAdmin().from('projects')
-      .select('id,visit_scheduled_start,visit_scheduled_end,user_id,request_mode:intake_context->>requestMode,kind:intake_context->>kind,goals:intake_context->>goals,approval_revision:intake_context->billingApprovalRevision,offer:intake_context->meteredBillingOffer,booking_id:intake_context->>customerBookedSuggestionId,suggestion:intake_context->timeSuggestion,consent_history:intake_context->meteredBillingConsentHistory,clock:intake_context->meteredVisitClock,checkout:intake_context->meteredCheckoutPreview,handoff:intake_context->protectedCheckoutHandoff,workflow_revision:intake_context->workflow->revision,visit_change_request,workflow:intake_context->workflow,workflow_state:intake_context->workflow->>state,operational_clock:intake_context->operationalVisitClock,payment_mode:intake_context->>operationalBookingPaymentMode,test_card_fixture:intake_context->operationalOrdinaryCardTestEligible,hosted_card_fixture:intake_context->operationalHostedCardTestFixture')
+    const fields = 'id,visit_scheduled_start,visit_scheduled_end,user_id,request_mode:intake_context->>requestMode,kind:intake_context->>kind,goals:intake_context->>goals,approval_revision:intake_context->billingApprovalRevision,offer:intake_context->meteredBillingOffer,booking_id:intake_context->>customerBookedSuggestionId,suggestion:intake_context->timeSuggestion,consent_history:intake_context->meteredBillingConsentHistory,clock:intake_context->meteredVisitClock,checkout:intake_context->meteredCheckoutPreview,handoff:intake_context->protectedCheckoutHandoff,workflow_revision:intake_context->workflow->revision,visit_change_request,workflow:intake_context->workflow,workflow_state:intake_context->workflow->>state,operational_clock:intake_context->operationalVisitClock,payment_mode:intake_context->>operationalBookingPaymentMode,test_card_fixture:intake_context->operationalOrdinaryCardTestEligible,hosted_card_fixture:intake_context->operationalHostedCardTestFixture' as const;
+    const projects = getSupabaseAdmin().from('projects');
+    const select = checkoutScope ? projects.select(`${fields},email,updated_at,intake_context` as const) : projects.select(fields);
+    const rows = await withTimeout(Promise.resolve(select
       .eq('service', 'visit-request')
       .gte('visit_scheduled_start', bounds.start).lt('visit_scheduled_start', bounds.end)
       .order('visit_scheduled_start').limit(MAX_VISITS_PER_DAY + 1)), TIMEOUT_LIMITS.DATABASE, 'Read private visit schedule');
@@ -46,7 +48,7 @@ async function daySchedule(bounds: { start: string; end: string }, checkoutOwner
       windows.push({ start, end, reference: row.id, showClock: row.request_mode === operationalVisitMode, revision: typeof row.workflow_revision === 'number' ? row.workflow_revision : undefined });
       const saved = { ...row, visit_scheduled_start: start, visit_scheduled_end: end };
       if (row.request_mode === operationalVisitMode) {
-        if (checkoutOwnerId) ordinaryRows.push(saved);
+        if (checkoutScope) ordinaryRows.push(saved);
       } else checkoutRows.push(saved);
       bookedMilliseconds += endMs - startMs;
     }
@@ -54,7 +56,7 @@ async function daySchedule(bounds: { start: string; end: string }, checkoutOwner
     if (bookedMinutes > MAX_BOOKED_MINUTES_PER_DAY) return null;
     const now = Date.now();
     return { windows, bookedMinutes, checkout: summarizeOwnerVisitCheckouts(checkoutRows, now),
-      ordinaryCheckout: checkoutOwnerId ? summarizeOwnerOperationalCheckouts(ordinaryRows, checkoutOwnerId, now) : null };
+      ordinaryCheckout: checkoutScope ? summarizeOwnerOperationalCheckouts(ordinaryRows, checkoutScope.ownerId, now, checkoutScope.origin) : null };
   } catch {
     return null;
   }
@@ -72,12 +74,12 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
   const bounds = typeof selected === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(selected)
     ? easternDayBounds(selected) : null;
   const checkoutSettings = operationalOwnerCheckoutSettings();
-  const checkoutOwnerId = checkoutSettings?.ownerId === operator.id ? operator.id : null;
+  const checkoutScope = checkoutSettings?.ownerId === operator.id ? checkoutSettings : null;
   const clockEnabled = Boolean(operationalOwnerClockSettings());
   const changeEnabled = operationalVisitChangeSettings()?.ownerId === operator.id;
   const detailEnabled = changeEnabled || operationalVisitBookingSettings()?.ownerId === operator.id;
   const [schedule, pendingChanges] = await Promise.all([
-    bounds ? daySchedule(bounds, checkoutOwnerId) : null,
+    bounds ? daySchedule(bounds, checkoutScope) : null,
     changeEnabled ? readOwnerOperationalChangeQueue(operator.id, Date.now()) : null,
   ]);
   const readinessEnabled = process.env.CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED === 'true'
@@ -125,7 +127,11 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
         </section>
         {schedule.ordinaryCheckout && <section aria-label="Ordinary checkout evidence" className="mt-6">
           <h2>Ordinary visit checkout evidence</h2>
-          <p>These are recorded visit amounts, not collected revenue.</p>
+          <p>Only verified service payments are counted as collected. Tips are not included here.</p>
+          {schedule.ordinaryCheckout.holdPaid.completed > 0 && <>
+            <p>Visits with verified booking-hold payments: {schedule.ordinaryCheckout.holdPaid.completed}.</p>
+            <p>Verified service payments collected: {formatVisitPrice(schedule.ordinaryCheckout.holdPaid.totalCents)}.</p>
+          </>}
           {schedule.ordinaryCheckout.completed > 0 && <>
             <p>Verified completed visits: {schedule.ordinaryCheckout.completed}.</p>
             <p>Visit totals, not collected: {formatVisitPrice(schedule.ordinaryCheckout.totalCents)}
@@ -139,7 +145,7 @@ export default async function OwnerVisitSchedulePage({ searchParams }: { searchP
           </>}
           {schedule.ordinaryCheckout.noAnswer > 0 && <p>No-answer visits excluded from totals: {schedule.ordinaryCheckout.noAnswer}.</p>}
           {schedule.ordinaryCheckout.needsReview > 0 && <p>Completed visits needing verification: {schedule.ordinaryCheckout.needsReview}. Excluded from totals.</p>}
-          {schedule.ordinaryCheckout.completed + schedule.ordinaryCheckout.paymentReview.completed + schedule.ordinaryCheckout.noAnswer + schedule.ordinaryCheckout.needsReview === 0
+          {schedule.ordinaryCheckout.completed + schedule.ordinaryCheckout.holdPaid.completed + schedule.ordinaryCheckout.paymentReview.completed + schedule.ordinaryCheckout.noAnswer + schedule.ordinaryCheckout.needsReview === 0
             && <p>No completed ordinary checkouts were found for these reservations.</p>}
         </section>}
         <section aria-label="Fictional checkout summary" className="mt-6">

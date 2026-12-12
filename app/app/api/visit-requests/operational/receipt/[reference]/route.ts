@@ -36,6 +36,9 @@ import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-paym
 import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
 import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldCaptureAvailability, ordinaryLiveHoldFinalCaptureKey,
   ordinaryLiveHoldPaidWitnessKey, planOrdinaryLiveHoldPaidWitness, readOrdinaryStripeLiveBookingHoldCaptureWitness,
+  captureOrdinaryLiveHoldReplacement, ordinaryLiveHoldReplacementAvailability, ordinaryLiveHoldReplacementKey,
+  readOrdinaryLiveHoldReplacementAuthorization, readOrdinaryLiveHoldReplacementIssuerHandoff, releaseOrdinaryLiveHoldForReplacement,
+  startOrdinaryLiveHoldReplacement,
 } from '@/lib/ordinary-stripe-live-booking-hold';
 import { ordinaryPaidTipAuthorizationInput, ordinaryPaidTipAuthorizationKey, ordinaryPaidTipPreparationDispatchKey,
   planOrdinaryPaidTipAuthorization, readOrdinaryPaidTipAuthorization, readSavedOrdinaryPaidTipPreparation } from '@/lib/ordinary-paid-tip-authorization';
@@ -92,7 +95,14 @@ const liveHoldCheckoutInput = z.union([
   ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('capture_live_booking_hold'), authorizeExactCharge: z.literal(true) }).strict(),
   ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('read_live_booking_hold_capture') }).strict(),
 ]);
-const inputSchema = z.union([liveHoldCheckoutInput, receiptInput, ordinaryTipAuthorizationAction, ordinaryTipPreparationAction, ordinaryTipExecutionAction, ordinaryTipReadAction, ordinaryTipIssuerAction, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput,
+const liveHoldReplacementAction = z.discriminatedUnion('action', [
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('authorize_live_booking_hold_replacement'), acknowledgeHoldOverlap: z.literal(true) }).strict(),
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('read_live_booking_hold_replacement') }).strict(),
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('verify_live_booking_hold_replacement_with_bank') }).strict(),
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('pay_live_booking_hold_replacement'), authorizeExactCharge: z.literal(true) }).strict(),
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('read_live_booking_hold_replacement_payment') }).strict(),
+]);
+const inputSchema = z.union([liveHoldReplacementAction, liveHoldCheckoutInput, receiptInput, ordinaryTipAuthorizationAction, ordinaryTipPreparationAction, ordinaryTipExecutionAction, ordinaryTipReadAction, ordinaryTipIssuerAction, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput,
   ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryFinalPaymentAuthorizationInput, ordinaryStripeConfirmationInput, stripeIssuerVerificationInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
@@ -180,6 +190,9 @@ function visiblePaymentReview(row: ReceiptRow, config: NonNullable<ReturnType<ty
   if (!review || review.view.approval !== 'approved') return review?.view;
   const context = row.intake_context;
   if (hasUnresolvedOrdinaryLiveBookingHold(context)) {
+    const replacement = process.env.CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED === 'true'
+      ? ordinaryLiveHoldReplacementAvailability(row, config.ownerId, config.origin, review.view.revision, review.view.totalCents, now) : null;
+    if (replacement) return { ...review.view, funding: 'booking_hold_replacement', replacement };
     const checkout = process.env.CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED === 'true'
       ? ordinaryLiveHoldCaptureAvailability(row, config.ownerId, config.origin, review.view.revision, review.view.totalCents, now) : null;
     return checkout ? { ...review.view, preparation: 'prepared', checkout, funding: 'booking_hold' }
@@ -443,6 +456,76 @@ async function handleLiveBookingHoldCheckout(saved: SavedReceipt, params: Params
   const readback = await reload();
   return enabled() && readback && isDeepStrictEqual(readback.row, savedWitness.row) && ordinaryPaidFollowUpView(readback.row, config, Date.now())
     ? reply({ ...view, outcome: 'paid', followupReady: true }) : conflict();
+}
+
+async function handleLiveHoldReplacement(saved: SavedReceipt, params: Params, config: NonNullable<ReturnType<typeof settings>>,
+  input: z.infer<typeof liveHoldReplacementAction>) {
+  const enabled = () => isDeepStrictEqual(settings(), config) && mayReviewPayment(config)
+    && process.env.CALMER_ORDINARY_PAID_FOLLOWUP_ENABLED === 'true';
+  let current = saved;
+  const request = { revision: input.revision, totalCents: input.totalCents, authorizeExactCharge: true, acknowledgeHoldOverlap: true };
+  const stage = () => ordinaryLiveHoldReplacementAvailability(current.row, config.ownerId, config.origin,
+    input.revision, input.totalCents, Date.now());
+  if (!enabled() || !stage()) return unavailable();
+  const refresh = async () => {
+    const reread = await readOwned(params, config.ownerId, null);
+    return enabled() && reread && isDeepStrictEqual(reread.row, current.row) ? reread : null;
+  };
+  const save = async (value: unknown) => {
+    const latest = await refresh();
+    if (!latest || !value) return null;
+    if (isDeepStrictEqual(latest.row.intake_context[ordinaryLiveHoldReplacementKey], value)) return latest.row;
+    const committed = await persistPrivateReceiptChoice(latest, { ...latest.row.intake_context,
+      [ordinaryLiveHoldReplacementKey]: value }, Date.now());
+    if (committed.outcome !== 'saved') return null;
+    current = { ...latest, row: committed.row };
+    return (await refresh())?.row ?? null;
+  };
+  const paid = () => ({ outcome: 'paid', followupReady: true, revision: input.revision, totalCents: input.totalCents });
+  if (ordinaryPaidFollowUpView(current.row, config, Date.now())) return reply(paid());
+  if (input.action === 'verify_live_booking_hold_replacement_with_bank') {
+    if (stage() !== 'verify_bank') return conflict();
+    const handoff = await readOrdinaryLiveHoldReplacementIssuerHandoff(current.row, config.ownerId, config.origin, request);
+    return handoff && await refresh() ? reply(handoff) : conflict();
+  }
+  if (input.action === 'authorize_live_booking_hold_replacement' && stage() === 'authorize') {
+    const authorized = await startOrdinaryLiveHoldReplacement(current.row, config.ownerId, config.origin, request, save);
+    if (authorized && !await save(authorized)) return conflict();
+  } else if (input.action === 'read_live_booking_hold_replacement' &&
+    (stage() === 'check_authorization' || stage() === 'verify_bank' || stage() === 'ready_to_pay')) {
+    const authorized = await readOrdinaryLiveHoldReplacementAuthorization(current.row, config.ownerId, config.origin, request);
+    if (authorized && !await save(authorized)) return conflict();
+  } else if (input.action === 'pay_live_booking_hold_replacement' && stage() === 'ready_to_pay') {
+    const released = await releaseOrdinaryLiveHoldForReplacement(current.row, config.ownerId, config.origin, request, save);
+    if (released) {
+      if (!await save(released)) return conflict();
+      // Only this separately confirmed Pay action can cross from release into capture.
+      if (stage() === 'ready_to_pay') await captureOrdinaryLiveHoldReplacement(current.row, config.ownerId, config.origin, request, save);
+    }
+  } else if (input.action === 'read_live_booking_hold_replacement_payment' && stage() === 'check_payment') {
+    // With a saved release dispatch this read only reconciles an interrupted
+    // cancellation. Passing an inert claim prevents a new cancellation.
+    const released = await releaseOrdinaryLiveHoldForReplacement(current.row, config.ownerId, config.origin, request, async () => null);
+    if (released && !await save(released)) return conflict();
+  } else {
+    return conflict();
+  }
+  const latest = await refresh();
+  if (!latest) return conflict();
+  if (stage() === 'check_payment') {
+    const observed = await readOrdinaryStripeLiveBookingHoldCaptureWitness(latest.row, config.ownerId, config.origin, request);
+    if (observed) {
+      const plan = planOrdinaryLiveHoldPaidWitness(latest.row, config.ownerId, config.origin, observed, Date.now());
+      if (!enabled() || !plan || plan.state !== 'new') return conflict();
+      const result = await persistPrivateReceiptChoice(latest, plan.next, Date.now());
+      if (result.outcome !== 'saved') return conflict();
+      current = { ...latest, row: result.row };
+      const readback = await refresh();
+      return readback && ordinaryPaidFollowUpView(readback.row, config, Date.now()) ? reply(paid()) : conflict();
+    }
+  }
+  const view = visiblePaymentReview(latest.row, config, Date.now());
+  return view?.funding === 'booking_hold_replacement' ? reply(view) : conflict();
 }
 
 async function handleStripeConfirmation(saved: SavedReceipt, params: Params, config: NonNullable<ReturnType<typeof settings>>,
@@ -949,6 +1032,11 @@ export async function POST(request: Request, params: Params) {
       'ordinary visit feedback', { denyWhenUnavailable: true });
     if (quota.unavailable) return failed();
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
+    if (input.data.action === 'authorize_live_booking_hold_replacement' || input.data.action === 'read_live_booking_hold_replacement'
+      || input.data.action === 'verify_live_booking_hold_replacement_with_bank' || input.data.action === 'pay_live_booking_hold_replacement'
+      || input.data.action === 'read_live_booking_hold_replacement_payment') {
+      return /[?#]/.test(request.url) ? unavailable() : await handleLiveHoldReplacement(saved, params, config, input.data);
+    }
     if (input.data.action === 'capture_live_booking_hold' || input.data.action === 'read_live_booking_hold_capture') {
       return /[?#]/.test(request.url) ? unavailable() : await handleLiveBookingHoldCheckout(saved, params, config, input.data);
     }

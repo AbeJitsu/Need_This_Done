@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Stripe from 'stripe';
 import { z } from 'zod';
@@ -20,6 +21,7 @@ import {
   ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, planOrdinaryBookingHoldCheckout, planOrdinaryVisitBookingHold, readExactOrdinaryBookingHoldClaim,
 } from '@/lib/ordinary-visit-booking-hold';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
+import { stripeIssuerVerificationResult } from '@/lib/visit-payment-review';
 
 const intentId = ordinaryBookingHoldEvidence.shape.intentId;
 const seconds = z.number().int().positive().max(Math.floor(Number.MAX_SAFE_INTEGER / 1000));
@@ -198,6 +200,11 @@ export async function startOrdinaryStripeLiveBookingHold(input: HoldInput, claim
 export const ordinaryLiveHoldFinalCaptureKey = 'operationalOrdinaryLiveHoldFinalCapture';
 const captureInput = z.object({ revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
   totalCents: z.number().int().positive().max(policy.amountCents), authorizeExactCharge: z.literal(true) }).strict();
+export const ordinaryLiveHoldReplacementKey = 'operationalOrdinaryLiveHoldReplacement';
+export const ordinaryLiveHoldReplacementInput = captureInput.extend({
+  totalCents: z.number().int().min(policy.amountCents + 1).max(Number.MAX_SAFE_INTEGER),
+  acknowledgeHoldOverlap: z.literal(true),
+}).strict();
 const atMs = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const captureDispatch = z.object({
   kind: z.literal('ordinary_live_hold_final_capture_v1'),
@@ -220,14 +227,20 @@ const captureWitness = z.object({
 
 const captureEnabled = () => process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_CAPTURE_ENABLED === 'true';
 
-export const ordinaryLiveHoldCaptureEnabled = (origin: string) => captureEnabled() && Boolean(configuration(origin));
+const replacementEnabled = () => process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_REPLACEMENT_ENABLED === 'true';
+export const ordinaryLiveHoldCaptureEnabled = (origin: string) =>
+  (captureEnabled() || replacementEnabled()) && Boolean(configuration(origin));
 
-function captureScope(row: ReceiptRow, ownerId: string, origin: string, requested: unknown, now: number) {
-  const selected = captureInput.safeParse(requested);
+function captureScope(row: ReceiptRow, ownerId: string, origin: string, requested: unknown, now: number,
+  lane: 'existing' | 'replacement' = 'existing') {
+  const isReplacement = lane === 'replacement';
+  const selected = (isReplacement ? ordinaryLiveHoldReplacementInput : captureInput).safeParse(requested);
+  const enabled = isReplacement ? replacementEnabled() : captureEnabled();
   const context = row.intake_context;
   const conflicting = [ordinaryPaymentStageKey, ordinaryUnconfirmedStripeKey, ordinaryFinalPaymentAuthorizationKey,
-    confirmationDispatchKey, ordinaryPaidWitnessKey];
-  if (!captureEnabled() || !selected.success || conflicting.some(key => Object.prototype.hasOwnProperty.call(context, key))) return null;
+    confirmationDispatchKey, ordinaryPaidWitnessKey,
+    ...(isReplacement ? [ordinaryLiveHoldFinalCaptureKey, ordinaryLiveHoldPaidWitnessKey] : [ordinaryLiveHoldReplacementKey])];
+  if (!enabled || !selected.success || conflicting.some(key => Object.prototype.hasOwnProperty.call(context, key))) return null;
   const review = ordinaryVisitPaymentReview(row, ownerId, now);
   if (!review || !review.approvedAt || review.view.approval !== 'approved' || review.view.revision !== selected.data.revision
     || review.basis.totalCents !== selected.data.totalCents) return null;
@@ -288,6 +301,9 @@ function exactStoredCapture(row: ReceiptRow, scope: CaptureScope, now: number) {
 /** Read only: the auth-scoped caller supplies the current row containing the exact
  * durable capture dispatch. Uncertain results never trigger another capture. */
 export async function readOrdinaryStripeLiveBookingHoldCaptureWitness(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
+  if (Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldReplacementKey)) {
+    return readOrdinaryLiveHoldReplacementSettlement(row, ownerId, origin, requested);
+  }
   const now = Date.now();
   const scope = captureScope(row, ownerId, origin, requested, now);
   const dispatch = scope && exactStoredCapture(row, scope, now);
@@ -307,6 +323,9 @@ export async function readOrdinaryStripeLiveBookingHoldCapture(row: ReceiptRow, 
 }
 
 function matchedHoldCaptureWitness(row: ReceiptRow, ownerId: string, origin: string, witness: unknown, now: number) {
+  if (Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldReplacementKey)) {
+    return matchedReplacementWitness(row, ownerId, origin, witness, now);
+  }
   const parsed = captureWitness.safeParse(witness);
   const dispatch = captureDispatch.safeParse(row.intake_context[ordinaryLiveHoldFinalCaptureKey]);
   if (!parsed.success || !dispatch.success) return null;
@@ -392,4 +411,326 @@ export function ordinaryLiveHoldCaptureAvailability(row: ReceiptRow, ownerId: st
     return exactStoredCapture(row, scope, now) ? 'check_payment' as const : null;
   }
   return now < scope.binding.deadlineMs ? 'ready_to_pay' as const : null;
+}
+
+
+const replacementRecord = captureDispatch.omit({ kind: true }).extend({
+  kind: z.literal('ordinary_live_hold_replacement_v1'),
+  overlapAcknowledged: z.literal(true),
+  replacementIntentId: intentId.nullable(),
+  replacementDeadlineMs: atMs.nullable(),
+  releaseDispatchedAtMs: atMs.nullable(),
+  originalReleasedAtMs: atMs.nullable(),
+  captureDispatchedAtMs: atMs.nullable(),
+}).strict();
+type ReplacementRecord = z.infer<typeof replacementRecord>;
+type ReplacementClaim = (next: ReplacementRecord) => Promise<ReceiptRow | null>;
+
+function replacementBinding(scope: CaptureScope) {
+  return { ...scope.binding, kind: 'ordinary_live_hold_replacement_v1', overlapAcknowledged: true } as const;
+}
+
+function readReplacementRecord(row: ReceiptRow, scope: CaptureScope, now: number) {
+  const parsed = replacementRecord.safeParse(row.intake_context[ordinaryLiveHoldReplacementKey]);
+  if (!parsed.success) return null;
+  const { dispatchedAtMs, replacementIntentId, replacementDeadlineMs, releaseDispatchedAtMs, originalReleasedAtMs,
+    captureDispatchedAtMs, ...binding } = parsed.data;
+  if (!isDeepStrictEqual(binding, replacementBinding(scope)) || dispatchedAtMs < binding.approvedAtMs
+    || dispatchedAtMs >= binding.deadlineMs || dispatchedAtMs > now || replacementIntentId === binding.intentId
+    || (!replacementIntentId && replacementDeadlineMs !== null) || (replacementDeadlineMs !== null && replacementDeadlineMs <= dispatchedAtMs)
+    || (releaseDispatchedAtMs !== null && (!replacementIntentId || !replacementDeadlineMs || releaseDispatchedAtMs < dispatchedAtMs
+      || releaseDispatchedAtMs > now || releaseDispatchedAtMs >= replacementDeadlineMs))
+    || (originalReleasedAtMs !== null && (releaseDispatchedAtMs === null
+      || originalReleasedAtMs < Math.floor(releaseDispatchedAtMs / 1000) * 1000 || originalReleasedAtMs > now))
+    || (captureDispatchedAtMs !== null && (originalReleasedAtMs === null || releaseDispatchedAtMs === null
+      || !replacementDeadlineMs || captureDispatchedAtMs < Math.max(originalReleasedAtMs, releaseDispatchedAtMs)
+      || captureDispatchedAtMs >= replacementDeadlineMs || captureDispatchedAtMs > now))) return null;
+  return parsed.data;
+}
+
+const replacementAmount = ordinaryLiveHoldReplacementInput.shape.totalCents;
+const liveReplacementCharge = liveCharge.extend({ amount: replacementAmount });
+const liveReplacementIntent = liveIntent.extend({ amount: replacementAmount });
+const replacementCaptured = captured.extend({
+  amount: replacementAmount, amount_received: replacementAmount,
+  latest_charge: captured.shape.latest_charge.extend({ amount: replacementAmount, amount_captured: replacementAmount }),
+});
+function replacementOperationKey(scope: CaptureScope, record: ReplacementRecord) {
+  return 'calmer-live-replacement-v1:' + createHash('sha256').update(JSON.stringify([
+    scope.target.config.account, record.bindingDigest, record.generation, record.intentId, record.basis,
+    record.revision, record.approvedAtMs, record.dispatchedAtMs,
+  ])).digest('hex');
+}
+const replacementMetadata = (scope: CaptureScope, record: ReplacementRecord) => ({
+  calmer_purpose: 'ordinary_booking_hold_replacement_live_v1',
+  calmer_hold_replacement_key: replacementOperationKey(scope, record),
+});
+function exactReplacementIdentity(data: { id: string; customer: string; payment_method: string; amount: number; metadata: unknown },
+  scope: CaptureScope, record: ReplacementRecord) {
+  const card = scope.target.booking.card;
+  return data.id !== record.intentId && (!record.replacementIntentId || data.id === record.replacementIntentId)
+    && data.customer === card.stripeCustomerId && data.payment_method === card.paymentMethodId
+    && data.amount === record.basis.totalCents && isDeepStrictEqual(data.metadata, replacementMetadata(scope, record));
+}
+
+function normalizedReplacement(raw: unknown, scope: CaptureScope, record: ReplacementRecord, now: number) {
+  const result = liveReplacementIntent.safeParse(raw);
+  if (!result.success || !exactReplacementIdentity(result.data, scope, record)) return null;
+  const found = result.data;
+  if (found.status === 'requires_action' && found.amount_capturable === 0
+    && found.canceled_at === null && found.cancellation_reason === null && record.replacementDeadlineMs === null) {
+    return { intentId: found.id, deadlineMs: null };
+  }
+  const charge = liveReplacementCharge.safeParse(found.latest_charge);
+  const amount = record.basis.totalCents;
+  if (found.status !== 'requires_capture' || found.amount_capturable !== amount || found.canceled_at !== null || found.cancellation_reason !== null
+    || !charge.success || charge.data.payment_intent !== found.id || charge.data.customer !== found.customer
+    || charge.data.payment_method !== found.payment_method || charge.data.amount !== amount) return null;
+  const deadlineMs = charge.data.payment_method_details.card.capture_before * 1000;
+  return deadlineMs > now && (record.replacementDeadlineMs === null || deadlineMs === record.replacementDeadlineMs)
+    ? { intentId: found.id, deadlineMs } : null;
+}
+
+function replacementClient(scope: CaptureScope) {
+  const client = stripe(scope.target);
+  const stripeAccount = scope.target.config.account;
+  const retrieve = (id: string) => client.paymentIntents.retrieve(id, { expand: ['latest_charge'] }, { stripeAccount });
+  return { client, stripeAccount, retrieve };
+}
+
+async function wonReplacementClaim(row: ReceiptRow, scope: CaptureScope, requested: unknown,
+  next: ReplacementRecord, claim: ReplacementClaim) {
+  const saved = await claim(next);
+  const now = Date.now();
+  if (!saved || saved.id !== row.id || saved.user_id !== row.user_id || saved.email !== row.email
+    || saved.visit_scheduled_start !== row.visit_scheduled_start || saved.visit_scheduled_end !== row.visit_scheduled_end
+    || saved.visit_change_request !== row.visit_change_request
+    || !isDeepStrictEqual(saved.intake_context, { ...row.intake_context, [ordinaryLiveHoldReplacementKey]: next })
+    || !isDeepStrictEqual(captureScope(saved, scope.target.config.ownerId, scope.target.config.origin, requested, now, 'replacement'), scope)
+    || !isDeepStrictEqual(readReplacementRecord(saved, scope, now), next)) return null;
+  return saved;
+}
+
+function replacementPlan(scope: CaptureScope, providerHold: unknown, now: number) {
+  const { basis, approvedAtMs } = scope.binding;
+  return planOrdinaryBookingHoldCheckout({ ...scope.input, providerHold, now, checkout: {
+    approvedBasis: basis, approvedAtMs, authorizedTotalCents: basis.totalCents, settlementState: 'none',
+  } });
+}
+
+function releasedOriginal(raw: unknown, scope: CaptureScope, record: ReplacementRecord, now: number) {
+  const result = evidence(raw, scope.target, now);
+  if (!result || record.releaseDispatchedAtMs === null || result.status !== 'canceled' || result.amountCapturable !== 0
+    || result.amountReceived !== 0 || result.canceledAtMs === null || !result.cancellationReason
+    || result.canceledAtMs < Math.floor(record.releaseDispatchedAtMs / 1000) * 1000 || result.canceledAtMs > now
+    || (record.originalReleasedAtMs !== null && record.originalReleasedAtMs !== result.canceledAtMs)) return null;
+  return result.canceledAtMs;
+}
+
+/** Replace the whole hold, never just the difference. Caller must win and
+ * independently read the exact CAS in claim; returned progress is not paid.
+ */
+export async function startOrdinaryLiveHoldReplacement(row: ReceiptRow, ownerId: string, origin: string, requested: unknown,
+  claim: ReplacementClaim) {
+  const scope = captureScope(row, ownerId, origin, requested, Date.now(), 'replacement');
+  if (!scope || Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldReplacementKey)) return null;
+  try {
+    const { client, stripeAccount, retrieve } = replacementClient(scope);
+    const raw = await retrieve(scope.binding.intentId);
+    const now = Date.now();
+    const fresh = () => isDeepStrictEqual(captureScope(row, ownerId, origin, requested, Date.now(), 'replacement'), scope);
+    const planned = replacementPlan(scope, evidence(raw, scope.target, now), now);
+    if (planned.outcome !== 'authorize_replacement' || !fresh()) return null;
+    const card = scope.target.booking.card;
+    if (!await recheckOrdinaryBookedLiveCard(row.user_id, origin, card) || !fresh()) return null;
+    const record = replacementRecord.parse({ ...replacementBinding(scope), dispatchedAtMs: Date.now(),
+      replacementIntentId: null, replacementDeadlineMs: null, releaseDispatchedAtMs: null,
+      originalReleasedAtMs: null, captureDispatchedAtMs: null });
+    if (!await wonReplacementClaim(row, scope, requested, record, claim)
+      || Date.now() >= Math.min(record.deadlineMs, now + 60_000)) return null;
+    const returnUrl = new URL('/my-visits', origin);
+    returnUrl.searchParams.set('visit', row.id);
+    const replacement = await client.paymentIntents.create({
+      customer: card.stripeCustomerId, payment_method: card.paymentMethodId, payment_method_types: ['card'],
+      amount: record.basis.totalCents, currency: policy.currency, capture_method: 'manual', confirmation_method: 'automatic',
+      metadata: replacementMetadata(scope, record), confirm: true, use_stripe_sdk: true, return_url: returnUrl.href, expand: ['latest_charge'],
+    }, { stripeAccount, idempotencyKey: replacementOperationKey(scope, record) });
+    const checked = fresh() && normalizedReplacement(replacement, scope, record, Date.now());
+    return checked ? { ...record, replacementIntentId: checked.intentId, replacementDeadlineMs: checked.deadlineMs } : null;
+  } catch { return null; }
+}
+
+/** Reconcile an unlinked intent, or a now-completed bank challenge; no retries
+ * or additional authorizations. Exact bounded search fails closed on ambiguity.
+ */
+export async function readOrdinaryLiveHoldReplacementAuthorization(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
+  const now = Date.now();
+  const scope = captureScope(row, ownerId, origin, requested, now, 'replacement');
+  const record = scope && readReplacementRecord(row, scope, now);
+  if (!scope || !record || record.releaseDispatchedAtMs !== null) return null;
+  try {
+    const { client, stripeAccount, retrieve } = replacementClient(scope);
+    const customer = scope.target.booking.card.stripeCustomerId;
+    if (!await recheckOrdinaryBookedLiveCard(row.user_id, origin, scope.target.booking.card)) return null;
+    const selected = record.replacementIntentId ? null : await findExactlyOneStripeHoldIntent(client, stripeAccount, customer, {
+      gte: Math.floor(record.dispatchedAtMs / 1000), lte: Math.floor(Math.min(now, record.dispatchedAtMs + 60_000) / 1000),
+    }, replacementMetadata(scope, record), true);
+    const identity = record.replacementIntentId ?? selected?.id;
+    if (!identity) return null;
+    const raw = await retrieve(identity);
+    const seen = Date.now();
+    if (!isDeepStrictEqual(captureScope(row, ownerId, origin, requested, seen, 'replacement'), scope)
+      || raw.id !== identity || (selected && raw.created !== selected.created)) return null;
+    const checked = normalizedReplacement(raw, scope, record, seen);
+    return checked ? { ...record, replacementIntentId: checked.intentId, replacementDeadlineMs: checked.deadlineMs } : null;
+  } catch { return null; }
+}
+
+/** Claim release once, and independently verify the original is canceled and
+ * collected nothing. Existing dispatch is read-only, even after lost reply.
+ */
+export async function releaseOrdinaryLiveHoldForReplacement(row: ReceiptRow, ownerId: string, origin: string, requested: unknown,
+  claim: ReplacementClaim) {
+  const now = Date.now();
+  const scope = captureScope(row, ownerId, origin, requested, now, 'replacement');
+  const record = scope && readReplacementRecord(row, scope, now);
+  if (!scope || !record?.replacementIntentId || !record.replacementDeadlineMs || record.captureDispatchedAtMs !== null) return null;
+  try {
+    const { client, stripeAccount, retrieve } = replacementClient(scope);
+    const fresh = () => isDeepStrictEqual(captureScope(row, ownerId, origin, requested, Date.now(), 'replacement'), scope);
+    let released = record;
+    if (record.releaseDispatchedAtMs === null) {
+      const raw = await retrieve(record.replacementIntentId);
+      const original = await retrieve(record.intentId);
+      const seen = Date.now();
+      if (!fresh() || seen - now > 60_000 || !normalizedReplacement(raw, scope, record, seen)?.deadlineMs
+        || replacementPlan(scope, evidence(original, scope.target, seen), seen).outcome !== 'authorize_replacement') return null;
+      released = { ...record, releaseDispatchedAtMs: seen };
+      if (!await wonReplacementClaim(row, scope, requested, released, claim)
+        || Date.now() >= Math.min(record.deadlineMs, record.replacementDeadlineMs, now + 60_000)) return null;
+      // Cancellation cannot settle a hold. Only independent read below is evidence.
+      try { await client.paymentIntents.cancel(record.intentId, { cancellation_reason: 'requested_by_customer' },
+        { stripeAccount, idempotencyKey: replacementOperationKey(scope, record) + ':release-original' }); } catch { /* read only */ }
+    }
+    const raw = await retrieve(record.intentId);
+    const checked = fresh() && releasedOriginal(raw, scope, released, Date.now());
+    return checked ? { ...released, originalReleasedAtMs: checked } : null;
+  } catch { return null; }
+}
+
+/** Read verified replacement payment only if the original is independently
+ * confirmed released, exactly $0 collected, and this capture was durably claimed.
+ */
+export async function readOrdinaryLiveHoldReplacementSettlement(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
+  const now = Date.now();
+  const scope = captureScope(row, ownerId, origin, requested, now, 'replacement');
+  const record = scope && readReplacementRecord(row, scope, now);
+  if (!scope || !record?.replacementIntentId || !record.captureDispatchedAtMs || !record.originalReleasedAtMs) return null;
+  try {
+    const { retrieve } = replacementClient(scope);
+    const original = await retrieve(record.intentId);
+    const raw = await retrieve(record.replacementIntentId);
+    const readAt = Date.now();
+    const parsed = replacementCaptured.safeParse(raw);
+    if (!isDeepStrictEqual(captureScope(row, ownerId, origin, requested, readAt, 'replacement'), scope)
+      || !releasedOriginal(original, scope, record, readAt) || !parsed.success || !exactReplacementIdentity(parsed.data, scope, record)) return null;
+    const value = parsed.data;
+    const charge = value.latest_charge;
+    const totalCents = record.basis.totalCents;
+    if (value.amount_received !== totalCents || charge.amount !== totalCents || charge.amount_captured !== totalCents
+      || charge.payment_intent !== value.id || charge.customer !== value.customer || charge.payment_method !== value.payment_method) return null;
+    return replacementWitness.parse({ kind: 'ordinary_live_hold_replacement_paid_witness_v1', intentId: value.id, chargeId: charge.id,
+      stripeAccountId: scope.target.config.account, operationKey: replacementOperationKey(scope, record),
+      bindingDigest: record.bindingDigest, generation: record.generation,
+      totalCents, currency: policy.currency, dispatchedAtMs: record.captureDispatchedAtMs, verifiedAtMs: readAt });
+  } catch { return null; }
+}
+
+export async function captureOrdinaryLiveHoldReplacement(row: ReceiptRow, ownerId: string, origin: string, requested: unknown,
+  claim: ReplacementClaim) {
+  const now = Date.now();
+  const scope = captureScope(row, ownerId, origin, requested, now, 'replacement');
+  const record = scope && readReplacementRecord(row, scope, now);
+  if (!scope || !record?.replacementIntentId || !record.replacementDeadlineMs || !record.originalReleasedAtMs
+    || record.captureDispatchedAtMs !== null) return null;
+  try {
+    const { client, stripeAccount, retrieve } = replacementClient(scope);
+    const original = await retrieve(record.intentId);
+    const raw = await retrieve(record.replacementIntentId);
+    const checkedAt = Date.now();
+    if (!isDeepStrictEqual(captureScope(row, ownerId, origin, requested, checkedAt, 'replacement'), scope)
+      || checkedAt - now > 60_000 || !releasedOriginal(original, scope, record, checkedAt)
+      || !normalizedReplacement(raw, scope, record, checkedAt)?.deadlineMs) return null;
+    const saved = await wonReplacementClaim(row, scope, requested, { ...record, captureDispatchedAtMs: checkedAt }, claim);
+    if (!saved || Date.now() >= Math.min(record.replacementDeadlineMs, now + 60_000)) return null;
+    try { await client.paymentIntents.capture(record.replacementIntentId, {
+      amount_to_capture: record.basis.totalCents, final_capture: true,
+    }, { stripeAccount, idempotencyKey: replacementOperationKey(scope, record) + ':capture-replacement' }); } catch { /* read only */ }
+    return readOrdinaryLiveHoldReplacementSettlement(saved, ownerId, origin, requested);
+  } catch { return null; }
+}
+
+/** Privileged receipt caller only. This reads a challenge for the already
+ * linked replacement, with no server-side confirmation or original release. */
+export async function readOrdinaryLiveHoldReplacementIssuerHandoff(row: ReceiptRow, ownerId: string, origin: string, requested: unknown) {
+  const now = Date.now();
+  const scope = captureScope(row, ownerId, origin, requested, now, 'replacement');
+  const record = scope && readReplacementRecord(row, scope, now);
+  const key = () => process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_REPLACEMENT_ISSUER_ENABLED === 'true'
+    ? process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_PUBLISHABLE_KEY : undefined;
+  const publishableKey = key();
+  if (!scope || !record?.replacementIntentId || record.replacementDeadlineMs !== null || !publishableKey
+    || !/^pk_live_[A-Za-z0-9]+$/.test(publishableKey)) return null;
+  try {
+    const raw = await replacementClient(scope).retrieve(record.replacementIntentId);
+    const seen = Date.now();
+    const identity = normalizedReplacement(raw, scope, record, seen);
+    if (identity?.intentId !== record.replacementIntentId || identity.deadlineMs !== null
+      || !isDeepStrictEqual(captureScope(row, ownerId, origin, requested, seen, 'replacement'), scope)
+      || key() !== publishableKey || raw.next_action?.type !== 'use_stripe_sdk'
+      || !raw.client_secret?.startsWith(record.replacementIntentId + '_secret_')) return null;
+    const handoff = stripeIssuerVerificationResult.safeParse({ outcome: 'verify_with_bank', account: scope.target.config.account,
+      clientSecret: raw.client_secret, publishableKey, revision: record.revision, totalCents: record.basis.totalCents });
+    return handoff.success ? handoff.data : null;
+  } catch { return null; }
+}
+
+const replacementWitness = captureWitness.extend({
+  kind: z.literal('ordinary_live_hold_replacement_paid_witness_v1'), totalCents: replacementAmount,
+  operationKey: z.string().regex(/^calmer-live-replacement-v1:[a-f0-9]{64}$/),
+}).strict();
+
+function matchedReplacementWitness(row: ReceiptRow, ownerId: string, origin: string, witness: unknown, now: number) {
+  const parsed = replacementWitness.safeParse(witness);
+  const linked = replacementRecord.safeParse(row.intake_context[ordinaryLiveHoldReplacementKey]);
+  if (!parsed.success || !linked.success) return null;
+  const requested = { revision: linked.data.revision, totalCents: linked.data.basis.totalCents, authorizeExactCharge: true,
+    acknowledgeHoldOverlap: true } as const;
+  const scope = captureScope(row, ownerId, origin, requested, now, 'replacement');
+  const record = scope && readReplacementRecord(row, scope, now);
+  const data = parsed.data;
+  if (!scope || !record?.captureDispatchedAtMs || data.intentId !== record.replacementIntentId
+    || data.bindingDigest !== record.bindingDigest || data.generation !== record.generation
+    || data.operationKey !== replacementOperationKey(scope, record) || data.stripeAccountId !== scope.target.config.account
+    || data.totalCents !== record.basis.totalCents || data.dispatchedAtMs !== record.captureDispatchedAtMs
+    || data.verifiedAtMs < data.dispatchedAtMs || data.verifiedAtMs > now) return null;
+  return { witness: data, basis: record.basis, revision: record.revision, card: scope.target.booking.card, requested };
+}
+
+/** Owned receipt projection; never reads or exposes raw Stripe information. */
+export function ordinaryLiveHoldReplacementAvailability(row: ReceiptRow, ownerId: string, origin: string,
+  revision: number, totalCents: number, now: number) {
+  const scope = captureScope(row, ownerId, origin, { revision, totalCents, authorizeExactCharge: true,
+    acknowledgeHoldOverlap: true }, now, 'replacement');
+  if (!scope) return null;
+  if (!Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryLiveHoldReplacementKey)) {
+    return now < scope.binding.deadlineMs ? 'authorize' as const : 'needs_attention' as const;
+  }
+  const record = readReplacementRecord(row, scope, now);
+  if (!record) return 'needs_attention' as const;
+  if (record.captureDispatchedAtMs) return 'check_payment' as const;
+  if (!record.replacementIntentId) return 'check_authorization' as const;
+  if (!record.replacementDeadlineMs) return 'verify_bank' as const;
+  if (record.replacementDeadlineMs <= now || (!record.originalReleasedAtMs && record.deadlineMs <= now)) return 'needs_attention' as const;
+  return record.releaseDispatchedAtMs && !record.originalReleasedAtMs ? 'check_payment' as const : 'ready_to_pay' as const;
 }

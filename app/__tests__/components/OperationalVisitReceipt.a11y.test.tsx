@@ -824,3 +824,68 @@ it('only pays the exact ordinary tip after explicit confirmation and checks a pe
     { action: 'read_ordinary_paid_tip', ...tip },
   ]);
 });
+
+describe('live replacement for a booking hold below the final total', () => {
+  const amount = { revision: 4, totalCents: 6500 };
+  const review = { ...amount, outcome: 'review_visit_total', currency: 'usd', travelMinutes: 15, onSiteMinutes: 50,
+    travelCents: 1500, onSiteCents: 5000, approval: 'approved', charge: 'disabled', funding: 'booking_hold_replacement' };
+  const step = (replacement: string) => json({ ...review, replacement });
+  const handoff = { ...amount, outcome: 'verify_with_bank', account: 'acct_Fictional', publishableKey: 'pk_live_Fictional',
+    clientSecret: 'pi_Fictional_secret_Fictional' };
+
+  it('requires consent to overlapping holds, checks authorization after the bank, then takes a distinct exact payment click', async () => {
+    bank.mockReset().mockResolvedValue({ paymentIntent: { status: 'requires_capture' } });
+    const request = vi.fn().mockResolvedValueOnce(step('authorize')).mockResolvedValueOnce(step('verify_bank'))
+      .mockResolvedValueOnce(json(handoff)).mockResolvedValueOnce(step('ready_to_pay'))
+      .mockResolvedValueOnce(step('check_payment')).mockResolvedValueOnce(json({ ...amount, outcome: 'paid', followupReady: true }))
+      .mockResolvedValueOnce(json({ ...amount, outcome: 'completed', travelMinutes: 15, onSiteMinutes: 50,
+        travelCents: 1500, onSiteCents: 5000, payment: 'verified_at_checkout', rating: null, review: null, tip: null, tipAllowed: true }));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    const authorize = await screen.findByRole('button', { name: 'Authorize $65 hold' });
+    expect(authorize).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /original \$50 hold and the new \$65 hold/ }));
+    fireEvent.click(authorize);
+    fireEvent.click(authorize);
+    expect(screen.queryByRole('button', { name: 'Pay $65' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify new hold with your bank' }));
+    const pay = await screen.findByRole('button', { name: 'Pay $65' });
+    expect(bank).toHaveBeenCalledExactlyOnceWith(handoff);
+    expect(screen.queryByText(handoff.clientSecret)).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(4);
+    fireEvent.click(pay);
+    fireEvent.click(pay);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check payment status' }));
+    expect(await screen.findByText('Your visit is complete')).toBeVisible();
+    expect(request.mock.calls.filter(([, opts]) => opts.method === 'POST').map(([, opts]) => JSON.parse(String(opts.body)))).toEqual([
+      { ...amount, action: 'authorize_live_booking_hold_replacement', acknowledgeHoldOverlap: true },
+      { ...amount, action: 'verify_live_booking_hold_replacement_with_bank' },
+      { ...amount, action: 'read_live_booking_hold_replacement' },
+      { ...amount, action: 'pay_live_booking_hold_replacement', authorizeExactCharge: true },
+      { ...amount, action: 'read_live_booking_hold_replacement_payment' },
+    ]);
+  });
+
+  it('cannot offer payment on a changed breakdown, nor retry a possibly dispatched payment automatically', async () => {
+    const request = vi.fn().mockResolvedValueOnce(step('authorize'))
+      .mockResolvedValueOnce(step('ready_to_pay'))
+      .mockResolvedValueOnce(json({ ...review, replacement: 'ready_to_pay', travelCents: 1400, onSiteCents: 5100 }))
+      .mockResolvedValueOnce(step('ready_to_pay'))
+      .mockResolvedValueOnce(json({ ...amount, revision: 5, outcome: 'paid', followupReady: true }))
+      .mockResolvedValueOnce(step('ready_to_pay'));
+    vi.stubGlobal('fetch', request);
+    render(<OperationalVisitReceipt reference="receipt-ref" />);
+    const authorize = await screen.findByRole('button', { name: 'Authorize $65 hold' });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(authorize);
+    const check = await screen.findByRole('button', { name: 'Check replacement hold' });
+    expect(screen.queryByRole('button', { name: 'Pay $65' })).not.toBeInTheDocument();
+    fireEvent.click(check);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay $65' }));
+    const status = await screen.findByRole('button', { name: 'Check payment status' });
+    fireEvent.click(status);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(6));
+    expect(screen.queryByRole('button', { name: 'Pay $65' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Your visit is complete')).not.toBeInTheDocument();
+  });
+});

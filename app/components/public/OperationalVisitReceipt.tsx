@@ -28,6 +28,16 @@ const paymentPreparationCopy: Record<NonNullable<PaymentReview['preparation']>, 
   needs_attention: 'Payment preparation needs attention. No payment is recorded here.',
 };
 
+type ReplacementStage = NonNullable<PaymentReview['replacement']>;
+const replacementCopy: Record<ReplacementStage, string> = {
+  authorize: 'Your total is more than the original booking hold. A new temporary hold is needed for the full total.',
+  check_authorization: 'Check whether your new hold was authorized before continuing.',
+  verify_bank: 'Your bank needs you to verify the new hold. This does not pay for your visit.',
+  ready_to_pay: 'Your new hold is verified. Your original hold will be released without charge before this payment is collected.',
+  check_payment: 'Check the payment status before taking another payment action.',
+  needs_attention: 'We could not verify the new hold or its payment. Reload your summary for the latest status.',
+};
+
 type PaymentStatus = z.infer<typeof visitChargeStatusSchema>['outcome'];
 const paymentStatusCopy: Record<PaymentStatus, string> = {
   paid: 'Payment verified.',
@@ -194,6 +204,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const [testTipPreparationOutcome, setTestTipPreparationOutcome] = useState<z.infer<typeof testTipPreparationReply>['outcome']>();
   const [holdTipPercent, setHoldTipPercent] = useState<VisitTipPercent>();
   const [acknowledgeTestHoldOverlap, setAcknowledgeTestHoldOverlap] = useState(false);
+  const [acknowledgeLiveHoldOverlap, setAcknowledgeLiveHoldOverlap] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>();
   const [paymentReview, setPaymentReview] = useState<PaymentReview>();
   const [loading, setLoading] = useState(true);
@@ -231,6 +242,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           if (!controller.signal.aborted) {
             setReceipt(undefined);
             setPaymentReview(review.data);
+            setAcknowledgeLiveHoldOverlap(false);
           }
           return;
         }
@@ -352,7 +364,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   }
 
   async function approveTotal() {
-    if (!paymentReview || paymentReview.approval !== 'required' || observationOnly || active.current || message) return;
+    if (!paymentReview || paymentReview.funding === 'booking_hold_replacement' || paymentReview.approval !== 'required' || observationOnly || active.current || message) return;
     active.current = true;
     setBusy(true);
     try {
@@ -375,7 +387,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   }
 
   async function preparePayment() {
-    if (!paymentReview || paymentReview.approval !== 'approved' || observationOnly || active.current || message
+    if (!paymentReview || paymentReview.funding === 'booking_hold_replacement' || paymentReview.approval !== 'approved' || observationOnly || active.current || message
       || (paymentReview.preparation !== 'not_prepared' && paymentReview.preparation !== 'preparation_pending')) return;
     active.current = true;
     setBusy(true);
@@ -403,8 +415,77 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     }
   }
 
+  async function advanceHoldReplacement(stage: ReplacementStage) {
+    if (!paymentReview || paymentReview.funding !== 'booking_hold_replacement' || paymentReview.approval !== 'approved'
+      || paymentReview.replacement !== stage || observationOnly || message || active.current
+      || (stage === 'authorize' && !acknowledgeLiveHoldOverlap) || stage === 'needs_attention') return;
+    const current = paymentReview;
+    const { revision, totalCents } = current;
+    const request = async (action: string, consent: object = {}): Promise<unknown> => {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, revision, totalCents, ...consent }) });
+      return response.ok ? await response.json() : null;
+    };
+    const exact = (value: { revision: number; totalCents: number }) =>
+      value.revision === revision && value.totalCents === totalCents;
+    const readReview = (body: unknown) => {
+      const result = visitPaymentReviewSchema.safeParse(body);
+      if (!result.success || !exact(result.data) || result.data.funding !== 'booking_hold_replacement'
+        || !result.data.replacement || result.data.approval !== 'approved'
+        || result.data.travelCents !== current.travelCents || result.data.onSiteCents !== current.onSiteCents
+        || result.data.travelMinutes !== current.travelMinutes || result.data.onSiteMinutes !== current.onSiteMinutes) {
+        throw new Error('Replacement not verified');
+      }
+      return result.data;
+    };
+
+    active.current = true;
+    setBusy(true);
+    setAcknowledgeLiveHoldOverlap(false);
+    try {
+      if (stage === 'authorize') {
+        const recorded = readReview(await request('authorize_live_booking_hold_replacement', { acknowledgeHoldOverlap: true }));
+        const checked = recorded.replacement === 'ready_to_pay'
+          ? readReview(await request('read_live_booking_hold_replacement')) : recorded;
+        if (checked.replacement === 'authorize') throw new Error('Replacement attempt not verified');
+        setPaymentReview(checked);
+      } else if (stage === 'verify_bank' || stage === 'check_authorization') {
+        if (stage === 'verify_bank') {
+          const bank = stripeIssuerVerificationResult.safeParse(await request('verify_live_booking_hold_replacement_with_bank'));
+          if (!bank.success || !exact(bank.data)) throw new Error('Bank verification unavailable');
+          try { await runVisitBankVerification(bank.data); } catch { /* Only the exact read below decides readiness. */ }
+        }
+        const checked = readReview(await request('read_live_booking_hold_replacement'));
+        if (checked.replacement === 'authorize') throw new Error('Replacement attempt not verified');
+        setPaymentReview(checked);
+      } else {
+        const body = stage === 'ready_to_pay'
+          ? await request('pay_live_booking_hold_replacement', { authorizeExactCharge: true })
+          : await request('read_live_booking_hold_replacement_payment');
+        const result = visitChargeStatusSchema.safeParse(body);
+        if (result.success && exact(result.data) && result.data.outcome === 'paid' && result.data.followupReady === true) {
+          reloadSummary();
+          return;
+        }
+        const checked = readReview(body);
+        // Do not offer another payment after a possibly dispatched payment.
+        if (checked.replacement !== 'check_payment' && checked.replacement !== 'needs_attention') {
+          throw new Error('Replacement payment status not verified');
+        }
+        setPaymentReview(checked);
+      }
+    } catch {
+      setPaymentReview(value => value === current ? { ...current, replacement:
+        stage === 'ready_to_pay' || stage === 'check_payment' ? 'check_payment' : 'check_authorization' } : value);
+    } finally {
+      setBusy(false);
+      active.current = false;
+    }
+  }
+
   async function checkout(action: 'pay' | 'check' | 'bank') {
-    if (!paymentReview || observationOnly || active.current || message || !paymentReview.checkout
+    if (!paymentReview || paymentReview.funding === 'booking_hold_replacement' || observationOnly || active.current || message || !paymentReview.checkout
       || (action === 'pay' && (paymentReview.checkout !== 'ready_to_pay' || paymentStatus))
       || (action === 'bank' && paymentStatus !== 'issuer_verification_required')) return;
     active.current = true;
@@ -715,7 +796,26 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     {paymentReview && !observationOnly && <>
       <h3>Review your visit total</h3>
       <VisitSummaryTotals totals={paymentReview} />
-      {paymentReview.approval === 'approved' ? <>
+      {paymentReview.funding === 'booking_hold_replacement' && paymentReview.approval === 'approved' && paymentReview.replacement ? <>
+        <p role="status">{busy ? 'Checking the replacement hold…' : replacementCopy[paymentReview.replacement]}</p>
+        {paymentReview.replacement === 'authorize' && <label className="flex items-start gap-2">
+          <input type="checkbox" checked={acknowledgeLiveHoldOverlap} disabled={busy}
+            onChange={event => setAcknowledgeLiveHoldOverlap(event.target.checked)} />
+          <span>I understand the original {formatVisitPrice(visitBookingHoldPolicy.amountCents)} hold and the new {formatVisitPrice(paymentReview.totalCents)} hold may briefly appear together. A hold is not a charge.</span>
+        </label>}
+        {!message && paymentReview.replacement !== 'needs_attention' && <button type="button" className="pf-button"
+          disabled={busy || (paymentReview.replacement === 'authorize' && !acknowledgeLiveHoldOverlap)}
+          onClick={() => { if (paymentReview.replacement) void advanceHoldReplacement(paymentReview.replacement); }}>
+          {paymentReview.replacement === 'authorize' ? 'Authorize ' + formatVisitPrice(paymentReview.totalCents) + ' hold'
+            : paymentReview.replacement === 'check_authorization' ? 'Check replacement hold'
+              : paymentReview.replacement === 'verify_bank' ? 'Verify new hold with your bank'
+                : paymentReview.replacement === 'ready_to_pay' ? 'Pay ' + formatVisitPrice(paymentReview.totalCents)
+                  : 'Check payment status'}
+        </button>}
+        {!message && (paymentReview.replacement === 'needs_attention' || paymentReview.replacement === 'check_authorization'
+          || paymentReview.replacement === 'check_payment') &&
+          <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
+      </> : paymentReview.approval === 'approved' ? <>
         <p role="status">{busy && paymentReview.checkout ? 'Checking payment…' : paymentStatus ? paymentStatusCopy[paymentStatus]
           : paymentReview.checkout === 'check_payment' ? 'A payment attempt is recorded. Check its status.'
           : paymentReview.preparation ? paymentPreparationCopy[paymentReview.preparation] : 'Total approved. No payment was taken.'}</p>

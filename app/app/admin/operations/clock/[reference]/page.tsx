@@ -43,9 +43,9 @@ type ClockRead = {
 };
 
 async function readClock(reference: string, ownerId: string, pinnedCustomerId?: string, hosted?: HostedClockSettings,
-  travel?: TravelRehearsalPin, showOrdinaryCheckout = false): Promise<ClockRead | null | typeof wrongClockLane> {
+  travel?: TravelRehearsalPin, checkoutOrigin?: string): Promise<ClockRead | null | typeof wrongClockLane> {
   const readVisit = () => {
-    const query = getSupabaseAdmin().from('projects').select(travel ? `${operationalClockFields},email` as const : operationalClockFields)
+    const query = getSupabaseAdmin().from('projects').select(travel || checkoutOrigin ? `${operationalClockFields},email` as const : operationalClockFields)
       .eq('id', reference).eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode);
     if (pinnedCustomerId) query.eq('user_id', pinnedCustomerId);
     if (hosted) query.eq('intake_context->>operationalHostedCardTestFixture', 'true');
@@ -62,7 +62,7 @@ async function readClock(reference: string, ownerId: string, pinnedCustomerId?: 
       : projectOperationalOwnerClock(saved.data, ownerId, now);
     const email = visit.data && 'email' in visit.data ? visit.data.email : null;
     const breakdown = travel ? readSavedTravelRehearsalForOwner({ ...saved.data, email }, travel, now) : null;
-    const checkout = showOrdinaryCheckout && !clock ? projectOwnerOperationalCheckout(saved.data, ownerId, now) : null;
+    const checkout = checkoutOrigin && !clock ? projectOwnerOperationalCheckout({ ...saved.data, email }, ownerId, now, checkoutOrigin) : null;
     let testSettlement: TestSettlement | null = null;
     if (checkout?.outcome === 'completed' && checkout.totalCents > 0
       && ordinaryTestSettlementSettings()?.ownerId === ownerId) {
@@ -107,8 +107,9 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
   const travel = local ? localOperationalTravelCancellationSettings() : null;
   const scopedTravel = local && travel?.visitId === reference.data && travel.ownerId === operator.id
     && travel.userId === local.userId && travel.origin === local.origin ? travel : undefined;
-  const checkoutEnabled = Boolean(cloud && operationalOwnerCheckoutSettings()?.ownerId === operator.id);
-  const loaded = await readClock(reference.data, operator.id, pinned?.userId, hosted ?? undefined, scopedTravel, checkoutEnabled);
+  const checkoutSettings = cloud ? operationalOwnerCheckoutSettings() : null;
+  const checkoutOrigin = checkoutSettings?.ownerId === operator.id ? checkoutSettings.origin : undefined;
+  const loaded = await readClock(reference.data, operator.id, pinned?.userId, hosted ?? undefined, scopedTravel, checkoutOrigin);
   if (loaded === wrongClockLane) notFound();
   const clock = loaded?.clock;
   const breakdown = loaded?.breakdown;
@@ -129,7 +130,8 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
       : !checkout && <p role="status">No timer actions are available. The visit may be closed or its saved agreement is not ready.</p>}
     {checkout && <section aria-label="Saved visit wrap-up" className="space-y-2">
       <h2>{checkout.outcome === 'no_answer' ? 'Visit ended without contact'
-        : checkout.outcome === 'payment_review' ? 'Saved total for payment review' : 'Saved checkout'}</h2>
+        : checkout.outcome === 'payment_review' ? 'Saved total for payment review'
+          : checkout.outcome === 'hold_payment_verified' ? 'Visit payment verified' : 'Saved checkout'}</h2>
       {checkout.outcome !== 'no_answer' && <dl>
         <dt>Travel</dt><dd>{checkout.travelMinutes} min · {formatVisitPrice(checkout.travelCents)}</dd>
         <dt>On-site time</dt><dd>{checkout.onSiteMinutes} min · {formatVisitPrice(checkout.onSiteCents)}</dd>
@@ -137,7 +139,9 @@ export default async function OwnerClockPage({ params }: { params: Promise<{ ref
       </dl>}
       {checkout.outcome === 'payment_review'
         ? <p>This shows the recorded visit amount, not payment approval or collection.</p>
-        : <p>The timer did not collect a payment.</p>}
+        : checkout.outcome === 'hold_payment_verified'
+          ? <p>Verified service payment collected against the booking hold. A separate tip is not included.</p>
+          : <p>The timer did not collect a payment.</p>}
       {loaded?.testSettlement && <div>
         <h3>Test payment status</h3>
         <p role="status">{testSettlementCopy[loaded.testSettlement]}</p>
