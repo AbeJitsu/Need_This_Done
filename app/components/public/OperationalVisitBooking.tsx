@@ -59,10 +59,11 @@ const testAvailabilityResponse = z.object({
   reserved: z.literal(false), charge: z.literal('disabled'),
 }).strict();
 const testHoldResponse = z.object({
-  outcome: z.enum(['test_hold_consent_saved', 'test_hold_verified', 'test_hold_bank_verification_required', 'test_hold_needs_review']),
+  outcome: z.enum(['test_hold_consent_saved', 'test_hold_verified', 'test_hold_bank_verification_required', 'test_hold_needs_review', 'test_hold_expired']),
   revision: z.number().int().positive(), amountCents: z.literal(visitBookingHoldPolicy.amountCents),
   reserved: z.literal(false), charge: z.literal('disabled'),
-}).strict();
+  expiredGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1).optional(),
+}).strict().refine(result => (result.outcome === 'test_hold_expired') === (result.expiredGeneration !== undefined));
 type Quote = z.infer<typeof quoteSchema>;
 type Alternate = { date: string; time: string };
 const cardUnavailableCopy = 'This time isn’t reserved. You can ask for another time while secure card setup is unavailable.';
@@ -77,6 +78,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
   const [stripeCheckout, setStripeCheckout] = useState<{ quoteId: string; url: string }>();
   const [agreeToHold, setAgreeToHold] = useState(false);
   const [testHoldStatus, setTestHoldStatus] = useState<z.infer<typeof testHoldResponse>['outcome']>();
+  const [expiredGeneration, setExpiredGeneration] = useState<number>();
   const [ordinarySetupNeedsReload, setOrdinarySetupNeedsReload] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [showAlternate, setShowAlternate] = useState(false);
@@ -129,10 +131,11 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     }
   }
 
-  async function checkTestHold(readOnly: boolean, verifyBank = false) {
+  async function checkTestHold(readOnly: boolean, verifyBank = false, renew = false) {
     const hold = quote?.ordinaryStripeTestBookingHold;
     if (!quote || !hold || hostedTestCard || quote.cardSetup !== 'test_verified' || active.current || (readOnly && !hold.consentSaved)
       || (verifyBank && (!readOnly || testHoldStatus !== 'test_hold_bank_verification_required'))
+      || (renew && (!readOnly || !expiredGeneration || testHoldStatus !== 'test_hold_expired'))
       || (!readOnly && (hold.attemptRecorded || (!hold.consentSaved && !agreeToHold)))) return;
     active.current = true;
     setBusy(true);
@@ -147,13 +150,13 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     const readResult = async (action: string, extra: object = {}) => {
       const result = testHoldResponse.safeParse(await send(action, extra));
       if (!result.success || result.data.revision !== quote.revision || result.data.amountCents !== hold.amountCents) throw Error('Unverified test hold');
-      return result.data.outcome;
+      return result.data;
     };
     try {
       if (!readOnly && !hold.consentSaved) {
         const consent = await readResult('authorize_ordinary_stripe_test_booking_hold', { amountCents: hold.amountCents,
           holdTermsVersion: hold.version, acceptTestBookingHold: true, renewAfterExpiry: true });
-        if (consent !== 'test_hold_consent_saved') throw Error('Consent not verified');
+        if (consent.outcome !== 'test_hold_consent_saved') throw Error('Consent not verified');
         setQuote({ ...quote, ordinaryStripeTestBookingHold: { ...hold, consentSaved: true } });
       }
       if (verifyBank) {
@@ -165,12 +168,15 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         // A closed or successful Stripe dialog is not proof. Always reread the saved hold.
         await runVisitBankVerification(handoff.data).catch(() => {});
       }
-      const status = await readResult(readOnly ? 'read_ordinary_stripe_test_booking_hold' : 'start_ordinary_stripe_test_booking_hold');
-      if (status === 'test_hold_consent_saved') throw Error('Test hold not verified');
-      setTestHoldStatus(status);
+      const result = renew ? await readResult('renew_ordinary_stripe_test_booking_hold', { expiredGeneration })
+        : await readResult(readOnly ? 'read_ordinary_stripe_test_booking_hold' : 'start_ordinary_stripe_test_booking_hold');
+      if (result.outcome === 'test_hold_consent_saved') throw Error('Test hold not verified');
+      setTestHoldStatus(result.outcome);
+      setExpiredGeneration(result.expiredGeneration);
       setQuote({ ...quote, ordinaryStripeTestBookingHold: { ...hold, consentSaved: true, attemptRecorded: true } });
     } catch {
       setTestHoldStatus('test_hold_needs_review');
+      setExpiredGeneration(undefined);
       setMessage({ text: 'Could not verify the test hold. Reload the quote to check its status. No appointment was reserved.', error: true });
     } finally {
       active.current = false;
@@ -326,6 +332,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     setReload(previous => previous + 1);
     setAgreeToHold(false);
     setTestHoldStatus(undefined);
+    setExpiredGeneration(undefined);
   }
 
   const ordinaryCardSetup = !hostedTestCard && quote?.ordinaryStripeTestCardSetup === true;
@@ -371,6 +378,12 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
               <p role="status">Stripe needs bank verification. The test quote is not accepted.</p>
               <button type="button" className="pf-button" disabled={busy} onClick={() => { void checkTestHold(true, true); }}>
                 Verify test hold with bank
+              </button>
+            </>}
+            {testHoldStatus === 'test_hold_expired' && <>
+              <p role="status">Stripe confirmed the old test hold expired. You can request a replacement without making a payment.</p>
+              <button type="button" className="pf-button" disabled={busy} onClick={() => { void checkTestHold(true, false, true); }}>
+                Renew expired test hold
               </button>
             </>}
             {testHoldStatus === 'test_hold_needs_review' && <>

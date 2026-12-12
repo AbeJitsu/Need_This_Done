@@ -513,6 +513,27 @@ describe('private Stripe booking hold', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('offers explicit replacement only after the saved generation is confirmed expired', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...holdQuote,
+      ordinaryStripeTestBookingHold: { ...holdQuote.ordinaryStripeTestBookingHold, consentSaved: true, attemptRecorded: true },
+    })).mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_expired', expiredGeneration: 1 }))
+      .mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_verified' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    const check = await screen.findByRole('button', { name: 'Check test hold' });
+    expect(screen.queryByRole('button', { name: 'Renew expired test hold' })).not.toBeInTheDocument();
+    fireEvent.click(check);
+    const renew = await screen.findByRole('button', { name: 'Renew expired test hold' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fireEvent.click(renew);
+    fireEvent.click(renew);
+    expect(await screen.findByText('Test hold verified. No payment was taken.')).toBeVisible();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({
+      action: 'renew_ordinary_stripe_test_booking_hold', revision: 2, suggestionId, expiredGeneration: 1,
+    });
+  });
+
   it('uses a status-only read after reload and does not accept a bank challenge as a hold', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(json({ ...holdQuote,
       ordinaryStripeTestBookingHold: { ...holdQuote.ordinaryStripeTestBookingHold, consentSaved: true, attemptRecorded: true },

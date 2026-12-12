@@ -144,6 +144,7 @@ type ScopeSettings = { origin: string; ownerId: string };
 const holdConsentKey = 'operationalOrdinaryStripeTestHoldConsent';
 const holdAttemptKey = 'operationalOrdinaryStripeTestHoldAttempt';
 const holdDispatchKey = 'operationalOrdinaryStripeTestHoldDispatch';
+const holdPreviousKey = 'operationalOrdinaryStripeTestHoldPrevious';
 const testHoldRequired = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED === 'true';
 function currentHoldBooking(row: ScopedBooking['row'], proposal: BookingProposal, card: unknown) {
   return { visitId: row.id, userId: row.user_id, proposalId: proposal.suggestion.id,
@@ -162,9 +163,9 @@ function scopedTestHold(saved: ScopedBooking, proposal: BookingProposal, setting
     || (claim.attempt.intentId && !alreadyDispatched)) return null;
   return { claim, dispatch, alreadyDispatched, input: { ...settings, currentBooking, savedConsent: consent, savedAttempt } };
 }
-function holdView(status: string, revision: number) {
+function holdView(status: string, revision: number, expiredGeneration?: number) {
   return respond({ outcome: status, revision, amountCents: visitBookingHoldPolicy.amountCents,
-    reserved: false, charge: 'disabled' });
+    reserved: false, charge: 'disabled', ...(expiredGeneration ? { expiredGeneration } : {}) });
 }
 const holdUnavailable = () => respond({ error: 'The test hold is not verified. No time was reserved.', code: 'test_hold_unverified' }, 428);
 
@@ -174,14 +175,15 @@ async function readExactTestHold(saved: ScopedBooking, proposal: BookingProposal
   const evidence = await readOrdinaryStripeTestBookingHold(hold.input);
   const state = planOrdinaryVisitBookingHold({ ...hold.input, providerHold: evidence, now: Date.now(), bookingState: 'pending' });
   return state.outcome === 'held' ? { ...state, attempt: { ...hold.claim.attempt, captureBeforeMs: state.captureBeforeMs },
-    expiryRecorded: hold.claim.attempt.captureBeforeMs === state.captureBeforeMs } : state;
+    expiryRecorded: hold.claim.attempt.captureBeforeMs === state.captureBeforeMs }
+    : state.outcome === 'claim_authorization' ? { ...state, verifiedAtMs: evidence?.readAtMs } : state;
 }
 
 async function saveTestHoldConsent(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings, binding: Binding, sessionId: string) {
   const previous = scopedTestHold(saved, proposal, settings);
   if (previous) return holdView('test_hold_consent_saved', saved.context.workflow.revision);
   // Never discard an older claim automatically just because a quote changed.
-  if ([holdConsentKey, holdAttemptKey, holdDispatchKey].some(key => Object.prototype.hasOwnProperty.call(saved.context, key))) return conflict();
+  if ([holdConsentKey, holdAttemptKey, holdDispatchKey, holdPreviousKey].some(key => Object.prototype.hasOwnProperty.call(saved.context, key))) return conflict();
   const card = await ordinaryStripeTestCardProofForHold(binding, sessionId);
   if (!card || !ordinaryStripeTestBookingHoldEnabled(settings.origin)) return holdUnavailable();
   const current = await readScopedBooking(saved.row.id, saved.row.user_id);
@@ -204,7 +206,7 @@ async function saveTestHoldConsent(saved: ScopedBooking, proposal: BookingPropos
 
 async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings,
   action: 'start_ordinary_stripe_test_booking_hold' | 'read_ordinary_stripe_test_booking_hold'
-    | 'start_ordinary_stripe_test_hold_bank_verification') {
+    | 'start_ordinary_stripe_test_hold_bank_verification' | 'renew_ordinary_stripe_test_booking_hold', expiredGeneration?: number) {
   const hold = scopedTestHold(saved, proposal, settings);
   const revision = saved.context.workflow.revision;
   if (!hold) return holdUnavailable();
@@ -219,10 +221,16 @@ async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, s
     if (!await refreshed(saved)) return conflict();
     return handoff ? respond(handoff) : holdUnavailable();
   }
-  if (hold.alreadyDispatched || action === 'read_ordinary_stripe_test_booking_hold') {
+  const renewing = action === 'renew_ordinary_stripe_test_booking_hold';
+  if (renewing && (!hold.alreadyDispatched || !hold.claim.attempt.intentId
+    || hold.claim.attempt.generation !== expiredGeneration)) return conflict();
+  if (!renewing && (hold.alreadyDispatched || action === 'read_ordinary_stripe_test_booking_hold')) {
     const checked = await readExactTestHold(saved, proposal, settings);
     const current = await refreshed(saved);
     if (!current) return conflict();
+    if (checked?.outcome === 'claim_authorization') {
+      return holdView('test_hold_expired', revision, hold.claim.attempt.generation);
+    }
     if (checked?.outcome === 'held') {
       if (checked.captureBeforeMs <= Date.now()) return holdUnavailable();
       // A successful bank challenge may establish the first actual expiry.
@@ -243,11 +251,21 @@ async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, s
     window: suggestion, now, driveMinutes: suggestion.driveMinutes }), TIMEOUT_LIMITS.DATABASE, 'Recheck slot before test hold');
   if (!availability.ok) return availability.status === 503 ? failed() : conflict();
   if (!sameOperationalBookingRoute(routeCheck, availability.routeCheck)) return conflict();
+  const replacement = renewing ? await readExactTestHold(saved, proposal, settings) : null;
+  if (renewing && (replacement?.outcome !== 'claim_authorization' || !replacement.verifiedAtMs)) return holdUnavailable();
+  const renewal = replacement?.outcome === 'claim_authorization' ? replacement : null;
+  const submission = renewal?.next ?? hold.claim.attempt;
+  const input = { ...hold.input, savedAttempt: submission };
   let markerRow: ScopedBooking | null = null;
-  const evidence = await startOrdinaryStripeTestBookingHold(hold.input, async () => {
+  const evidence = await startOrdinaryStripeTestBookingHold(input, async () => {
     const current = await refreshed(saved);
-    if (!current || markerRow) return false;
-    const next = { ...current.context, [holdDispatchKey]: hold.dispatch };
+    if (!current || markerRow || (renewal && (!renewal.verifiedAtMs || Date.now() - renewal.verifiedAtMs >= 60_000))) return false;
+    // One compare-and-swap retires the expired generation and claims dispatch
+    // for its successor. Retrying a stale generation can never send again.
+    const next = { ...current.context,
+      [holdDispatchKey]: { bindingDigest: submission.bindingDigest, generation: submission.generation },
+      ...(renewal ? { [holdAttemptKey]: submission,
+        [holdPreviousKey]: { ...hold.claim.attempt, expiryVerifiedAtMs: renewal.verifiedAtMs } } : {}) };
     if (await saveScopedStripeCard(current, next) !== 'saved') return false;
     const written = await readScopedBooking(saved.row.id, saved.row.user_id);
     if (!written || written.row.email !== saved.row.email || !isDeepStrictEqual(written.context, next)
@@ -259,9 +277,9 @@ async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, s
   if (!evidence || !markerRow) return holdView('test_hold_needs_review', revision);
   const exact = await refreshed(markerRow);
   if (!exact) return conflict();
-  const linked = { ...hold.claim.attempt, intentId: evidence.intentId,
+  const linked = { ...submission, intentId: evidence.intentId,
     captureBeforeMs: evidence.status === 'requires_capture' ? evidence.captureBeforeMs : null };
-  const reviewed = planOrdinaryVisitBookingHold({ ...hold.input, savedAttempt: linked,
+  const reviewed = planOrdinaryVisitBookingHold({ ...input, savedAttempt: linked,
     providerHold: evidence, now: Date.now(), bookingState: 'pending' });
   const stored = await saveScopedStripeCard(exact, { ...exact.context, [holdAttemptKey]: linked });
   if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
@@ -358,7 +376,8 @@ export async function POST(request: Request, { params }: Params) {
       && (!ordinary || /[?#]/.test(request.url))) return unavailable();
     const testHoldAction = input.action === 'authorize_ordinary_stripe_test_booking_hold'
       || input.action === 'start_ordinary_stripe_test_booking_hold' || input.action === 'read_ordinary_stripe_test_booking_hold'
-      || input.action === 'start_ordinary_stripe_test_hold_bank_verification';
+      || input.action === 'start_ordinary_stripe_test_hold_bank_verification'
+      || input.action === 'renew_ordinary_stripe_test_booking_hold';
     if ((testHoldAction || (ordinary && testHoldRequired() && input.action === 'accept_ordinary_stripe_test_quote'))
       && (!ordinary || /[?#]/.test(request.url) || !ordinaryStripeTestBookingHoldEnabled(settings.origin))) return unavailable();
     const liveCard = input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup';
@@ -472,7 +491,8 @@ export async function POST(request: Request, { params }: Params) {
       || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote'
       || input.action === 'authorize_ordinary_stripe_test_booking_hold' || input.action === 'start_ordinary_stripe_test_booking_hold'
       || input.action === 'read_ordinary_stripe_test_booking_hold'
-      || input.action === 'start_ordinary_stripe_test_hold_bank_verification') {
+      || input.action === 'start_ordinary_stripe_test_hold_bank_verification'
+      || input.action === 'renew_ordinary_stripe_test_booking_hold') {
       if (!ordinary) return unavailable();
       const proposal = readOperationalProposal(context, now);
       if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
@@ -486,11 +506,13 @@ export async function POST(request: Request, { params }: Params) {
       if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
       if (input.action === 'authorize_ordinary_stripe_test_booking_hold' || input.action === 'start_ordinary_stripe_test_booking_hold'
         || input.action === 'read_ordinary_stripe_test_booking_hold'
-        || input.action === 'start_ordinary_stripe_test_hold_bank_verification') {
+        || input.action === 'start_ordinary_stripe_test_hold_bank_verification'
+        || input.action === 'renew_ordinary_stripe_test_booking_hold') {
         if (previous?.state !== 'verified') return holdUnavailable();
         return input.action === 'authorize_ordinary_stripe_test_booking_hold'
           ? await saveTestHoldConsent(saved, proposal, ordinary, binding, previous.sessionId)
-          : await submitTestHold(saved, proposal, ordinary, input.action);
+          : await submitTestHold(saved, proposal, ordinary, input.action,
+            input.action === 'renew_ordinary_stripe_test_booking_hold' ? input.expiredGeneration : undefined);
       }
       if (input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote') {
         const accepting = input.action === 'accept_ordinary_stripe_test_quote';

@@ -432,6 +432,34 @@ describe('ordinary visit booking', () => {
     expect(holds.start).toHaveBeenCalledOnce();
     expect(await (await action(testAccept)).json()).toMatchObject({ outcome: 'test_quote_accepted', reserved: false });
     expect((await action(accepted(suggestionId))).status).toBe(428);
+
+    const renewal = { ...quoteAction, action: 'renew_ordinary_stripe_test_booking_hold', expiredGeneration: 1 };
+    expect((await action(renewal)).status).toBe(428);
+    vi.setSystemTime(evidence.captureBeforeMs);
+    expect((await action(renewal)).status).toBe(428); // An elapsed clock is not provider confirmation.
+    const canceled = { ...evidence, status: 'canceled', amountCapturable: 0, captureBeforeMs: null,
+      canceledAtMs: evidence.captureBeforeMs, readAtMs: Date.now() };
+    holds.read.mockResolvedValue({ ...canceled, cancellationReason: 'requested_by_customer' });
+    expect((await action(renewal)).status).toBe(428);
+    holds.read.mockResolvedValue({ ...canceled, cancellationReason: 'automatic' });
+    expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_expired', expiredGeneration: 1 });
+    expect(holds.start).toHaveBeenCalledOnce();
+    holds.start.mockImplementationOnce(async (input, dispatch) => {
+      expect(input.savedAttempt).toMatchObject({ generation: 2, intentId: null, captureBeforeMs: null });
+      expect(await dispatch()).toBe(true);
+      expect(await dispatch()).toBe(false);
+      // Simulate a lost reply after the provider request was sent.
+      return null;
+    });
+    expect(await (await action(renewal)).json()).toMatchObject({ outcome: 'test_hold_needs_review' });
+    const rowAfterRenewal = write.mock.calls.at(-1)?.[0].intake_context;
+    expect(rowAfterRenewal.operationalOrdinaryStripeTestHoldPrevious).toMatchObject({
+      generation: 1, intentId: evidence.intentId, captureBeforeMs: evidence.captureBeforeMs,
+    });
+    expect(rowAfterRenewal.operationalOrdinaryStripeTestHoldDispatch.generation).toBe(2);
+    expect((await action(renewal)).status).toBe(409);
+    expect(await (await action(start)).json()).toMatchObject({ outcome: 'test_hold_needs_review' });
+    expect(holds.start).toHaveBeenCalledTimes(2);
     expect(write.mock.calls.every(([patch]) => !('visit_scheduled_start' in patch))).toBe(true);
     expect(notices.after).not.toHaveBeenCalled();
   });
