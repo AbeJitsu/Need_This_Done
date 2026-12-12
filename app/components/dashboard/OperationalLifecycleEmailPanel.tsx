@@ -62,57 +62,66 @@ export default async function OperationalLifecycleEmailPanel({ reference, owner,
     if (row.error) return review;
     const saved = row.data;
     if (!saved?.user_id || saved.user_id === owner || !saved.email) return null;
-    const arrival = section === 'clock' && operationalLifecycleDestinationEnabled('arrival_link')
-      ? operationalArrivalDeliveryScope(saved, reference, owner, Date.now()) : null;
-    if (arrival) {
-      const linked = await withTimeout(db.auth.admin.getUserById(arrival.row.user_id),
-        TIMEOUT_LIMITS.DATABASE, 'Verify linked arrival customer');
-      if (linked.error) return review;
-      const identity = linked.data.user;
-      const address = identity?.id === arrival.row.user_id ? verifiedOperationalVisitEmail(identity) : null;
-      if (!address) return null;
-      const state = await readOperationalArrivalDelivery(arrival, address, key => readOperationalLifecycleLedger(db, key), Date.now());
-      return <section aria-label="Guest arrival email" className="space-y-2">
-        <h2>Guest arrival email</h2>
-        <OperationalVisitEmailControl reference={reference} recipient={address} kind={{ type: 'arrival_link', revision: arrival.revision }}
-          readiness={state === 'ready' ? 'ready' : state === 'already_accepted' ? 'accepted' : 'review'} />
-      </section>;
-    }
-    const notice = currentProtectedVisitDeliveryNotice(saved.intake_context);
-    if (!notice) return null;
-    const paidScope = section === 'clock' && notice.event === 'checkout' && operationalLifecycleDestinationEnabled('paid_receipt')
-      ? readPaidReceiptEmailDeliveryScope(saved, owner, settings.origin, Date.now()) : null;
-    const revision = paidScope?.revision ?? notice.revision;
-    const supported = z.enum(operationalLifecycleNoticeKinds).safeParse(paidScope ? 'paid_receipt' : notice.event);
-    if (!supported.success || revision < 1) return null;
-    const event = supported.data;
-    if ((section === 'clock') !== isOperationalClockNotice(event)
-      || !operationalLifecycleDestinationEnabled(event)) return null;
-    if (event === 'checkout' && !operationalCheckoutNoticeReadable(saved, reference, owner, Date.now())) return null;
-    if (event === 'declined' && !operationalDeclineNoticeReadable(saved, reference, owner, revision)) return null;
-    if (event === 'quote_ready') {
-      const booking = readOperationalBookingContext(saved.intake_context);
-      if (!booking || !readOperationalProposal(booking, Date.now())) return null;
-    }
     const linked = await withTimeout(db.auth.admin.getUserById(saved.user_id),
       TIMEOUT_LIMITS.DATABASE, 'Verify linked visit email account');
     if (linked.error) return review;
     const user = linked.data.user;
-    const verifiedLinkedEmail = user?.id === saved.user_id ? verifiedOperationalVisitEmail(user) : null;
-    if (!verifiedLinkedEmail) return null;
-    const readiness = paidScope ? await prepareOrdinaryPaidReceiptEmail({
-      savedRow: saved, ownerId: owner, origin: settings.origin, linkedAccount: { id: saved.user_id, verifiedEmail: verifiedLinkedEmail },
-    }, { readPaidWitness: async () => paidScope.mode === 'direct' ? paidScope.witness : null, readDeliveryLedger: key => readOperationalLifecycleLedger(db, key) })
-      : await prepareVisitLifecycleDelivery({
-      reference, revision, savedContext: saved.intake_context, savedCustomerEmail: saved.email, verifiedLinkedEmail,
-    }, { siteUrl: settings.origin, readOperations: key => readOperationalLifecycleLedger(db, key) });
-    if (readiness.outcome === 'disabled') return null;
-    return <section aria-label="Customer email" className="space-y-2">
-      <h2>Customer email</h2>
-      <OperationalVisitEmailControl key={reference + ':' + event + ':' + revision} reference={reference}
-        recipient={verifiedLinkedEmail} kind={{ type: event, revision }}
-        readiness={readiness.outcome === 'prepared' ? 'ready' : readiness.outcome === 'already_accepted' ? 'accepted' : 'review'} />
-    </section>;
+    const recipient = user?.id === saved.user_id ? verifiedOperationalVisitEmail(user) : null;
+    if (!recipient) return null;
+    const savedCustomerEmail = saved.email;
+    const now = Date.now();
+    const readLedger = (key: string) => readOperationalLifecycleLedger(db, key);
+    const notice = currentProtectedVisitDeliveryNotice(saved.intake_context);
+    const arrival = section === 'clock' && operationalLifecycleDestinationEnabled('arrival_link')
+      ? operationalArrivalDeliveryScope(saved, reference, owner, now) : null;
+    const paidScope = section === 'clock' && notice?.event === 'checkout' && operationalLifecycleDestinationEnabled('paid_receipt')
+      ? readPaidReceiptEmailDeliveryScope(saved, owner, settings.origin, now) : null;
+
+    function control(title: string, type: typeof operationalLifecycleNoticeKinds[number], revision: number,
+      readiness: 'ready' | 'accepted' | 'review', address: string) {
+      return <section key={type} aria-label={title} className="space-y-2">
+        <h2>{title}</h2>
+        <OperationalVisitEmailControl key={reference + ':' + type + ':' + revision} reference={reference}
+          recipient={address} kind={{ type, revision }} readiness={readiness} />
+      </section>;
+    }
+    const arrivalPanel = async () => {
+      if (!arrival || arrival.row.user_id !== saved.user_id) return null;
+      const state = await readOperationalArrivalDelivery(arrival, recipient, readLedger, now);
+      return control('Guest arrival email', 'arrival_link', arrival.revision,
+        state === 'ready' ? 'ready' : state === 'already_accepted' ? 'accepted' : 'review', recipient);
+    };
+    const paidPanel = async () => {
+      if (!paidScope) return null;
+      const readiness = await prepareOrdinaryPaidReceiptEmail({
+        savedRow: saved, ownerId: owner, origin: settings.origin, linkedAccount: { id: saved.user_id, verifiedEmail: recipient },
+      }, { readPaidWitness: async () => paidScope.mode === 'direct' ? paidScope.witness : null, readDeliveryLedger: readLedger });
+      return readiness.outcome === 'disabled' ? null : control('Paid receipt email', 'paid_receipt', paidScope.revision,
+        readiness.outcome === 'prepared' ? 'ready' : readiness.outcome === 'already_accepted' ? 'accepted' : 'review', recipient);
+    };
+    const lifecyclePanel = async () => {
+      if (!notice || notice.revision < 1) return null;
+      const { event, revision } = notice;
+      const supported = z.enum(operationalLifecycleNoticeKinds).safeParse(event);
+      if (!supported.success || (section === 'clock') !== isOperationalClockNotice(supported.data)
+        || !operationalLifecycleDestinationEnabled(supported.data)) return null;
+      if (event === 'checkout' && !operationalCheckoutNoticeReadable(saved, reference, owner, now)) return null;
+      if (event === 'declined' && !operationalDeclineNoticeReadable(saved, reference, owner, revision)) return null;
+      if (event === 'quote_ready') {
+        const booking = readOperationalBookingContext(saved.intake_context);
+        if (!booking || !readOperationalProposal(booking, now)) return null;
+      }
+      const readiness = await prepareVisitLifecycleDelivery({
+        reference, revision, savedContext: saved.intake_context, savedCustomerEmail, verifiedLinkedEmail: recipient,
+      }, { siteUrl: settings.origin, readOperations: readLedger });
+      const title = event === 'checkout' ? 'Completion email' : event === 'arrive' ? 'Signed-in arrival email' : 'Customer email';
+      return readiness.outcome === 'disabled' ? null : control(title, supported.data, revision,
+        readiness.outcome === 'prepared' ? 'ready' : readiness.outcome === 'already_accepted' ? 'accepted' : 'review', recipient);
+    };
+    const [arrivalEmail, lifecycleEmail, paidEmail] = await Promise.all([
+      arrivalPanel(), lifecyclePanel(), paidPanel(),
+    ].map(panel => panel.catch(() => review)));
+    return <>{arrivalEmail}{lifecycleEmail}{paidEmail}</>;
   } catch {
     return review;
   }

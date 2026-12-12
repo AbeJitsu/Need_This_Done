@@ -13,11 +13,12 @@ export const ordinaryLiveBookingHoldConsentKey = 'operationalOrdinaryLiveHoldCon
 export const ordinaryLiveBookingHoldAttemptKey = 'operationalOrdinaryLiveHoldAttempt';
 export const ordinaryLiveBookingHoldDispatchKey = 'operationalOrdinaryLiveHoldDispatch';
 export const ordinaryLiveCancelHoldReleaseKey = 'operationalOrdinaryLiveCancelHoldRelease';
+export const ordinaryLivePendingHoldReleaseKey = 'operationalOrdinaryLivePendingHoldRelease';
 
 /** A missing or malformed provider reference may still represent an active
  * authorization. Do not orphan it by changing the quoted booking or card. */
 export function hasUnresolvedOrdinaryLiveBookingHold(context: Record<string, unknown>) {
-  return [ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldDispatchKey]
+  return [ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldDispatchKey, ordinaryLivePendingHoldReleaseKey]
     .some(key => Object.prototype.hasOwnProperty.call(context, key));
 }
 

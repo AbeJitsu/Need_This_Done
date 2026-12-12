@@ -21,9 +21,10 @@ import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordi
   ordinaryLiveCardQuoteStatus, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { hasUnresolvedOrdinaryLiveBookingHold, ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey,
-  ordinaryLiveBookingHoldDispatchKey, readOrdinaryLiveBookingHoldForReservation } from '@/lib/ordinary-live-booking-hold-gate';
-import { ordinaryLiveBookingHoldAvailable, readOrdinaryLiveBookingHoldIssuer, readOrdinaryStripeLiveBookingHold,
+  ordinaryLiveBookingHoldDispatchKey, ordinaryLivePendingHoldReleaseKey, readOrdinaryLiveBookingHoldForReservation } from '@/lib/ordinary-live-booking-hold-gate';
+import { ordinaryLiveBookingHoldAvailable, ordinaryLiveBookingHoldReleaseEnabled, readOrdinaryLiveBookingHoldIssuer, readOrdinaryStripeLiveBookingHold,
   recoverOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
+import { planOrdinaryPendingHoldDeclineContext, releaseOrdinaryPendingBookingHoldForDecline } from '@/lib/ordinary-live-pending-hold-release';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -580,13 +581,44 @@ export async function POST(request: Request, { params }: Params) {
       || (exact && saved.row.user_id !== exact.userId)
       || (saved.context.operationalHostedCardTestFixture === true) !== (stripe?.lane === 'hosted-preview')
       || (saved.context.operationalOrdinaryCardTestEligible === true) !== Boolean(ordinary)) return unavailable();
-    const { db, row, context } = saved;
-    if (hasUnresolvedOrdinaryLiveBookingHold(context) && (input.action === 'propose'
-      || input.action === 'decline'
-      || input.action === 'start_ordinary_live_card_setup')) return respond({
+    const { db } = saved;
+    let { row, context } = saved;
+    const holdNeedsReview = () => respond({
       error: 'The earlier card hold must be reconciled before changing this request.',
       code: 'booking_hold_needs_review',
     }, 409);
+    if ((Object.prototype.hasOwnProperty.call(context, ordinaryLivePendingHoldReleaseKey) && input.action !== 'decline')
+      || (hasUnresolvedOrdinaryLiveBookingHold(context) && (input.action === 'propose'
+        || input.action === 'start_ordinary_live_card_setup'))) return holdNeedsReview();
+    if (input.action === 'decline' && hasUnresolvedOrdinaryLiveBookingHold(context)) {
+      if (exact || ordinary || !customerEmail || /[?#]/.test(request.url) || !ordinaryLiveBookingHoldReleaseEnabled(settings.origin)) {
+        return holdNeedsReview();
+      }
+      const quota = await checkRateLimit('pending-hold-release:' + auth.user.id, { maxAttempts: 6, windowSeconds: 60 },
+        'pending booking change', { denyWhenUnavailable: true });
+      if (quota.unavailable) return failed();
+      if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
+      const customer = { ...settings, customerId: auth.user.id };
+      const fresh = async () => {
+        const current = await readScopedBooking(row.id, auth.user.id);
+        return current?.row.email === customerEmail ? current : null;
+      };
+      const release = await releaseOrdinaryPendingBookingHoldForDecline(row, customer, input, {
+        readCurrent: async () => (await fresh())?.row ?? null,
+        async compareAndSave(expected, next) {
+          const latest = await fresh();
+          return Boolean(latest && isDeepStrictEqual(latest.row, expected) && (await saveScopedStripeCard(latest, next)) === 'saved');
+        },
+      });
+      if (release.outcome !== 'released_without_charge') return holdNeedsReview();
+      const latest = await fresh();
+      const archived = latest && isDeepStrictEqual(latest.row, release.row)
+        && planOrdinaryPendingHoldDeclineContext(latest.row, customer, input, Date.now());
+      const parsedContext = archived && readOperationalBookingContext(archived);
+      if (!latest || !parsedContext) return holdNeedsReview();
+      row = latest.row;
+      context = parsedContext;
+    }
     const fictionalHold = input.action === 'accept' && fictionalHoldBookingAllowed(local, saved);
     if (input.action === 'accept' && input.fictionalHoldConsent && !fictionalHold) return unavailable();
     if (accepting && (context.operationalBookingHoldCheckoutFixture === true || fictionalHold)
