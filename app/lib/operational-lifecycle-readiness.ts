@@ -2,7 +2,7 @@ import 'server-only';
 
 import { z } from 'zod';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
-import { operationalCheckoutNoticeReadable, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
+import { operationalCheckoutNoticeReadable, operationalLifecycleDestinationEnabled, operationalLifecycleNoticeFields } from '@/lib/operational-lifecycle-delivery-settings';
 import { readOperationalLifecycleLedger } from '@/lib/operational-lifecycle-ledger';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
@@ -41,7 +41,10 @@ export async function readOperationalLifecycleReadiness(reference: string, owner
   const event = protectedVisitNoticeAtRevision(saved.intake_context, revision)?.event;
   if (checkoutOnly && event !== 'checkout') return null;
   const result = (readiness: Readiness['readiness']): Readiness => ({ readiness, revision, delivery: 'disabled' });
-  if (event === 'checkout' && !operationalCheckoutNoticeReadable(saved, reference, owner, Date.now())) return result('needs_review');
+  if (event === 'checkout') {
+    if (!operationalCheckoutNoticeReadable(saved, reference, owner, Date.now())) return result('needs_review');
+    if (!operationalLifecycleDestinationEnabled(event)) return result('disabled');
+  }
 
   const linked = await withTimeout(db.auth.admin.getUserById(saved.user_id), TIMEOUT_LIMITS.DATABASE, 'Verify lifecycle notice account');
   if (linked.error) throw new Error('Notice account unavailable.');
@@ -52,5 +55,7 @@ export async function readOperationalLifecycleReadiness(reference: string, owner
     reference, revision, savedContext: saved.intake_context, savedCustomerEmail: saved.email, verifiedLinkedEmail: email,
   }, { siteUrl: settings.origin, readOperations: key => readOperationalLifecycleLedger(db, key) });
   const fresh = operationalLifecycleReadinessSettings();
-  return fresh?.ownerId === settings.ownerId && fresh.origin === settings.origin ? result(prepared.outcome) : null;
+  if (fresh?.ownerId !== settings.ownerId || fresh.origin !== settings.origin) return null;
+  if (event === 'checkout' && !operationalLifecycleDestinationEnabled(event)) return result('disabled');
+  return result(prepared.outcome);
 }

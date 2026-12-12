@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Keep completion emails off when a private preview takes over the receipt page
+The customer receipt page, owner readiness, and existing guarded sender now share the ordinary receipt availability rule. A saved visit may be readable in the database while a private preview takes over that customer URL; in that case the owner sees delivery unavailable and the sender cannot hand an unusable link to Resend. No hosted email was sent.
+
 ### 2026-12-12 · Reconcile an interrupted test booking hold without retrying
 The private status action can recover a missing Stripe test hold reference after a saved dispatch. It searches only the matching test account/customer and claim window, requires one exact quote-and-generation match, independently verifies the result, and saves it only if the original quote is unchanged. Missing, ambiguous or inactive evidence stays in review. No new authorization, reservation, charge, or hosted verification occurred.
 

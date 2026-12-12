@@ -16,6 +16,16 @@ export function operationalVisitBookingSettings(env = process.env) {
     ? operationalVisitAccessSettings(env) : null;
 }
 
+/** The private preview modes take over /my-visits before the ordinary
+ * receipt page. A hosted notice must never link to that shadowed page. */
+export function ordinaryVisitReceiptPageSettings(env = process.env) {
+  if (env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true'
+    || env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_RECEIPT_ENABLED === 'true'
+    || env.CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED === 'true'
+    || env.CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED === 'true') return null;
+  return operationalVisitBookingSettings(env);
+}
+
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
 const alternateTime = z.object({ date: z.iso.date(), time: visitPreferredClockTime }).strict();
 export const operationalBookingInput = z.discriminatedUnion('action', [

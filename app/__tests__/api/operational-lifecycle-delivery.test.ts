@@ -7,6 +7,7 @@ vi.mock('@/lib/api-auth', () => ({ verifyAdmin }));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: db }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: send }));
 
+import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
 import { POST } from '@/app/api/visit-requests/owner/lifecycle-delivery/[reference]/send/route';
 import type { OperationalLifecycleNoticeKind } from '@/lib/operational-lifecycle-notice-kind';
 import { protectedVisitNoticePatch } from '@/lib/protected-visit-notice-intents';
@@ -125,6 +126,30 @@ describe('guarded operational quote and checkout notice dispatch', () => {
       html: expect.stringContaining(destination), text: expect.stringContaining(destination), redactProviderFailure: true }));
     expect((await POST(input('"' + event + ':' + revision + '"'), context)).status).toBe(200);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    'CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_RECEIPT_ENABLED',
+    'CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED',
+    'CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_ENABLED',
+  ])('keeps ordinary checkout email off when %s takes over the receipt page', async flag => {
+    const row = checkoutRow();
+    project.maybeSingle.mockResolvedValue({ data: row });
+    vi.stubEnv(flag, 'true');
+    expect((await POST(input('"checkout:7"'), context)).status).toBe(404);
+    expect(send).not.toHaveBeenCalled();
+    vi.stubEnv('SKIP_EMAILS', 'true');
+    vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'disabled');
+    vi.stubEnv('CALMER_LIFECYCLE_DELIVERY_READINESS_ENABLED', 'true');
+    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+      readiness: 'disabled', revision: 7, delivery: 'disabled',
+    });
+    expect(operations.limit).not.toHaveBeenCalled();
+    vi.stubEnv(flag, 'false');
+    expect(await readOperationalLifecycleReadiness(reference, owner, true)).toEqual({
+      readiness: 'prepared', revision: 7, delivery: 'disabled',
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('withholds a checkout email until the exact saved customer receipt is readable', async () => {

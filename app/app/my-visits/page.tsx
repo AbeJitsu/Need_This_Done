@@ -6,7 +6,7 @@ import OperationalVisitReceipt from '@/components/public/OperationalVisitReceipt
 import { stripeTestHoldReceiptSettings } from '@/lib/operational-stripe-test-hold-receipt';
 import { verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import OperationalCustomerVisits from '@/components/public/OperationalCustomerVisits';
-import { operationalVisitBookingSettings } from '@/lib/operational-visit-booking';
+import { operationalVisitBookingSettings, ordinaryVisitReceiptPageSettings } from '@/lib/operational-visit-booking';
 import TestMeteredSummary from '@/components/public/TestMeteredSummary';
 import { isMeteredVisitRecord } from '@/lib/visit-pricing';
 import type { Metadata } from 'next';
@@ -118,8 +118,8 @@ export default async function MyVisitsPage({ searchParams }: { searchParams: Pro
   }
   if (receipt !== undefined) {
     const reference = parseVisitReceiptReference(receipt);
-    const booking = operationalVisitBookingSettings();
-    if (reference && booking && process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED === 'true') {
+    const booking = ordinaryVisitReceiptPageSettings();
+    if (reference && booking) {
       return <OperationalCustomerVisits ownerId={booking.ownerId} receiptReference={reference} />;
     }
     return <main id="main-content" className="pf-wrap pf-feature-section">
