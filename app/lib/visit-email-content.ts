@@ -99,7 +99,7 @@ const messages = {
   },
   customer_receipt: {
     title: 'Your receipt is ready',
-    body: 'Sign in to see your receipt and share optional feedback about your visit.',
+    body: 'Sign in to review your receipt and visit details.',
     action: { label: 'View my receipt', target: 'portal' },
   },
   owner_request: {

@@ -17,7 +17,7 @@ import { isVisitSandboxOrigin, matchVisitSandboxConsent, readVisitSandboxFixture
 import { settleRecordedVisitSandboxArrival, settleRecordedVisitSandboxCheckout, verifyRecordedVisitSandboxSetup } from '@/lib/visit-stripe-sandbox';
 import { buildSuggestedVisitEstimate, buildVisitTimeSuggestion, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
 import { readPendingVisitChange } from '@/lib/visit-change-request';
-import { issueTestTracking, issueTestVisitClaim } from '@/lib/visit-tracking';
+import { issueTestTracking, issueTestVisitClaim, revokeSavedVisitTracking } from '@/lib/visit-tracking';
 import { visitClaimPrefix } from '@/lib/visit-link';
 import { readVisitMeter, visitMeterActions } from '@/lib/visit-meter';
 import { readVisitRating } from '@/lib/visit-feedback';
@@ -255,13 +255,9 @@ export async function POST(request: NextRequest) {
     if (action === 'revoke_tracking_test') {
       if (!row.data?.email?.endsWith('.invalid')) return response({ error: 'Visit unavailable.' }, 404);
       if (context.billingArrivalClaim !== undefined) return response({ error: 'Finish checking arrival before revoking links.' }, 409);
-      if (context.tracking == null && context.arrivalTracking == null) {
-        return response({ error: 'There are no tracking links to revoke.' }, 409);
-      }
-      const nextContext = { ...context, workflow: { ...workflow.data, revision: revision + 1 },
-        trackingRevokedAt: new Date().toISOString() };
-      delete nextContext.tracking;
-      delete nextContext.arrivalTracking;
+      const revokedContext = revokeSavedVisitTracking(context, new Date().toISOString());
+      if (!revokedContext) return response({ error: 'There are no tracking links to revoke.' }, 409);
+      const nextContext = { ...revokedContext, workflow: { ...workflow.data, revision: revision + 1 } };
       // The revision closes races with scheduling and checkout. Do not remove
       // account-claim credentials, consent, receipt or the actual visit.
       const pending = db.from('projects').update({ intake_context: nextContext })

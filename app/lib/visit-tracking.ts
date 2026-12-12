@@ -56,3 +56,11 @@ export function verifiedVisitTrackingPath(saved: { reference: unknown; tracking:
   if (!input.success || verifiedVisitTrackingScope(saved, input.data.token, now) !== purpose) return null;
   return '/visit#' + input.data.reference + '.' + input.data.token;
 }
+
+// Revoke both purposes together. Account claims, visit scope, and payment
+// evidence are unrelated and remain intact.
+export function revokeSavedVisitTracking(context: Record<string, unknown>, at: string) {
+  const { tracking, arrivalTracking, ...remaining } = context;
+  if ((tracking == null && arrivalTracking == null) || !z.iso.datetime().safeParse(at).success) return null;
+  return { ...remaining, trackingRevokedAt: at };
+}

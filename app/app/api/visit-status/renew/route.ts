@@ -52,7 +52,7 @@ export async function POST(request: Request) {
       rowVersion: data.updated_at, context: data.intake_context,
     });
     const renewed = await renewLinkedVisitStatus({
-      reference, verifiedAccount: { id: user.id, email }, saved: snapshot(row.data),
+      reference, verifiedAccount: { id: user.id, email }, saved: snapshot(row.data), preserveVisitRevision: Boolean(operational),
     }, async (before, nextContext) => {
       const updated = await withTimeout(Promise.resolve(scoped().update({
         intake_context: nextContext, updated_at: new Date().toISOString(),

@@ -730,3 +730,31 @@ it('takes one explicit exact test tip payment action and only checks after a los
   await screen.findByText(/The test tip payment was verified. No real money was charged./);
   expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ action: 'check_test_hold_tip_settlement', revision: 4, totalCents: 4500 });
 });
+
+
+it('verifies only the exact test tip challenge and independently checks settlement afterward', async () => {
+  const summary = { ...initial, tipAllowed: false, testHoldCheckout: 'check_payment' };
+  const base = { revision: 4, totalCents: 4500, charge: 'disabled' };
+  const tip = { ...base, tipCents: 210 };
+  const handoff = { outcome: 'verify_test_tip_with_bank', revision: 4, totalCents: 4500, tipCents: 210,
+    clientSecret: 'pi_Tip_secret_Fake', publishableKey: 'pk_test_Fake', account: 'acct_Fake' };
+  bank.mockRejectedValueOnce(new Error('Test challenge canceled after submission'));
+  const request = vi.fn().mockResolvedValueOnce(json(summary))
+    .mockResolvedValueOnce(json({ ...base, outcome: 'test_hold_capture_verified', releasedRemainderCents: 500,
+      optionalTip: { saved: { percent: 7, cents: 210 }, preparation: 'check', confirmation: 'execute' } }))
+    .mockResolvedValueOnce(json({ ...tip, outcome: 'test_hold_tip_issuer_verification_required' }))
+    .mockResolvedValueOnce(json(handoff))
+    .mockResolvedValueOnce(json({ ...tip, outcome: 'test_hold_tip_settlement_verified' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check test payment' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Pay $2.1 test tip' }));
+  const verify = await screen.findByRole('button', { name: 'Verify test tip with bank' });
+  expect(screen.queryByText(/The test tip payment was verified/)).toBeNull();
+  fireEvent.click(verify);
+  await screen.findByText(/The test tip payment was verified/);
+  expect(bank).toHaveBeenLastCalledWith(handoff);
+  expect(request.mock.calls.slice(2).map(call => JSON.parse(call[1].body).action)).toEqual([
+    'execute_test_hold_tip_confirmation', 'start_test_hold_tip_bank_verification', 'check_test_hold_tip_settlement',
+  ]);
+});

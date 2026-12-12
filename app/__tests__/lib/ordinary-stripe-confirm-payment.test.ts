@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { readOrdinaryStripeIssuerHandoff, readOrdinaryStripeConfirmation, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
+import { readOrdinaryStripeIssuerHandoff, readOrdinaryStripeConfirmation, readOrdinaryStripePaidWitness, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const mock = vi.hoisted(() => ({ retrieve: vi.fn(), confirm: vi.fn(), capture: vi.fn(), create: vi.fn(),
@@ -109,4 +109,25 @@ it('returns an ephemeral handoff only for the exact live visit requiring Stripe 
     publishableKey: 'pk_live_Fictional', clientSecret: 'pi_A_secret_Fictional' });
   expect(mock.confirm).not.toHaveBeenCalled();
   expect(mock.capture).not.toHaveBeenCalled();
+});
+
+it('records no ordinary paid witness unless an exact independently read charge is settled and unrefunded', async () => {
+  const read = () => readOrdinaryStripePaidWitness(row, owner, origin, consent, auth.authorizedAt);
+  expect(await read()).toBeNull();
+  expect(mock.retrieve).not.toHaveBeenCalled();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_PAID_WITNESS_ENABLED', 'true');
+  const charge = { id: 'ch_A', object: 'charge', livemode: true, payment_intent: 'pi_A', customer: 'cus_A', payment_method: 'pm_A',
+    currency: 'usd', amount: 900, amount_captured: 900, captured: true, paid: true, status: 'succeeded', disputed: false, refunded: false,
+    amount_refunded: 0, created: Math.floor(now / 1000) };
+  const paidIntent = { ...intent, status: 'succeeded', amount_received: 900 };
+  for (const latest_charge of ['ch_A', { ...charge, amount_captured: 899 }, { ...charge, payment_method: 'pm_B' },
+    { ...charge, disputed: true }, { ...charge, amount_refunded: 1 }, { ...charge, livemode: false }, { ...charge, created: charge.created - 1 }]) {
+    mock.retrieve.mockResolvedValueOnce({ ...paidIntent, latest_charge });
+    expect(await read()).toBeNull();
+  }
+  mock.retrieve.mockResolvedValueOnce({ ...paidIntent, latest_charge: charge });
+  expect(await read()).toEqual({ kind: 'ordinary_live_paid_witness_v1', intentId: 'pi_A', chargeId: 'ch_A', stageDigest: auth.stageDigest,
+    stripeAccountId: 'acct_A', totalCents: 900, currency: 'usd', authorizedAt: auth.authorizedAt, verifiedAt: auth.authorizedAt });
+  expect(mock.retrieve).toHaveBeenLastCalledWith('pi_A', { expand: ['latest_charge'] }, { stripeAccount: 'acct_A' });
+  expect(mock.confirm).not.toHaveBeenCalled();
 });

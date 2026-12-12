@@ -32,6 +32,16 @@ describe('linked customer status renewal', () => {
     expect(verifiedVisitTrackingScope(committedContext, result.trackingPath.split('.')[1])).toBe('status');
     expect(verifiedVisitTrackingScope(saved.context, arrival.token)).toBe('arrival');
   });
+  it('rotates the status capability without changing an ordinary payment or clock revision', async () => {
+    const context = { ...saved.context, operationalPayment: { verified: true }, operationalVisitClock: { events: [] } };
+    const renew = await renewLinkedVisitStatus({ reference, verifiedAccount, saved: { ...saved, context },
+      preserveVisitRevision: true }, async (before, next) => {
+      expect(next).toEqual({ ...context, tracking: expect.any(Object) });
+      expect(before.context.tracking).toEqual(expired.record);
+      return { ...before, rowVersion: 'v2', context: next };
+    });
+    expect(renew.state).toBe('renewed');
+  });
   it('returns no capability for wrong accounts, active status or arrival in flight', async () => {
     const save = vi.fn();
     const input = { reference, verifiedAccount, saved };

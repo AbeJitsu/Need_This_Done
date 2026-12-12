@@ -16,6 +16,7 @@ import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold
   ordinaryStripeTestHoldTipPaymentEnabled, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip,
   ordinaryStripeTestHoldTipConfirmationEnabled, planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip,
   executeOrdinaryStripeTestHoldTip, ordinaryStripeTestHoldTipExecutionEnabled,
+  readOrdinaryStripeTestTipIssuerHandoff, ordinaryStripeTestHoldTipIssuerEnabled,
   type TestHoldTipPaymentDispatch } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryTestHoldCaptureDispatchKey, readOrdinaryTestHoldCaptureDispatch,
   ordinaryTestHoldReplacementDispatchKey, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
@@ -32,7 +33,8 @@ import {
 import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe,
   ordinaryStripeRecoveryEnabled, readOrdinarySavedPreparation, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
-import { ordinaryStripeConfirmationEnabled, ordinaryStripeCustomerPaymentEnabled, readOrdinaryStripeConfirmation, readOrdinaryStripeIssuerHandoff, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
+import { confirmationDispatchKey, confirmationDispatch, ordinaryPaidWitness, ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
+import { ordinaryStripeConfirmationEnabled, ordinaryStripePaidWitnessEnabled, readOrdinaryStripePaidWitness, ordinaryStripeCustomerPaymentEnabled, readOrdinaryStripeConfirmation, readOrdinaryStripeIssuerHandoff, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
 import { ordinaryPaymentStageKey, planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/lib/ordinary-stripe-live-card-adapter';
@@ -321,12 +323,6 @@ async function persistPrivateReceiptChoice(saved: SavedReceipt, next: Record<str
   return { outcome: 'saved', row: committed.data } as const;
 }
 
-const confirmationDispatchKey = 'operationalOrdinaryStripeConfirmationDispatch';
-const confirmationDispatch = z.object({
-  kind: z.literal('ordinary_live_confirmation_dispatch_v1'),
-  intentId: z.string(), stageDigest: z.string(), authorizedAt: z.iso.datetime(), startedAt: z.iso.datetime(),
-}).strict();
-
 async function handleStripeConfirmation(saved: SavedReceipt, params: Params, config: NonNullable<ReturnType<typeof settings>>,
   input: z.infer<typeof ordinaryStripeConfirmationInput> | z.infer<typeof stripeIssuerVerificationInput>, enabled: () => boolean) {
   if (!enabled()) return unavailable();
@@ -378,7 +374,41 @@ async function handleStripeConfirmation(saved: SavedReceipt, params: Params, con
     });
   const latest = await readOwned(params, config.ownerId, null);
   if (!enabled() || !latest || !isDeepStrictEqual(latest.row, expectedRow)) return conflict();
-  return reply({ outcome: result.outcome, revision: authorization.record.revision, totalCents: authorization.record.totalCents });
+  const view = { revision: authorization.record.revision, totalCents: authorization.record.totalCents };
+  if (result.outcome !== 'paid' || !ordinaryStripePaidWitnessEnabled(config.origin)) return reply({ ...view, outcome: result.outcome });
+
+  // A provider success alone is not durable evidence. Require an exact owned
+  // dispatch and a second read of the settled charge, then compare-and-save
+  // without reopening or repeating the payment.
+  const dispatch = confirmationDispatch.safeParse(latest.row.intake_context[confirmationDispatchKey]);
+  if (!dispatch.success) return reply({ ...view, outcome: 'unverified' });
+  const { startedAt, ...savedBinding } = dispatch.data;
+  if (!isDeepStrictEqual(savedBinding, binding) || Date.parse(startedAt) < Date.parse(authorizedAt)
+    || Date.parse(startedAt) > Date.now()) return conflict();
+  const resultWitness = await readOrdinaryStripePaidWitness(latest.row, config.ownerId, config.origin, consent, startedAt);
+  const parsedWitness = ordinaryPaidWitness.safeParse(resultWitness);
+  const review = ordinaryVisitPaymentReview(latest.row, config.ownerId, Date.now());
+  const card = review && readOrdinaryBookedLiveCard(latest.row.intake_context, review.terms);
+  const witness = parsedWitness.success && parsedWitness.data.intentId === intentId && parsedWitness.data.stageDigest === stageDigest
+    && parsedWitness.data.authorizedAt === authorizedAt && parsedWitness.data.totalCents === view.totalCents
+    && parsedWitness.data.stripeAccountId === card?.stripeAccountId && Date.parse(parsedWitness.data.verifiedAt) >= Date.parse(startedAt)
+    && Date.parse(parsedWitness.data.verifiedAt) <= Date.now() ? parsedWitness.data : null;
+  const active = () => enabled() && ordinaryStripePaidWitnessEnabled(config.origin);
+  if (!witness || !active()) return reply({ ...view, outcome: 'unverified' });
+  const current = await readOwned(params, config.ownerId, null);
+  if (!active() || !current || !isDeepStrictEqual(current.row, latest.row)) return conflict();
+  if (Object.prototype.hasOwnProperty.call(current.row.intake_context, ordinaryPaidWitnessKey)) {
+    const savedWitness = ordinaryPaidWitness.safeParse(current.row.intake_context[ordinaryPaidWitnessKey]);
+    if (!savedWitness.success || Date.parse(savedWitness.data.verifiedAt) < Date.parse(startedAt)
+      || Date.parse(savedWitness.data.verifiedAt) > Date.parse(witness.verifiedAt)
+      || !isDeepStrictEqual({ ...savedWitness.data, verifiedAt: witness.verifiedAt }, witness)) return conflict();
+    return reply({ ...view, outcome: 'paid' });
+  }
+  const committed = await persistPrivateReceiptChoice(current, { ...current.row.intake_context, [ordinaryPaidWitnessKey]: witness }, Date.now());
+  if (committed.outcome !== 'saved' || !active()) return conflict();
+  const readback = await readOwned(params, config.ownerId, null);
+  return active() && readback && isDeepStrictEqual(readback.row, committed.row)
+    ? reply({ ...view, outcome: 'paid' }) : conflict();
 }
 
 async function saveHostedReceiptChoice(request: Request, params: Params) {
@@ -603,7 +633,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
         ...(next ? { confirmation: next } : {}) });
     }
     if (chosen.action === 'save_test_hold_tip_confirmation' || chosen.action === 'execute_test_hold_tip_confirmation'
-      || chosen.action === 'check_test_hold_tip_settlement') {
+      || chosen.action === 'check_test_hold_tip_settlement' || chosen.action === 'start_test_hold_tip_bank_verification') {
       const allowed = () => enabled() && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin);
       if (!allowed()) return unavailable();
       const now = Date.now();
@@ -632,6 +662,19 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
           ...(tipExecutionAvailable(latest.row) ? { confirmation: 'execute' } : {}) });
       }
 
+      const issuerAllowed = () => allowed() && ordinaryStripeTestHoldTipIssuerEnabled(pin.origin);
+      const readTipBankHandoff = (row: typeof expected) => recorded && issuerAllowed()
+        && Object.prototype.hasOwnProperty.call(row.intake_context, testHoldTipExecutionKey)
+        ? readOrdinaryStripeTestTipIssuerHandoff(exact.input, exact.checkout, proof, tip, payment, recorded,
+          row.intake_context[testHoldTipExecutionKey], chosen.revision) : null;
+      if (chosen.action === 'start_test_hold_tip_bank_verification') {
+        if (!issuerAllowed()) return unavailable();
+        if (!recorded || chosen.percent !== tip.percent || chosen.tipCents !== tip.cents) return conflict();
+        const handoff = await readTipBankHandoff(saved.row);
+        const latest = await load();
+        return handoff && issuerAllowed() && latest && isDeepStrictEqual(latest.row, expected) ? reply(handoff) : conflict();
+      }
+
       if (chosen.action === 'execute_test_hold_tip_confirmation') {
         const executionAllowed = () => allowed() && ordinaryStripeTestHoldTipExecutionEnabled(pin.origin);
         if (!executionAllowed()) return unavailable();
@@ -641,19 +684,23 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
         const verified = await executeOrdinaryStripeTestHoldTip(exact.input, exact.checkout, proof, tip, payment, recorded,
           async () => !Object.prototype.hasOwnProperty.call(expected.intake_context, testHoldTipExecutionKey)
             && await persist(testHoldTipExecutionKey, marker, executionAllowed));
+        const bankRequired = !verified && !!await readTipBankHandoff(expected);
         const latest = await load();
         if (!executionAllowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
         return reply({ ...view, tipCents: tip.cents,
           outcome: verified?.tipCents === tip.cents && isDeepStrictEqual(latest.row.intake_context[testHoldTipExecutionKey], marker)
-            ? 'test_hold_tip_settlement_verified' : 'test_hold_tip_settlement_unverified' });
+            ? 'test_hold_tip_settlement_verified' : bankRequired && issuerAllowed()
+              ? 'test_hold_tip_issuer_verification_required' : 'test_hold_tip_settlement_unverified' });
       }
 
       const verified = recorded ? await readSettledOrdinaryStripeTestHoldTip(exact.input, exact.checkout, proof, tip, payment, recorded) : null;
+      const bankRequired = !verified && !!await readTipBankHandoff(saved.row);
       const latest = await load();
       if (!allowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
       return reply({ ...view, tipCents: tip.cents,
         outcome: verified?.tipCents === tip.cents ? 'test_hold_tip_settlement_verified'
-          : recorded ? 'test_hold_tip_settlement_unverified' : 'test_hold_tip_not_confirmed' });
+          : bankRequired && issuerAllowed() ? 'test_hold_tip_issuer_verification_required'
+            : recorded ? 'test_hold_tip_settlement_unverified' : 'test_hold_tip_not_confirmed' });
     }
     if (chosen.action === 'authorize_test_hold_replacement' || chosen.action === 'check_test_hold_replacement') {
       const allowed = () => enabled() && ordinaryStripeTestBookingHoldReplacementEnabled(pin.origin);

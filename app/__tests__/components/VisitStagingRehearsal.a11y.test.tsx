@@ -6,6 +6,8 @@ import VisitStagingRehearsal from '@/components/dashboard/VisitStagingRehearsal'
 
 const mocks = vi.hoisted(() => ({ operator: vi.fn(), fixture: vi.fn(), local: vi.fn(), clock: vi.fn(), headers: vi.fn() }));
 vi.mock('@/lib/visit-request-pilot', () => ({ visitRequestPilotSettings: () => null }));
+vi.mock('@/lib/general-inquiries', () => ({ generalInquirySettings: () => null }));
+vi.mock('@/lib/owner-expense-preview', () => ({ ownerExpensePreviewOwner: () => null }));
 vi.mock('@/lib/operator-access', () => ({ requireOperator: mocks.operator }));
 vi.mock('@/lib/request-only-staging-profile.mjs', () => ({ requestOnlyStagingFixture: mocks.fixture }));
 vi.mock('@/lib/visit-request-test-mode', () => ({ visitRequestTestEnabled: mocks.local, visitRequestOnlyRehearsalEnabled: () => false }));

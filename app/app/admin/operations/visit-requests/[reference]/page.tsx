@@ -22,6 +22,8 @@ import OperationalVisitOwnerChange from '@/components/dashboard/OperationalVisit
 import { projectOwnerOperationalVisitHistory } from '@/lib/owner-operational-visit-history';
 import { protectedVisitHistoryLabels } from '@/lib/protected-visit-history';
 import { operationalOwnerClockSettings } from '@/lib/operational-visit-clock';
+import OperationalGuestLinkRevocation from '@/components/dashboard/OperationalGuestLinkRevocation';
+import { operationalGuestLinkRevocationSettings, readOwnerGuestLinkRevocation } from '@/lib/owner-operational-guest-link-revocation';
 import OperationalVisitDecline from '@/components/dashboard/OperationalVisitDecline';
 import OperationalVisitProposal from '@/components/dashboard/OperationalVisitProposal';
 
@@ -54,6 +56,8 @@ export default async function OperationalVisitProposalPage({ params }: { params:
   if (!row.data || row.data.id !== ref.data) notFound();
   const data = row.data;
   const context = readOperationalBookingContext(data.intake_context);
+  const guestLinks = operationalGuestLinkRevocationSettings()?.ownerId === owner.id
+    ? readOwnerGuestLinkRevocation(data, ref.data, owner.id) : null;
   const helper = readOperationalVisitHelperPreference(data.intake_context);
   const parsedContact = isOperationalVisitContactEnabled() ? savedOwnerContact.safeParse(data.intake_context) : null;
   const contact = parsedContact?.success ? parsedContact.data : null;
@@ -107,6 +111,7 @@ export default async function OperationalVisitProposalPage({ params }: { params:
         preferredDate={alternate?.date ?? (typeof context.preferredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(context.preferredDate) ? context.preferredDate : undefined)} />
       : !inboxOnly && !change && !canceled && !declined && <p>{!linked ? 'The customer must link this visit to a verified account before you can propose a time.' : 'This request is not open for a new proposal.'}</p>}
     {canDecline && <OperationalVisitDecline key={context.workflow.revision} reference={ref.data} revision={context.workflow.revision} />}
+    {guestLinks && <OperationalGuestLinkRevocation key={guestLinks.snapshot} reference={ref.data} snapshot={guestLinks.snapshot} />}
     {history.length > 0 && <section aria-labelledby="visit-history-heading" className="calmer-request-panel">
       <h2 id="visit-history-heading">Visit history</h2>
       <ul>{history.map((event, index) =>

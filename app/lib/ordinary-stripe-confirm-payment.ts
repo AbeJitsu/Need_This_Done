@@ -5,6 +5,7 @@ import Stripe from 'stripe';
 import { z } from 'zod';
 import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
+import { ordinaryPaidWitness } from '@/lib/ordinary-live-paid-witness';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
 import { ordinaryVisitPaymentReview } from '@/lib/ordinary-visit-payment-approval';
 import { ordinaryUnconfirmedStripeEnabled } from '@/lib/ordinary-visit-unconfirmed-stripe';
@@ -74,6 +75,48 @@ export async function readOrdinaryStripeConfirmation(row: ReceiptRow, ownerId: s
     const raw = await stripe.paymentIntents.retrieve(scope.expected.intentId, { stripeAccount: scope.config.account });
     return isDeepStrictEqual(settings(origin), scope.config) ? verifiedState(raw, scope.expected) : unknown;
   } catch { return unknown; }
+}
+
+const settledCharge = z.object({
+  id: ordinaryPaidWitness.shape.chargeId, object: z.literal('charge'),
+  livemode: z.literal(true), payment_intent: ordinaryPaidWitness.shape.intentId,
+  customer: z.string(), payment_method: z.string(), currency: z.literal('usd'),
+  amount: ordinaryPaidWitness.shape.totalCents, amount_captured: ordinaryPaidWitness.shape.totalCents,
+  captured: z.literal(true), paid: z.literal(true), status: z.literal('succeeded'),
+  disputed: z.literal(false), refunded: z.literal(false), amount_refunded: z.literal(0),
+  created: z.number().int().positive(),
+});
+export const ordinaryStripePaidWitnessEnabled = (origin: string) =>
+  process.env.CALMER_ORDINARY_STRIPE_PAID_WITNESS_ENABLED === 'true' && ordinaryStripeConfirmationEnabled(origin);
+
+/** Independently confirms settled gross amount and the exact successful,
+ * unrefunded, undisputed charge. Never relies on the confirmation response. */
+export async function readOrdinaryStripePaidWitness(row: ReceiptRow, ownerId: string, origin: string,
+  consent: Consent, dispatchedAt: string) {
+  if (!ordinaryStripePaidWitnessEnabled(origin)) return null;
+  const now = Date.now();
+  const scope = exactScope(row, ownerId, origin, consent, now);
+  const start = Date.parse(dispatchedAt);
+  if (!scope || !Number.isFinite(start) || start < Date.parse(scope.authorization.authorizedAt) || start > now) return null;
+  const { config, expected, authorization } = scope;
+  try {
+    const stripe = new Stripe(config.key, { timeout: TIMEOUT_LIMITS.EXTERNAL_API, maxNetworkRetries: 0 });
+    const raw = await stripe.paymentIntents.retrieve(expected.intentId, { expand: ['latest_charge'] }, { stripeAccount: config.account });
+    const checkedAt = Date.now();
+    const found = settledCharge.safeParse(raw.latest_charge);
+    if (!ordinaryStripePaidWitnessEnabled(origin) || !isDeepStrictEqual(exactScope(row, ownerId, origin, consent, checkedAt), scope)
+      || verifiedState(raw, expected).outcome !== 'paid' || !found.success) return null;
+    const charge = found.data;
+    if (charge.payment_intent !== expected.intentId || charge.customer !== expected.customerId || charge.payment_method !== expected.methodId
+      || charge.amount !== expected.totalCents || charge.amount_captured !== expected.totalCents
+      || charge.created < Math.floor(start / 1000) || charge.created > Math.floor(checkedAt / 1000)) return null;
+    const witness = ordinaryPaidWitness.safeParse({
+      kind: 'ordinary_live_paid_witness_v1', intentId: expected.intentId, stageDigest: expected.stageDigest,
+      stripeAccountId: config.account, chargeId: charge.id, totalCents: expected.totalCents, currency: charge.currency,
+      authorizedAt: authorization.authorizedAt, verifiedAt: new Date(checkedAt).toISOString(),
+    });
+    return witness.success ? witness.data : null;
+  } catch { return null; }
 }
 
 /** The caller must verify the booked card and atomically claim dispatch on

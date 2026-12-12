@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture,
   type TestHoldReplacementStep, prepareOrdinaryStripeTestHoldTip, readPreparedOrdinaryStripeTestHoldTip,
-  executeOrdinaryStripeTestHoldTip, planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, recoverOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+  readOrdinaryStripeTestTipIssuerHandoff, executeOrdinaryStripeTestHoldTip, planOrdinaryStripeTestHoldTipConfirmation, readSettledOrdinaryStripeTestHoldTip, startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, recoverOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldTipBase, ordinaryTestHoldCaptureDispatchSchema, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
@@ -342,6 +342,33 @@ describe('test-only capture of the exact booking hold', () => {
     expect(mocks.create).toHaveBeenCalledOnce();
     expect(mocks.capture).not.toHaveBeenCalled();
     expect(mocks.cancel).not.toHaveBeenCalled();
+
+    const marker = { ...claim, kind: 'ordinary_test_hold_tip_execution_v1', startedAtMs: checkoutAt };
+    const readHandoff = (saved: unknown = marker) => readOrdinaryStripeTestTipIssuerHandoff(linked, started, verifiedBase, choice, stored, claim, saved, 7);
+    expect(await readHandoff()).toBeNull();
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ISSUER_ENABLED', 'true');
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_PUBLISHABLE_KEY', 'pk_test_Stub');
+    expect(await readHandoff()).toBeNull(); // Already paid.
+    expect(await readHandoff({ ...marker, startedAtMs: checkoutAt - 1 })).toBeNull();
+    const challenge = { ...pending, status: 'requires_action', next_action: { type: 'use_stripe_sdk' },
+      client_secret: 'pi_Tip_secret_Stub' };
+    mocks.read.mockImplementation(async id => id === 'pi_Tip' ? pending : captured);
+    mocks.confirm.mockImplementationOnce(async () => {
+      mocks.read.mockImplementation(async id => id === 'pi_Tip' ? challenge : captured);
+      return challenge;
+    });
+    expect(await settle(async () => true)).toBeNull();
+    expect(mocks.confirm).toHaveBeenLastCalledWith('pi_Tip', { use_stripe_sdk: true,
+      return_url: origin + '/my-visits?receipt=' + currentBooking.visitId },
+    { stripeAccount: 'acct_A', idempotencyKey: metadata.calmer_hold_tip_key + ':confirm' });
+    expect(await readHandoff()).toEqual({ outcome: 'verify_test_tip_with_bank', revision: 7, totalCents: 2500,
+      tipCents: 140, publishableKey: 'pk_test_Stub', account: 'acct_A', clientSecret: 'pi_Tip_secret_Stub' });
+    for (const patch of [{ customer: 'cus_Other' }, { payment_method: 'pm_Other' }, { livemode: true },
+      { amount: 141 }, { client_secret: 'pi_Hold_secret_Stub' }, { next_action: { type: 'redirect_to_url' } }]) {
+      mocks.read.mockImplementation(async id => id === 'pi_Tip' ? { ...challenge, ...patch } : captured);
+      expect(await readHandoff()).toBeNull();
+    }
+    expect(mocks.confirm).toHaveBeenCalledTimes(3);
 
   });
 

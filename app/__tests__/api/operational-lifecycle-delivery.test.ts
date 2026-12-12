@@ -20,6 +20,12 @@ import { ordinaryTestSettlementMetadata, planOrdinaryTestSettlement } from '@/li
 import { attemptType, ordinaryTestSettlementAttemptKey } from '@/lib/ordinary-visit-test-settlement-attempt';
 import { transactionalEmailAdapter } from '@/lib/provider-adapters';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
+import { prepareOrdinaryPaidReceiptEmail } from '@/lib/ordinary-paid-receipt-email';
+import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
+import { planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
+import { planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
+import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
+import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { readOperationalPaidReceiptReadiness } from '@/lib/operational-paid-receipt-readiness';
 import { readOperationalLifecycleReadiness } from '@/lib/operational-lifecycle-readiness';
 import { POST } from '@/app/api/visit-requests/owner/lifecycle-delivery/[reference]/send/route';
@@ -336,6 +342,58 @@ describe('guarded operational quote and checkout notice dispatch', () => {
     expect(await status()).toBe('needs_review');
     vi.stubEnv('TRANSACTIONAL_RESEND_PROVIDER', 'live');
     expect(await status()).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('prepares ordinary paid receipt mail only after exact persisted live proof', async () => {
+    const row = checkoutRow(customerApprovedCheckoutMode);
+    const now = Date.now();
+    const request = { revision: 7, totalCents: 2000 };
+    const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+    row.intake_context[ordinaryBookedLiveCardKey] = bindOrdinaryBookedLiveCard(row.intake_context[visitTotalReviewTermsKey], card);
+    const approval = planOrdinaryVisitPaymentApproval(row, owner, now, { ...request, action: 'approve_visit_total' });
+    if (approval?.state !== 'new') throw Error('Expected approved fixture');
+    row.intake_context = approval.next;
+    const stage = planOrdinaryVisitPaymentStage(row, owner, now, request, card);
+    if (stage?.state !== 'new') throw Error('Expected staged fixture');
+    const linked = { intentId: 'pi_Live', stageDigest: createHash('sha256').update(JSON.stringify(stage.record)).digest('hex') };
+    row.intake_context = { ...stage.next, [ordinaryUnconfirmedStripeKey]: linked };
+    const authorized = planOrdinaryFinalPaymentAuthorization(row, owner, now, {
+      ...request, action: 'authorize_prepared_visit_payment', authorizeExactCharge: true,
+    });
+    if (authorized?.state !== 'new') throw Error('Expected authorized fixture');
+    row.intake_context = authorized.next;
+    const witness = { kind: 'ordinary_live_paid_witness_v1', ...linked, stripeAccountId: 'acct_A', chargeId: 'ch_Live',
+      totalCents: 2000, currency: 'usd', authorizedAt: authorized.record.authorizedAt, verifiedAt: new Date(now).toISOString() };
+    const readPaidWitness = vi.fn();
+    const readDeliveryLedger = vi.fn().mockResolvedValue([]);
+    const run = (verifiedEmail = email) => prepareOrdinaryPaidReceiptEmail({
+      savedRow: row, ownerId: owner, origin, linkedAccount: { id: customer, verifiedEmail },
+    }, { readPaidWitness, readDeliveryLedger });
+    expect(await run()).toEqual({ outcome: 'disabled' });
+    expect(readPaidWitness).not.toHaveBeenCalled();
+    vi.stubEnv('CALMER_ORDINARY_PAID_RECEIPT_EMAIL_ENABLED', 'true');
+    expect(await run('not-the-customer@example.com')).toEqual({ outcome: 'needs_review' });
+    expect(readPaidWitness).not.toHaveBeenCalled();
+    for (const invalid of [null, { ...witness, kind: 'test' }, { ...witness, totalCents: 1900 }, { ...witness, stageDigest: '0'.repeat(64) }]) {
+      readPaidWitness.mockResolvedValueOnce(invalid);
+      expect(await run()).toEqual({ outcome: 'needs_review' });
+    }
+    expect(readDeliveryLedger).not.toHaveBeenCalled();
+    readPaidWitness.mockResolvedValue(witness);
+    const result = await run();
+    if (result.outcome !== 'prepared') throw Error('Expected protected receipt email');
+    expect(result.email).toMatchObject({ subject: 'Your receipt is ready', to: email,
+      text: expect.stringContaining(origin + '/my-visits?receipt=' + reference) });
+    expect(result.email.text).not.toMatch(/pi_Live|ch_Live|acct_A/);
+    expect(readPaidWitness).toHaveBeenLastCalledWith({ ...linked, stripeAccountId: 'acct_A' });
+    const key = result.email.operationKey;
+    readDeliveryLedger.mockResolvedValueOnce([{
+      idempotency_key: key, status: 'succeeded', provider_reference: providerId,
+      request_metadata: { domain_reference: key, subject: result.email.subject,
+        recipient_hash: createHash('sha256').update(email).digest('hex') },
+    }]);
+    expect(await run()).toEqual({ outcome: 'already_accepted', operationKey: key });
     expect(send).not.toHaveBeenCalled();
   });
 

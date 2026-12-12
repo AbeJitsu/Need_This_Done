@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn(), confirmEnabled: vi.fn(), confirmIntent: vi.fn(), readConfirmation: vi.fn(), customerPayEnabled: vi.fn(), handoff: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn(), confirmEnabled: vi.fn(), confirmIntent: vi.fn(), readConfirmation: vi.fn(), customerPayEnabled: vi.fn(), handoff: vi.fn(), paidWitnessEnabled: vi.fn(), readPaidWitness: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn(), replacementEnabled: vi.fn(), replacement: vi.fn(), recoverReplacement: vi.fn(), settlementEnabled: vi.fn(), advance: vi.fn(), checkSettlement: vi.fn(), tipPaymentEnabled: vi.fn(), prepareTip: vi.fn(), readTip: vi.fn(), tipConfirmationEnabled: vi.fn(), planTipConfirmation: vi.fn(), readSettledTip: vi.fn(), tipExecutionEnabled: vi.fn(), executeTip: vi.fn() }));
+const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn(), replacementEnabled: vi.fn(), replacement: vi.fn(), recoverReplacement: vi.fn(), settlementEnabled: vi.fn(), advance: vi.fn(), checkSettlement: vi.fn(), tipPaymentEnabled: vi.fn(), prepareTip: vi.fn(), readTip: vi.fn(), tipConfirmationEnabled: vi.fn(), planTipConfirmation: vi.fn(), readSettledTip: vi.fn(), tipExecutionEnabled: vi.fn(), executeTip: vi.fn(), tipIssuerEnabled: vi.fn(), tipHandoff: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-test-booking-hold', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ordinary-stripe-test-booking-hold')>(),
   ordinaryStripeTestBookingHoldCaptureEnabled: mockHold.enabled, captureOrdinaryStripeTestBookingHold: mockHold.capture,
@@ -18,6 +18,7 @@ vi.mock('@/lib/ordinary-stripe-test-booking-hold', async importOriginal => ({
   prepareOrdinaryStripeTestHoldTip: mockHold.prepareTip, readPreparedOrdinaryStripeTestHoldTip: mockHold.readTip,
   ordinaryStripeTestHoldTipConfirmationEnabled: mockHold.tipConfirmationEnabled,
   ordinaryStripeTestHoldTipExecutionEnabled: mockHold.tipExecutionEnabled, executeOrdinaryStripeTestHoldTip: mockHold.executeTip,
+  ordinaryStripeTestHoldTipIssuerEnabled: mockHold.tipIssuerEnabled, readOrdinaryStripeTestTipIssuerHandoff: mockHold.tipHandoff,
   planOrdinaryStripeTestHoldTipConfirmation: mockHold.planTipConfirmation, readSettledOrdinaryStripeTestHoldTip: mockHold.readSettledTip,
 }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
@@ -30,6 +31,7 @@ vi.mock('@/lib/ordinary-visit-unconfirmed-stripe', async importOriginal => ({
 }));
 vi.mock('@/lib/ordinary-stripe-confirm-payment', () => ({
   ordinaryStripeConfirmationEnabled: mocks.confirmEnabled, readOrdinaryStripeConfirmation: mocks.readConfirmation,
+  ordinaryStripePaidWitnessEnabled: mocks.paidWitnessEnabled, readOrdinaryStripePaidWitness: mocks.readPaidWitness,
   submitOrdinaryStripeConfirmation: mocks.confirmIntent, ordinaryStripeCustomerPaymentEnabled: mocks.customerPayEnabled,
   readOrdinaryStripeIssuerHandoff: mocks.handoff,
 }));
@@ -61,6 +63,7 @@ import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
+import { ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
 import { ordinaryFinalPaymentAuthorizationKey } from '@/lib/ordinary-final-payment-authorization';
 import { ordinaryPaymentStageKey } from '@/lib/ordinary-visit-payment-stage';
 import { ordinaryVisitPaymentApprovalKey } from '@/lib/ordinary-visit-payment-approval';
@@ -375,6 +378,24 @@ describe('ordinary no-charge visit receipt', () => {
     expect(await issuer.json()).toEqual(handoff);
     expect(JSON.stringify(await (await get()).json())).not.toContain(handoff.clientSecret);
     expect(confirmationDb.update).toHaveBeenCalledTimes(1);
+    mocks.paidWitnessEnabled.mockReturnValue(true);
+    mocks.readConfirmation.mockResolvedValue({ outcome: 'paid' });
+    const witness = { kind: 'ordinary_live_paid_witness_v1', ...attempt, stripeAccountId: 'acct_A',
+      chargeId: 'ch_A', totalCents: 2000, currency: 'usd', authorizedAt: stamp(33), verifiedAt: stamp(33) };
+    expect(await (await post(read)).json()).toMatchObject({ outcome: 'unverified' });
+    mocks.readPaidWitness.mockResolvedValueOnce({ ...witness, stripeAccountId: 'acct_B' });
+    expect(await (await post(read)).json()).toMatchObject({ outcome: 'unverified' });
+    expect(confirmationDb.update).toHaveBeenCalledTimes(1);
+    mocks.readPaidWitness.mockResolvedValue(witness);
+    const paid = await (await post(read)).json();
+    expect(paid).toEqual({ outcome: 'paid', revision: 7, totalCents: 2000 });
+    expect(confirmationDb.saved().intake_context[ordinaryPaidWitnessKey]).toEqual(witness);
+    expect(await (await post(read)).json()).toEqual(paid);
+    expect(confirmationDb.update).toHaveBeenCalledTimes(2);
+    mocks.readPaidWitness.mockResolvedValueOnce(null);
+    expect(await (await post(read)).json()).toMatchObject({ outcome: 'unverified' });
+    expect(providerMutation).toHaveBeenCalledTimes(1);
+
     const brokenContext = { ...confirmationDb.saved().intake_context, [dispatchKey]: null };
     mockDb({ ...confirmationDb.saved(), intake_context: brokenContext });
     expect((await post(confirm)).status).toBe(409);
@@ -769,6 +790,22 @@ describe('ordinary no-charge visit receipt', () => {
     expect(mockHold.executeTip).toHaveBeenCalledOnce();
     expect(db.update).toHaveBeenCalledTimes(6);
     expect(await (await checkSettlement()).json()).toMatchObject({ outcome: 'test_hold_tip_settlement_verified' });
+    const verifyBank = (tipCents = claim.tipCents) => request('start_test_hold_tip_bank_verification',
+      { percent: 7, tipCents, confirmExactTestTip: true });
+    expect((await verifyBank()).status).toBe(404);
+    mockHold.tipIssuerEnabled.mockReturnValue(true);
+    expect((await verifyBank(claim.tipCents + 1)).status).toBe(409);
+    expect(mockHold.tipHandoff).not.toHaveBeenCalled();
+    mockHold.readSettledTip.mockResolvedValue(null);
+    const handoff = { outcome: 'verify_test_tip_with_bank', tipCents: claim.tipCents, totalCents: 2000,
+      revision: 7, publishableKey: 'pk_test_Fake', account: 'acct_Fake', clientSecret: 'pi_Tip_secret_Fake' };
+    mockHold.tipHandoff.mockResolvedValue(handoff);
+    const status = await (await checkSettlement()).json();
+    expect(status).toMatchObject({ outcome: 'test_hold_tip_issuer_verification_required' });
+    expect(JSON.stringify(status)).not.toContain(handoff.clientSecret);
+    expect(await (await verifyBank()).json()).toEqual(handoff);
+    expect(mockHold.executeTip).toHaveBeenCalledOnce();
+    expect(db.update).toHaveBeenCalledTimes(6);
   });
 
   it('persists one full-replacement dispatch and checks it without reauthorizing after a lost reply', async () => {

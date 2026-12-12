@@ -29,6 +29,7 @@ export const stripeTestHoldReceiptInput = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('save_test_hold_tip_confirmation'), ...testTipConfirmationChoice.shape }).strict(),
   request.extend({ action: z.literal('execute_test_hold_tip_confirmation'), ...testTipConfirmationChoice.shape }).strict(),
   request.extend({ action: z.literal('check_test_hold_tip_settlement') }).strict(),
+  request.extend({ action: z.literal('start_test_hold_tip_bank_verification'), ...testTipConfirmationChoice.shape }).strict(),
 ]);
 
 export function stripeTestHoldReceiptSettings() {

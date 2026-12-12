@@ -25,6 +25,7 @@ export async function renewLinkedVisitStatus(input: {
   reference: string;
   verifiedAccount: { id: string; email: string };
   saved: unknown;
+  preserveVisitRevision?: boolean;
 }, compareAndSave: (before: Row, nextContext: Row['context']) => Promise<unknown>) {
   const match = (row: Row) => row.reference === input.reference
     && row.ownerId === input.verifiedAccount.id && row.email === input.verifiedAccount.email;
@@ -33,9 +34,12 @@ export async function renewLinkedVisitStatus(input: {
   const row = saved.data;
   if (activeVisitTracking(row.context.tracking)) return { state: 'still_active' } as const;
   if (row.context.billingArrivalClaim !== undefined) return { state: 'busy' } as const;
-  if (!Number.isSafeInteger(row.context.workflow.revision + 1)) return { state: 'uncertain' } as const;
+  // Ordinary status capabilities are unrelated to a saved quote, meter or
+  // payment approval. The full row CAS protects rotation without changing
+  // that workflow revision. Preserve the legacy rehearsal contract by default.
+  const revision = row.context.workflow.revision + (input.preserveVisitRevision ? 0 : 1);
+  if (!Number.isSafeInteger(revision)) return { state: 'uncertain' } as const;
   const issued = issueTestTracking();
-  const revision = row.context.workflow.revision + 1;
   try {
     const result = await compareAndSave(row, {
       ...row.context, tracking: issued.record, workflow: { ...row.context.workflow, revision },

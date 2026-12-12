@@ -8,7 +8,7 @@ import { repeatVisitRequestPath } from '@/lib/visit-link';
 import { previewVisitTip, suggestedVisitTipPercent, visitRating, visitRatingLabels, visitRatings, visitReview, visitTipChoice, visitTipOptionalMessage, visitOptionalTipChoices, visitTipPercent, visitTipRates, visitTipThankYou, type VisitRating, type VisitReview, type VisitTipPercent } from '@/lib/visit-feedback';
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { runVisitBankVerification } from '@/lib/stripe-visit-bank-verification';
-import { stripeIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
+import { stripeIssuerVerificationResult, stripeTestTipIssuerVerificationResult, visitChargeAuthorizationResult, visitChargeStatusSchema, visitPaymentPrepareResultSchema, visitPaymentReviewSchema } from '@/lib/visit-payment-review';
 import { formatVisitPrice, visitBookingHoldPolicy } from '@/lib/visit-pricing';
 
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -95,12 +95,13 @@ const testTipConfirmationReply = z.object({
   revision: amount, totalCents: amount, tipCents: amount, charge: z.literal('disabled'),
   confirmation: z.literal('execute').optional(),
   outcome: z.enum(['test_hold_tip_confirmation_saved', 'test_hold_tip_settlement_verified',
-    'test_hold_tip_settlement_unverified', 'test_hold_tip_not_confirmed']),
+    'test_hold_tip_settlement_unverified', 'test_hold_tip_not_confirmed', 'test_hold_tip_issuer_verification_required']),
 }).strict().refine(result => !result.confirmation || result.outcome === 'test_hold_tip_confirmation_saved');
 const testTipConfirmationCopy: Record<z.infer<typeof testTipConfirmationReply>['outcome'], string> = {
   test_hold_tip_confirmation_saved: 'Thanks. Your test tip confirmation was saved. No real money was charged.',
   test_hold_tip_settlement_verified: 'Thank you. The test tip payment was verified. No real money was charged.',
   test_hold_tip_settlement_unverified: 'Test tip payment was not verified. You can check its status again.',
+  test_hold_tip_issuer_verification_required: 'Your test card needs bank verification. No real money will be collected.',
   test_hold_tip_not_confirmed: 'No saved test tip confirmation was found. Reload your summary before trying again.',
 };
 const testTipPreparationCopy: Record<z.infer<typeof testTipPreparationReply>['outcome'], string> = {
@@ -481,11 +482,12 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     finally { active.current = false; setBusy(false); }
   }
 
-  async function saveOrCheckTipConfirmation() {
+  async function saveOrCheckTipConfirmation(bank = false) {
     const saved = holdTip?.saved;
     if (!testHoldPreview || !holdReceipt || holdVerified === undefined || !saved?.cents
       || !tipConfirmation || active.current || message || tipConfirmationOutcome === 'test_hold_tip_not_confirmed'
-      || tipConfirmationOutcome === 'test_hold_tip_settlement_verified') return;
+      || tipConfirmationOutcome === 'test_hold_tip_settlement_verified'
+      || (bank && tipConfirmationOutcome !== 'test_hold_tip_issuer_verification_required')) return;
     const save = tipConfirmation === 'ready';
     const execute = tipConfirmation === 'execute';
     active.current = true;
@@ -493,11 +495,21 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     setTipConfirmation('check');
     const { revision, totalCents } = holdReceipt;
     try {
+      const request = async (action: object) => {
+        const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...action, revision, totalCents }) });
+        return response.ok ? await response.json() as unknown : null;
+      };
+      if (bank) {
+        const handoff = stripeTestTipIssuerVerificationResult.safeParse(await request({ action: 'start_test_hold_tip_bank_verification',
+          confirmExactTestTip: true, percent: saved.percent, tipCents: saved.cents }));
+        if (!handoff.success || handoff.data.revision !== revision || handoff.data.totalCents !== totalCents
+          || handoff.data.tipCents !== saved.cents) throw new Error('Test tip handoff unverified');
+        try { await runVisitBankVerification(handoff.data); } catch { /* Only the server may verify settlement. */ }
+      }
       const action = save || execute ? { action: save ? 'save_test_hold_tip_confirmation' : 'execute_test_hold_tip_confirmation', confirmExactTestTip: true,
         percent: saved.percent, tipCents: saved.cents } : { action: 'check_test_hold_tip_settlement' };
-      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...action, revision, totalCents }) });
-      const parsed = testTipConfirmationReply.safeParse(response.ok ? await response.json() : null);
+      const parsed = testTipConfirmationReply.safeParse(await request(action));
       if (!parsed.success || parsed.data.revision !== revision || parsed.data.totalCents !== totalCents
         || parsed.data.tipCents !== saved.cents || save !== (parsed.data.outcome === 'test_hold_tip_confirmation_saved')) {
         throw new Error('Test tip confirmation unverified');
@@ -613,6 +625,10 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           {holdTip.preparation && !tipConfirmation && !message && testTipPreparationOutcome !== 'test_hold_tip_not_prepared' &&
             <button type="button" className="pf-button" disabled={busy} onClick={() => { void prepareOrCheckHoldTip(); }}>
               {holdTip.preparation === 'prepare' ? 'Prepare ' + formatVisitPrice(holdTip.saved.cents) + ' test tip' : 'Check test tip status'}
+            </button>}
+          {tipConfirmationOutcome === 'test_hold_tip_issuer_verification_required' && !message &&
+            <button type="button" className="pf-button" disabled={busy} onClick={() => { void saveOrCheckTipConfirmation(true); }}>
+              Verify test tip with bank
             </button>}
           {tipConfirmation && !message && tipConfirmationOutcome !== 'test_hold_tip_not_confirmed'
             && tipConfirmationOutcome !== 'test_hold_tip_settlement_verified' &&
