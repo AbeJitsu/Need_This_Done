@@ -3,13 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn(), confirmEnabled: vi.fn(), confirmIntent: vi.fn(), readConfirmation: vi.fn(), customerPayEnabled: vi.fn(), handoff: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn(), replacementEnabled: vi.fn(), replacement: vi.fn(), recoverReplacement: vi.fn() }));
-vi.mock('@/lib/ordinary-stripe-test-booking-hold', () => ({
+const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn(), replacementEnabled: vi.fn(), replacement: vi.fn(), recoverReplacement: vi.fn(), settlementEnabled: vi.fn(), advance: vi.fn(), checkSettlement: vi.fn() }));
+vi.mock('@/lib/ordinary-stripe-test-booking-hold', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ordinary-stripe-test-booking-hold')>(),
   ordinaryStripeTestBookingHoldCaptureEnabled: mockHold.enabled, captureOrdinaryStripeTestBookingHold: mockHold.capture,
   readOrdinaryStripeTestBookingHoldCapture: mockHold.check,
   ordinaryStripeTestBookingHoldReplacementEnabled: mockHold.replacementEnabled,
   startOrdinaryStripeTestBookingHoldReplacement: mockHold.replacement,
   recoverOrdinaryStripeTestBookingHoldReplacement: mockHold.recoverReplacement,
+  ordinaryStripeTestBookingHoldReplacementSettlementEnabled: mockHold.settlementEnabled,
+  advanceOrdinaryStripeTestBookingHoldReplacement: mockHold.advance,
+  readOrdinaryStripeTestBookingHoldReplacementCapture: mockHold.checkSettlement,
 }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: mocks.cardEnabled, recheckOrdinaryBookedLiveCard: mocks.checkCard,
@@ -41,7 +45,8 @@ import {
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConsentKey } from '@/lib/operational-visit-test-payment-consent';
 import { createOrdinaryBookingHoldConsent, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
-  planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldCaptureDispatchKey, stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementDispatchKey } from '@/lib/ordinary-visit-booking-hold';
+  planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldCaptureDispatchKey, stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementRequestKey } from '@/lib/ordinary-visit-booking-hold';
+import { testHoldReplacementCaptureKey, testHoldReplacementReleaseKey } from '@/lib/operational-stripe-test-hold-receipt';
 import { bookingHoldCheckoutRehearsalKey } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
@@ -708,6 +713,50 @@ describe('ordinary no-charge visit receipt', () => {
     expect(mockHold.recoverReplacement).toHaveBeenCalledOnce();
     expect(db.update).toHaveBeenCalledTimes(2);
     expect(mockHold.capture).not.toHaveBeenCalled();
+
+    expect((await make('settle_test_hold_replacement', { confirmExactTestTotal: true })).status).toBe(404);
+    mockHold.settlementEnabled.mockReturnValue(true);
+    expect((await make('settle_test_hold_replacement')).status).toBe(400);
+    expect(await (await make('check_test_hold_replacement_settlement')).json())
+      .toMatchObject({ outcome: 'test_hold_replacement_settlement_unverified' });
+    expect(mockHold.advance).not.toHaveBeenCalled();
+    mockHold.advance.mockImplementationOnce(async (_input, _checkout, dispatch, phase, persist) => {
+      expect(phase).toBe('release');
+      expect(await persist({ phase, originalIntentId: 'pi_Test', replacementIntentId: 'pi_New',
+        replacementKey: ordinaryTestHoldReplacementRequestKey(dispatch), totalCents: 5500,
+        captureBeforeMs: deadline, dispatchedAtMs: Date.now() })).toBe(true);
+      return null; // Release reply lost; no capture in this request.
+    });
+    expect(await (await make('settle_test_hold_replacement', { confirmExactTestTotal: true })).json())
+      .toMatchObject({ outcome: 'test_hold_replacement_settlement_unverified' });
+    expect(mockHold.advance).toHaveBeenCalledOnce();
+    expect(db.saved().intake_context[testHoldReplacementReleaseKey]).toMatchObject({ phase: 'release' });
+    expect(db.saved().intake_context[testHoldReplacementCaptureKey]).toBeUndefined();
+    const verifyRelease = async (_input: unknown, _checkout: unknown, _dispatch: unknown, phase: string, persist: (value: unknown) => Promise<boolean>) => {
+      expect(phase).toBe('release');
+      expect(await persist({ phase })).toBe(false);
+      return { outcome: 'test_original_hold_release_verified', totalCents: 5500 };
+    };
+    mockHold.advance.mockImplementationOnce(verifyRelease);
+    expect(await (await make('check_test_hold_replacement_settlement')).json())
+      .toMatchObject({ outcome: 'test_original_hold_release_verified' });
+    expect(mockHold.advance).toHaveBeenCalledTimes(2);
+    mockHold.advance.mockImplementationOnce(verifyRelease).mockImplementationOnce(async (_input, _checkout, dispatch, phase, persist) => {
+      expect(phase).toBe('capture');
+      expect(await persist({ phase, originalIntentId: 'pi_Test', replacementIntentId: 'pi_New',
+        replacementKey: ordinaryTestHoldReplacementRequestKey(dispatch), totalCents: 5500,
+        captureBeforeMs: deadline, dispatchedAtMs: Date.now() })).toBe(true);
+      return null; // Capture reply lost; ensuing requests may only read.
+    });
+    expect(await (await make('settle_test_hold_replacement', { confirmExactTestTotal: true })).json())
+      .toMatchObject({ outcome: 'test_hold_replacement_settlement_unverified' });
+    expect(db.saved().intake_context[testHoldReplacementCaptureKey]).toMatchObject({ phase: 'capture' });
+    mockHold.checkSettlement.mockResolvedValue({ outcome: 'test_hold_replacement_capture_verified', totalCents: 5500 });
+    expect(await (await make('check_test_hold_replacement_settlement')).json())
+      .toEqual({ outcome: 'test_hold_replacement_capture_verified', revision: 7, totalCents: 5500, charge: 'disabled' });
+    expect(mockHold.advance).toHaveBeenCalledTimes(4);
+    expect(mockHold.checkSettlement).toHaveBeenCalledOnce();
+    expect(db.update).toHaveBeenCalledTimes(4);
   });
 
   it('records one protected fictional capture from the completed meter without calling payments', async () => {

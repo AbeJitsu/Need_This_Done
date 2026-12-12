@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Wire the larger test settlement into the private receipt API
+An explicit exact-total request can now release the original test hold, verify that it closed unpaid, then settle the replacement. Each stage saves a separate claim bound to the same customer, amount and replacement. An interrupted release stops before capture; an interrupted capture is checked without resubmission. The endpoint reports only sanitized outcomes and remains gated off by default. Next: show these actions and recovery states on the receipt, then connect tips and completion delivery. No production changes.
+
+
 ### 2026-12-12 · Add ordered release and settlement for the larger test hold
 The restricted Stripe test adapter now has separate original-release and replacement-settlement steps. Each write requires a fresh exact provider read and a durable dispatch claim. The original can be released only against a verified replacement; the replacement cannot settle until the original is independently verified canceled and unpaid. A lost settlement reply can be recovered from the same two intents without resubmitting a payment. This code is off by default and has no receipt caller yet. Next: connect the receipt actions and their stored readback. No production changes.
 

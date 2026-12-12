@@ -6,10 +6,12 @@ import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRehearsalSaved, type TravelRehearsalPin } from '@/lib/operational-travel-cancellation-rehearsal';
 import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
   planBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
-import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings } from '@/lib/operational-stripe-test-hold-receipt';
+import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings,
+  readTestHoldSettlementSteps, testHoldReplacementReleaseKey, testHoldReplacementCaptureKey } from '@/lib/operational-stripe-test-hold-receipt';
 import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture,
   ordinaryStripeTestBookingHoldReplacementEnabled, startOrdinaryStripeTestBookingHoldReplacement,
-  recoverOrdinaryStripeTestBookingHoldReplacement } from '@/lib/ordinary-stripe-test-booking-hold';
+  recoverOrdinaryStripeTestBookingHoldReplacement, ordinaryStripeTestBookingHoldReplacementSettlementEnabled,
+  advanceOrdinaryStripeTestBookingHoldReplacement, readOrdinaryStripeTestBookingHoldReplacementCapture } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryTestHoldCaptureDispatchKey, readOrdinaryTestHoldCaptureDispatch,
   ordinaryTestHoldReplacementDispatchKey, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
@@ -522,6 +524,44 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const current = readOrdinaryTestHoldReplacement({ ...final.input, checkout: final.checkout, now }, final.replacement);
       return reply({ ...view, outcome: current?.dispatch.replacementIntentId
         ? 'test_hold_replacement_recorded' : 'test_hold_replacement_unverified' });
+    }
+    if (chosen.action === 'settle_test_hold_replacement' || chosen.action === 'check_test_hold_replacement_settlement') {
+      const allowed = () => enabled() && ordinaryStripeTestBookingHoldReplacementSettlementEnabled(pin.origin);
+      const { replacement } = exact;
+      if (!allowed() || !replacement?.replacementIntentId || exact.dispatch
+        || chosen.totalCents <= visitBookingHoldPolicy.amountCents) return unavailable();
+      const now = Date.now();
+      const steps = readTestHoldSettlementSteps(saved.row, exact, now);
+      if (!steps) return conflict();
+      const settle = chosen.action === 'settle_test_hold_replacement';
+      const call = async (phase: 'release' | 'capture', canWrite: boolean, key: string) =>
+        advanceOrdinaryStripeTestBookingHoldReplacement(exact.input, exact.checkout, replacement, phase,
+          async record => canWrite && record.phase === phase && record.totalCents === chosen.totalCents
+            && Boolean(readTestHoldSettlementSteps({ ...expected, intake_context: { ...expected.intake_context, [key]: record } },
+              exact, Date.now())) && persist(key, record, allowed));
+      let outcome: 'test_hold_replacement_settlement_unverified' | 'test_original_hold_release_verified'
+        | 'test_hold_replacement_capture_verified' = 'test_hold_replacement_settlement_unverified';
+      if (steps.capture) {
+        const verified = await readOrdinaryStripeTestBookingHoldReplacementCapture(exact.input, exact.checkout, replacement, steps.capture);
+        if (verified?.totalCents === chosen.totalCents) outcome = verified.outcome;
+      } else if (settle || steps.release) {
+        const release = await call('release', settle && !steps.release, testHoldReplacementReleaseKey);
+        if (release?.outcome === 'test_original_hold_release_verified' && release.totalCents === chosen.totalCents && allowed()) {
+          outcome = release.outcome;
+          if (settle) {
+            const capture = await call('capture', true, testHoldReplacementCaptureKey);
+            outcome = capture?.outcome === 'test_hold_replacement_capture_verified' && capture.totalCents === chosen.totalCents
+              ? capture.outcome : 'test_hold_replacement_settlement_unverified';
+          }
+        }
+      }
+      const latest = await load();
+      if (!allowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+      const checkedAt = Date.now();
+      const final = stripeTestHoldReceiptScope(latest.row, pin, checkedAt, chosen);
+      const confirmed = final && readTestHoldSettlementSteps(latest.row, final, checkedAt);
+      if (!confirmed || (outcome === 'test_hold_replacement_capture_verified' && !confirmed.capture)) return conflict();
+      return reply({ ...view, outcome });
     }
     if (exact.replacement || chosen.totalCents > visitBookingHoldPolicy.amountCents) return unavailable();
     const verified = exact.dispatch

@@ -2,10 +2,10 @@ import 'server-only';
 
 import { z } from 'zod';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
-import { ordinaryStripeTestBookingHoldCaptureEnabled } from '@/lib/ordinary-stripe-test-booking-hold';
+import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, ordinaryTestHoldCaptureDispatchKey,
   ordinaryTestHoldCaptureDispatchSchema, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementDispatchSchema, readExactOrdinaryBookingHoldClaim,
-  readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
+  readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
 import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
 
 const pinSchema = z.object({ visitId: z.uuid(), userId: z.uuid() });
@@ -17,6 +17,8 @@ export const stripeTestHoldReceiptInput = z.discriminatedUnion('action', [
   request.extend({ action: z.literal('authorize_test_hold_replacement'), confirmExactTestTotal: z.literal(true),
     acknowledgeTemporaryOverlap: z.literal(true) }).strict(),
   request.extend({ action: z.literal('check_test_hold_replacement') }).strict(),
+  request.extend({ action: z.literal('settle_test_hold_replacement'), confirmExactTestTotal: z.literal(true) }).strict(),
+  request.extend({ action: z.literal('check_test_hold_replacement_settlement') }).strict(),
 ]);
 
 export function stripeTestHoldReceiptSettings() {
@@ -65,4 +67,33 @@ export function stripeTestHoldReceiptScope(row: ReceiptRow, pin: Pin, now: numbe
       onSiteCents: checkout.onSiteCents, totalCents: checkout.totalCents },
       approvedAtMs: attempt?.approvedAtMs ?? now, authorizedTotalCents: requested.totalCents,
       settlementState: attempt ? 'started' as const : 'none' as const } };
+}
+
+
+export const testHoldReplacementReleaseKey = 'operationalOrdinaryTestHoldReplacementRelease';
+export const testHoldReplacementCaptureKey = 'operationalOrdinaryTestHoldReplacementCapture';
+type ReceiptScope = NonNullable<ReturnType<typeof stripeTestHoldReceiptScope>>;
+
+export function readTestHoldSettlementSteps(row: ReceiptRow, scope: ReceiptScope, now: number) {
+  const tracked = readOrdinaryTestHoldReplacement({ ...scope.input, checkout: scope.checkout, now }, scope.replacement);
+  const dispatch = tracked?.dispatch;
+  const { intake_context: context } = row;
+  const keys = [testHoldReplacementReleaseKey, testHoldReplacementCaptureKey];
+  if (!dispatch?.replacementIntentId) return keys.some(key => Object.prototype.hasOwnProperty.call(context, key))
+    ? null : { release: null, capture: null };
+  const read = (key: string, phase: 'release' | 'capture') => {
+    if (!Object.prototype.hasOwnProperty.call(context, key)) return null;
+    const parsed = testHoldReplacementStep.safeParse(context[key]);
+    if (!parsed.success) return undefined;
+    const step = parsed.data;
+    return step.phase === phase && step.replacementKey === ordinaryTestHoldReplacementRequestKey(dispatch)
+      && step.originalIntentId === dispatch.intentId && step.replacementIntentId === dispatch.replacementIntentId
+      && step.totalCents === dispatch.basis.totalCents && step.dispatchedAtMs >= dispatch.dispatchedAtMs
+      && step.dispatchedAtMs <= now && step.captureBeforeMs > step.dispatchedAtMs
+      && (phase === 'capture' || step.dispatchedAtMs < dispatch.deadlineMs) ? step : undefined;
+  };
+  const release = read(testHoldReplacementReleaseKey, 'release');
+  const capture = read(testHoldReplacementCaptureKey, 'capture');
+  if (release === undefined || capture === undefined || (release && capture && capture.dispatchedAtMs < release.dispatchedAtMs)) return null;
+  return { release, capture };
 }
