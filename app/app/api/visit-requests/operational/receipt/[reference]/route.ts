@@ -7,8 +7,11 @@ import { readTravelRehearsal, travelRehearsalInput, travelRehearsalKey, travelRe
 import { bookingHoldCheckoutRehearsalInput, localBookingHoldCheckoutRehearsalSettings,
   planBookingHoldCheckoutRehearsal } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { stripeTestHoldReceiptInput, stripeTestHoldReceiptScope, stripeTestHoldReceiptSettings } from '@/lib/operational-stripe-test-hold-receipt';
-import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture } from '@/lib/ordinary-stripe-test-booking-hold';
-import { ordinaryTestHoldCaptureDispatchKey, readOrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
+import { captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture,
+  ordinaryStripeTestBookingHoldReplacementEnabled, startOrdinaryStripeTestBookingHoldReplacement,
+  recoverOrdinaryStripeTestBookingHoldReplacement } from '@/lib/ordinary-stripe-test-booking-hold';
+import { ordinaryTestHoldCaptureDispatchKey, readOrdinaryTestHoldCaptureDispatch,
+  ordinaryTestHoldReplacementDispatchKey, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
 import { operationalVisitAccessSettings, operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { hostedStripeTestPreBookingCardSettings, readHostedPreviewBookedStripeTestPayment } from '@/lib/operational-pre-booking-stripe-test';
 import { localOperationalClockNoticeSettings, localOperationalTravelCancellationSettings } from '@/lib/operational-visit-clock';
@@ -213,6 +216,7 @@ export async function GET(request: Request, params: Params) {
       });
       if (!exact) return unavailable();
       if (exact.dispatch && !readOrdinaryTestHoldCaptureDispatch({ ...exact.input, checkout: exact.checkout, now }, exact.dispatch)) return conflict();
+      if (exact.replacement && !readOrdinaryTestHoldReplacement({ ...exact.input, checkout: exact.checkout, now }, exact.replacement)) return conflict();
       return reply({ ...readOnlyReceipt(receipt), testHoldCheckout: exact.dispatch ? 'check_payment'
         : receipt.totalCents > visitBookingHoldPolicy.amountCents ? 'replacement_required'
           : exact.captureBeforeMs <= now ? 'hold_expired' : 'ready_to_confirm' });
@@ -475,21 +479,50 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
     if (!exact || !enabled()) return conflict();
     let expected = saved.row;
     const view = { revision: chosen.revision, totalCents: chosen.totalCents, charge: 'disabled' };
+    const persist = async (key: string, record: unknown, allowed = enabled) => {
+      const latest = await load();
+      if (!latest || !allowed() || !isDeepStrictEqual(latest.row, expected)) return false;
+      const committed = await persistPrivateReceiptChoice(latest, { ...latest.row.intake_context, [key]: record }, Date.now());
+      if (committed.outcome !== 'saved' || !allowed()) return false;
+      const readback = await load();
+      if (!readback || !isDeepStrictEqual(readback.row, committed.row) || !allowed()) return false;
+      expected = readback.row;
+      return true;
+    };
+    if (chosen.action === 'authorize_test_hold_replacement' || chosen.action === 'check_test_hold_replacement') {
+      const allowed = () => enabled() && ordinaryStripeTestBookingHoldReplacementEnabled(pin.origin);
+      if (!allowed() || exact.dispatch || chosen.totalCents <= visitBookingHoldPolicy.amountCents) return unavailable();
+      let dispatch = exact.replacement;
+      const tracked = dispatch && readOrdinaryTestHoldReplacement({ ...exact.input, checkout: exact.checkout, now: Date.now() }, dispatch);
+      if (dispatch && !tracked) return conflict();
+      const result = dispatch
+        ? dispatch.replacementIntentId ? null
+          : await recoverOrdinaryStripeTestBookingHoldReplacement(exact.input, exact.checkout, dispatch)
+        : chosen.action === 'authorize_test_hold_replacement'
+          ? await startOrdinaryStripeTestBookingHoldReplacement(exact.input, exact.checkout, async record => {
+            if (!await persist(ordinaryTestHoldReplacementDispatchKey, record, allowed)) return false;
+            dispatch = record;
+            return true;
+          }) : null;
+      const claim = dispatch as typeof exact.replacement;
+      if (result && (!claim || !result.replacementIntentId || claim.replacementIntentId
+        || !isDeepStrictEqual({ ...result, replacementIntentId: null }, claim)
+        || !await persist(ordinaryTestHoldReplacementDispatchKey, result, allowed))) return conflict();
+      const latest = await load();
+      if (!allowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+      const now = Date.now();
+      const final = stripeTestHoldReceiptScope(latest.row, pin, now, chosen);
+      if (!final) return conflict();
+      const current = readOrdinaryTestHoldReplacement({ ...final.input, checkout: final.checkout, now }, final.replacement);
+      return reply({ ...view, outcome: current?.dispatch.replacementIntentId
+        ? 'test_hold_replacement_recorded' : 'test_hold_replacement_unverified' });
+    }
+    if (exact.replacement || chosen.totalCents > visitBookingHoldPolicy.amountCents) return unavailable();
     const verified = exact.dispatch
       ? await readOrdinaryStripeTestBookingHoldCapture(exact.input, exact.checkout, exact.dispatch)
       : chosen.action === 'capture_test_booking_hold'
-        ? await captureOrdinaryStripeTestBookingHold(exact.input, exact.checkout, async (_plan, record) => {
-          const latest = await load();
-          if (!latest || !enabled() || !isDeepStrictEqual(latest.row, expected)) return false;
-          const committed = await persistPrivateReceiptChoice(latest, {
-            ...latest.row.intake_context, [ordinaryTestHoldCaptureDispatchKey]: record,
-          }, Date.now());
-          if (committed.outcome !== 'saved' || !enabled()) return false;
-          const readback = await load();
-          if (!readback || !isDeepStrictEqual(readback.row, committed.row) || !enabled()) return false;
-          expected = readback.row;
-          return true;
-        }) : null;
+        ? await captureOrdinaryStripeTestBookingHold(exact.input, exact.checkout,
+          async (_plan, record) => persist(ordinaryTestHoldCaptureDispatchKey, record)) : null;
     const latest = await load();
     if (!enabled() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
     const now = Date.now();

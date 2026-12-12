@@ -8,7 +8,7 @@ import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-cu
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
 import { ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, readExactOrdinaryBookingHoldClaim, planOrdinaryBookingHoldCheckout,
   readOrdinaryTestHoldCaptureDispatch, stageOrdinaryTestHoldCapture, type OrdinaryTestHoldCaptureDispatch,
-  stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementRequestKey, planOrdinaryTestHoldReplacementProgress } from '@/lib/ordinary-visit-booking-hold';
+  stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementRequestKey, planOrdinaryTestHoldReplacementProgress, readOrdinaryTestHoldReplacement } from '@/lib/ordinary-visit-booking-hold';
 import { isVerifiedAttachedSetupCard } from '@/lib/visit-card-setup';
 import { stripeTestHoldIssuerVerificationResult } from '@/lib/visit-payment-review';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
@@ -227,6 +227,8 @@ export async function readOrdinaryStripeTestBookingHoldCapture(input: Input, che
 
 
 const replacementEnabled = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_REPLACEMENT_ENABLED === 'true';
+export const ordinaryStripeTestBookingHoldReplacementEnabled = (origin: string) =>
+  replacementEnabled() && ordinaryStripeTestBookingHoldEnabled(origin);
 type ReplacementDispatch = NonNullable<ReturnType<typeof stageOrdinaryTestHoldReplacement>>;
 const uncapturedReplacementCharge = charge.extend({ amount: z.number().int().min(policy.amountCents + 1) });
 const uncapturedReplacementIntent = result.extend({
@@ -296,6 +298,55 @@ export async function startOrdinaryStripeTestBookingHoldReplacement(input: Input
     const advanced = planOrdinaryTestHoldReplacementProgress({ ...input, now: readAt, checkout: { ...checkout, settlementState: 'started' },
       storedDispatch: dispatch, providerHold: null, providerReplacement });
     // This private record still has to be saved and read back, never returned to the browser.
+    return advanced.outcome === 'record_replacement' ? advanced.next : null;
+  } catch { return null; }
+}
+
+
+const replacementLookupLimit = 20;
+const boundedReplacementList = z.object({
+  object: z.literal('list'), has_more: z.literal(false), data: z.array(z.unknown()).max(replacementLookupLimit),
+});
+const replacementLookupTag = z.object({ metadata: z.record(z.string(), z.string()) });
+const replacementLookupCandidate = z.object({ id: intentId, created: seconds, livemode: z.literal(false) });
+
+/** Read only, scoped to the saved dispatch and exact linked test customer.
+ * One unambiguous candidate must pass a fresh separate server read. */
+export async function recoverOrdinaryStripeTestBookingHoldReplacement(input: Input, checkout: Checkout, storedDispatch: unknown) {
+  if (!replacementEnabled()) return null;
+  const now = Date.now();
+  const exact = readOrdinaryTestHoldReplacement({ ...input, checkout, now }, storedDispatch);
+  const target = scope(input, now, 'checkout');
+  if (!exact || !target || exact.dispatch.replacementIntentId) return null;
+  const { dispatch } = exact;
+  const { stripeAccountId: stripeAccount, stripeCustomerId } = target.booking.card;
+  const stripe = stripeClient(target.config);
+  const fresh = () => replacementEnabled() && isDeepStrictEqual(scope(input, Date.now(), 'checkout'), target);
+  const created = { gte: Math.floor(dispatch.dispatchedAtMs / 1000),
+    lte: Math.floor(Math.min(dispatch.deadlineMs, dispatch.dispatchedAtMs + 60_000) / 1000) };
+  const metadata = replacementMetadata(dispatch);
+  try {
+    const link = await loadOrdinaryStripeCustomerLink({ userId: target.booking.userId, stripeAccountId: stripeAccount, mode: 'test' },
+      'ordinary-test-preview');
+    if (!fresh() || link?.customerId !== stripeCustomerId) return null;
+    const listing = boundedReplacementList.safeParse(await stripe.paymentIntents.list({
+      customer: stripeCustomerId, created, limit: replacementLookupLimit,
+    }, { stripeAccount }));
+    if (!listing.success || !fresh()) return null;
+    const matches = listing.data.data.filter(item => {
+      const parsed = replacementLookupTag.safeParse(item);
+      return parsed.success && parsed.data.metadata.calmer_hold_replacement_key === metadata.calmer_hold_replacement_key;
+    });
+    if (matches.length !== 1) return null;
+    const selected = replacementLookupCandidate.safeParse(matches[0]);
+    if (!selected.success || selected.data.created < created.gte || selected.data.created > created.lte
+      || selected.data.id === dispatch.intentId) return null;
+    const raw = await stripe.paymentIntents.retrieve(selected.data.id, { expand: ['latest_charge'] }, { stripeAccount });
+    if (!fresh() || raw.created !== selected.data.created) return null;
+    const readAt = Date.now();
+    const providerReplacement = normalizeReplacement(raw, selected.data.id, target, dispatch, readAt);
+    const advanced = planOrdinaryTestHoldReplacementProgress({ ...input, now: readAt, checkout, storedDispatch,
+      providerHold: null, providerReplacement });
     return advanced.outcome === 'record_replacement' ? advanced.next : null;
   } catch { return null; }
 }

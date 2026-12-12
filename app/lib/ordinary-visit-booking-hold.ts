@@ -223,11 +223,11 @@ export function readOrdinaryTestHoldCaptureDispatch(args: CheckoutInput, stored:
 }
 
 
-const replacementDispatchSchema = checkoutDispatchFields.extend({
+export const ordinaryTestHoldReplacementDispatchSchema = checkoutDispatchFields.extend({
   kind: z.literal('ordinary_test_hold_replacement_dispatch_v1'),
   replacementIntentId: intentId.nullable(),
 });
-type ReplacementDispatch = z.infer<typeof replacementDispatchSchema>;
+type ReplacementDispatch = z.infer<typeof ordinaryTestHoldReplacementDispatchSchema>;
 export const ordinaryTestHoldReplacementDispatchKey = 'operationalOrdinaryTestHoldReplacementDispatch';
 
 function replacementBinding(args: CheckoutInput) {
@@ -248,7 +248,7 @@ export function stageOrdinaryTestHoldReplacement(args: CheckoutInput & { provide
 
 export function readOrdinaryTestHoldReplacement(args: CheckoutInput, stored: unknown) {
   const target = replacementBinding(args);
-  const saved = replacementDispatchSchema.safeParse(stored);
+  const saved = ordinaryTestHoldReplacementDispatchSchema.safeParse(stored);
   if (!target || !saved.success || args.checkout.settlementState !== 'started') return null;
   const { dispatchedAtMs, replacementIntentId, ...actual } = saved.data;
   if (dispatchedAtMs < target.binding.approvedAtMs || dispatchedAtMs >= target.binding.deadlineMs || dispatchedAtMs > args.now

@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
+import { startOrdinaryStripeTestBookingHoldReplacement, recoverOrdinaryStripeTestBookingHoldReplacement, captureOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldCapture, startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
-  create: vi.fn(), capture: vi.fn() }));
+  create: vi.fn(), capture: vi.fn(), list: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('stripe', () => ({ default: class {
   customers = { retrievePaymentMethod: mocks.method };
-  paymentIntents = { create: mocks.create, retrieve: mocks.read, capture: mocks.capture };
+  paymentIntents = { create: mocks.create, retrieve: mocks.read, capture: mocks.capture, list: mocks.list };
 } }));
 vi.mock('@/lib/ordinary-stripe-test-card-setup-settings', () => ({ readOrdinaryStripeTestCardSetupSettings: mocks.settings }));
 vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
@@ -276,6 +276,29 @@ describe('test checkout above the original hold', () => {
       return true;
     })).toBeNull();
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('only reconciles one exact intent in the saved customer and time window', async () => {
+    const authorize = vi.fn(async (_dispatch: unknown) => true);
+    mocks.create.mockRejectedValueOnce(new Error('Reply lost'));
+    expect(await startOrdinaryStripeTestBookingHoldReplacement(linked, checkout, authorize)).toBeNull();
+    const dispatch = authorize.mock.calls[0][0];
+    const request = mocks.create.mock.calls[0][0];
+    const candidate = { id: 'pi_Replacement', created: checkoutAt / 1000, livemode: false, metadata: request.metadata };
+    const readback = { ...stripe, ...candidate, amount: total, amount_capturable: total,
+      latest_charge: { ...freshCharge, payment_intent: candidate.id, amount: total } };
+    const started = { ...checkout, settlementState: 'started' } as const;
+    mocks.list.mockResolvedValueOnce({ object: 'list', has_more: false, data: [candidate, { ...candidate, id: 'pi_Ambiguous' }] });
+    expect(await recoverOrdinaryStripeTestBookingHoldReplacement(linked, started, dispatch)).toBeNull();
+    expect(mocks.read).toHaveBeenCalledOnce();
+    mocks.list.mockResolvedValueOnce({ object: 'list', has_more: false, data: [candidate] });
+    mocks.read.mockResolvedValueOnce(readback);
+    expect(await recoverOrdinaryStripeTestBookingHoldReplacement(linked, started, dispatch))
+      .toMatchObject({ replacementIntentId: candidate.id });
+    expect(mocks.list).toHaveBeenLastCalledWith({ customer: 'cus_A',
+      created: { gte: checkoutAt / 1000, lte: deadline / 1000 }, limit: 20 }, { stripeAccount: 'acct_A' });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.capture).not.toHaveBeenCalled();
   });
 
   it('leaves an unknown reply for reconciliation and rejects mismatched readback', async () => {

@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn(), confirmEnabled: vi.fn(), confirmIntent: vi.fn(), readConfirmation: vi.fn(), customerPayEnabled: vi.fn(), handoff: vi.fn() }));
 vi.mock('server-only', () => ({}));
-const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn() }));
+const mockHold = vi.hoisted(() => ({ enabled: vi.fn(), capture: vi.fn(), check: vi.fn(), replacementEnabled: vi.fn(), replacement: vi.fn(), recoverReplacement: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-test-booking-hold', () => ({
   ordinaryStripeTestBookingHoldCaptureEnabled: mockHold.enabled, captureOrdinaryStripeTestBookingHold: mockHold.capture,
   readOrdinaryStripeTestBookingHoldCapture: mockHold.check,
+  ordinaryStripeTestBookingHoldReplacementEnabled: mockHold.replacementEnabled,
+  startOrdinaryStripeTestBookingHoldReplacement: mockHold.replacement,
+  recoverOrdinaryStripeTestBookingHoldReplacement: mockHold.recoverReplacement,
 }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: mocks.cardEnabled, recheckOrdinaryBookedLiveCard: mocks.checkCard,
@@ -38,7 +41,7 @@ import {
 import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-visit-booked-stripe-test-checkout';
 import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConsentKey } from '@/lib/operational-visit-test-payment-consent';
 import { createOrdinaryBookingHoldConsent, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
-  planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldCaptureDispatchKey } from '@/lib/ordinary-visit-booking-hold';
+  planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldCaptureDispatchKey, stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementDispatchKey } from '@/lib/ordinary-visit-booking-hold';
 import { bookingHoldCheckoutRehearsalKey } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
@@ -63,10 +66,10 @@ const stamp = (minutes: number) => new Date(base + minutes * 60_000).toISOString
 const params = { params: Promise.resolve({ reference: id }) };
 const url = origin + '/api/visit-requests/operational/receipt/' + id;
 
-function fixture(noAnswer = false, stopAfterDeparture = false): ReceiptRow {
+function fixture(noAnswer = false, stopAfterDeparture = false, checkoutMinute = 20): ReceiptRow {
   const match = { start: stamp(-10), end: stamp(60), scope: 'Visit', revision: 2 };
   const offer = prepareTestMeteredOffer({
-    estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: 40 },
+    estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: checkoutMinute > 20 ? 60 : 40 },
   }, match);
   const agreement = snapshotTestMeteredConsent(offer, { agreementId, userId, consentedAt: match.start });
   const row: ReceiptRow = {
@@ -82,11 +85,27 @@ function fixture(noAnswer = false, stopAfterDeparture = false): ReceiptRow {
   const steps = noAnswer ? (['depart', 'arrive', 'no_answer'] as const) : (['depart', 'arrive', 'with_customer', 'checkout'] as const);
   (stopAfterDeparture ? steps.slice(0, 1) : steps).forEach((step, i) => {
     const next = planOperationalVisitClock(row, { step, revision: 3 + i, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
-      ownerId, base + [0, 8, noAnswer ? 28 : 9, 20][i] * 60_000);
+      ownerId, base + [0, 8, noAnswer ? 28 : 9, checkoutMinute][i] * 60_000);
     if (!next) throw new Error('Invalid clock fixture: ' + step);
     row.intake_context = next.next;
   });
   return row;
+}
+
+function enablePinnedHoldReceipt() {
+    const preview = 'https://feature-needthisdone.vercel.app';
+    for (const [key, value] of Object.entries({
+      VERCEL_ENV: 'preview', ENV_TARGET: 'cloud', NEXT_PUBLIC_SITE_URL: preview,
+      VERCEL_URL: new URL(preview).hostname, NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
+      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID: id, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID: userId,
+      CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED: 'true', CALMER_ORDINARY_STRIPE_CUSTOMER_LINK_READ_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true',
+      CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true', CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ACCOUNT_ID: 'acct_Fake',
+      CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_SECRET_KEY: 'rk_test_Fake', SKIP_CACHE: 'false', REDIS_URL: 'fake',
+      SKIP_EMAILS: 'true', OFFLINE_ASSEMBLY_PROOF: 'false', STRIPE_INVOICE_PROVIDER: 'disabled',
+      TRANSACTIONAL_RESEND_PROVIDER: 'disabled', CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_RECEIPT_ENABLED: 'true',
+    })) vi.stubEnv(key, value);
+    return preview;
 }
 
 function enableTotalReview(row: ReceiptRow) {
@@ -574,18 +593,7 @@ describe('ordinary no-charge visit receipt', () => {
   });
 
   it('pins the Stripe test receipt to its customer and stages only once before read-only recovery', async () => {
-    const preview = 'https://feature-needthisdone.vercel.app';
-    for (const [key, value] of Object.entries({
-      VERCEL_ENV: 'preview', ENV_TARGET: 'cloud', NEXT_PUBLIC_SITE_URL: preview,
-      VERCEL_URL: new URL(preview).hostname, NEXT_PUBLIC_SUPABASE_URL: APPROVED_CLOUD_SUPABASE_URL,
-      CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_VISIT_ID: id, CALMER_HOSTED_PRE_BOOKING_STRIPE_TEST_USER_ID: userId,
-      CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED: 'true', CALMER_ORDINARY_STRIPE_CUSTOMER_LINK_READ_ENABLED: 'true',
-      CALMER_OPERATIONAL_VISIT_BOOKING_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_ACCESS_ENABLED: 'true',
-      CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP: 'true', CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ACCOUNT_ID: 'acct_Fake',
-      CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_SECRET_KEY: 'rk_test_Fake', SKIP_CACHE: 'false', REDIS_URL: 'fake',
-      SKIP_EMAILS: 'true', OFFLINE_ASSEMBLY_PROOF: 'false', STRIPE_INVOICE_PROVIDER: 'disabled',
-      TRANSACTIONAL_RESEND_PROVIDER: 'disabled', CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_RECEIPT_ENABLED: 'true',
-    })) vi.stubEnv(key, value);
+    const preview = enablePinnedHoldReceipt();
 
     const row = fixture();
     const claimTime = Date.parse(stamp(-20));
@@ -640,6 +648,61 @@ describe('ordinary no-charge visit receipt', () => {
     expect(mockHold.capture).toHaveBeenCalledOnce();
     expect(mockHold.check).toHaveBeenCalledTimes(2);
     expect(db.update).toHaveBeenCalledOnce();
+  });
+
+  it('persists one full-replacement dispatch and checks it without reauthorizing after a lost reply', async () => {
+    const preview = enablePinnedHoldReceipt();
+    const row = fixture(false, false, 55);
+    vi.setSystemTime(base + 56 * 60_000);
+    const claimTime = Date.parse(stamp(-20));
+    const booking = { visitId: id, userId, proposalId: bookingId, quoteRevision: 2, startsAtMs: Date.parse(row.visit_scheduled_start),
+      card: { mode: 'test', stripeAccountId: 'acct_Fake', stripeCustomerId: 'cus_Fake', paymentMethodId: 'pm_Fake' } };
+    const consent = createOrdinaryBookingHoldConsent(booking, claimTime);
+    const plan = planOrdinaryVisitBookingHold({ currentBooking: booking, savedConsent: consent, savedAttempt: undefined,
+      providerHold: undefined, now: claimTime, bookingState: 'pending' });
+    if (plan.outcome !== 'claim_authorization') throw new Error('Missing test hold claim');
+    row.intake_context.operationalOrdinaryCardTestEligible = true;
+    row.intake_context.operationalStripeTestHoldReceiptFixture = true;
+    row.intake_context[ordinaryBookingHoldConsentKey] = consent;
+    const deadline = Date.parse(stamp(120));
+    row.intake_context[ordinaryBookingHoldAttemptKey] = { ...plan.next, intentId: 'pi_Test', captureBeforeMs: deadline };
+    const db = mockDb(row);
+    mocks.auth.mockResolvedValue({ user: { id: userId, email, email_confirmed_at: stamp(-10) } });
+    mockHold.enabled.mockReturnValue(true);
+    mockHold.replacementEnabled.mockReturnValue(true);
+    const target = url.replace(origin, preview);
+    const getView = async () => await (await GET(new Request(target), params)).json();
+    const view = await getView();
+    expect(view).toMatchObject({ revision: 7, totalCents: 5500, testHoldCheckout: 'replacement_required' });
+    const make = (action: string, extra = {}, totalCents = view.totalCents) => POST(new Request(target, {
+      method: 'POST', headers: { origin: preview, 'content-type': 'application/json' },
+      body: JSON.stringify({ action, revision: 7, totalCents, ...extra }),
+    }), params);
+    const approved = { confirmExactTestTotal: true, acknowledgeTemporaryOverlap: true };
+    expect((await make('authorize_test_hold_replacement', { confirmExactTestTotal: true })).status).toBe(400);
+    expect((await make('authorize_test_hold_replacement', approved, 1)).status).toBe(409);
+    expect((await make('capture_test_booking_hold', { confirmExactTestTotal: true })).status).toBe(404);
+    mockHold.replacement.mockImplementationOnce(async (input, checkout, persist) => {
+      const record = stageOrdinaryTestHoldReplacement({ ...input, checkout, now: Date.now(), providerHold: {
+        bindingDigest: plan.next.bindingDigest, generation: 1, intentId: 'pi_Test', card: booking.card, readAtMs: Date.now(),
+        captureMethod: 'manual', amountCents: 5000, currency: 'usd', status: 'requires_capture', captureBeforeMs: deadline,
+        amountCapturable: 5000, amountReceived: 0, cancellationReason: null, canceledAtMs: null,
+      } });
+      expect(record).not.toBeNull();
+      expect(await persist(record)).toBe(true);
+      return null;
+    });
+    expect(await (await make('authorize_test_hold_replacement', approved)).json()).toMatchObject({ outcome: 'test_hold_replacement_unverified' });
+    expect(db.update).toHaveBeenCalledOnce();
+    mockHold.recoverReplacement.mockImplementationOnce(async (_input, _checkout, record) => ({ ...record, replacementIntentId: 'pi_New' }));
+    const recovered = await (await make('check_test_hold_replacement')).json();
+    expect(recovered).toEqual({ outcome: 'test_hold_replacement_recorded', revision: 7, totalCents: 5500, charge: 'disabled' });
+    expect(db.saved().intake_context[ordinaryTestHoldReplacementDispatchKey]).toMatchObject({ replacementIntentId: 'pi_New' });
+    expect(await (await make('authorize_test_hold_replacement', approved)).json()).toEqual(recovered);
+    expect(mockHold.replacement).toHaveBeenCalledOnce();
+    expect(mockHold.recoverReplacement).toHaveBeenCalledOnce();
+    expect(db.update).toHaveBeenCalledTimes(2);
+    expect(mockHold.capture).not.toHaveBeenCalled();
   });
 
   it('records one protected fictional capture from the completed meter without calling payments', async () => {

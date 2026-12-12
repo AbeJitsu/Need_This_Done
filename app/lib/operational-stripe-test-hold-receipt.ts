@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
 import { ordinaryStripeTestBookingHoldCaptureEnabled } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, ordinaryTestHoldCaptureDispatchKey,
-  ordinaryTestHoldCaptureDispatchSchema, readExactOrdinaryBookingHoldClaim,
+  ordinaryTestHoldCaptureDispatchSchema, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementDispatchSchema, readExactOrdinaryBookingHoldClaim,
   readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
 import { readFrozenOperationalVisitCheckout, type ReceiptRow } from '@/lib/operational-visit-receipt';
 
@@ -12,8 +12,11 @@ const pinSchema = z.object({ visitId: z.uuid(), userId: z.uuid() });
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1);
 const request = z.object({ revision, totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) });
 export const stripeTestHoldReceiptInput = z.discriminatedUnion('action', [
-  request.extend({ action: z.literal('capture_test_booking_hold'), confirmExactTestTotal: z.literal(true) }),
-  request.extend({ action: z.literal('check_test_booking_hold_capture') }),
+  request.extend({ action: z.literal('capture_test_booking_hold'), confirmExactTestTotal: z.literal(true) }).strict(),
+  request.extend({ action: z.literal('check_test_booking_hold_capture') }).strict(),
+  request.extend({ action: z.literal('authorize_test_hold_replacement'), confirmExactTestTotal: z.literal(true),
+    acknowledgeTemporaryOverlap: z.literal(true) }).strict(),
+  request.extend({ action: z.literal('check_test_hold_replacement') }).strict(),
 ]);
 
 export function stripeTestHoldReceiptSettings() {
@@ -48,14 +51,18 @@ export function stripeTestHoldReceiptScope(row: ReceiptRow, pin: Pin, now: numbe
   if (!claim?.attempt.intentId || !claim.attempt.captureBeforeMs) return null;
   const hasDispatch = Object.prototype.hasOwnProperty.call(context, ordinaryTestHoldCaptureDispatchKey);
   const dispatch = ordinaryTestHoldCaptureDispatchSchema.safeParse(context[ordinaryTestHoldCaptureDispatchKey]);
-  if (hasDispatch && !dispatch.success) return null;
+  const hasReplacement = Object.prototype.hasOwnProperty.call(context, ordinaryTestHoldReplacementDispatchKey);
+  const replacement = ordinaryTestHoldReplacementDispatchSchema.safeParse(context[ordinaryTestHoldReplacementDispatchKey]);
+  if ((hasDispatch && !dispatch.success) || (hasReplacement && !replacement.success) || (hasDispatch && hasReplacement)) return null;
+  const attempt = dispatch.success ? dispatch.data : replacement.success ? replacement.data : null;
 
   return { input: { origin: pin.origin, ownerId: pin.ownerId, currentBooking, savedConsent: consent, savedAttempt },
     dispatch: dispatch.success ? dispatch.data : null, captureBeforeMs: claim.attempt.captureBeforeMs,
+    replacement: replacement.success ? replacement.data : null,
     checkout: { approvedBasis: { visitId: row.id, userId: row.user_id, bookingId: booking.id, agreementId: agreement.agreementId,
       approvalRevision: agreement.approvalRevision, rateVersion: agreement.rates.version, currency: 'usd', endedAtMs: end,
       travelMinutes: checkout.travelMinutes, onSiteMinutes: checkout.onSiteMinutes, travelCents: checkout.travelCents,
       onSiteCents: checkout.onSiteCents, totalCents: checkout.totalCents },
-      approvedAtMs: dispatch.success ? dispatch.data.approvedAtMs : now, authorizedTotalCents: requested.totalCents,
-      settlementState: dispatch.success ? 'started' as const : 'none' as const } };
+      approvedAtMs: attempt?.approvedAtMs ?? now, authorizedTotalCents: requested.totalCents,
+      settlementState: attempt ? 'started' as const : 'none' as const } };
 }
