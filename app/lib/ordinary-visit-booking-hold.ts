@@ -21,6 +21,16 @@ const consentSchema = z.object({
   currency: z.literal(policy.currency), acceptedAtMs: instant, renewAfterExpiry: z.literal(true),
 }).strict();
 
+export function readOrdinaryBookingHoldConsent(value: unknown) {
+  const saved = consentSchema.safeParse(value);
+  return saved.success ? saved.data : null;
+}
+
+export function createOrdinaryBookingHoldConsent(booking: unknown, now: number) {
+  return readOrdinaryBookingHoldConsent({ booking, policy: policy.version, amountCents: policy.amountCents,
+    currency: policy.currency, acceptedAtMs: now, renewAfterExpiry: true });
+}
+
 const attempt = z.object({
   bindingDigest: z.string().regex(/^[a-f0-9]{64}$/), generation: sequence,
   claimedAtMs: instant, intentId: intentId.nullable(), captureBeforeMs: instant.nullable(),

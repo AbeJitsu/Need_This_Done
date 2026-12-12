@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { operationalVisitAccessSettings, operationalVisitMode } from '@/lib/operational-visit-access';
 import { prepareTestMeteredOffer, readTestMeteredOffer, snapshotTestMeteredConsent, testMeteredQuoteMinutes } from '@/lib/visit-billing-consent';
-import { visitMeteredRates } from '@/lib/visit-pricing';
+import { visitBookingHoldPolicy, visitMeteredRates } from '@/lib/visit-pricing';
 import { visitPreferredClockTime } from '@/lib/visit-request';
 import { bookingTimeIssue, buildVisitWindow, MAX_DRIVE_MINUTES, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-scheduling';
 import { buildVisitTimeSuggestion, proposedTravelMinutes, readTimeSuggestion } from '@/lib/visit-time-suggestion';
@@ -38,6 +38,11 @@ export const operationalBookingInput = z.discriminatedUnion('action', [
   z.object({ action: z.literal('check_ordinary_stripe_test_availability'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('accept_ordinary_stripe_test_quote'), revision, suggestionId: z.uuid(),
     acceptNoChargeTerms: z.literal(true), termsVersion: z.literal(visitMeteredRates.version) }).strict(),
+  z.object({ action: z.literal('authorize_ordinary_stripe_test_booking_hold'), revision, suggestionId: z.uuid(),
+    amountCents: z.literal(visitBookingHoldPolicy.amountCents), holdTermsVersion: z.literal(visitBookingHoldPolicy.version),
+    acceptTestBookingHold: z.literal(true), renewAfterExpiry: z.literal(true) }).strict(),
+  z.object({ action: z.literal('start_ordinary_stripe_test_booking_hold'), revision, suggestionId: z.uuid() }).strict(),
+  z.object({ action: z.literal('read_ordinary_stripe_test_booking_hold'), revision, suggestionId: z.uuid() }).strict(),
   z.object({ action: z.literal('decline'), revision, suggestionId: z.uuid(), alternate: alternateTime.optional() }).strict(),
 ]);
 

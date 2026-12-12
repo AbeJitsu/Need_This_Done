@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Wire the $50 hold into the private test quote
+44 targeted server tests, 33 booking UI tests, and TypeScript passed. Mocked checks verified disclosure and explicit consent, exact amount and scope, single dispatch, read-only recovery, gating on bank verification, and non-reserving quote acceptance. The previous commit passed the GitHub fictional journey. No actual Stripe test call, hosted writes, real charges, emails, or production deployment.
+
 ### 2026-12-12 · Add test-only Stripe authorization and readback
 Six focused mocked hold tests and TypeScript passed. Tests verified test-only mode, scope and dispatch guards, exact amount and uncaptured status, proof of prior expiry, and no automatic retry or capture. The preceding commit passed the fictional GitHub journey; the full code gate was pending. No Stripe calls, live data changes or production deployment.
 

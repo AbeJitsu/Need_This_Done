@@ -477,3 +477,50 @@ it('requires accepting distinct final-total review terms before reserving', asyn
   });
   expect(JSON.parse(fetcher.mock.calls[1][1].body)).not.toHaveProperty('acceptNoChargeTerms');
 });
+
+
+describe('private Stripe booking hold', () => {
+  const holdQuote = { ...quote, cardSetup: 'test_verified', ordinaryStripeTestCardSetup: true,
+    ordinaryStripeTestBookingHold: { amountCents: 5000, version: 'visit_booking_hold_v1', consentSaved: false, attemptRecorded: false } };
+  const holdResult = { revision: 2, amountCents: 5000, reserved: false, charge: 'disabled' };
+  it('requires explicit $50 consent and then a verified hold before fake quote acceptance', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json(holdQuote))
+      .mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_consent_saved' }))
+      .mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_verified' }))
+      .mockResolvedValueOnce(json({ revision: 2, reserved: false, charge: 'disabled', outcome: 'test_quote_accepted' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    const authorize = await screen.findByRole('button', { name: 'Place $50 test hold' });
+    const accept = screen.getByRole('button', { name: 'Accept test quote without booking' });
+    expect(authorize).toBeDisabled();
+    expect(accept).toBeDisabled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('checkbox', { name: /renewal only after expiration/i }));
+    fireEvent.click(authorize);
+    fireEvent.click(authorize);
+    await screen.findByText('Test hold verified. No payment was taken.');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+      action: 'authorize_ordinary_stripe_test_booking_hold', revision: 2, suggestionId,
+      amountCents: 5000, holdTermsVersion: 'visit_booking_hold_v1', acceptTestBookingHold: true, renewAfterExpiry: true,
+    });
+    expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({
+      action: 'start_ordinary_stripe_test_booking_hold', revision: 2, suggestionId,
+    });
+    fireEvent.click(accept);
+    expect(await screen.findByText('Test quote acceptance saved. No time was reserved and no payment was taken.')).toBeVisible();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('uses a status-only read after reload and does not accept a bank challenge as a hold', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json({ ...holdQuote,
+      ordinaryStripeTestBookingHold: { ...holdQuote.ordinaryStripeTestBookingHold, consentSaved: true, attemptRecorded: true },
+    })).mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_bank_verification_required' }));
+    vi.stubGlobal('fetch', fetcher);
+    render(<OperationalVisitBooking reference={reference} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check test hold' }));
+    expect(await screen.findByText(/Stripe needs bank verification/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Accept test quote without booking' })).toBeDisabled();
+    expect(JSON.parse(fetcher.mock.calls[1][1].body).action).toBe('read_ordinary_stripe_test_booking_hold');
+  });
+});

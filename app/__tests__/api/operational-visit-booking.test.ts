@@ -33,10 +33,16 @@ const sdk = vi.hoisted(() => {
   }) };
 });
 const stripeWriteReadback = vi.fn();
-const ordinary = vi.hoisted(() => ({ settings: vi.fn(), available: vi.fn(), start: vi.fn(), verify: vi.fn(), quota: vi.fn() }));
+const ordinary = vi.hoisted(() => ({ settings: vi.fn(), available: vi.fn(), start: vi.fn(), verify: vi.fn(), proof: vi.fn(), quota: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
   ordinaryStripeTestCardSetupSettings: ordinary.settings, ordinaryStripeTestCardSetupAvailable: ordinary.available,
   startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
+  ordinaryStripeTestCardProofForHold: ordinary.proof,
+}));
+const holds = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), read: vi.fn() }));
+vi.mock('@/lib/ordinary-stripe-test-booking-hold', () => ({
+  ordinaryStripeTestBookingHoldEnabled: holds.enabled, startOrdinaryStripeTestBookingHold: holds.start,
+  readOrdinaryStripeTestBookingHold: holds.read,
 }));
 const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), proof: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
@@ -328,6 +334,77 @@ describe('ordinary visit booking', () => {
     expect((await action(accepted(suggestionId))).status).toBe(428);
     expect(write).toHaveBeenCalledTimes(2);
     expect(ordinary.verify).toHaveBeenCalledTimes(1);
+    expect(notices.after).not.toHaveBeenCalled();
+  });
+
+  it('records exact booking-hold consent and dispatches once before allowing a fake quote acceptance', async () => {
+    expect((await action(proposed)).status).toBe(200);
+    const draft = write.mock.calls[0][0].intake_context;
+    const suggestionId = draft.timeSuggestion.id;
+    const verified = { visitId: reference, userId: customer, suggestionId, revision: 1, sessionId: 'cs_test_Hold', state: 'verified' };
+    const quote = { ...draft, operationalOrdinaryCardTestEligible: true, operationalOrdinaryStripeTestSetup: verified };
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_CARD_SETUP_ENABLED', 'true');
+    ordinary.settings.mockReturnValue({ origin, ownerId: owner });
+    ordinary.available.mockResolvedValue(true);
+    ordinary.verify.mockResolvedValue(true);
+    ordinary.quota.mockResolvedValue({ allowed: true });
+    const card = { mode: 'test', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+    ordinary.proof.mockResolvedValue(card);
+    selectRow.mockResolvedValue({ data: { ...row(), intake_context: quote } });
+    stripeWriteReadback.mockImplementation(saved => {
+      selectRow.mockResolvedValue({ data: { ...row(), intake_context: saved.intake_context } });
+      return { data: saved };
+    });
+    const quoteAction = { revision: 1, suggestionId };
+    const consent = { ...quoteAction, action: 'authorize_ordinary_stripe_test_booking_hold',
+      amountCents: 5000, holdTermsVersion: 'visit_booking_hold_v1', acceptTestBookingHold: true, renewAfterExpiry: true };
+    const testAccept = { ...accepted(suggestionId), action: 'accept_ordinary_stripe_test_quote' };
+    const start = { ...quoteAction, action: 'start_ordinary_stripe_test_booking_hold' };
+    const read = { ...quoteAction, action: 'read_ordinary_stripe_test_booking_hold' };
+    expect((await action(consent)).status).toBe(404);
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED', 'true');
+    holds.enabled.mockReturnValue(true);
+    expect((await action({ ...consent, acceptTestBookingHold: false })).status).toBe(400);
+    expect((await action({ ...consent, amountCents: 5100 })).status).toBe(400);
+    expect((await action(testAccept)).status).toBe(428);
+    expect((await action(start)).status).toBe(428);
+    expect(holds.start).not.toHaveBeenCalled();
+
+    expect(await (await action(consent)).json()).toEqual({
+      outcome: 'test_hold_consent_saved', revision: 1, amountCents: 5000, reserved: false, charge: 'disabled',
+    });
+    expect(ordinary.proof).toHaveBeenCalledOnce();
+    expect(holds.start).not.toHaveBeenCalled();
+    expect((await action(consent)).status).toBe(200);
+    const claimed = write.mock.calls.at(-1)?.[0].intake_context.operationalOrdinaryStripeTestHoldAttempt;
+    expect(claimed).toMatchObject({ generation: 1, intentId: null });
+    const consentView = await (await GET(new Request(url), params)).json();
+    expect(consentView.ordinaryStripeTestBookingHold).toMatchObject({ amountCents: 5000, consentSaved: true, attemptRecorded: false });
+    expect(JSON.stringify(consentView)).not.toMatch(/pm_A|cus_A|bindingDigest/);
+    expect(await (await action(read)).json()).toMatchObject({ outcome: 'test_hold_needs_review' });
+    expect(holds.start).not.toHaveBeenCalled();
+
+    const evidence = { ...claimed, intentId: 'pi_Test', captureBeforeMs: Date.now() + 86_400_000,
+      card, readAtMs: Date.now(), captureMethod: 'manual', amountCents: 5000, currency: 'usd',
+      status: 'requires_capture', amountCapturable: 5000, amountReceived: 0,
+      cancellationReason: null, canceledAtMs: null };
+    delete evidence.claimedAtMs;
+    holds.start.mockImplementationOnce(async (_input, dispatch) => {
+      expect(await dispatch()).toBe(true);
+      expect(await dispatch()).toBe(false);
+      return evidence;
+    });
+    holds.read.mockResolvedValue(evidence);
+    expect(await (await action(start)).json()).toEqual({
+      outcome: 'test_hold_verified', revision: 1, amountCents: 5000, reserved: false, charge: 'disabled',
+    });
+    expect(await (await action(start)).json()).toMatchObject({ outcome: 'test_hold_verified' });
+    expect(holds.start).toHaveBeenCalledOnce();
+    holds.read.mockResolvedValueOnce({ ...evidence, status: 'requires_action', amountCapturable: 0, captureBeforeMs: null });
+    expect((await action(testAccept)).status).toBe(428);
+    expect(await (await action(testAccept)).json()).toMatchObject({ outcome: 'test_quote_accepted', reserved: false });
+    expect((await action(accepted(suggestionId))).status).toBe(428);
+    expect(write.mock.calls.every(([patch]) => !('visit_scheduled_start' in patch))).toBe(true);
     expect(notices.after).not.toHaveBeenCalled();
   });
 

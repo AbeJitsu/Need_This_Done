@@ -13,7 +13,7 @@ import {
   stagedOperationalPreBookingStripeTest, startOperationalPreBookingStripeTest, verifiedOperationalPreBookingStripeTest,
 } from '@/lib/operational-pre-booking-stripe-test';
 import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettings, startOrdinaryStripeTestCardSetup,
-  verifyOrdinaryStripeTestCardSetup } from '@/lib/ordinary-stripe-test-card-setup';
+  verifyOrdinaryStripeTestCardSetup, ordinaryStripeTestCardProofForHold } from '@/lib/ordinary-stripe-test-card-setup';
 import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordinaryLiveCardProofForReservation,
   ordinaryLiveCardQuoteStatus, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
@@ -29,6 +29,11 @@ import { buildVisitWindow, MIN_VISIT_RESERVATION_MINUTES } from '@/lib/visit-sch
 import { verifiedVisitTrackingEmail } from '@/lib/visit-tracking';
 import { ordinaryVisitPaymentApprovalSettings } from '@/lib/ordinary-visit-payment-approval';
 import { customerApprovedCheckoutMode, savedVisitTotalReviewTerms, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
+import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold, readExactOrdinaryBookingHoldClaim,
+  readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
+import { ordinaryStripeTestBookingHoldEnabled, readOrdinaryStripeTestBookingHold,
+  startOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
+import { visitBookingHoldPolicy } from '@/lib/visit-pricing';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
 
 export const dynamic = 'force-dynamic';
@@ -133,6 +138,116 @@ async function saveScopedStripeCard(
     && isDeepStrictEqual(written.intake_context, next) ? 'saved' : 'conflict';
 }
 
+type ScopedBooking = NonNullable<Awaited<ReturnType<typeof readScopedBooking>>>;
+type BookingProposal = NonNullable<ReturnType<typeof readOperationalProposal>>;
+type ScopeSettings = { origin: string; ownerId: string };
+const holdConsentKey = 'operationalOrdinaryStripeTestHoldConsent';
+const holdAttemptKey = 'operationalOrdinaryStripeTestHoldAttempt';
+const holdDispatchKey = 'operationalOrdinaryStripeTestHoldDispatch';
+const testHoldRequired = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED === 'true';
+function currentHoldBooking(row: ScopedBooking['row'], proposal: BookingProposal, card: unknown) {
+  return { visitId: row.id, userId: row.user_id, proposalId: proposal.suggestion.id,
+    quoteRevision: proposal.offer.approvalRevision, startsAtMs: Date.parse(proposal.offer.startsAt), card };
+}
+function scopedTestHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings) {
+  const consent = readOrdinaryBookingHoldConsent(saved.context[holdConsentKey]);
+  if (!consent || consent.booking.card.mode !== 'test') return null;
+  const currentBooking = currentHoldBooking(saved.row, proposal, consent.booking.card);
+  const savedAttempt = saved.context[holdAttemptKey];
+  const claim = readExactOrdinaryBookingHoldClaim(currentBooking, consent, savedAttempt, Date.now());
+  if (!claim) return null;
+  const dispatch = { bindingDigest: claim.digest, generation: claim.attempt.generation };
+  const alreadyDispatched = Object.prototype.hasOwnProperty.call(saved.context, holdDispatchKey);
+  if ((alreadyDispatched && !isDeepStrictEqual(saved.context[holdDispatchKey], dispatch))
+    || (claim.attempt.intentId && !alreadyDispatched)) return null;
+  return { claim, dispatch, alreadyDispatched, input: { ...settings, currentBooking, savedConsent: consent, savedAttempt } };
+}
+function holdView(status: string, revision: number) {
+  return respond({ outcome: status, revision, amountCents: visitBookingHoldPolicy.amountCents,
+    reserved: false, charge: 'disabled' });
+}
+const holdUnavailable = () => respond({ error: 'The test hold is not verified. No time was reserved.', code: 'test_hold_unverified' }, 428);
+
+async function readExactTestHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings) {
+  const hold = scopedTestHold(saved, proposal, settings);
+  if (!hold?.claim.attempt.intentId) return null;
+  const evidence = await readOrdinaryStripeTestBookingHold(hold.input);
+  return planOrdinaryVisitBookingHold({ ...hold.input, providerHold: evidence, now: Date.now(), bookingState: 'pending' });
+}
+
+async function saveTestHoldConsent(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings, binding: Binding, sessionId: string) {
+  const previous = scopedTestHold(saved, proposal, settings);
+  if (previous) return holdView('test_hold_consent_saved', saved.context.workflow.revision);
+  // Never discard an older claim automatically just because a quote changed.
+  if ([holdConsentKey, holdAttemptKey, holdDispatchKey].some(key => Object.prototype.hasOwnProperty.call(saved.context, key))) return conflict();
+  const card = await ordinaryStripeTestCardProofForHold(binding, sessionId);
+  if (!card || !ordinaryStripeTestBookingHoldEnabled(settings.origin)) return holdUnavailable();
+  const current = await readScopedBooking(saved.row.id, saved.row.user_id);
+  const now = Date.now();
+  if (!current || !isDeepStrictEqual(current.row, saved.row) || !readOperationalProposal(current.context, now)) return conflict();
+  const currentBooking = currentHoldBooking(saved.row, proposal, card);
+  const consent = createOrdinaryBookingHoldConsent(currentBooking, now);
+  const plan = planOrdinaryVisitBookingHold({ currentBooking, savedConsent: consent, savedAttempt: undefined,
+    providerHold: undefined, now, bookingState: 'pending' });
+  if (!consent || plan.outcome !== 'claim_authorization') return conflict();
+  const { suggestion, routeCheck } = proposal;
+  const check = await withTimeout(checkVisitReservation(saved.db, { reference: saved.row.id, date: suggestion.date,
+    window: suggestion, now, driveMinutes: suggestion.driveMinutes }), TIMEOUT_LIMITS.DATABASE, 'Check slot before test hold consent');
+  if (!check.ok) return check.status === 503 ? failed() : conflict();
+  if (!sameOperationalBookingRoute(routeCheck, check.routeCheck) || !ordinaryStripeTestBookingHoldEnabled(settings.origin)) return conflict();
+  const stored = await saveScopedStripeCard(current, { ...current.context, [holdConsentKey]: consent, [holdAttemptKey]: plan.next });
+  return stored === 'saved' ? holdView('test_hold_consent_saved', saved.context.workflow.revision)
+    : stored === 'failed' ? failed() : conflict();
+}
+
+async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings, readOnly: boolean) {
+  const hold = scopedTestHold(saved, proposal, settings);
+  const revision = saved.context.workflow.revision;
+  if (!hold) return holdUnavailable();
+  const refreshed = async (expected: ScopedBooking) => {
+    const current = await readScopedBooking(saved.row.id, saved.row.user_id);
+    return ordinaryStripeTestBookingHoldEnabled(settings.origin) && current && isDeepStrictEqual(current.row, expected.row)
+      && readOperationalProposal(current.context, Date.now()) ? current : null;
+  };
+  if (hold.alreadyDispatched || readOnly) {
+    const checked = await readExactTestHold(saved, proposal, settings);
+    if (!await refreshed(saved)) return conflict();
+    const status = checked?.outcome === 'held' ? 'test_hold_verified'
+      : checked?.outcome === 'bank_verification_required' ? 'test_hold_bank_verification_required' : 'test_hold_needs_review';
+    return holdView(status, revision);
+  }
+  const now = Date.now();
+  const { suggestion, routeCheck } = proposal;
+  const availability = await withTimeout(checkVisitReservation(saved.db, { reference: saved.row.id, date: suggestion.date,
+    window: suggestion, now, driveMinutes: suggestion.driveMinutes }), TIMEOUT_LIMITS.DATABASE, 'Recheck slot before test hold');
+  if (!availability.ok) return availability.status === 503 ? failed() : conflict();
+  if (!sameOperationalBookingRoute(routeCheck, availability.routeCheck)) return conflict();
+  let markerRow: ScopedBooking | null = null;
+  const evidence = await startOrdinaryStripeTestBookingHold(hold.input, async () => {
+    const current = await refreshed(saved);
+    if (!current || markerRow) return false;
+    const next = { ...current.context, [holdDispatchKey]: hold.dispatch };
+    if (await saveScopedStripeCard(current, next) !== 'saved') return false;
+    const written = await readScopedBooking(saved.row.id, saved.row.user_id);
+    if (!written || written.row.email !== saved.row.email || !isDeepStrictEqual(written.context, next)
+      || !ordinaryStripeTestBookingHoldEnabled(settings.origin) || !readOperationalProposal(written.context, Date.now())) return false;
+    markerRow = written;
+    return true;
+  });
+  // Any uncertain result is read/reconciled, never sent again.
+  if (!evidence || !markerRow) return holdView('test_hold_needs_review', revision);
+  const exact = await refreshed(markerRow);
+  if (!exact) return conflict();
+  const linked = { ...hold.claim.attempt, intentId: evidence.intentId,
+    captureBeforeMs: evidence.status === 'requires_capture' ? evidence.captureBeforeMs : null };
+  const reviewed = planOrdinaryVisitBookingHold({ ...hold.input, savedAttempt: linked,
+    providerHold: evidence, now: Date.now(), bookingState: 'pending' });
+  const stored = await saveScopedStripeCard(exact, { ...exact.context, [holdAttemptKey]: linked });
+  if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
+  return holdView(reviewed.outcome === 'held' ? 'test_hold_verified'
+    : reviewed.outcome === 'bank_verification_required' ? 'test_hold_bank_verification_required' : 'test_hold_needs_review', revision);
+}
+
 function bookingNoticePin(settings: { origin: string; ownerId: string }, reference: string) {
   const pin = localOperationalBookingNoticeSettings();
   return pin?.visitId === reference && pin.origin === settings.origin && pin.ownerId === settings.ownerId ? pin : null;
@@ -172,6 +287,8 @@ export async function GET(request: Request, { params }: Params) {
     const ordinaryCard = ordinaryAvailable ? savedOrdinarySetup(binding, saved.context[ordinarySetupKey]) : null;
     const liveStatus = !exact && !ordinary && ordinaryLiveCardSetupEnabled(settings.origin)
       ? await ordinaryLiveCardQuoteStatus(binding, saved.context) : null;
+    const visibleHold = ordinaryAvailable && ordinaryStripeTestBookingHoldEnabled(settings.origin);
+    const savedHold = visibleHold ? scopedTestHold(saved, proposal, settings) : null;
     const verified = ordinary ? ordinaryCard?.state === 'verified' : stripe ? stripeCard?.state === 'verified'
       : hasOfflinePreBookingCard(binding, saved.context.operationalPreBookingCard);
     return respond({ suggestionId: suggestion.id, revision: offer.approvalRevision, start: offer.startsAt, end: offer.endsAt,
@@ -182,6 +299,10 @@ export async function GET(request: Request, { params }: Params) {
         ...(ordinaryVerifiedCardReservationEnabled(settings.origin) ? { ordinaryLiveReservation: true } : {}),
         ...(ordinaryTotalReviewReservationEnabled(settings.origin) ? { reviewTermsVersion: visitTotalReviewTermsVersion } : {}) }
       : ordinaryAvailable ? { ordinaryStripeTestCardSetup: true,
+        ...(visibleHold ? { ordinaryStripeTestBookingHold: {
+          amountCents: visitBookingHoldPolicy.amountCents, version: visitBookingHoldPolicy.version,
+          consentSaved: Boolean(savedHold), attemptRecorded: savedHold?.alreadyDispatched === true,
+        } } : {}),
         ...(ordinaryCard?.state === 'started' ? { ordinaryStripeTestCardStarted: true } : {}),
         ...(ordinaryCard?.state === 'verified' && hasOrdinaryTestAcceptance(saved.context, suggestion.id, offer.approvalRevision, offer.rates.version)
           ? { ordinaryStripeTestAccepted: true } : {}) }
@@ -214,6 +335,10 @@ export async function POST(request: Request, { params }: Params) {
     if ((input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
       || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote')
       && (!ordinary || /[?#]/.test(request.url))) return unavailable();
+    const testHoldAction = input.action === 'authorize_ordinary_stripe_test_booking_hold'
+      || input.action === 'start_ordinary_stripe_test_booking_hold' || input.action === 'read_ordinary_stripe_test_booking_hold';
+    if ((testHoldAction || (ordinary && testHoldRequired() && input.action === 'accept_ordinary_stripe_test_quote'))
+      && (!ordinary || /[?#]/.test(request.url) || !ordinaryStripeTestBookingHoldEnabled(settings.origin))) return unavailable();
     const liveCard = input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup';
     if (liveCard && (local || stripe || ordinary || /[?#]/.test(request.url)
       || !ordinaryLiveCardSetupEnabled(settings.origin))) return unavailable();
@@ -322,7 +447,9 @@ export async function POST(request: Request, { params }: Params) {
       return respond(confirmed);
     }
     if (input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
-      || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote') {
+      || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote'
+      || input.action === 'authorize_ordinary_stripe_test_booking_hold' || input.action === 'start_ordinary_stripe_test_booking_hold'
+      || input.action === 'read_ordinary_stripe_test_booking_hold') {
       if (!ordinary) return unavailable();
       const proposal = readOperationalProposal(context, now);
       if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
@@ -334,11 +461,27 @@ export async function POST(request: Request, { params }: Params) {
         'ordinary Stripe test setup', { denyWhenUnavailable: true });
       if (quota.unavailable) return failed();
       if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
+      if (input.action === 'authorize_ordinary_stripe_test_booking_hold' || input.action === 'start_ordinary_stripe_test_booking_hold'
+        || input.action === 'read_ordinary_stripe_test_booking_hold') {
+        if (previous?.state !== 'verified') return holdUnavailable();
+        return input.action === 'authorize_ordinary_stripe_test_booking_hold'
+          ? await saveTestHoldConsent(saved, proposal, ordinary, binding, previous.sessionId)
+          : await submitTestHold(saved, proposal, ordinary, input.action === 'read_ordinary_stripe_test_booking_hold');
+      }
       if (input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote') {
         const accepting = input.action === 'accept_ordinary_stripe_test_quote';
         const testResult = { outcome: accepting ? 'test_quote_accepted' : 'test_availability_checked',
           revision: input.revision, reserved: false, charge: 'disabled' };
         if (accepting && input.termsVersion !== proposal.offer.rates.version) return conflict();
+        const needsHold = accepting && testHoldRequired();
+        let holdExpiresAt: number | undefined;
+        if (needsHold) {
+          const currentHold = await readExactTestHold(saved, proposal, ordinary);
+          if (currentHold?.outcome !== 'held' || !ordinaryStripeTestBookingHoldEnabled(ordinary.origin)) return holdUnavailable();
+          holdExpiresAt = currentHold.captureBeforeMs;
+          const fresh = await readScopedBooking(reference.data, auth.user.id);
+          if (!fresh || !isDeepStrictEqual(fresh.row, row) || !readOperationalProposal(fresh.context, Date.now())) return conflict();
+        }
         if (accepting && context[ordinaryAcceptanceKey] !== undefined) {
           return previous?.state === 'verified'
             && hasOrdinaryTestAcceptance(context, binding.suggestionId, binding.revision, input.termsVersion)
@@ -361,6 +504,8 @@ export async function POST(request: Request, { params }: Params) {
         if (!fresh || !isDeepStrictEqual(fresh.row, row) || !readOperationalProposal(fresh.context, Date.now())
           || !isDeepStrictEqual(ordinaryStripeTestCardSetupSettings(), ordinary)) return conflict();
         if (accepting) {
+          if (needsHold !== testHoldRequired()
+            || (needsHold && (!holdExpiresAt || holdExpiresAt <= Date.now() || !ordinaryStripeTestBookingHoldEnabled(ordinary.origin)))) return holdUnavailable();
           // Record only the rehearsal decision. Do not change workflow, reserve
           // time, authorize payment, or stage any customer notice.
           const witness = ordinaryAcceptanceRecord.parse({

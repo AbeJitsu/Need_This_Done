@@ -37,6 +37,10 @@ function settings() {
   if (!setup || !key.success || process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED !== 'true') return null;
   return { origin: setup.origin, ownerId: setup.ownerId, stripeAccountId: setup.stripeAccountId, key: key.data };
 }
+export function ordinaryStripeTestBookingHoldEnabled(origin: string) {
+  return settings()?.origin === origin;
+}
+
 function scope(input: Input, now: number) {
   const config = settings();
   const saved = readExactOrdinaryBookingHoldClaim(input.currentBooking, input.savedConsent, input.savedAttempt, now);
@@ -86,7 +90,7 @@ export async function startOrdinaryStripeTestBookingHold(input: Input, canDispat
   const { stripeCustomerId, paymentMethodId } = booking.card;
   const stripeAccount = config.stripeAccountId;
   try {
-    const link = await loadOrdinaryStripeCustomerLink({ userId: booking.userId, stripeAccountId: stripeAccount, mode: 'test' });
+    const link = await loadOrdinaryStripeCustomerLink({ userId: booking.userId, stripeAccountId: stripeAccount, mode: 'test' }, 'ordinary-test-preview');
     if (link?.customerId !== stripeCustomerId || !fresh()) return null;
     const stripe = stripeClient(config);
     const method = await stripe.customers.retrievePaymentMethod(stripeCustomerId, paymentMethodId, { stripeAccount });

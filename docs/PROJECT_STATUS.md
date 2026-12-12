@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Wire the $50 hold into the private test quote
+The existing private Stripe test quote now asks for explicit $50 hold and renewal consent, binds it to the exact verified card and quote, and records a single dispatch before requesting an authorization. Reloaded and repeated requests only check the linked hold. The test quote cannot be accepted while the hold is missing, expired, unverifiable, or waiting on the bank. Acceptance still does not reserve a real slot or collect money. Off by default; no production or hosted/provider change. Next: the test bank-verification handoff and guarded renewal execution, then checkout capture/release.
+
 ### 2026-12-12 · Add test-only Stripe authorization and readback
 A disabled-by-default, server-only Stripe test adapter uses a committed hold claim and the attached test card to request exactly one $50 manual-capture authorization. It reads back the exact provider result and verified expiry, separates bank verification from an active hold, and never captures or retries on an uncertain response. It requires the existing protected Stripe test-card settings and a separately enabled restricted test key, and has no customer route yet. Next: wire exact customer consent, an atomic dispatch claim, and verified test hold readback into the existing booking screen. Public booking and live providers remain unchanged.
 

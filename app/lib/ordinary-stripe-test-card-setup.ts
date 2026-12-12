@@ -110,27 +110,34 @@ export async function startOrdinaryStripeTestCardSetup(binding: unknown, savedSe
 }
 
 /** Retrieve only the exact previously saved Session, then independently verify setup and attachment. */
-export async function verifyOrdinaryStripeTestCardSetup(binding: unknown, savedSessionId: unknown): Promise<boolean> {
+export async function ordinaryStripeTestCardProofForHold(binding: unknown, savedSessionId: unknown) {
   const id = sessionId.safeParse(savedSessionId);
-  if (!id.success) return false;
+  if (!id.success) return null;
   try {
     const config = await configuration(binding);
-    if (!config) return false;
+    if (!config) return null;
     const stripe = new Stripe(config.settings.key, { timeout: 8_000, maxNetworkRetries: 0 });
     const stripeAccount = config.settings.stripeAccountId;
     const session = readOrdinarySetupSession(await stripe.checkout.sessions.retrieve(id.data, { stripeAccount }), config.plan, 'test', id.data);
-    if (!session || session.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return false;
+    if (!session || session.status !== 'complete' || session.payment_status !== 'no_payment_required' || !session.setup_intent) return null;
     const intent = await stripe.setupIntents.retrieve(session.setup_intent, { stripeAccount });
     const customerId = config.plan.parameters.customer;
     const methodId = verifiedSetupMethod({
       customerId, expectedIntent: session.setup_intent, tags: config.plan.parameters.metadata, mode: 'test', exactTags: true,
     }, intent);
-    if (!methodId) return false;
+    if (!methodId) return null;
     const method = await stripe.paymentMethods.retrieve(methodId, { stripeAccount });
     const tags = config.plan.parameters.metadata;
-    return Boolean(verifyOrdinaryBookingCardSetup({
+    const verified = verifyOrdinaryBookingCardSetup({
       visitId: tags.visit_id, userId: tags.visit_customer_account_id, suggestionId: tags.visit_proposal_id,
       revision: Number(tags.visit_approval_revision), customerId, intentId: session.setup_intent, mode: 'test',
-    }, intent, method, Date.now()));
-  } catch { return false; }
+    }, intent, method, Date.now());
+    return verified && isDeepStrictEqual(config.settings, readOrdinaryStripeTestCardSetupSettings())
+      ? { mode: 'test' as const, stripeAccountId: stripeAccount, stripeCustomerId: customerId, paymentMethodId: methodId }
+      : null;
+  } catch { return null; }
+}
+
+export async function verifyOrdinaryStripeTestCardSetup(binding: unknown, savedSessionId: unknown): Promise<boolean> {
+  return Boolean(await ordinaryStripeTestCardProofForHold(binding, savedSessionId));
 }

@@ -53,6 +53,7 @@ it('authorizes only the saved test hold claim, and returns only normalized uncap
   const saved = await startOrdinaryStripeTestBookingHold(input, guard);
   expect(saved).toMatchObject({ intentId: 'pi_Hold', status: 'requires_capture', captureBeforeMs: expiry, amountReceived: 0 });
   expect(JSON.stringify(saved)).not.toContain('never-return-this');
+  expect(mocks.link).toHaveBeenCalledWith({ userId: uuid(2), stripeAccountId: 'acct_A', mode: 'test' }, 'ordinary-test-preview');
   expect(mocks.method).toHaveBeenCalledWith('cus_A', 'pm_A', { stripeAccount: 'acct_A' });
   expect(mocks.create).toHaveBeenCalledOnce();
   expect(guard).toHaveBeenCalledOnce();
