@@ -83,6 +83,7 @@ import { ordinaryVisitPaymentApprovalKey } from '@/lib/ordinary-visit-payment-ap
 import { APPROVED_CLOUD_SUPABASE_URL } from '@/lib/request-only-staging-profile.mjs';
 import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
 import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import { planOperationalTravelCancellation } from '@/lib/operational-travel-cancellation';
 
 const origin = 'https://service.example';
 const uuid = (n: number) => '00000000-0000-4000-8000-00000000000' + n;
@@ -192,6 +193,34 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.read.eq).toHaveBeenCalledWith('user_id', userId);
     expect(db.read.eq).toHaveBeenCalledWith('email', email);
     expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('approves an exact canceled travel-only receipt against the released slot, never billing during approval', async () => {
+    for (const [key, value] of Object.entries({
+      CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED: 'true', OFFLINE_ASSEMBLY_PROOF: 'false',
+      CALMER_OPERATIONAL_VISIT_TRAVEL_CANCELLATION_ENABLED: 'true', CALMER_OPERATIONAL_VISIT_CHANGE_ENABLED: 'true',
+      CALMER_OPERATIONAL_TRAVEL_CANCEL_CHECKOUT_ENABLED: 'true', STRIPE_INVOICE_PROVIDER: 'disabled',
+    })) vi.stubEnv(key, value);
+    const row = fixture(false, true);
+    enableTotalReview(row);
+    const travel = planOperationalTravelCancellation(row, { origin, ownerId, customerId: userId, reference: id, verifiedEmail: email },
+      { action: 'cancel_while_traveling', revision: 4, travelMinutes: 7, travelCents: 700, confirmExactTravelAmount: true },
+      base + 7 * 60_000);
+    if (!travel) throw new Error('Could not build a fictional travel cancellation');
+    const db = mockDb({ ...row, intake_context: travel.next, visit_scheduled_start: null,
+      visit_scheduled_end: null } as unknown as ReceiptRow);
+    expect(await (await get()).json()).toMatchObject({ outcome: 'review_visit_total', travelCancellation: true,
+      revision: 5, travelMinutes: 7, travelCents: 700, onSiteMinutes: 0, onSiteCents: 0, totalCents: 700 });
+    expect((await post({ action: 'approve_visit_total', revision: 5, totalCents: 800 })).status).toBe(409);
+    expect(db.update).not.toHaveBeenCalled();
+    const approved = await post({ action: 'approve_visit_total', revision: 5, totalCents: 700 });
+    expect(approved.status).toBe(201);
+    expect(await approved.json()).toMatchObject({ approval: 'approved', charge: 'disabled' });
+    expect(db.write.is).toHaveBeenCalledWith('visit_scheduled_start', null);
+    expect(db.write.is).toHaveBeenCalledWith('visit_scheduled_end', null);
+    expect(db.saved().visit_scheduled_start).toBeNull();
+    expect(db.saved().visit_scheduled_end).toBeNull();
+    expect(mocks.confirmIntent).not.toHaveBeenCalled();
   });
 
   it('records approval only for the exact saved final total of a separately eligible visit', async () => {
