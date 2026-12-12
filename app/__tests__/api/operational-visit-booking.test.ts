@@ -45,8 +45,11 @@ vi.mock('@/lib/ordinary-stripe-test-booking-hold', () => ({
   ordinaryStripeTestBookingHoldEnabled: holds.enabled, startOrdinaryStripeTestBookingHold: holds.start,
   readOrdinaryStripeTestBookingHold: holds.read, recoverOrdinaryStripeTestBookingHold: holds.recover, readOrdinaryStripeTestBookingHoldIssuerHandoff: holds.handoff,
 }));
-const liveHoldRead = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/ordinary-stripe-live-booking-hold', () => ({ readOrdinaryStripeLiveBookingHold: liveHoldRead }));
+const liveHold = vi.hoisted(() => ({ read: vi.fn(), available: vi.fn(), start: vi.fn(), recover: vi.fn(), handoff: vi.fn() }));
+vi.mock('@/lib/ordinary-stripe-live-booking-hold', () => ({ readOrdinaryStripeLiveBookingHold: liveHold.read,
+  ordinaryLiveBookingHoldAvailable: liveHold.available, startOrdinaryStripeLiveBookingHold: liveHold.start,
+  recoverOrdinaryStripeLiveBookingHold: liveHold.recover, readOrdinaryLiveBookingHoldIssuer: liveHold.handoff,
+}));
 const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), proof: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: live.enabled, ordinaryLiveCardReadyForReservation: live.canReserve, ordinaryLiveCardQuoteStatus: live.status, stageOrdinaryLiveCardSetup: live.start,
@@ -1066,12 +1069,12 @@ it('saves paid-review eligibility only with separate terms and never takes a pay
     operationalOrdinaryLiveHoldAttempt: { ...claim.next, intentId: evidence.intentId, captureBeforeMs: evidence.captureBeforeMs },
     operationalOrdinaryLiveHoldDispatch: binding };
   selectRow.mockResolvedValueOnce({ data: { ...row(), intake_context: heldContext } });
-  liveHoldRead.mockResolvedValueOnce({ ...evidence, captureBeforeMs: now });
+  liveHold.read.mockResolvedValueOnce({ ...evidence, captureBeforeMs: now });
   live.proof.mockResolvedValueOnce(card);
   expect((await action(request)).status).toBe(428);
   expect(write).not.toHaveBeenCalled();
   selectRow.mockResolvedValueOnce({ data: { ...row(), intake_context: heldContext } });
-  liveHoldRead.mockResolvedValueOnce(evidence);
+  liveHold.read.mockResolvedValueOnce(evidence);
   live.proof.mockResolvedValueOnce(card);
   const heldResult = await action(request);
   expect(heldResult.status).toBe(200);
@@ -1116,4 +1119,57 @@ it('saves paid-review eligibility only with separate terms and never takes a pay
   booked.intake_context = { ...booked.intake_context, operationalVisitTotalReviewTerms: undefined };
   expect(ordinaryVisitPaymentReview(booked, owner, start + 4 * 60_000)).toBeNull();
   expect(sdk.pay).not.toHaveBeenCalled();
+});
+
+it('records live-shaped hold consent and exactly one dispatch before accepting a separately verified reservation', async () => {
+  const proposal = await (await action(proposed)).json();
+  const offered = write.mock.calls.at(-1)?.[0].intake_context;
+  const linked = { ...offered, operationalOrdinaryStripeLiveSetup: { state: 'verified' } };
+  for (const key of ['CALMER_OPERATIONAL_VISIT_REQUIRE_CARD_SETUP', 'CALMER_ORDINARY_VERIFIED_CARD_RESERVATION_ENABLED',
+    'CALMER_ORDINARY_VISIT_PAYMENT_APPROVAL_ENABLED', 'CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED',
+    'CALMER_ORDINARY_TOTAL_REVIEW_RESERVATION_ENABLED']) vi.stubEnv(key, 'true');
+  vi.stubEnv('ENV_TARGET', 'cloud');
+  vi.stubEnv('VERCEL_ENV', 'production');
+  vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'false');
+  live.enabled.mockReturnValue(true);
+  liveHold.available.mockReturnValue(true);
+  const card = { mode: 'live', stripeAccountId: 'acct_A', stripeCustomerId: 'cus_A', paymentMethodId: 'pm_A' };
+  live.proof.mockResolvedValue(card);
+  ordinary.quota.mockResolvedValue({ allowed: true });
+  const request = { action: 'authorize_ordinary_live_booking_hold', revision: 1, suggestionId: proposal.suggestionId,
+    holdConsent: { amountCents: 5000, policyVersion: 'visit_booking_hold_v1', renewAfterExpiry: true } };
+  write.mockClear();
+  selectRow.mockImplementation(async () => ({ data: { ...row(), intake_context: write.mock.calls.at(-1)?.[0]?.intake_context ?? linked } }));
+  expect((await action(request)).status).toBe(404);
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_RESERVATION_ENABLED', 'true');
+  expect((await action({ ...request, holdConsent: { ...request.holdConsent, amountCents: 5001 } })).status).toBe(400);
+  expect(write).not.toHaveBeenCalled();
+  const now = Date.now();
+  const providerHold = { intentId: 'pi_Mocked', card, readAtMs: now, status: 'requires_capture', captureMethod: 'manual',
+    amountCents: 5000, currency: 'usd', amountCapturable: 5000, amountReceived: 0, captureBeforeMs: now + 60_000,
+    cancellationReason: null, canceledAtMs: null };
+  liveHold.start.mockImplementationOnce(async (_input, dispatch) => {
+    expect(write).toHaveBeenCalledTimes(1);
+    const binding = { bindingDigest: _input.savedAttempt.bindingDigest, generation: 1 };
+    expect(await dispatch(binding)).toEqual(binding);
+    expect(write).toHaveBeenCalledTimes(2);
+    const held = { ...providerHold, ...binding };
+    liveHold.read.mockResolvedValue(held);
+    return held;
+  });
+  // The SDK is mocked; this creates only private row state, not a real hold.
+  const held = await action(request);
+  expect(held.status).toBe(200);
+  expect(await held.json()).toMatchObject({ outcome: 'live_hold_verified', reserved: false });
+  expect(write).toHaveBeenCalledTimes(3);
+  expect(write.mock.calls.every(([patch]) => !('visit_scheduled_start' in patch))).toBe(true);
+  const again = await action(request);
+  expect(again.status).toBe(200);
+  expect(liveHold.start).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(3);
+  const booked = await action({ action: 'accept_visit_total_review', revision: 1, suggestionId: proposal.suggestionId,
+    termsVersion: visitMeteredRates.version, reviewTermsVersion: 'visit_total_review_v1', acceptTotalReviewTerms: true });
+  expect(booked.status).toBe(200);
+  expect(await booked.json()).toMatchObject({ booked: true, charge: 'disabled' });
+  expect(write.mock.calls.at(-1)?.[0]).toHaveProperty('visit_scheduled_start');
 });

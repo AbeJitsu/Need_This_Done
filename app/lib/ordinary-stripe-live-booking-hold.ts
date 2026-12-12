@@ -96,6 +96,32 @@ function evidence(raw: unknown, expected: Scope, now: number) {
 }
 const stripe = (s: Scope) => new Stripe(s.config.key, { timeout: TIMEOUT_LIMITS.EXTERNAL_API, maxNetworkRetries: 0 });
 
+export function ordinaryLiveBookingHoldAvailable(origin: string) {
+  return configuration(origin) !== null;
+}
+
+/** A signed-in scope may request bank verification explicitly. Never attach
+ * bank secrets to a quote, status read, or otherwise cacheable response. */
+export async function readOrdinaryLiveBookingHoldIssuer(input: HoldInput, revision: number) {
+  const target = scoped(input, Date.now());
+  const key = process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_PUBLISHABLE_KEY;
+  if (!target?.attempt.intentId || !key || !/^pk_live_[A-Za-z0-9]{1,150}$/.test(key)
+    || !isDeepStrictEqual(input.savedDispatch, target.dispatch)) return null;
+  try {
+    const raw = await stripe(target).paymentIntents.retrieve(target.attempt.intentId,
+      { stripeAccount: target.config.account });
+    const now = Date.now();
+    if (!isDeepStrictEqual(scoped(input, now), target)
+      || key !== process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_PUBLISHABLE_KEY
+      || evidence(raw, target, now)?.status !== 'requires_action' || raw.next_action?.type !== 'use_stripe_sdk'
+      || typeof raw.client_secret !== 'string'
+      || !raw.client_secret.startsWith(target.attempt.intentId + '_secret_')
+      || raw.client_secret.length > 255) return null;
+    return { outcome: 'verify_live_hold_with_bank', revision, amountCents: policy.amountCents,
+      account: target.config.account, publishableKey: key, clientSecret: raw.client_secret } as const;
+  } catch { return null; }
+}
+
 /** Read only: requires an already linked attempt and its exact durable dispatch. */
 export async function readOrdinaryStripeLiveBookingHold(input: HoldInput) {
   const target = scoped(input, Date.now());

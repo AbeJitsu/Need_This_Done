@@ -580,3 +580,37 @@ describe('private Stripe booking hold', () => {
     expect(screen.getByRole('button', { name: 'Accept test quote without booking' })).toBeEnabled();
   });
 });
+
+it('keeps a temporary hold separate from booking and rereads after bank verification', async () => {
+  const hold = { amountCents: 5000, version: 'visit_booking_hold_v1', attemptRecorded: false };
+  const current = { revision: 2, amountCents: 5000, reserved: false };
+  const handoff = { outcome: 'verify_live_hold_with_bank', revision: 2, amountCents: 5000, account: 'acct_Fictional',
+    publishableKey: 'pk_live_Fictional', clientSecret: 'pi_Fictional_secret_Fictional' };
+  verifyBank.mockResolvedValue(undefined);
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...quote, cardSetup: 'verified', ordinaryLiveCardSetup: true,
+    ordinaryLiveReservation: true, reviewTermsVersion: 'visit_total_review_v1', ordinaryLiveBookingHold: hold }))
+    .mockResolvedValueOnce(json({ ...current, outcome: 'live_hold_bank_verification_required' }))
+    .mockResolvedValueOnce(json(handoff))
+    .mockResolvedValueOnce(json({ ...current, outcome: 'live_hold_verified' }))
+    .mockResolvedValueOnce(json({ booked: true, revision: 3, charge: 'disabled' }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<OperationalVisitBooking reference={reference} />);
+  const book = await screen.findByRole('button', { name: 'Reserve this time' });
+  const place = screen.getByRole('button', { name: 'Place temporary card hold' });
+  fireEvent.click(screen.getByRole('checkbox', { name: /agree to this time and these rates/i }));
+  expect(book).toBeDisabled();
+  expect(place).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /agree to the hold/i }));
+  fireEvent.click(place);
+  fireEvent.click(await screen.findByRole('button', { name: 'Verify hold with your bank' }));
+  await screen.findByText('Card hold verified. You can now reserve this time.');
+  expect(refresh).not.toHaveBeenCalled();
+  expect(book).toBeEnabled();
+  fireEvent.click(book);
+  await screen.findByText('Visit reserved. No payment was taken.');
+  expect(verifyBank).toHaveBeenLastCalledWith(handoff);
+  expect(fetcher.mock.calls.slice(1).map(([, request]) => JSON.parse(request.body).action)).toEqual([
+    'authorize_ordinary_live_booking_hold', 'verify_ordinary_live_booking_hold_with_bank',
+    'read_ordinary_live_booking_hold', 'accept_visit_total_review',
+  ]);
+});

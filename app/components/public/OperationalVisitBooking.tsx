@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { estimateMeteredVisit, formatVisitPrice, visitBookingHoldPolicy, visitMeteredRateVersion } from '@/lib/visit-pricing';
 import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
-import { stripeTestHoldIssuerVerificationResult, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
+import { stripeLiveHoldIssuerVerificationResult, stripeTestHoldIssuerVerificationResult, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 
 const minutes = z.object({ travel: z.number().int().nonnegative(), work: z.number().int().positive() }).strict();
@@ -29,6 +29,10 @@ const quoteSchema = z.object({
   }).strict().refine(hold => !hold.attemptRecorded || hold.consentSaved).optional(),
   ordinaryLiveCardSetup: z.literal(true).optional(), ordinaryLiveCardStarted: z.literal(true).optional(),
   ordinaryLiveReservation: z.literal(true).optional(),
+  ordinaryLiveBookingHold: z.object({
+    amountCents: z.literal(visitBookingHoldPolicy.amountCents), version: z.literal(visitBookingHoldPolicy.version),
+    attemptRecorded: z.boolean(),
+  }).strict().optional(),
   reviewTermsVersion: z.literal(visitTotalReviewTermsVersion).optional(),
 }).strict().refine(q => Date.parse(q.start) < Date.parse(q.end) && q.estimateMinutes.travel <= q.capMinutes.travel
   && q.estimateMinutes.work <= q.capMinutes.work
@@ -38,6 +42,7 @@ const quoteSchema = z.object({
   && (!q.fictionalBookingHold || (q.simulateCardSetup === true && (q.cardSetup === 'required' || q.cardSetup === 'test_verified')
     && !q.ordinaryLiveCardSetup && !q.ordinaryStripeTestCardSetup && !q.stripeTestCardSetup))
   && (!q.reviewTermsVersion || (q.ordinaryLiveCardSetup && q.ordinaryLiveReservation))
+  && (!q.ordinaryLiveBookingHold || Boolean(q.reviewTermsVersion))
   && (!q.ordinaryLiveCardSetup || ((q.cardSetup === 'required' || q.cardSetup === 'verified') && !q.cardSetupUnavailable
     && !q.ordinaryStripeTestCardSetup && !q.ordinaryStripeTestCardStarted && !q.ordinaryStripeTestAccepted
     && !q.simulateCardSetup && !q.stripeTestCardSetup && !q.stripeTestCardStarted))
@@ -68,8 +73,21 @@ const testHoldResponse = z.object({
   reserved: z.literal(false), charge: z.literal('disabled'),
   expiredGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1).optional(),
 }).strict().refine(result => (result.outcome === 'test_hold_expired') === (result.expiredGeneration !== undefined));
+const liveHoldResponse = z.object({
+  outcome: z.enum(['live_hold_verified', 'live_hold_bank_verification_required', 'live_hold_needs_review',
+    'live_hold_expired', 'live_hold_awaiting_authorization']),
+  revision: z.number().int().positive(), amountCents: z.literal(visitBookingHoldPolicy.amountCents),
+  reserved: z.literal(false),
+}).strict();
 type Quote = z.infer<typeof quoteSchema>;
 type Alternate = { date: string; time: string };
+async function requestHold(endpoint: string, quote: Quote, action: string, extra: object = {}) {
+  const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+    redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, revision: quote.revision, suggestionId: quote.suggestionId, ...extra }),
+  });
+  return response.ok ? await response.json() : null;
+}
 const cardUnavailableCopy = 'This time isn’t reserved. You can ask for another time while secure card setup is unavailable.';
 
 export default function OperationalVisitBooking({ reference, hostedTestCard = false }: { reference: string; hostedTestCard?: boolean }) {
@@ -82,6 +100,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
   const [stripeCheckout, setStripeCheckout] = useState<{ quoteId: string; url: string }>();
   const [agreeToHold, setAgreeToHold] = useState(false);
   const [testHoldStatus, setTestHoldStatus] = useState<z.infer<typeof testHoldResponse>['outcome']>();
+  const [liveHoldStatus, setLiveHoldStatus] = useState<z.infer<typeof liveHoldResponse>['outcome']>();
   const [expiredGeneration, setExpiredGeneration] = useState<number>();
   const [ordinarySetupNeedsReload, setOrdinarySetupNeedsReload] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -144,13 +163,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     active.current = true;
     setBusy(true);
     setMessage(undefined);
-    const send = async (action: string, extra: object = {}) => {
-      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
-        redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, revision: quote.revision, suggestionId: quote.suggestionId, ...extra }),
-      });
-      return response.ok ? await response.json() : null;
-    };
+    const send = (action: string, extra?: object) => requestHold(endpoint, quote, action, extra);
     const readResult = async (action: string, extra: object = {}) => {
       const result = testHoldResponse.safeParse(await send(action, extra));
       if (!result.success || result.data.revision !== quote.revision || result.data.amountCents !== hold.amountCents) throw Error('Unverified test hold');
@@ -182,6 +195,41 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       setTestHoldStatus('test_hold_needs_review');
       setExpiredGeneration(undefined);
       setMessage({ text: 'Could not verify the test hold. Reload the quote to check its status. No appointment was reserved.', error: true });
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function checkLiveHold(action: 'place' | 'check' | 'bank') {
+    const hold = quote?.ordinaryLiveBookingHold;
+    if (!quote || !hold || hostedTestCard || quote.cardSetup !== 'verified' || active.current
+      || (action === 'place' && (!agreeToHold || hold.attemptRecorded || liveHoldStatus))
+      || (action === 'bank' && liveHoldStatus !== 'live_hold_bank_verification_required')) return;
+    active.current = true;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      if (action === 'bank') {
+        const handoff = stripeLiveHoldIssuerVerificationResult.safeParse(
+          await requestHold(endpoint, quote, 'verify_ordinary_live_booking_hold_with_bank'));
+        if (!handoff.success || handoff.data.revision !== quote.revision || handoff.data.amountCents !== hold.amountCents) {
+          throw new Error('Unverified bank prompt');
+        }
+        const { runVisitBankVerification } = await import('@/lib/stripe-visit-bank-verification');
+        await runVisitBankVerification(handoff.data).catch(() => {});
+      }
+      const result = liveHoldResponse.safeParse(await requestHold(endpoint, quote, action === 'place'
+        ? 'authorize_ordinary_live_booking_hold' : 'read_ordinary_live_booking_hold',
+      action === 'place' ? { holdConsent: { amountCents: hold.amountCents, policyVersion: hold.version, renewAfterExpiry: true } } : {}));
+      if (!result.success || result.data.revision !== quote.revision || result.data.amountCents !== hold.amountCents) {
+        throw new Error('Unverified hold');
+      }
+      setLiveHoldStatus(result.data.outcome);
+      setQuote({ ...quote, ordinaryLiveBookingHold: { ...hold, attemptRecorded: true } });
+    } catch {
+      setLiveHoldStatus('live_hold_needs_review');
+      setMessage({ text: 'Could not verify the hold. Check its status before you reserve. No appointment was booked.', error: true });
     } finally {
       active.current = false;
       setBusy(false);
@@ -274,7 +322,8 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     if (!quote || active.current
       || (hostedTestCard && (action !== 'accept' || quote.cardSetup !== 'test_verified' || quote.stripeTestCardSetup !== true))
       || (action === 'accept' && (!accepted || quote.cardSetup === 'required' || quote.cardSetupUnavailable || quote.ordinaryStripeTestCardSetup
-        || (quote.ordinaryLiveCardSetup && !quote.ordinaryLiveReservation)))
+        || (quote.ordinaryLiveCardSetup && !quote.ordinaryLiveReservation)
+        || (quote.ordinaryLiveBookingHold && liveHoldStatus !== 'live_hold_verified')))
       || (requestedTime && (!requestedTime.date || !requestedTime.time))) return;
     active.current = true;
     setBusy(true);
@@ -295,6 +344,12 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
       });
       if (action === 'accept' && response.status === 428) {
         const rejection = await response.json().catch(() => null);
+        if (rejection?.code === 'booking_hold_unverified') {
+          keepQuote = true;
+          setLiveHoldStatus('live_hold_needs_review');
+          setMessage({ text: 'The card hold couldn’t be verified. This time hasn’t been reserved.', error: true });
+          return;
+        }
         const unavailable = !hostedTestCard && rejection?.code === 'card_setup_unavailable';
         setStripeCheckout(undefined);
         setQuote({ ...quote, cardSetup: 'required', simulateCardSetup: false, stripeTestCardSetup: false, stripeTestCardStarted: false,
@@ -344,6 +399,7 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     setReload(previous => previous + 1);
     setAgreeToHold(false);
     setTestHoldStatus(undefined);
+    setLiveHoldStatus(undefined);
     setExpiredGeneration(undefined);
   }
 
@@ -446,13 +502,31 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
           </>}
         {quote.cardSetup === 'verified' && <>
           <p>Card setup verified. No payment was taken.</p>
-          {!ordinarySetupNeedsReload && <button className="pf-button" type="button"
+          {!ordinarySetupNeedsReload && !quote.ordinaryLiveBookingHold?.attemptRecorded && <button className="pf-button" type="button"
             onClick={() => { void manageStripeCard(true); }}>Replace an expired or removed card</button>}
+          {quote.ordinaryLiveBookingHold && <>
+            <p>A {formatVisitPrice(quote.ordinaryLiveBookingHold.amountCents)} temporary card hold is required to reserve. This is not a charge.</p>
+            {!quote.ordinaryLiveBookingHold.attemptRecorded && !liveHoldStatus && <label className="block">
+              <input type="checkbox" checked={agreeToHold} onChange={event => setAgreeToHold(event.target.checked)} />
+              {' '}I agree to the hold and to renew it only if it expires.
+            </label>}
+            {liveHoldStatus === 'live_hold_verified' ? <p role="status">Card hold verified. You can now reserve this time.</p> : <>
+              {liveHoldStatus === 'live_hold_bank_verification_required' && <button type="button" className="pf-button"
+                onClick={() => { void checkLiveHold('bank'); }}>Verify hold with your bank</button>}
+              {liveHoldStatus === 'live_hold_expired' && <p role="status">The hold expired. No payment was taken and the time isn’t reserved.</p>}
+              {liveHoldStatus === 'live_hold_needs_review' && <p role="status">The hold needs to be checked. No new hold was submitted automatically.</p>}
+              <button type="button" className="pf-button"
+                disabled={!quote.ordinaryLiveBookingHold.attemptRecorded && !liveHoldStatus && !agreeToHold}
+                onClick={() => { void checkLiveHold(quote.ordinaryLiveBookingHold?.attemptRecorded || liveHoldStatus ? 'check' : 'place'); }}>
+                {quote.ordinaryLiveBookingHold.attemptRecorded || liveHoldStatus ? 'Check card hold' : 'Place temporary card hold'}
+              </button>
+            </>}
+          </>}
         </>}
       </>}
       {quote.cardSetup === 'test_verified' && <p>Test card setup verified. You won’t be charged.</p>}
       {(!hostedTestCard || quote.cardSetup === 'test_verified') && !quote.cardSetupUnavailable && !ordinaryCardSetup && mayReserve
-        && <button className="pf-button" type="button" disabled={!accepted || quote.cardSetup === 'required'}
+        && <button className="pf-button" type="button" disabled={!accepted || quote.cardSetup === 'required' || Boolean(quote.ordinaryLiveBookingHold && liveHoldStatus !== 'live_hold_verified')}
           onClick={() => { void decide('accept'); }}>{hostedTestCard || quote.fictionalBookingHold ? 'Reserve this test time' : 'Reserve this time'}</button>}{' '}
       {!hostedTestCard && <><button className="pf-button" type="button" onClick={() => { void decide('decline'); }}>Decline this time</button>{' '}
       {!showAlternate ? <button className="pf-button" type="button" onClick={() => setShowAlternate(true)}>Request another time</button>

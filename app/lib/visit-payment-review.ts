@@ -43,6 +43,12 @@ export const stripeIssuerVerificationResult = stripeIssuerHandoff.extend({
   publishableKey: z.string().regex(/^pk_live_[A-Za-z0-9]+$/),
 }).strict();
 
+export const stripeLiveHoldIssuerVerificationResult = stripeIssuerHandoff.extend({
+  outcome: z.literal('verify_live_hold_with_bank'), revision: revision.positive(),
+  amountCents: z.literal(visitBookingHoldPolicy.amountCents),
+  publishableKey: z.string().regex(/^pk_live_[A-Za-z0-9]+$/),
+}).strict();
+
 export const stripeTestHoldIssuerVerificationResult = stripeIssuerHandoff.extend({
   outcome: z.literal('verify_test_hold_with_bank'), revision: revision.positive(),
   amountCents: z.literal(visitBookingHoldPolicy.amountCents),

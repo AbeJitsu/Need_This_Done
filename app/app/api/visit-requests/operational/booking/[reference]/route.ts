@@ -19,7 +19,8 @@ import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordi
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { hasUnresolvedOrdinaryLiveBookingHold, ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldConsentKey,
   ordinaryLiveBookingHoldDispatchKey, readOrdinaryLiveBookingHoldForReservation } from '@/lib/ordinary-live-booking-hold-gate';
-import { readOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
+import { ordinaryLiveBookingHoldAvailable, readOrdinaryLiveBookingHoldIssuer, readOrdinaryStripeLiveBookingHold,
+  recoverOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -156,6 +157,101 @@ function currentHoldBooking(row: ScopedBooking['row'], proposal: BookingProposal
   return { visitId: row.id, userId: row.user_id, proposalId: proposal.suggestion.id,
     quoteRevision: proposal.offer.approvalRevision, startsAtMs: Date.parse(proposal.offer.startsAt), card };
 }
+type LiveHoldAction = 'authorize_ordinary_live_booking_hold' | 'read_ordinary_live_booking_hold' |
+  'verify_ordinary_live_booking_hold_with_bank';
+
+const ordinaryHoldFlowEnabled = (origin: string) => bookingCardSetupRequired() && ordinaryLiveHoldReservationEnabled()
+  && ordinaryTotalReviewReservationEnabled(origin) && ordinaryLiveBookingHoldAvailable(origin);
+
+async function submitLiveHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings, action: LiveHoldAction) {
+  const { context, row } = saved;
+  const revision = context.workflow.revision;
+  const view = (outcome: string) => respond({ outcome, revision, amountCents: visitBookingHoldPolicy.amountCents, reserved: false });
+  const findExact = async (expected: Record<string, unknown>) => {
+    const current = await readScopedBooking(row.id, row.user_id);
+    const nextProposal = current && readOperationalProposal(current.context, Date.now());
+    return ordinaryHoldFlowEnabled(settings.origin) && current && nextProposal
+      && current.row.email === row.email && isDeepStrictEqual(current.context, expected)
+      && isDeepStrictEqual(nextProposal, proposal) ? current : null;
+  };
+  const binding = { visitId: row.id, userId: row.user_id, suggestionId: proposal.suggestion.id,
+    revision: proposal.offer.approvalRevision };
+  const card = await ordinaryLiveCardProofForReservation(binding, context);
+  if (!card || !await findExact(context)) return liveHoldRequired();
+  const currentBooking = currentHoldBooking(row, proposal, card);
+  const makeInput = (current: Record<string, unknown>) => ({ ...settings, currentBooking,
+    savedConsent: current[ordinaryLiveBookingHoldConsentKey], savedAttempt: current[ordinaryLiveBookingHoldAttemptKey],
+    savedDispatch: current[ordinaryLiveBookingHoldDispatchKey],
+  });
+  let operation = makeInput(context);
+  let local = saved;
+  const hasMarker = [ordinaryLiveBookingHoldConsentKey, ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldDispatchKey]
+    .some(key => Object.prototype.hasOwnProperty.call(context, key));
+  if ([holdConsentKey, holdAttemptKey, holdDispatchKey, holdPreviousKey].some(key => Object.prototype.hasOwnProperty.call(context, key))) return conflict();
+  if (!hasMarker) {
+    if (action !== 'authorize_ordinary_live_booking_hold') return liveHoldRequired();
+    const now = Date.now();
+    const check = await withTimeout(checkVisitReservation(saved.db, { reference: row.id, date: proposal.suggestion.date,
+      window: proposal.suggestion, now, driveMinutes: proposal.suggestion.driveMinutes }), TIMEOUT_LIMITS.DATABASE,
+    'Check slot before authorizing booking hold');
+    if (!check.ok) return check.status === 503 ? failed() : conflict();
+    if (!sameOperationalBookingRoute(proposal.routeCheck, check.routeCheck)) return conflict();
+    const current = await findExact(context);
+    if (!current || !isDeepStrictEqual(current.row, saved.row)) return conflict();
+    const consent = createOrdinaryBookingHoldConsent(currentBooking, Date.now());
+    const claim = planOrdinaryVisitBookingHold({ currentBooking, savedConsent: consent,
+      savedAttempt: undefined, providerHold: undefined, now: Date.now(), bookingState: 'pending' });
+    if (!consent || claim.outcome !== 'claim_authorization') return conflict();
+    const next = { ...context, [ordinaryLiveBookingHoldConsentKey]: consent, [ordinaryLiveBookingHoldAttemptKey]: claim.next };
+    const stored = await saveScopedStripeCard(current, next);
+    if (stored !== 'saved') return stored === 'failed' ? failed() : conflict();
+    const readback = await findExact(next);
+    if (!readback) return conflict();
+    local = readback;
+    operation = makeInput(local.context);
+  }
+  const claim = readExactOrdinaryBookingHoldClaim(currentBooking, operation.savedConsent, operation.savedAttempt, Date.now());
+  if (!claim) return conflict();
+  const dispatch = { bindingDigest: claim.digest, generation: claim.attempt.generation };
+  const launched = isDeepStrictEqual(operation.savedDispatch, dispatch);
+  if ((operation.savedDispatch !== undefined && !launched) || (claim.attempt.intentId && !launched)) return conflict();
+  if (action === 'verify_ordinary_live_booking_hold_with_bank') {
+    const handoff = launched && await readOrdinaryLiveBookingHoldIssuer(operation, revision);
+    return handoff && await findExact(local.context) ? respond(handoff) : liveHoldRequired();
+  }
+  let expected = local.context;
+  let found;
+  if (claim.attempt.intentId) found = await readOrdinaryStripeLiveBookingHold(operation);
+  else if (launched) found = await recoverOrdinaryStripeLiveBookingHold(operation);
+  else if (action === 'authorize_ordinary_live_booking_hold') {
+    found = await startOrdinaryStripeLiveBookingHold(operation, async posted => {
+      if (!isDeepStrictEqual(posted, dispatch)) return null;
+      const current = await findExact(expected);
+      if (!current || !isDeepStrictEqual(current.row, local.row)) return null;
+      const next = { ...current.context, [ordinaryLiveBookingHoldDispatchKey]: dispatch };
+      if (await saveScopedStripeCard(current, next) !== 'saved' || !await findExact(next)) return null;
+      expected = next;
+      return dispatch;
+    });
+  } else return view('live_hold_awaiting_authorization');
+  const current = await findExact(expected);
+  if (!current) return conflict();
+  if (!found) return view('live_hold_needs_review');
+  const linked = { ...claim.attempt, intentId: found.intentId,
+    captureBeforeMs: claim.attempt.captureBeforeMs ?? (found.status === 'requires_capture' ? found.captureBeforeMs : null) };
+  const result = planOrdinaryVisitBookingHold({ ...operation, savedAttempt: linked,
+    providerHold: found, now: Date.now(), bookingState: 'pending' });
+  if (result.outcome !== 'held' && result.outcome !== 'bank_verification_required') {
+    return view(result.outcome === 'claim_authorization' ? 'live_hold_expired' : 'live_hold_needs_review');
+  }
+  if (!isDeepStrictEqual(linked, claim.attempt)) {
+    const next = { ...expected, [ordinaryLiveBookingHoldAttemptKey]: linked };
+    if (await saveScopedStripeCard(current, next) !== 'saved' || !await findExact(next)) return conflict();
+  }
+  if (result.outcome === 'held' && result.captureBeforeMs <= Date.now()) return liveHoldRequired();
+  return view(result.outcome === 'held' ? 'live_hold_verified' : 'live_hold_bank_verification_required');
+}
+
 function scopedTestHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings) {
   const consent = readOrdinaryBookingHoldConsent(saved.context[holdConsentKey]);
   if (!consent || consent.booking.card.mode !== 'test') return null;
@@ -367,7 +463,11 @@ export async function GET(request: Request, { params }: Params) {
       ...(liveStatus ? { ordinaryLiveCardSetup: true,
         ...(liveStatus === 'started' ? { ordinaryLiveCardStarted: true } : {}),
         ...(ordinaryVerifiedCardReservationEnabled(settings.origin) ? { ordinaryLiveReservation: true } : {}),
-        ...(ordinaryTotalReviewReservationEnabled(settings.origin) ? { reviewTermsVersion: visitTotalReviewTermsVersion } : {}) }
+        ...(ordinaryTotalReviewReservationEnabled(settings.origin) ? { reviewTermsVersion: visitTotalReviewTermsVersion } : {}),
+        ...(ordinaryHoldFlowEnabled(settings.origin) ? { ordinaryLiveBookingHold: {
+          amountCents: visitBookingHoldPolicy.amountCents, version: visitBookingHoldPolicy.version,
+          attemptRecorded: hasUnresolvedOrdinaryLiveBookingHold(saved.context),
+        } } : {}) }
       : ordinaryAvailable ? { ordinaryStripeTestCardSetup: true,
         ...(visibleHold ? { ordinaryStripeTestBookingHold: {
           amountCents: visitBookingHoldPolicy.amountCents, version: visitBookingHoldPolicy.version,
@@ -414,6 +514,9 @@ export async function POST(request: Request, { params }: Params) {
       || input.action === 'renew_ordinary_stripe_test_booking_hold';
     if ((testHoldAction || (ordinary && testHoldRequired() && input.action === 'accept_ordinary_stripe_test_quote'))
       && (!ordinary || /[?#]/.test(request.url) || !ordinaryStripeTestBookingHoldEnabled(settings.origin))) return unavailable();
+    const liveHold = input.action === 'authorize_ordinary_live_booking_hold' || input.action === 'read_ordinary_live_booking_hold'
+      || input.action === 'verify_ordinary_live_booking_hold_with_bank';
+    if (liveHold && (exact || ordinary || /[?#]/.test(request.url) || !ordinaryHoldFlowEnabled(settings.origin))) return unavailable();
     const liveCard = input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup';
     if (liveCard && (local || stripe || ordinary || /[?#]/.test(request.url)
       || !ordinaryLiveCardSetupEnabled(settings.origin))) return unavailable();
@@ -444,6 +547,15 @@ export async function POST(request: Request, { params }: Params) {
         code: 'fictional_booking_hold_consent_required' }, 428);
     }
     if (context.workflow.revision !== input.revision) return conflict();
+    if (liveHold) {
+      const proposal = readOperationalProposal(context, Date.now());
+      if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
+      const quota = await checkRateLimit('ordinary-live-booking-hold:' + auth.user.id,
+        { maxAttempts: 8, windowSeconds: 60 }, 'private booking hold', { denyWhenUnavailable: true });
+      if (quota.unavailable) return failed();
+      if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
+      return await submitLiveHold(saved, proposal, settings, input.action);
+    }
     const now = Date.now();
     if (input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup') {
       const proposal = readOperationalProposal(context, now);
