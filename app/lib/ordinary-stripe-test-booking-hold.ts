@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Stripe from 'stripe';
 import { z } from 'zod';
+import { findExactlyOneStripeHoldIntent } from '@/lib/stripe-hold-intent-lookup';
 import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
@@ -329,25 +330,9 @@ export async function startOrdinaryStripeTestBookingHoldReplacement(input: Input
 }
 
 
-const replacementLookupLimit = 20;
-const boundedReplacementList = z.object({
-  object: z.literal('list'), has_more: z.literal(false), data: z.array(z.unknown()).max(replacementLookupLimit),
-});
-const replacementLookupTag = z.object({ metadata: z.record(z.string(), z.string()) });
-const replacementLookupCandidate = z.object({ id: intentId, created: seconds, livemode: z.literal(false) });
-
-async function findExactlyOneTestIntent(stripe: Stripe, target: Scope, created: { gte: number; lte: number }, tags: Record<string, string>) {
-  const options = { stripeAccount: target.config.stripeAccountId };
-  const listing = boundedReplacementList.safeParse(await stripe.paymentIntents.list({
-    customer: target.booking.card.stripeCustomerId, created, limit: replacementLookupLimit,
-  }, options));
-  if (!listing.success) return null;
-  const matches = listing.data.data.filter(item => {
-    const parsed = replacementLookupTag.safeParse(item);
-    return parsed.success && Object.entries(tags).every(([name, value]) => parsed.data.metadata[name] === value);
-  });
-  const candidate = matches.length === 1 ? replacementLookupCandidate.safeParse(matches[0]) : null;
-  return candidate?.success && candidate.data.created >= created.gte && candidate.data.created <= created.lte ? candidate.data : null;
+function findExactlyOneTestIntent(stripe: Stripe, target: Scope, created: { gte: number; lte: number }, tags: Record<string, string>) {
+  return findExactlyOneStripeHoldIntent(stripe, target.config.stripeAccountId, target.booking.card.stripeCustomerId,
+    created, tags, false);
 }
 
 /** Read only, scoped to the saved dispatch and exact linked test customer.

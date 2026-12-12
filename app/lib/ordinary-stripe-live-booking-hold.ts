@@ -3,6 +3,8 @@ import 'server-only';
 import { isDeepStrictEqual } from 'node:util';
 import Stripe from 'stripe';
 import { z } from 'zod';
+import { findExactlyOneStripeHoldIntent } from '@/lib/stripe-hold-intent-lookup';
+import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
 import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { ordinaryFinalPaymentAuthorizationKey } from '@/lib/ordinary-final-payment-authorization';
@@ -103,6 +105,29 @@ export async function readOrdinaryStripeLiveBookingHold(input: HoldInput) {
       { stripeAccount: target.config.account });
     const now = Date.now();
     return isDeepStrictEqual(scoped(input, now), target) ? evidence(raw, target, now) : null;
+  } catch { return null; }
+}
+
+/** Reconcile a lost authorization reply only after its exact claim was stored.
+ * This path cannot create, capture, cancel, or guess between matching holds. */
+export async function recoverOrdinaryStripeLiveBookingHold(input: HoldInput) {
+  const now = Date.now();
+  const target = scoped(input, now);
+  if (!target || target.attempt.intentId !== null || target.attempt.captureBeforeMs !== null
+    || !isDeepStrictEqual(input.savedDispatch, target.dispatch)) return null;
+  const { stripeAccountId: stripeAccount, stripeCustomerId: customer } = target.booking.card;
+  const created = { gte: Math.floor(target.attempt.claimedAtMs / 1000),
+    lte: Math.floor(Math.min(now, target.attempt.claimedAtMs + 60_000) / 1000) };
+  const fresh = () => isDeepStrictEqual(scoped(input, Date.now()), target);
+  try {
+    const account = await loadOrdinaryStripeCustomerLink({ userId: target.booking.userId, stripeAccountId: stripeAccount, mode: 'live' });
+    if (account?.customerId !== customer || !fresh()) return null;
+    const client = stripe(target);
+    const selected = await findExactlyOneStripeHoldIntent(client, stripeAccount, customer, created, target.metadata, true);
+    if (!selected || !fresh()) return null;
+    const raw = await client.paymentIntents.retrieve(selected.id, { expand: ['latest_charge'] }, { stripeAccount });
+    if (!fresh() || raw.id !== selected.id || raw.created !== selected.created) return null;
+    return evidence(raw, target, Date.now());
   } catch { return null; }
 }
 

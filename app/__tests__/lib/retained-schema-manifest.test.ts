@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePool, getPool } from '../../../supabase/tests/helpers';
 
@@ -590,6 +591,47 @@ localDescribe.sequential('retained Supabase schema manifest', () => {
       { role_name: 'service_role', privilege: 'INSERT' },
       { role_name: 'service_role', privilege: 'SELECT' },
     ]);
+  });
+
+  it('round-trips a fictional inquiry through disposable PostgreSQL without leaving a row', async () => {
+    const target = new URL(process.env.DATABASE_URL || 'postgresql://localhost:54322/postgres');
+    if (!['postgres:', 'postgresql:'].includes(target.protocol) ||
+        !['127.0.0.1', 'localhost'].includes(target.hostname) || target.port !== '54322' ||
+        target.pathname !== '/postgres' || target.search || target.hash) {
+      throw new Error('Inquiry write rehearsal requires disposable local Supabase on port 54322.');
+    }
+    const id = randomUUID();
+    const client = await getPool().connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL statement_timeout = '4s'");
+      await client.query('SET LOCAL ROLE service_role');
+      const add = (question: string) => client.query(
+        `insert into public.general_inquiries (id, name, email, question, submission_fingerprint)
+         values ($1, $2, $3, $4, $5)`,
+        [id, 'Fictional CALMER question', 'calmer-rehearsal@example.invalid', question, 'a'.repeat(64)],
+      );
+      await client.query('SAVEPOINT input_check');
+      await expect(add('   ')).rejects.toMatchObject({ code: '23514' });
+      await client.query('ROLLBACK TO SAVEPOINT input_check');
+      await add('How does the estimate work?');
+      const result = await client.query(
+        'select id, question from public.general_inquiries where id = $1', [id],
+      );
+      expect(result.rows).toEqual([{ id, question: 'How does the estimate work?' }]);
+      await client.query('SAVEPOINT retry_check');
+      await expect(add('Changed retry body')).rejects.toMatchObject({ code: '23505' });
+      await client.query('ROLLBACK TO SAVEPOINT retry_check');
+      for (const role of ['anon', 'authenticated']) {
+        await client.query('SAVEPOINT role_check');
+        await client.query(`SET LOCAL ROLE ${role}`);
+        await expect(client.query('select id from public.general_inquiries where id = $1', [id]))
+          .rejects.toMatchObject({ code: '42501' });
+        await client.query('ROLLBACK TO SAVEPOINT role_check');
+      }
+    } finally {
+      try { await client.query('ROLLBACK'); } finally { client.release(); }
+    }
   });
 
   it('keeps scheduler table privileges limited to authenticated reads', async () => {

@@ -7,12 +7,13 @@ import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldFinalCaptureKey,
-  readOrdinaryStripeLiveBookingHoldCapture, readOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
+  readOrdinaryStripeLiveBookingHoldCapture, readOrdinaryStripeLiveBookingHold, recoverOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), retrieve: vi.fn(), capture: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn(), review: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), link: vi.fn(), create: vi.fn(), retrieve: vi.fn(), capture: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn(), review: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { create: mocks.create, retrieve: mocks.retrieve, capture: mocks.capture }; } }));
+vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { list: mocks.list, create: mocks.create, retrieve: mocks.retrieve, capture: mocks.capture }; } }));
+vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
 vi.mock('@/lib/operational-visit-booking', () => ({ operationalVisitBookingSettings: mocks.booking }));
 vi.mock('@/lib/ordinary-visit-payment-approval', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ordinary-visit-payment-approval')>(),
@@ -84,6 +85,30 @@ describe('ordinary live booking authorization adapter (SDK fully mocked)', () =>
     expect(await readOrdinaryStripeLiveBookingHold(linked)).toBeNull();
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.retrieve).not.toHaveBeenCalled();
+  });
+
+  it('recovers a lost reply by exact customer, saved claim, and independent live provider read, never replaying', async () => {
+    const candidate = { ...raw, created: now / 1000 };
+    const results = { object: 'list', has_more: false, data: [candidate] };
+    const launched = { ...input, savedDispatch: dispatch };
+    mocks.link.mockResolvedValue({ customerId: card.stripeCustomerId });
+    mocks.list.mockResolvedValue(results);
+    mocks.retrieve.mockResolvedValue(candidate);
+    expect(await recoverOrdinaryStripeLiveBookingHold(input)).toBeNull();
+    expect(mocks.list).not.toHaveBeenCalled();
+    expect(await recoverOrdinaryStripeLiveBookingHold(launched)).toMatchObject({ intentId: 'pi_A', captureBeforeMs });
+    expect(mocks.list).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customer: 'cus_A', limit: 20 }),
+      { stripeAccount: 'acct_A' });
+    for (const changed of [{ ...results, has_more: true }, { ...results, data: [candidate, { ...candidate, livemode: false }] }]) {
+      mocks.list.mockResolvedValueOnce(changed);
+      expect(await recoverOrdinaryStripeLiveBookingHold(launched)).toBeNull();
+    }
+    mocks.retrieve.mockResolvedValueOnce({ ...candidate, created: candidate.created - 1 });
+    expect(await recoverOrdinaryStripeLiveBookingHold(launched)).toBeNull();
+    mocks.link.mockResolvedValueOnce({ customerId: 'cus_Else' });
+    expect(await recoverOrdinaryStripeLiveBookingHold(launched)).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.capture).not.toHaveBeenCalled();
   });
 
   it('permits renewal only after a live read proves the prior exact generation expired without collection', async () => {
