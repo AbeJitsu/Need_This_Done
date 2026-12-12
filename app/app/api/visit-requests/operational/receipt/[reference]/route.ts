@@ -221,8 +221,15 @@ export async function GET(request: Request, params: Params) {
       if (exact.replacement && !readOrdinaryTestHoldReplacement({ ...exact.input, checkout: exact.checkout, now }, exact.replacement)) return conflict();
       const replacementEnabled = receipt.totalCents > visitBookingHoldPolicy.amountCents
         && ordinaryStripeTestBookingHoldReplacementEnabled(hold.origin);
+      const steps = readTestHoldSettlementSteps(saved.row, exact, now);
+      if (!steps) return conflict();
+      const settlementAvailable = Boolean(exact.replacement?.replacementIntentId)
+        && ordinaryStripeTestBookingHoldReplacementSettlementEnabled(hold.origin);
       const testHoldCheckout = exact.dispatch ? 'check_payment'
-        : exact.replacement?.replacementIntentId ? 'replacement_recorded'
+        : exact.replacement?.replacementIntentId
+          ? settlementAvailable
+            ? steps.release || steps.capture ? 'check_replacement_settlement' : 'ready_to_settle_replacement'
+            : 'replacement_recorded'
           : replacementEnabled && exact.replacement ? 'check_replacement'
             : exact.captureBeforeMs <= now && !exact.replacement ? 'hold_expired'
               : replacementEnabled ? 'ready_for_replacement'
@@ -522,8 +529,12 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const final = stripeTestHoldReceiptScope(latest.row, pin, now, chosen);
       if (!final) return conflict();
       const current = readOrdinaryTestHoldReplacement({ ...final.input, checkout: final.checkout, now }, final.replacement);
-      return reply({ ...view, outcome: current?.dispatch.replacementIntentId
-        ? 'test_hold_replacement_recorded' : 'test_hold_replacement_unverified' });
+      const recorded = Boolean(current?.dispatch.replacementIntentId);
+      const steps = readTestHoldSettlementSteps(latest.row, final, now);
+      if (!steps) return conflict();
+      const canSettle = recorded && !steps.release && !steps.capture && ordinaryStripeTestBookingHoldReplacementSettlementEnabled(pin.origin);
+      return reply({ ...view, outcome: recorded ? 'test_hold_replacement_recorded' : 'test_hold_replacement_unverified',
+        ...(canSettle ? { canSettle: true } : {}) });
     }
     if (chosen.action === 'settle_test_hold_replacement' || chosen.action === 'check_test_hold_replacement_settlement') {
       const allowed = () => enabled() && ordinaryStripeTestBookingHoldReplacementSettlementEnabled(pin.origin);

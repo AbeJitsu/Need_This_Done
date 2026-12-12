@@ -716,6 +716,7 @@ describe('ordinary no-charge visit receipt', () => {
 
     expect((await make('settle_test_hold_replacement', { confirmExactTestTotal: true })).status).toBe(404);
     mockHold.settlementEnabled.mockReturnValue(true);
+    expect(await getView()).toMatchObject({ testHoldCheckout: 'ready_to_settle_replacement' });
     expect((await make('settle_test_hold_replacement')).status).toBe(400);
     expect(await (await make('check_test_hold_replacement_settlement')).json())
       .toMatchObject({ outcome: 'test_hold_replacement_settlement_unverified' });
@@ -751,6 +752,8 @@ describe('ordinary no-charge visit receipt', () => {
     expect(await (await make('settle_test_hold_replacement', { confirmExactTestTotal: true })).json())
       .toMatchObject({ outcome: 'test_hold_replacement_settlement_unverified' });
     expect(db.saved().intake_context[testHoldReplacementCaptureKey]).toMatchObject({ phase: 'capture' });
+    expect(await getView()).toMatchObject({ testHoldCheckout: 'check_replacement_settlement' });
+    expect(mockHold.checkSettlement).not.toHaveBeenCalled();
     mockHold.checkSettlement.mockResolvedValue({ outcome: 'test_hold_replacement_capture_verified', totalCents: 5500 });
     expect(await (await make('check_test_hold_replacement_settlement')).json())
       .toEqual({ outcome: 'test_hold_replacement_capture_verified', revision: 7, totalCents: 5500, charge: 'disabled' });

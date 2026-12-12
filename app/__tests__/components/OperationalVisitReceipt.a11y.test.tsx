@@ -541,3 +541,27 @@ it('requires the overlap acknowledgment for a replacement and never labels it pa
   expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ revision: 4, totalCents: 5500, action: 'check_test_hold_replacement' });
   expect(screen.queryByRole('button', { name: /authorize|pay/i })).toBeNull();
 });
+
+
+it('offers only a status check after a replacement settlement attempt and verifies the exact test total', async () => {
+  const preview = { ...initial, onSiteCents: 4000, totalCents: 5500, tipAllowed: false };
+  const request = vi.fn().mockResolvedValueOnce(json({ ...preview, testHoldCheckout: 'ready_to_settle_replacement' }))
+    .mockRejectedValueOnce(new Error('Reply lost'))
+    .mockResolvedValueOnce(json({ ...preview, testHoldCheckout: 'check_replacement_settlement' }))
+    .mockResolvedValueOnce(json({ outcome: 'test_hold_replacement_capture_verified', revision: 4, totalCents: 5500, charge: 'disabled' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm $55 test payment' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Test payment not verified');
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    action: 'settle_test_hold_replacement', revision: 4, totalCents: 5500, confirmExactTestTotal: true,
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Reload summary' }));
+  const check = await screen.findByRole('button', { name: 'Check test payment status' });
+  expect(screen.queryByRole('button', { name: /confirm/i })).toBeNull();
+  fireEvent.click(check);
+  expect(await screen.findByRole('status')).toHaveTextContent('Test payment verified. The original test hold was released without a payment.');
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({
+    action: 'check_test_hold_replacement_settlement', revision: 4, totalCents: 5500,
+  });
+});

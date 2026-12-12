@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Finish the larger test checkout on the private receipt
+The designated test customer can explicitly confirm the exact replacement payment on the same receipt. The receipt explains that the original hold is released first; a saved settlement attempt only offers a status check on reload. A verified release alone never appears as paid. Success is shown only when the server verifies the exact test payment. Next: connect the optional tip after verified payment and appointment completion delivery. Hosted provider verification and public bookings remain closed.
+
+
 ### 2026-12-12 · Wire the larger test settlement into the private receipt API
 An explicit exact-total request can now release the original test hold, verify that it closed unpaid, then settle the replacement. Each stage saves a separate claim bound to the same customer, amount and replacement. An interrupted release stops before capture; an interrupted capture is checked without resubmission. The endpoint reports only sanitized outcomes and remains gated off by default. Next: show these actions and recovery states on the receipt, then connect tips and completion delivery. No production changes.
 

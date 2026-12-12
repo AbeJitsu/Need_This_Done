@@ -58,7 +58,8 @@ const safeReadOnlyReceipt = (receipt: z.infer<typeof receiptFields>) =>
 const readOnlyReceiptSchema = receiptFields.refine(safeReadOnlyReceipt);
 const testHoldPreviewReceiptSchema = receiptFields.extend({
   testHoldCheckout: z.enum(['ready_to_confirm', 'check_payment', 'replacement_required', 'hold_expired',
-    'ready_for_replacement', 'check_replacement', 'replacement_recorded']),
+    'ready_for_replacement', 'check_replacement', 'replacement_recorded',
+    'ready_to_settle_replacement', 'check_replacement_settlement']),
 }).strict().refine(receipt => safeReadOnlyReceipt(receipt) && receipt.outcome === 'completed' && receipt.totalCents > 0
   && (receipt.testHoldCheckout === 'hold_expired'
     || (receipt.totalCents > visitBookingHoldPolicy.amountCents) === !['ready_to_confirm', 'check_payment'].includes(receipt.testHoldCheckout)));
@@ -67,7 +68,10 @@ const testHoldResultFields = z.object({ revision: amount, totalCents: amount, ch
 const testHoldResult = z.discriminatedUnion('outcome', [
   testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_unverified') }).strict(),
   testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_unverified') }).strict(),
-  testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_recorded') }).strict(),
+  testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_recorded'), canSettle: z.literal(true).optional() }).strict(),
+  testHoldResultFields.extend({ outcome: z.literal('test_original_hold_release_verified') }).strict(),
+  testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_capture_verified') }).strict(),
+  testHoldResultFields.extend({ outcome: z.literal('test_hold_replacement_settlement_unverified') }).strict(),
   testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_verified'), releasedRemainderCents: amount }).strict(),
 ]);
 const previewPaymentStatus = z.enum(['verified', 'unverified', 'unavailable']);
@@ -122,7 +126,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const endpoint = '/api/visit-requests/operational/receipt/' + encodeURIComponent(reference);
   const [receipt, setReceipt] = useState<Receipt>();
   const [holdReceipt, setHoldReceipt] = useState<TestHoldReceipt>();
-  const [holdVerified, setHoldVerified] = useState<number>();
+  const [holdVerified, setHoldVerified] = useState<number | 'replacement'>();
+  const [originalTestHoldReleased, setOriginalTestHoldReleased] = useState(false);
   const [acknowledgeTestHoldOverlap, setAcknowledgeTestHoldOverlap] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>();
   const [paymentReview, setPaymentReview] = useState<PaymentReview>();
@@ -336,9 +341,13 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       : testHoldCheckout === 'check_payment' ? { ...base, action: 'check_test_booking_hold_capture' }
         : testHoldCheckout === 'ready_for_replacement' && acknowledgeTestHoldOverlap
           ? { ...base, action: 'authorize_test_hold_replacement', confirmExactTestTotal: true, acknowledgeTemporaryOverlap: true }
-          : testHoldCheckout === 'check_replacement' ? { ...base, action: 'check_test_hold_replacement' } : null;
+          : testHoldCheckout === 'check_replacement' ? { ...base, action: 'check_test_hold_replacement' }
+            : testHoldCheckout === 'ready_to_settle_replacement'
+              ? { ...base, action: 'settle_test_hold_replacement', confirmExactTestTotal: true }
+              : testHoldCheckout === 'check_replacement_settlement' ? { ...base, action: 'check_test_hold_replacement_settlement' } : null;
     if (!choice) return;
     const replacement = testHoldCheckout === 'ready_for_replacement' || testHoldCheckout === 'check_replacement';
+    const settlement = testHoldCheckout === 'ready_to_settle_replacement' || testHoldCheckout === 'check_replacement_settlement';
     active.current = true;
     setBusy(true);
     try {
@@ -347,8 +356,13 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       const parsed = testHoldResult.safeParse(response.ok ? await response.json() : null);
       if (!parsed.success || parsed.data.revision !== revision || parsed.data.totalCents !== totalCents) throw new Error('Test checkout unverified');
       if (replacement && parsed.data.outcome === 'test_hold_replacement_recorded') {
-        setHoldReceipt({ ...holdReceipt, testHoldCheckout: 'replacement_recorded' });
-      } else if (!replacement && parsed.data.outcome === 'test_hold_capture_verified'
+        setHoldReceipt({ ...holdReceipt, testHoldCheckout: parsed.data.canSettle ? 'ready_to_settle_replacement' : 'replacement_recorded' });
+      } else if (settlement && parsed.data.outcome === 'test_hold_replacement_capture_verified') {
+        setHoldVerified('replacement');
+      } else if (settlement && parsed.data.outcome === 'test_original_hold_release_verified') {
+        setOriginalTestHoldReleased(true);
+        setHoldReceipt({ ...holdReceipt, testHoldCheckout: 'ready_to_settle_replacement' });
+      } else if (!replacement && !settlement && parsed.data.outcome === 'test_hold_capture_verified'
         && parsed.data.releasedRemainderCents === visitBookingHoldPolicy.amountCents - totalCents) {
         setHoldVerified(parsed.data.releasedRemainderCents);
       } else throw new Error('Test checkout unverified');
@@ -365,6 +379,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     setMessage('');
     setHoldReceipt(undefined);
     setHoldVerified(undefined);
+    setOriginalTestHoldReleased(false);
     setAcknowledgeTestHoldOverlap(false);
     setReceipt(undefined);
     setPaymentReview(undefined);
@@ -394,8 +409,9 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       <h3>Test visit total</h3>
       <p>This uses a Stripe test card. No real money will be collected.</p>
       <VisitSummaryTotals totals={holdReceipt} />
-      {holdVerified !== undefined ? <p role="status">Test payment verified.{holdVerified > 0
-        ? ' The remaining ' + formatVisitPrice(holdVerified) + ' of the test hold was released.' : ''}</p>
+      {holdVerified !== undefined ? <p role="status">Test payment verified.{holdVerified === 'replacement'
+        ? ' The original test hold was released without a payment.'
+        : holdVerified > 0 ? ' The remaining ' + formatVisitPrice(holdVerified) + ' of the test hold was released.' : ''}</p>
         : holdReceipt.testHoldCheckout === 'replacement_recorded'
           ? <p role="status">Replacement test hold recorded. No payment was collected.</p>
           : holdReceipt.testHoldCheckout === 'replacement_required'
@@ -407,14 +423,18 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
                     onChange={event => setAcknowledgeTestHoldOverlap(event.target.checked)} />
                   <span>I understand the original {formatVisitPrice(visitBookingHoldPolicy.amountCents)} test hold and the new test hold may briefly overlap.</span>
                 </label>}
+                {holdReceipt.testHoldCheckout === 'ready_to_settle_replacement' && <p role="status">{originalTestHoldReleased
+                  ? 'Original test hold released. No payment was collected.'
+                  : 'The original test hold will be released before the replacement is used for payment.'}</p>}
                 <button type="button" className="pf-button"
                   disabled={busy || (holdReceipt.testHoldCheckout === 'ready_for_replacement' && !acknowledgeTestHoldOverlap)}
                   onClick={() => { void testHoldCheckout(); }}>
                   {busy ? 'Checking test checkout…'
                     : holdReceipt.testHoldCheckout === 'check_payment' ? 'Check test payment'
                       : holdReceipt.testHoldCheckout === 'check_replacement' ? 'Check replacement test hold'
-                        : holdReceipt.testHoldCheckout === 'ready_for_replacement' ? 'Authorize ' + formatVisitPrice(holdReceipt.totalCents) + ' test hold'
-                          : 'Confirm ' + formatVisitPrice(holdReceipt.totalCents) + ' test payment'}
+                        : holdReceipt.testHoldCheckout === 'check_replacement_settlement' ? 'Check test payment status'
+                          : holdReceipt.testHoldCheckout === 'ready_for_replacement' ? 'Authorize ' + formatVisitPrice(holdReceipt.totalCents) + ' test hold'
+                            : 'Confirm ' + formatVisitPrice(holdReceipt.totalCents) + ' test payment'}
                 </button>
               </>}
     </>}
