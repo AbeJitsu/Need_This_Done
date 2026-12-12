@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
+import { planOrdinaryVisitBookingHold, planOrdinaryBookingHoldCheckout } from '@/lib/ordinary-visit-booking-hold';
 
 vi.mock('server-only', () => ({}));
 
@@ -54,5 +54,47 @@ describe('one $50 booking authorization at a time', () => {
     expect(planOrdinaryVisitBookingHold({ ...expired, bookingState: 'closed' })).toEqual({ outcome: 'needs_review' });
     expect(planOrdinaryVisitBookingHold({ ...expired, currentBooking: { ...booking, quoteRevision: 3 } })).toEqual({ outcome: 'needs_review' });
     expect(planOrdinaryVisitBookingHold({ ...expired, savedConsent: { ...consent, renewAfterExpiry: false } })).toEqual({ outcome: 'needs_review' });
+  });
+});
+
+
+describe('checkout using the verified booking hold', () => {
+  const endedAtMs = booking.startsAtMs + 60_000;
+  const checkoutAt = endedAtMs + 500;
+  const deadline = checkoutAt + 60_000;
+  const hold = { ...active, captureBeforeMs: deadline };
+  const fresh = { ...provider, readAtMs: checkoutAt, captureBeforeMs: deadline };
+  const basis = { visitId: booking.visitId, userId: booking.userId, bookingId: booking.proposalId, agreementId: uuid(4),
+    approvalRevision: booking.quoteRevision, rateVersion: 'visit-travel-work-v2', endedAtMs, currency: 'usd',
+    travelMinutes: 5, onSiteMinutes: 20, travelCents: 500, onSiteCents: 2000, totalCents: 2500 };
+  const args = { currentBooking: booking, savedConsent: consent, savedAttempt: hold, providerHold: fresh, now: checkoutAt,
+    checkout: { approvedBasis: basis, approvedAtMs: endedAtMs, authorizedTotalCents: 2500, settlementState: 'none' } } as const;
+
+  it('plans one exact capture against the existing hold, releasing only the unused balance', () => {
+    expect(planOrdinaryBookingHoldCheckout(args)).toMatchObject({ outcome: 'capture_existing_hold',
+      intentId: 'pi_A', generation: 1, totalCents: 2500, releaseRemainderCents: 2500 });
+    expect(planOrdinaryBookingHoldCheckout({ ...args, checkout: { ...args.checkout, authorizedTotalCents: 5000,
+      approvedBasis: { ...basis, onSiteCents: 4500, totalCents: 5000 } } })).toMatchObject({
+      outcome: 'capture_existing_hold', totalCents: 5000, releaseRemainderCents: 0,
+    });
+  });
+
+  it('requires the exact higher total and plans to release the original before capturing the replacement', () => {
+    const approvedBasis = { ...basis, onSiteCents: 5000, totalCents: 5500 };
+    expect(planOrdinaryBookingHoldCheckout({ ...args, checkout: { ...args.checkout, approvedBasis } })).toEqual({ outcome: 'needs_review' });
+    expect(planOrdinaryBookingHoldCheckout({ ...args, checkout: { ...args.checkout, approvedBasis, authorizedTotalCents: 5500 } }))
+      .toMatchObject({ outcome: 'authorize_replacement', totalCents: 5500, replacementCaptureMethod: 'manual', releaseOriginalBeforeCapture: true });
+  });
+
+  it('never plans another settlement for expired, mismatched, previously used, or unverifiable evidence', () => {
+    for (const change of [
+      { now: deadline }, { providerHold: { ...fresh, status: 'canceled' } },
+      { providerHold: { ...fresh, amountReceived: 2500 } }, { providerHold: { ...fresh, readAtMs: endedAtMs - 1 } },
+      { providerHold: { ...fresh, intentId: 'pi_Another' } }, { providerHold: { ...fresh, captureBeforeMs: deadline + 1 } },
+      { savedAttempt: { ...hold, captureBeforeMs: null } },
+      { checkout: { ...args.checkout, settlementState: 'started' } },
+      { checkout: { ...args.checkout, settlementState: 'unknown' } },
+      { checkout: { ...args.checkout, approvedBasis: { ...basis, bookingId: uuid(5) } } },
+    ] as const) expect(planOrdinaryBookingHoldCheckout({ ...args, ...change })).toEqual({ outcome: 'needs_review' });
   });
 });

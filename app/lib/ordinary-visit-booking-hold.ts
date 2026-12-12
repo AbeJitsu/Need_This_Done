@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { ordinaryLiveCardWitness } from '@/lib/ordinary-booked-live-card';
+import { ordinaryVisitPaymentApprovalBasis } from '@/lib/ordinary-visit-payment-approval';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
 
 const instant = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -44,12 +45,13 @@ export const ordinaryBookingHoldEvidence = z.object({
   captureBeforeMs: instant.nullable(), amountCapturable: cents, amountReceived: cents,
   cancellationReason: z.string().min(1).nullable(), canceledAtMs: instant.nullable(),
 }).strict();
-function matchHoldConsent(currentBooking: unknown, savedConsent: unknown, now: number) {
+function matchHoldConsent(currentBooking: unknown, savedConsent: unknown, now: number, beforeVisit = true) {
   const current = binding.safeParse(currentBooking);
   const consent = consentSchema.safeParse(savedConsent);
   if (!current.success || !consent.success || !instant.safeParse(now).success
     || !isDeepStrictEqual(current.data, consent.data.booking)
-    || consent.data.acceptedAtMs > now || now >= current.data.startsAtMs) return null;
+    || consent.data.acceptedAtMs > now || consent.data.acceptedAtMs >= current.data.startsAtMs
+    || (beforeVisit && now >= current.data.startsAtMs)) return null;
   const digest = createHash('sha256').update(JSON.stringify(consent.data)).digest('hex');
   return { booking: current.data, acceptedAtMs: consent.data.acceptedAtMs, digest };
 }
@@ -97,16 +99,10 @@ export function planOrdinaryVisitBookingHold(args: {
     return saved.data.captureBeforeMs === null && args.providerHold === undefined
       ? { outcome: 'awaiting_readback' } as const : attention;
   }
-  const provider = ordinaryBookingHoldEvidence.safeParse(args.providerHold);
-  if (!provider.success || provider.data.bindingDigest !== digest || provider.data.generation !== saved.data.generation
-    || provider.data.intentId !== saved.data.intentId || !isDeepStrictEqual(provider.data.card, booking.card)
-    || provider.data.readAtMs < saved.data.claimedAtMs || now - provider.data.readAtMs > 60_000
-    || provider.data.readAtMs > now || provider.data.amountReceived !== 0) return attention;
+  const result = exactHoldReadback(args.providerHold, { booking, digest }, saved.data, now);
+  if (!result) return attention;
 
-  const result = provider.data;
-  if (result.status === 'requires_capture' && result.amountCapturable === policy.amountCents
-    && result.cancellationReason === null && result.canceledAtMs === null && result.captureBeforeMs !== null && result.captureBeforeMs > now
-    && (saved.data.captureBeforeMs === null || result.captureBeforeMs === saved.data.captureBeforeMs)) {
+  if (activeUncapturedHold(result, saved.data, now)) {
     return { outcome: 'held', amountCents: policy.amountCents, captureBeforeMs: result.captureBeforeMs } as const;
   }
   if (result.status === 'requires_action' && result.amountCapturable === 0 && result.cancellationReason === null && result.canceledAtMs === null) {
@@ -122,4 +118,60 @@ export function planOrdinaryVisitBookingHold(args: {
     && (result.captureBeforeMs === null || result.captureBeforeMs === saved.data.captureBeforeMs)
     && sequence.safeParse(saved.data.generation + 1).success) return claim(saved.data.generation + 1);
   return attention;
+}
+
+
+function exactHoldReadback(providerHold: unknown, scope: Pick<NonNullable<ReturnType<typeof matchHoldConsent>>, 'booking' | 'digest'>,
+  saved: z.infer<typeof attempt>, now: number) {
+  const provider = ordinaryBookingHoldEvidence.safeParse(providerHold);
+  if (!provider.success || provider.data.bindingDigest !== scope.digest || provider.data.generation !== saved.generation
+    || provider.data.intentId !== saved.intentId || !isDeepStrictEqual(provider.data.card, scope.booking.card)
+    || provider.data.readAtMs < saved.claimedAtMs || now - provider.data.readAtMs > 60_000
+    || provider.data.readAtMs > now || provider.data.amountReceived !== 0) return null;
+  return provider.data;
+}
+
+type HoldEvidence = z.infer<typeof ordinaryBookingHoldEvidence>;
+function activeUncapturedHold(result: HoldEvidence, saved: z.infer<typeof attempt>, now: number):
+  result is HoldEvidence & { captureBeforeMs: number } {
+  return result.status === 'requires_capture' && result.amountCapturable === policy.amountCents
+    && result.cancellationReason === null && result.canceledAtMs === null
+    && result.captureBeforeMs !== null && result.captureBeforeMs > now
+    && (saved.captureBeforeMs === null || result.captureBeforeMs === saved.captureBeforeMs);
+}
+
+/** Server-only decision, no writes or Stripe transport. The caller must pass an
+ * independently verified saved booking/card, approved frozen checkout, and fresh
+ * provider read. A separate payment path already claimed for the visit blocks this one.
+ * Callers must atomically stage exactly one settlement and recheck before dispatch.
+ */
+export function planOrdinaryBookingHoldCheckout(args: {
+  currentBooking: unknown; savedConsent: unknown; savedAttempt: unknown; providerHold: unknown; now: number;
+  checkout: { approvedBasis: unknown; approvedAtMs: number; authorizedTotalCents: number; settlementState: 'none' | 'started' | 'unknown' };
+}) {
+  const { now, checkout } = args;
+  const scope = matchHoldConsent(args.currentBooking, args.savedConsent, now, false);
+  const saved = attempt.safeParse(args.savedAttempt);
+  const basis = ordinaryVisitPaymentApprovalBasis.safeParse(checkout.approvedBasis);
+  if (!scope || !saved.success || !basis.success || checkout.settlementState !== 'none'
+    || saved.data.bindingDigest !== scope.digest || saved.data.captureBeforeMs === null || !saved.data.intentId
+    || saved.data.claimedAtMs < scope.acceptedAtMs || saved.data.claimedAtMs >= scope.booking.startsAtMs
+    || basis.data.visitId !== scope.booking.visitId || basis.data.userId !== scope.booking.userId
+    || basis.data.bookingId !== scope.booking.proposalId || basis.data.approvalRevision !== scope.booking.quoteRevision
+    || basis.data.travelCents + basis.data.onSiteCents !== basis.data.totalCents
+    || basis.data.endedAtMs < scope.booking.startsAtMs || !instant.safeParse(checkout.approvedAtMs).success
+    || checkout.approvedAtMs < basis.data.endedAtMs || checkout.approvedAtMs > now
+    || checkout.authorizedTotalCents !== basis.data.totalCents) return attention;
+  const result = exactHoldReadback(args.providerHold, scope, saved.data, now);
+  if (!result || !activeUncapturedHold(result, saved.data, now) || result.readAtMs < checkout.approvedAtMs) return attention;
+
+  const { totalCents, agreementId, rateVersion, currency } = basis.data;
+  const binding = { intentId: result.intentId, generation: saved.data.generation, deadlineMs: result.captureBeforeMs,
+    agreementId, rateVersion, totalCents, currency };
+  if (totalCents <= policy.amountCents) return { outcome: 'capture_existing_hold', ...binding,
+    releaseRemainderCents: policy.amountCents - totalCents } as const;
+  // Never capture $50 plus a second charge. If replacement is later wired, it
+  // must be a full manual authorization, with the original released before settlement.
+  return { outcome: 'authorize_replacement', ...binding, releaseOriginalBeforeCapture: true,
+    replacementCaptureMethod: 'manual' } as const;
 }
