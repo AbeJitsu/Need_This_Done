@@ -33,6 +33,10 @@ function settings(origin: string) {
   return { key: key.data, account: account.data };
 }
 
+export function ordinaryStripeConfirmationEnabled(origin: string) {
+  return Boolean(settings(origin));
+}
+
 type Expected = { intentId: string; stageDigest: string; totalCents: number; customerId: string; methodId: string };
 function verifiedState(raw: unknown, expected: Expected) {
   const found = intentStatus.safeParse(raw);
@@ -72,8 +76,8 @@ export async function readOrdinaryStripeConfirmation(row: ReceiptRow, ownerId: s
   } catch { return unknown; }
 }
 
-/** The eventual route must re-read the exact owned receipt and verified card in
- * canSubmit before any provider mutation. The adapter has no caller yet.
+/** The caller must verify the booked card and atomically claim dispatch on
+ * the exact owned receipt in canSubmit before any provider mutation.
  */
 export async function submitOrdinaryStripeConfirmation(row: ReceiptRow, ownerId: string, origin: string,
   consent: Consent, canSubmit: () => Promise<boolean>) {

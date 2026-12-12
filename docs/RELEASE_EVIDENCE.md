@@ -1,5 +1,8 @@
 # NeedThisDone — Release Evidence
 
+### 2026-12-12 · Connect one guarded payment confirmation to the private receipt
+Both GitHub checks passed on the preceding Stripe adapter commit. 24 focused tests and TypeScript passed. The mocked receipt tests covered disabled, cross-origin, wrong-customer, and changed-total requests, a lost database claim, a failed card check, issuer verification, and read-only retries. No live provider calls, charges, hosted writes, or deployment.
+
 ### 2026-12-12 · Build guarded Stripe confirmation and receipt status
 Both GitHub checks passed on the previous authorization commit. 27 focused server tests and TypeScript passed. Mocked provider checks covered wrong totals, the same confirmation key on retry, issuer verification without a paid result, partial payment rejection, and no confirmation without the fresh guard. No Stripe was contacted and nothing was deployed.
 

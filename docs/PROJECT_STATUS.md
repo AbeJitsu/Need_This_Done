@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Connect one guarded payment confirmation to the private receipt
+The signed-in receipt API can submit confirmation for exactly one separately authorized payment, behind the existing disabled-by-default flags. It rechecks the booked card and must save and verify a private dispatch marker before confirming. Repeat requests may only read the same intent; uncertain responses do not trigger a second confirmation. No customer-facing payment button yet. Next: wire up the bank verification handoff and the explicit pay button.
+
 ### 2026-12-12 · Build guarded Stripe confirmation and receipt status
 Added the off-by-default server adapter for Stripe confirmation of the one intent tied to a saved authorization. It reads the exact intent, requires a fresh caller guard, uses a stable confirmation key, and distinguishes issuer verification, processing, decline, and exact paid evidence without returning provider credentials. No receipt route calls it yet. Next: wire the exact owned receipt, fresh card and one-time dispatch guard, then the bank verification handoff.
 

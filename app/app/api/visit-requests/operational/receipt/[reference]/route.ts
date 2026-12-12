@@ -17,10 +17,11 @@ import {
 import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe,
   ordinaryStripeRecoveryEnabled, readOrdinarySavedPreparation, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
+import { ordinaryStripeConfirmationEnabled, readOrdinaryStripeConfirmation, submitOrdinaryStripeConfirmation } from '@/lib/ordinary-stripe-confirm-payment';
 import { ordinaryPaymentStageKey, planOrdinaryVisitPaymentStage } from '@/lib/ordinary-visit-payment-stage';
 import { readOrdinaryBookedLiveCard } from '@/lib/ordinary-booked-live-card';
 import { ordinaryLiveCardSetupEnabled, recheckOrdinaryBookedLiveCard } from '@/lib/ordinary-stripe-live-card-adapter';
-import { ordinaryCheckoutCardPreflightInput, ordinaryFinalPaymentAuthorizationInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
+import { ordinaryCheckoutCardPreflightInput, ordinaryFinalPaymentAuthorizationInput, ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryStripeConfirmationInput, ordinaryVisitPaymentApprovalInput } from '@/lib/visit-payment-review';
 import { ordinaryVisitPaymentApprovalSettings, ordinaryVisitPaymentReview,
   planOrdinaryVisitPaymentApproval } from '@/lib/ordinary-visit-payment-approval';
 import { planOperationalReceiptFeedback, readOperationalReceipt, receiptInput, receiptRow, type ReceiptRow } from '@/lib/operational-visit-receipt';
@@ -48,7 +49,7 @@ const testPaymentInput = z.object({
   totalCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();
 const inputSchema = z.union([receiptInput, testPaymentInput, ordinaryVisitPaymentApprovalInput, ordinaryCheckoutCardPreflightInput,
-  ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryFinalPaymentAuthorizationInput]);
+  ordinaryPaymentStageInput, ordinaryUnconfirmedStripeInput, ordinaryStripeRecoveryInput, ordinaryFinalPaymentAuthorizationInput, ordinaryStripeConfirmationInput]);
 
 function settings(): { ownerId: string; origin: string; testPayment: TestPaymentPin | null } | null {
   if (process.env.CALMER_OPERATIONAL_VISIT_RECEIPT_ENABLED !== 'true') return null;
@@ -259,6 +260,58 @@ async function persistPrivateReceiptChoice(saved: SavedReceipt, next: Record<str
   return { outcome: 'saved', row: committed.data } as const;
 }
 
+const confirmationDispatchKey = 'operationalOrdinaryStripeConfirmationDispatch';
+const confirmationDispatch = z.object({
+  kind: z.literal('ordinary_live_confirmation_dispatch_v1'),
+  intentId: z.string(), stageDigest: z.string(), authorizedAt: z.iso.datetime(), startedAt: z.iso.datetime(),
+}).strict();
+
+async function handleStripeConfirmation(saved: SavedReceipt, params: Params, config: NonNullable<ReturnType<typeof settings>>,
+  input: z.infer<typeof ordinaryStripeConfirmationInput>, enabled: () => boolean) {
+  if (!enabled()) return unavailable();
+  const { row } = saved;
+  const consent = ordinaryFinalPaymentAuthorizationInput.parse({
+    ...input, action: 'authorize_prepared_visit_payment', authorizeExactCharge: true,
+  });
+  const authorization = planOrdinaryFinalPaymentAuthorization(row, config.ownerId, Date.now(), consent);
+  if (authorization?.state !== 'unchanged') return conflict();
+  const { intentId, stageDigest, authorizedAt } = authorization.record;
+  const binding = { kind: 'ordinary_live_confirmation_dispatch_v1', intentId, stageDigest, authorizedAt } as const;
+  const context = row.intake_context;
+  const alreadyDispatched = Object.prototype.hasOwnProperty.call(context, confirmationDispatchKey);
+  if (alreadyDispatched) {
+    const marker = confirmationDispatch.safeParse(context[confirmationDispatchKey]);
+    if (!marker.success) return conflict();
+    const { startedAt, ...savedBinding } = marker.data;
+    if (!isDeepStrictEqual(binding, savedBinding) || Date.parse(startedAt) < Date.parse(authorizedAt)
+      || Date.parse(startedAt) > Date.now()) return conflict();
+  }
+  let expectedRow = row;
+  let claimed = false;
+  const result = alreadyDispatched || input.action === 'read_authorized_visit_payment'
+    ? await readOrdinaryStripeConfirmation(row, config.ownerId, config.origin, consent)
+    : await submitOrdinaryStripeConfirmation(row, config.ownerId, config.origin, consent, async () => {
+      if (claimed || !enabled()) return false;
+      claimed = true;
+      const review = ordinaryVisitPaymentReview(row, config.ownerId, Date.now());
+      const card = review && readOrdinaryBookedLiveCard(context, review.terms);
+      if (!card || !await recheckOrdinaryBookedLiveCard(row.user_id, config.origin, card)) return false;
+      const fresh = await readOwned(params, config.ownerId, null);
+      if (!enabled() || !fresh || !isDeepStrictEqual(fresh.row, row)) return false;
+      const now = Date.now();
+      const committed = await persistPrivateReceiptChoice(fresh, {
+        ...context, [confirmationDispatchKey]: { ...binding, startedAt: new Date(now).toISOString() },
+      }, now);
+      if (committed.outcome !== 'saved') return false;
+      expectedRow = committed.row;
+      const verified = await readOwned(params, config.ownerId, null);
+      return enabled() && !!verified && isDeepStrictEqual(verified.row, expectedRow);
+    });
+  const latest = await readOwned(params, config.ownerId, null);
+  if (!enabled() || !latest || !isDeepStrictEqual(latest.row, expectedRow)) return conflict();
+  return reply({ outcome: result.outcome, revision: authorization.record.revision, totalCents: authorization.record.totalCents });
+}
+
 async function saveHostedReceiptChoice(request: Request, params: Params) {
   const hosted = hostedReceiptSettings();
   if (!hosted || !hostedFollowupEnabled() || !matchesVisitRequestPilotOrigin(request, hosted.origin)
@@ -366,6 +419,11 @@ export async function POST(request: Request, params: Params) {
       && (!mayPrepareStripePayment(config) || !ordinaryStripeRecoveryEnabled(config.origin) || /[?#]/.test(request.url))) return unavailable();
     if (input.data.action === 'authorize_prepared_visit_payment'
       && (!maySaveFinalAuthorization(config) || /[?#]/.test(request.url))) return unavailable();
+    const confirmationAction = input.data.action === 'confirm_authorized_visit_payment'
+      || input.data.action === 'read_authorized_visit_payment' ? input.data : null;
+    const mayConfirmPayment = () => isDeepStrictEqual(settings(), config) && maySaveFinalAuthorization(config)
+      && ordinaryStripeConfirmationEnabled(config.origin);
+    if (confirmationAction && (!mayConfirmPayment() || /[?#]/.test(request.url))) return unavailable();
     const saved = await readOwned(params, config.ownerId, config.testPayment);
     if (!saved) return unavailable();
     const { row } = saved;
@@ -373,6 +431,9 @@ export async function POST(request: Request, params: Params) {
       'ordinary visit feedback', { denyWhenUnavailable: true });
     if (quota.unavailable) return failed();
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
+    if (input.data.action === 'confirm_authorized_visit_payment' || input.data.action === 'read_authorized_visit_payment') {
+      return await handleStripeConfirmation(saved, params, config, input.data, mayConfirmPayment);
+    }
     const now = Date.now();
     if (input.data.action === 'authorize_prepared_visit_payment') {
       if (!maySaveFinalAuthorization(config)) return unavailable();

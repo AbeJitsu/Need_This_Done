@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), from: vi.fn(), previewPayment: vi.fn(), ordinaryPayment: vi.fn(), cardEnabled: vi.fn(), checkCard: vi.fn(), intentEnabled: vi.fn(), prepareIntent: vi.fn(), recoveryEnabled: vi.fn(), recoverIntent: vi.fn(), confirmEnabled: vi.fn(), confirmIntent: vi.fn(), readConfirmation: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
   ordinaryLiveCardSetupEnabled: mocks.cardEnabled, recheckOrdinaryBookedLiveCard: mocks.checkCard,
@@ -10,6 +10,10 @@ vi.mock('@/lib/ordinary-visit-unconfirmed-stripe', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ordinary-visit-unconfirmed-stripe')>(),
   ordinaryUnconfirmedStripeEnabled: mocks.intentEnabled, prepareOrdinaryUnconfirmedStripe: mocks.prepareIntent,
   ordinaryStripeRecoveryEnabled: mocks.recoveryEnabled, recoverOrdinaryUnconfirmedStripe: mocks.recoverIntent,
+}));
+vi.mock('@/lib/ordinary-stripe-confirm-payment', () => ({
+  ordinaryStripeConfirmationEnabled: mocks.confirmEnabled, readOrdinaryStripeConfirmation: mocks.readConfirmation,
+  submitOrdinaryStripeConfirmation: mocks.confirmIntent,
 }));
 vi.mock('@/lib/ordinary-visit-test-settlement-status', () => ({ loadOrdinaryVisitTestSettlementStatus: mocks.ordinaryPayment }));
 vi.mock('@/lib/operational-pre-booking-stripe-test', async importOriginal => ({
@@ -271,6 +275,55 @@ describe('ordinary no-charge visit receipt', () => {
     expect((await post(authorization)).status).toBe(200);
     expect(db.update).toHaveBeenCalledTimes(writeCount);
     expect([mocks.checkCard.mock.calls.length, mocks.prepareIntent.mock.calls.length]).toEqual(calls);
+
+    const confirm = { ...choice, action: 'confirm_authorized_visit_payment' };
+    const read = { ...choice, action: 'read_authorized_visit_payment' };
+    const dispatchKey = 'operationalOrdinaryStripeConfirmationDispatch';
+    expect((await post(confirm)).status).toBe(404);
+    mocks.confirmEnabled.mockReturnValue(true);
+    expect((await post(confirm, 'https://elsewhere.example')).status).toBe(404);
+    expect((await post({ ...confirm, totalCents: 2001 })).status).toBe(409);
+    mocks.auth.mockResolvedValueOnce({ user: { id: bookingId, email, email_confirmed_at: stamp(-10) } });
+    expect((await post(confirm)).status).toBe(404);
+    expect(mocks.confirmIntent).not.toHaveBeenCalled();
+    expect(mocks.readConfirmation).not.toHaveBeenCalled();
+    mocks.readConfirmation.mockResolvedValueOnce({ outcome: 'not_confirmed' });
+    expect(await (await post(read)).json()).toEqual({ outcome: 'not_confirmed', revision: 7, totalCents: 2000 });
+    expect(db.update).toHaveBeenCalledTimes(writeCount);
+
+    const authorizedRow = db.saved();
+    const lostClaim = mockDb(authorizedRow, true);
+    const providerMutation = vi.fn();
+    mocks.confirmIntent.mockImplementation(async (_row, _owner, _origin, _consent, canSubmit) => {
+      if (!await canSubmit()) return { outcome: 'unverified' };
+      providerMutation();
+      expect(await canSubmit()).toBe(false);
+      return { outcome: 'issuer_verification_required' };
+    });
+    expect(await (await post(confirm)).json()).toMatchObject({ outcome: 'unverified' });
+    expect(lostClaim.saved().intake_context).not.toHaveProperty(dispatchKey);
+    expect(providerMutation).not.toHaveBeenCalled();
+
+    const confirmationDb = mockDb(authorizedRow);
+    mocks.checkCard.mockResolvedValueOnce(false);
+    expect(await (await post(confirm)).json()).toMatchObject({ outcome: 'unverified' });
+    expect(confirmationDb.update).not.toHaveBeenCalled();
+    expect(providerMutation).not.toHaveBeenCalled();
+    const verification = await post(confirm);
+    expect(verification.headers.get('cache-control')).toBe('private, no-store');
+    expect(await verification.json()).toEqual({ outcome: 'issuer_verification_required', revision: 7, totalCents: 2000 });
+    expect(confirmationDb.saved().intake_context[dispatchKey]).toMatchObject({ ...attempt, startedAt: stamp(33) });
+    expect(confirmationDb.update).toHaveBeenCalledTimes(1);
+    expect(providerMutation).toHaveBeenCalledTimes(1);
+    mocks.readConfirmation.mockResolvedValue({ outcome: 'processing' });
+    expect(await (await post(confirm)).json()).toMatchObject({ outcome: 'processing' });
+    expect(await (await post(read)).json()).toMatchObject({ outcome: 'processing' });
+    expect(providerMutation).toHaveBeenCalledTimes(1);
+    expect(confirmationDb.update).toHaveBeenCalledTimes(1);
+    const brokenContext = { ...confirmationDb.saved().intake_context, [dispatchKey]: null };
+    mockDb({ ...confirmationDb.saved(), intake_context: brokenContext });
+    expect((await post(confirm)).status).toBe(409);
+    mockDb(authorizedRow);
 
     const recover = { ...choice, action: 'recover_visit_stripe_payment' };
     expect((await post(recover)).status).toBe(404);

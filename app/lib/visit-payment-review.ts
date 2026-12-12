@@ -28,6 +28,11 @@ export const ordinaryFinalPaymentAuthorizationInput = ordinaryVisitPaymentApprov
   authorizeExactCharge: z.literal(true),
 });
 
+export const ordinaryStripeConfirmationInput = z.union([
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('confirm_authorized_visit_payment') }),
+  ordinaryVisitPaymentApprovalInput.extend({ action: z.literal('read_authorized_visit_payment') }),
+]);
+
 export const visitPaymentPrepareResultSchema = z.object({
   outcome: z.enum(['visit_payment_staged', 'visit_stripe_payment_prepared']),
   revision, totalCents: quantity.positive(), charge: z.literal('disabled'),
