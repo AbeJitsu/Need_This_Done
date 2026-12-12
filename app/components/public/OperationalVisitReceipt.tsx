@@ -713,6 +713,8 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
 
   const selectedPreviewDate = previewDate ?? receipt?.previewRebookingDate ?? '';
   const selectedTip = percent ?? suggestedVisitTipPercent(receipt?.onSiteCents ?? 0);
+  const mayPlanAnotherVisit = receipt?.outcome === 'completed' && receipt.tip && !receipt.rebookingDismissed
+    && (receipt.payment !== 'verified_at_checkout' || receipt.tip.percent === 0 || receipt.ordinaryTip?.state === 'paid');
   const ratingControl = receipt?.rating ? <p role="status">Thanks for your feedback: {visitRatingLabels[receipt.rating]}.</p>
     : <fieldset disabled={busy || !!message}>
       <legend>How was your visit? (Optional)</legend>
@@ -1026,7 +1028,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
           <button type="button" className="pf-button" disabled={busy || !!message}
             onClick={() => { void save({ action: 'tip', percent: 0 }); }}>Continue without a tip</button>
         </>)}
-      {receipt.outcome === 'completed' && receipt.tip && !receipt.rebookingDismissed && <div className="space-y-2 border-t pt-4">
+      {mayPlanAnotherVisit && <div className="space-y-2 border-t pt-4">
         <p>Want to plan another visit?</p>
         <details>
           <summary>Enter a preferred time now (optional)</summary>

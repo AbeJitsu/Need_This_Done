@@ -814,8 +814,10 @@ it('only pays the exact ordinary tip after explicit confirmation and checks a pe
   const check = await screen.findByRole('button', { name: 'Check tip payment' });
   expect(screen.queryByRole('button', { name: 'Pay $2.1 tip' })).toBeNull();
   expect(check).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Choose a date and time' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Verify tip with your bank' }));
   expect(await screen.findByText('Thank you. Your tip payment was verified.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Choose a date and time' })).toBeVisible();
   expect(request.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init.body)))).toEqual([
     { action: 'authorize_ordinary_paid_tip', authorizeExactTip: true, ...tip },
     { action: 'prepare_ordinary_paid_tip', ...tip },
