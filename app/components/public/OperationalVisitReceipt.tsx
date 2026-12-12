@@ -65,9 +65,20 @@ const testHoldPreviewReceiptSchema = receiptFields.extend({
     || (receipt.totalCents > visitBookingHoldPolicy.amountCents) === !['ready_to_confirm', 'check_payment'].includes(receipt.testHoldCheckout)));
 type TestHoldReceipt = z.infer<typeof testHoldPreviewReceiptSchema>;
 const exactTestTip = z.object({ percent: visitTipPercent, cents: amount }).strict();
-const testHoldTipReview = z.object({ saved: exactTestTip.nullable() }).strict();
+const testTipPreparation = z.enum(['prepare', 'check']).optional();
+const testHoldTipReview = z.object({ saved: exactTestTip.nullable(), preparation: testTipPreparation }).strict()
+  .refine(tip => !tip.preparation || (tip.saved !== null && tip.saved.percent > 0 && tip.saved.cents > 0));
+const testTipPreparationReply = z.object({
+  revision: amount, totalCents: amount, tipCents: amount, charge: z.literal('disabled'),
+  outcome: z.enum(['test_hold_tip_prepared', 'test_hold_tip_preparation_unverified', 'test_hold_tip_not_prepared']),
+}).strict();
+const testTipPreparationCopy: Record<z.infer<typeof testTipPreparationReply>['outcome'], string> = {
+  test_hold_tip_prepared: 'Your test tip was prepared. No tip was collected.',
+  test_hold_tip_preparation_unverified: 'Test tip preparation could not be verified. No tip was collected. You can check its status.',
+  test_hold_tip_not_prepared: 'No test tip attempt was found. Reload your summary before trying again.',
+};
 const savedTestHoldTip = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled'),
-  outcome: z.literal('test_hold_tip_choice_saved'), tipChoice: exactTestTip }).strict();
+  outcome: z.literal('test_hold_tip_choice_saved'), tipChoice: exactTestTip, preparation: testTipPreparation }).strict();
 const testHoldResultFields = z.object({ revision: amount, totalCents: amount, charge: z.literal('disabled') });
 const testHoldResult = z.discriminatedUnion('outcome', [
   testHoldResultFields.extend({ outcome: z.literal('test_hold_capture_unverified') }).strict(),
@@ -133,6 +144,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
   const [holdVerified, setHoldVerified] = useState<number | 'replacement'>();
   const [originalTestHoldReleased, setOriginalTestHoldReleased] = useState(false);
   const [holdTip, setHoldTip] = useState<z.infer<typeof testHoldTipReview>>();
+  const [testTipPreparationOutcome, setTestTipPreparationOutcome] = useState<z.infer<typeof testTipPreparationReply>['outcome']>();
   const [holdTipPercent, setHoldTipPercent] = useState<VisitTipPercent>();
   const [acknowledgeTestHoldOverlap, setAcknowledgeTestHoldOverlap] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>();
@@ -402,8 +414,32 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       const result = savedTestHoldTip.safeParse(response.ok ? await response.json() : null);
       if (!result.success || result.data.revision !== revision || result.data.totalCents !== totalCents
         || result.data.tipChoice.percent !== percent || result.data.tipChoice.cents !== cents) throw new Error('Test tip choice unverified');
-      setHoldTip({ saved: result.data.tipChoice });
+      setHoldTip({ saved: result.data.tipChoice, preparation: percent > 0 && cents > 0 ? result.data.preparation : undefined });
     } catch { setMessage('Could not verify your tip choice. Reload your summary to see what was saved. No tip was collected.'); }
+    finally { active.current = false; setBusy(false); }
+  }
+
+  async function prepareOrCheckHoldTip() {
+    const preparation = holdTip?.preparation;
+    const saved = holdTip?.saved;
+    if (!testHoldPreview || !holdReceipt || holdVerified === undefined || !preparation || !saved?.cents
+      || active.current || message || testTipPreparationOutcome === 'test_hold_tip_not_prepared') return;
+    active.current = true;
+    setBusy(true);
+    // From this point a timeout is ambiguous. The same view can only check.
+    setHoldTip({ saved, preparation: 'check' });
+    const { revision, totalCents } = holdReceipt;
+    try {
+      const action = preparation === 'prepare'
+        ? { action: 'prepare_test_hold_tip_payment', confirmPreparation: true, percent: saved.percent, tipCents: saved.cents }
+        : { action: 'check_test_hold_tip_payment' };
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...action, revision, totalCents }) });
+      const parsed = testTipPreparationReply.safeParse(response.ok ? await response.json() : null);
+      if (!parsed.success || parsed.data.revision !== revision || parsed.data.totalCents !== totalCents
+        || parsed.data.tipCents !== saved.cents) throw new Error('Test tip preparation unverified');
+      setTestTipPreparationOutcome(parsed.data.outcome);
+    } catch { setTestTipPreparationOutcome('test_hold_tip_preparation_unverified'); }
     finally { active.current = false; setBusy(false); }
   }
 
@@ -413,6 +449,7 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
     setHoldVerified(undefined);
     setOriginalTestHoldReleased(false);
     setHoldTip(undefined);
+    setTestTipPreparationOutcome(undefined);
     setHoldTipPercent(undefined);
     setAcknowledgeTestHoldOverlap(false);
     setReceipt(undefined);
@@ -474,7 +511,16 @@ export default function OperationalVisitReceipt({ reference, readOnly = false, h
       {holdVerified !== undefined && holdTip && holdTipOptions.length > 1 && <>
         <h3>Leave a tip? (Optional)</h3>
         <p>{visitTipThankYou} {visitTipOptionalMessage}</p>
-        {holdTip.saved ? <p role="status">{holdTip.saved.percent === 0 ? 'No tip selected.' : 'Test tip choice saved: ' + formatVisitPrice(holdTip.saved.cents) + '.'} No tip was collected.</p>
+        {holdTip.saved ? <>
+          <p role="status">{holdTip.saved.percent === 0 ? 'No tip selected.' : 'Test tip choice saved: ' + formatVisitPrice(holdTip.saved.cents) + '.'}{' '}
+            {testTipPreparationOutcome ? testTipPreparationCopy[testTipPreparationOutcome] : 'No tip was collected.'}</p>
+          {testTipPreparationOutcome === 'test_hold_tip_not_prepared' &&
+            <button type="button" className="pf-button" disabled={busy} onClick={reloadSummary}>Reload summary</button>}
+          {holdTip.preparation && !message && testTipPreparationOutcome !== 'test_hold_tip_not_prepared' &&
+            <button type="button" className="pf-button" disabled={busy} onClick={() => { void prepareOrCheckHoldTip(); }}>
+              {holdTip.preparation === 'prepare' ? 'Prepare ' + formatVisitPrice(holdTip.saved.cents) + ' test tip' : 'Check test tip status'}
+            </button>}
+        </>
           : <fieldset disabled={busy || !!message}>
             <legend>Choose a test tip based on on-site work only</legend>
             <div className="pf-actions">{holdTipOptions.map(option => <label key={option.percent} className="flex items-center gap-2">

@@ -506,6 +506,15 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       expected = readback.row;
       return true;
     };
+    const tipPreparation = (row: typeof expected, scope: typeof exact, now: number) => {
+      if (!ordinaryStripeTestHoldTipPaymentEnabled(pin.origin)) return undefined;
+      const savedTip = readTestHoldTipPayment(row, scope, now);
+      return savedTip ? savedTip.payment ? 'check' as const : 'prepare' as const : undefined;
+    };
+    const optionalTipView = (tip: NonNullable<ReturnType<typeof testHoldTipReview>>, row: typeof expected, scope: typeof exact, now: number) => {
+      const preparation = tipPreparation(row, scope, now);
+      return { ...tip.view, ...(preparation ? { preparation } : {}) };
+    };
     if (chosen.action === 'save_test_hold_tip_choice') {
       const now = Date.now();
       const tip = testHoldTipReview(saved.row, exact, now);
@@ -528,7 +537,8 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const allowed = () => enabled() && process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_TIP_ENABLED === 'true';
       if (!fresh.saved && !await persist(testHoldTipChoiceKey, { base: tip.base, ...selected }, allowed)) return conflict();
       if (!allowed()) return unavailable();
-      return reply({ ...view, outcome: 'test_hold_tip_choice_saved', tipChoice: selected });
+      const preparation = current && tipPreparation(expected, current, Date.now());
+      return reply({ ...view, outcome: 'test_hold_tip_choice_saved', tipChoice: selected, ...(preparation ? { preparation } : {}) });
     }
     if (chosen.action === 'prepare_test_hold_tip_payment' || chosen.action === 'check_test_hold_tip_payment') {
       const allowed = () => enabled() && ordinaryStripeTestHoldTipPaymentEnabled(pin.origin);
@@ -630,7 +640,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const confirmed = final && readTestHoldSettlementSteps(latest.row, final, checkedAt);
       if (!confirmed || (outcome === 'test_hold_replacement_capture_verified' && !confirmed.capture)) return conflict();
       const tip = outcome === 'test_hold_replacement_capture_verified' && final && testHoldTipReview(latest.row, final, checkedAt);
-      return reply({ ...view, outcome, ...(tip ? { optionalTip: tip.view } : {}) });
+      return reply({ ...view, outcome, ...(tip && final ? { optionalTip: optionalTipView(tip, latest.row, final, checkedAt) } : {}) });
     }
     if (exact.replacement || chosen.totalCents > visitBookingHoldPolicy.amountCents) return unavailable();
     const verified = exact.dispatch
@@ -645,7 +655,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
     const dispatched = final && readOrdinaryTestHoldCaptureDispatch({ ...final.input, checkout: final.checkout, now }, final.dispatch);
     const tip = verified && final && testHoldTipReview(latest.row, final, now);
     return verified && dispatched && verified.totalCents === chosen.totalCents
-      ? reply({ ...view, ...verified, ...(tip ? { optionalTip: tip.view } : {}) }) : reply({ ...view, outcome: 'test_hold_capture_unverified' });
+      ? reply({ ...view, ...verified, ...(tip && final ? { optionalTip: optionalTipView(tip, latest.row, final, now) } : {}) }) : reply({ ...view, outcome: 'test_hold_capture_unverified' });
   } catch { return failed(); }
 }
 

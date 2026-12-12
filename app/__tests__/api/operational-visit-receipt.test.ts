@@ -678,6 +678,8 @@ describe('ordinary no-charge visit receipt', () => {
       { percent: 7, tipCents, confirmPreparation: true });
     expect((await prepareTip()).status).toBe(404);
     mockHold.tipPaymentEnabled.mockReturnValue(true);
+    expect(await (await request('check_test_booking_hold_capture')).json())
+      .toMatchObject({ optionalTip: { saved: recorded.tipChoice, preparation: 'prepare' } });
     expect((await prepareTip(recorded.tipChoice.cents + 1)).status).toBe(409);
     expect(await (await request('check_test_hold_tip_payment')).json()).toMatchObject({ outcome: 'test_hold_tip_not_prepared' });
     expect(mockHold.prepareTip).not.toHaveBeenCalled();
@@ -687,6 +689,8 @@ describe('ordinary no-charge visit receipt', () => {
     });
     expect(await (await prepareTip()).json()).toMatchObject({ outcome: 'test_hold_tip_preparation_unverified' });
     expect(db.saved().intake_context[testHoldTipPaymentKey]).toMatchObject({ tipIntentId: null });
+    expect(await (await request('check_test_booking_hold_capture')).json())
+      .toMatchObject({ optionalTip: { saved: recorded.tipChoice, preparation: 'check' } });
     mockHold.readTip.mockImplementation(async (_input, _checkout, _proof, _selected, saved) => ({ ...saved, tipIntentId: 'pi_Tip' }));
     const tipPayment = await (await request('check_test_hold_tip_payment')).json();
     expect(tipPayment).toEqual({ outcome: 'test_hold_tip_prepared', revision: 7, totalCents: 2000,

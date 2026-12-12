@@ -589,3 +589,30 @@ it('offers the optional tip only after verified test payment and never saves the
   expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ action: 'save_test_hold_tip_choice', confirmChoice: true,
     revision: 4, totalCents: 4500, percent: 0, tipCents: 0 });
 });
+
+it('prepares an explicitly saved test tip and only checks after an uncertain response', async () => {
+  const summary = { ...initial, tipAllowed: false, testHoldCheckout: 'check_payment' };
+  const base = { revision: 4, totalCents: 4500, charge: 'disabled' };
+  const tipChoice = { percent: 7, cents: 210 };
+  const request = vi.fn().mockResolvedValueOnce(json(summary))
+    .mockResolvedValueOnce(json({ ...base, outcome: 'test_hold_capture_verified',
+      releasedRemainderCents: 500, optionalTip: { saved: null } }))
+    .mockResolvedValueOnce(json({ ...base, outcome: 'test_hold_tip_choice_saved', tipChoice, preparation: 'prepare' }))
+    .mockRejectedValueOnce(new Error('Lost reply'))
+    .mockResolvedValueOnce(json({ ...base, tipCents: 210, outcome: 'test_hold_tip_prepared' }));
+  vi.stubGlobal('fetch', request);
+  render(<OperationalVisitReceipt reference="receipt-ref" testHoldPreview />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check test payment' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Save test tip choice' }));
+  const prepare = await screen.findByRole('button', { name: 'Prepare $2.1 test tip' });
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(prepare);
+  await screen.findByText(/Test tip preparation could not be verified/);
+  expect(screen.queryByRole('button', { name: 'Prepare $2.1 test tip' })).toBeNull();
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ action: 'prepare_test_hold_tip_payment',
+    confirmPreparation: true, revision: 4, totalCents: 4500, percent: 7, tipCents: 210 });
+  fireEvent.click(screen.getByRole('button', { name: 'Check test tip status' }));
+  await screen.findByText(/Your test tip was prepared. No tip was collected./);
+  expect(JSON.parse(request.mock.calls[4][1].body)).toEqual({ action: 'check_test_hold_tip_payment', revision: 4, totalCents: 4500 });
+  expect(screen.queryByRole('button', { name: /confirm.*tip/i })).toBeNull();
+});

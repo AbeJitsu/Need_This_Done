@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Connect private test-tip preparation to the receipt
+After the base test payment is verified and a nonzero tip is explicitly saved, the private receipt can prepare the exact amount as a separate, unconfirmed test payment. An interrupted response switches the UI to checking only; reloading and verifying the existing base payment uses the saved attempt to restore that restriction. No tip is collected and no public booking is enabled. Next: separate test-tip confirmation and appointment completion email.
+
 ### 2026-12-12 · Save and reconcile test tip preparation on the private receipt
 The private receipt API can save and read back one unconfirmed tip payment attempt after a distinct explicit request, against the exact already-saved choice. A missing provider response triggers a bounded read-only search of the linked test customer and original attempt window. Ambiguous results stop; a verified intent stays private and is never called paid. Next: wire the receipt controls and exact test-tip confirmation, then completion delivery. Public bookings remain closed.
 
