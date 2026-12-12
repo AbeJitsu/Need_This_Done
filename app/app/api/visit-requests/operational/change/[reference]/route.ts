@@ -4,6 +4,7 @@ import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin, verifyAuth } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
+import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
 import { ordinaryBookingHoldAttemptKey } from '@/lib/ordinary-visit-booking-hold';
 import { operationalVisitMode, verifiedOperationalVisitEmail } from '@/lib/operational-visit-access';
 import { operationalBookingAgreement, planOperationalProposal, sameOperationalBookingRoute } from '@/lib/operational-visit-booking';
@@ -121,7 +122,7 @@ export async function POST(request: Request, { params }: Params) {
       outcome = 'requested';
     } else if (input.action === 'cancel' || input.action === 'cancel_before_departure') {
       if (input.action === 'cancel' ? pending?.kind !== 'cancel' || input.changeId !== pending.id : pending !== null) return conflict();
-      if ([ordinaryBookingHoldAttemptKey, 'operationalOrdinaryStripeTestHoldDispatch'].some(key =>
+      if (hasUnresolvedOrdinaryLiveBookingHold(saved.context) || [ordinaryBookingHoldAttemptKey, 'operationalOrdinaryStripeTestHoldDispatch'].some(key =>
         Object.prototype.hasOwnProperty.call(saved.context, key))) return respond({
         error: 'Review the existing card hold before canceling this appointment.', code: 'booking_hold_needs_review',
       }, 409);

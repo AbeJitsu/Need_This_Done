@@ -48,3 +48,12 @@ it('rejects a non-image without adding an entry', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('supported image format');
   expect(screen.getByText('No matching receipts.')).toBeVisible();
 });
+
+it('defaults to the scoped visit reference while keeping the overhead option', () => {
+  const job = 'b0f1f4e6-8c54-4137-b46e-6d9b2bf8c811';
+  render(<OwnerExpensePreview linkedJob={job} />);
+  const select = screen.getByLabelText('Job');
+  expect(select).toHaveValue(job);
+  fireEvent.change(select, { target: { value: '' } });
+  expect(select).toHaveValue('');
+});

@@ -73,6 +73,7 @@ import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import { customerApprovedCheckoutMode, visitTotalReviewTermsKey, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import { ordinaryUnconfirmedStripeKey } from '@/lib/ordinary-visit-unconfirmed-stripe';
+import { ordinaryLiveBookingHoldAttemptKey } from '@/lib/ordinary-live-booking-hold-gate';
 import { planOrdinaryPaidTipPreparation } from '@/lib/ordinary-paid-tip-authorization';
 import { ordinaryPaidTipExecutionDispatchKey } from '@/lib/ordinary-paid-tip-stripe-preparation';
 import { ordinaryPaidWitnessKey } from '@/lib/ordinary-live-paid-witness';
@@ -484,6 +485,14 @@ describe('ordinary no-charge visit receipt', () => {
     const recover = { ...choice, action: 'recover_visit_stripe_payment' };
     expect((await post(recover)).status).toBe(404);
     mocks.recoveryEnabled.mockReturnValue(true);
+    const heldVisit = mockDb({ ...authorizedRow, intake_context: { ...authorizedRow.intake_context,
+      [ordinaryLiveBookingHoldAttemptKey]: { intentId: null } } });
+    expect(await (await get()).json()).toMatchObject({ preparation: 'needs_attention' });
+    const mutations = mocks.confirmIntent.mock.calls.length;
+    expect((await post(prepare)).status).toBe(409);
+    expect((await post(confirm)).status).toBe(409);
+    expect(mocks.confirmIntent).toHaveBeenCalledTimes(mutations);
+    expect(heldVisit.update).not.toHaveBeenCalled();
     const lostContext = { ...db.saved().intake_context };
     delete lostContext[ordinaryUnconfirmedStripeKey];
     delete lostContext[ordinaryFinalPaymentAuthorizationKey];

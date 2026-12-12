@@ -1,0 +1,62 @@
+import 'server-only';
+
+import { isDeepStrictEqual } from 'node:util';
+import { ordinaryLiveCardWitness } from '@/lib/ordinary-booked-live-card';
+import {
+  ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, planOrdinaryVisitBookingHold,
+  readExactOrdinaryBookingHoldClaim,
+} from '@/lib/ordinary-visit-booking-hold';
+
+// Separate from rehearsal keys. No setting can expose this gate without a live adapter.
+export const ordinaryLiveBookingHoldConsentKey = 'operationalOrdinaryLiveHoldConsent';
+export const ordinaryLiveBookingHoldAttemptKey = 'operationalOrdinaryLiveHoldAttempt';
+export const ordinaryLiveBookingHoldDispatchKey = 'operationalOrdinaryLiveHoldDispatch';
+
+/** A missing or malformed provider reference may still represent an active
+ * authorization. Do not orphan it by changing the quoted booking or card. */
+export function hasUnresolvedOrdinaryLiveBookingHold(context: Record<string, unknown>) {
+  return [ordinaryLiveBookingHoldAttemptKey, ordinaryLiveBookingHoldDispatchKey]
+    .some(key => Object.prototype.hasOwnProperty.call(context, key));
+}
+
+type LiveReservationHoldInput = {
+  visitId: string;
+  userId: string;
+  proposalId: string;
+  quoteRevision: number;
+  startsAtMs: number;
+  context: Record<string, unknown>;
+  freshLiveCard: unknown;
+  providerHold: unknown;
+  now: number;
+};
+
+/**
+ * The caller supplies the currently owned row and pending proposal, an independently
+ * rechecked attached, unexpired live card and a fresh server-normalized provider
+ * read (not browser evidence). The exact row must remain the compare-and-save
+ * operand of the existing reservation write; rerun the gate after await points
+ * using the current time, since the authorization and quote can expire.
+ *
+ * A positive result only means the hold requirement is met. It neither creates
+ * nor changes a hold, reserves time, renews an expired hold, nor permits capture.
+ */
+export function readOrdinaryLiveBookingHoldForReservation({
+  visitId, userId, proposalId, quoteRevision, startsAtMs, context, freshLiveCard, providerHold, now,
+}: LiveReservationHoldInput) {
+  const card = ordinaryLiveCardWitness.safeParse(freshLiveCard);
+  if (!card.success || [ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey].some(key => Object.prototype.hasOwnProperty.call(context, key))
+    || context.operationalHostedCardTestFixture === true || context.operationalOrdinaryCardTestEligible === true
+    || context.operationalBookingHoldCheckoutFixture === true) return null;
+  const currentBooking = { visitId, userId, proposalId, quoteRevision, startsAtMs, card: card.data };
+  const savedConsent = context[ordinaryLiveBookingHoldConsentKey];
+  const savedAttempt = context[ordinaryLiveBookingHoldAttemptKey];
+  const claim = readExactOrdinaryBookingHoldClaim(currentBooking, savedConsent, savedAttempt, now);
+  if (!claim?.attempt.intentId || !claim.attempt.captureBeforeMs || claim.attempt.captureBeforeMs <= claim.attempt.claimedAtMs
+    || !isDeepStrictEqual(context[ordinaryLiveBookingHoldDispatchKey], {
+      bindingDigest: claim.digest, generation: claim.attempt.generation,
+    })) return null;
+  const result = planOrdinaryVisitBookingHold({ currentBooking, savedConsent, savedAttempt, providerHold,
+    now, bookingState: 'pending' });
+  return result.outcome === 'held' ? result : null;
+}

@@ -143,6 +143,28 @@ describe('CALMER inquiry and quote preview', () => {
     expect(view.queryByRole('link', { name: /status/i })).toBeNull();
   });
 
+  it('shows first-name helper profiles only in the protected booking rehearsal', () => {
+    const site = render(<CalmerQuoteRequest operationalIntakeOpen operationalHelperPreferenceEnabled />);
+    expect(site.getByLabelText('Preferred helper (optional)')).toBeVisible();
+    expect(site.queryByText('Meet the helpers')).toBeNull();
+    site.unmount();
+
+    const preview = render(<CalmerQuoteRequest testSubmissionEnabled requestOnlyRehearsal meteredTestSubmission />);
+    const profiles = preview.getByText('Meet the helpers').closest('details');
+    expect(profiles).not.toBeNull();
+    profiles?.setAttribute('open', '');
+    expect(within(profiles!).getByText('Abe', { exact: true })).toBeVisible();
+    expect(within(profiles!).getByText('Andrea', { exact: true })).toBeVisible();
+    expect(within(profiles!).getByText(/preferences aren’t guaranteed/i)).toBeVisible();
+    const form = preview.getByRole('form', { name: 'Preview visit request' });
+    fillFictionalDraft(form, '45 min work');
+    fireEvent.change(preview.getByLabelText('Preferred helper (optional)'), { target: { value: 'Both' } });
+    fireEvent.submit(form);
+    expect(preview.getByText('Helper preference (preview only)')).toBeVisible();
+    expect(preview.getByText('Both', { selector: 'dd' })).toBeVisible();
+    expect(preview.getByText('A preference doesn’t guarantee a helper or change your estimate.', { exact: false })).toBeVisible();
+  });
+
   it('uses a chosen next-visit preference once without submitting or carrying old details', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const future = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);

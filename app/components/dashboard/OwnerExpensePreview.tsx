@@ -4,14 +4,15 @@ import { useState, type FormEvent } from 'react';
 import { easternVisitDate } from '@/lib/visit-scheduling';
 import { formatVisitPrice } from '@/lib/visit-pricing';
 
-const jobs = ['DEMO-1001', 'DEMO-1002'] as const;
+const demoJobs = ['DEMO-1001', 'DEMO-1002'] as const;
 const categories = ['Materials', 'Supplies', 'Other'] as const;
 const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const maxBytes = 5 * 1024 * 1024;
 type Entry = { key: number; job: string; date: string; category: string; description: string; amount: number | null; file: string };
 const amountPattern = /^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/;
 
-export default function OwnerExpensePreview() {
+export default function OwnerExpensePreview({ linkedJob }: { linkedJob?: string }) {
+  const jobs = linkedJob ? [linkedJob, ...demoJobs] : demoJobs;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [searchJob, setSearchJob] = useState('');
   const [filterDate, setFilterDate] = useState('');
@@ -57,7 +58,7 @@ export default function OwnerExpensePreview() {
         <input className="block" type="file" name="receipt" accept={imageTypes.join(',')} capture="environment" required />
       </label>
       <label className="block">Job
-        <select className="block" name="job" defaultValue="">
+        <select className="block max-w-full" name="job" defaultValue={linkedJob ?? ''}>
           <option value="">General overhead (no job)</option>
           {jobs.map(job => <option key={job} value={job}>{job}</option>)}
         </select>

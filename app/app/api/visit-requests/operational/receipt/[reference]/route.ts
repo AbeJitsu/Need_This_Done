@@ -33,6 +33,7 @@ import {
 import { ordinaryUnconfirmedStripeEnabled, ordinaryUnconfirmedStripeKey, prepareOrdinaryUnconfirmedStripe,
   ordinaryStripeRecoveryEnabled, readOrdinarySavedPreparation, recoverOrdinaryUnconfirmedStripe } from '@/lib/ordinary-visit-unconfirmed-stripe';
 import { planOrdinaryFinalPaymentAuthorization } from '@/lib/ordinary-final-payment-authorization';
+import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
 import { ordinaryPaidTipAuthorizationInput, ordinaryPaidTipAuthorizationKey, ordinaryPaidTipPreparationDispatchKey,
   planOrdinaryPaidTipAuthorization, readOrdinaryPaidTipAuthorization, readSavedOrdinaryPaidTipPreparation } from '@/lib/ordinary-paid-tip-authorization';
 import { executeOrdinaryPaidTip, ordinaryPaidTipConfirmationInput, ordinaryPaidTipExecutionDispatchKey, ordinaryPaidTipExecutionEnabled, ordinaryPaidTipIssuerEnabled,
@@ -165,6 +166,7 @@ function visiblePaymentReview(row: ReceiptRow, config: NonNullable<ReturnType<ty
   const review = ordinaryVisitPaymentReview(row, config.ownerId, now);
   if (!review || review.view.approval !== 'approved' || !mayPrepareStripePayment(config)) return review?.view;
   const context = row.intake_context;
+  if (hasUnresolvedOrdinaryLiveBookingHold(context)) return { ...review.view, preparation: 'needs_attention' };
   const card = readOrdinaryBookedLiveCard(context, review.terms);
   const hasStage = Object.prototype.hasOwnProperty.call(context, ordinaryPaymentStageKey);
   const stage = card && hasStage ? planOrdinaryVisitPaymentStage(row, config.ownerId, now, review.view, card) : null;
@@ -890,6 +892,11 @@ export async function POST(request: Request, params: Params) {
       'ordinary visit feedback', { denyWhenUnavailable: true });
     if (quota.unavailable) return failed();
     if (!quota.allowed) return reply({ error: 'Try again shortly.' }, 429);
+    // An unresolved (or not yet linked) hold must never fall back to an
+    // independent full-amount checkout, even if that lane is configured.
+    if (hasUnresolvedOrdinaryLiveBookingHold(row.intake_context)
+      && (confirmationAction || ['authorize_prepared_visit_payment', 'check_visit_payment_card', 'stage_visit_payment',
+        'prepare_visit_stripe_payment', 'recover_visit_stripe_payment'].includes(input.data.action))) return conflict();
     if (input.data.action === 'confirm_authorized_visit_payment' || input.data.action === 'read_authorized_visit_payment' || input.data.action === 'start_visit_bank_verification') {
       return await handleStripeConfirmation(saved, params, config, input.data, mayConfirmPayment);
     }

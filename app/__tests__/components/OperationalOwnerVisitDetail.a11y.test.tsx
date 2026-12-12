@@ -67,12 +67,15 @@ function queryFor(row: ReturnType<typeof savedVisit>) {
   return query;
 }
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 it('links authenticated owner from visit details to checkout and displays only verified, redacted milestones', async () => {
   queryFor(savedVisit());
   render(await Page(args));
   expect(screen.getByRole('heading', { name: 'Completed visit' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Job reference' })).toHaveValue(reference);
+  expect(screen.getByRole('textbox', { name: 'Job reference' })).toHaveAttribute('readonly');
+  expect(screen.queryByRole('link', { name: 'Open receipt preview for this job' })).toBeNull();
   expect(screen.getByRole('link', { name: 'Open timer and checkout' })).toHaveAttribute('href', '/admin/operations/clock/' + reference);
   const history = screen.getByRole('region', { name: 'Visit history' });
   expect(history.innerText ?? history.textContent).toContain('Request received');
@@ -84,6 +87,18 @@ it('links authenticated owner from visit details to checkout and displays only v
   expect(history).not.toHaveTextContent(owner);
   expect(history).not.toHaveTextContent(customer);
   expect(history).not.toHaveTextContent('Paid');
+});
+
+it('prefills the verified reference only for the isolated expense preview owner', async () => {
+  queryFor(savedVisit());
+  vi.stubEnv('CALMER_OWNER_EXPENSE_PREVIEW_ENABLED', 'true');
+  vi.stubEnv('OFFLINE_ASSEMBLY_PROOF', 'true');
+  vi.stubEnv('SKIP_EMAILS', 'true');
+  vi.stubEnv('STRIPE_INVOICE_PROVIDER', 'disabled');
+  vi.stubEnv('CALMER_REQUEST_PILOT_OWNER_ID', owner);
+  render(await Page(args));
+  expect(screen.getByRole('link', { name: 'Open receipt preview for this job' }))
+    .toHaveAttribute('href', '/admin/operations/expenses?job=' + reference);
 });
 
 it('does not read for another operator or expose clock milestones from unverified evidence', async () => {

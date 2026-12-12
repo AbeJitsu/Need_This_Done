@@ -17,6 +17,7 @@ import { ordinaryStripeTestCardSetupAvailable, ordinaryStripeTestCardSetupSettin
 import { ordinaryLiveCardSetupEnabled, ordinaryLiveCardReadyForReservation, ordinaryLiveCardProofForReservation,
   ordinaryLiveCardQuoteStatus, stageOrdinaryLiveCardSetup, stageVerifiedOrdinaryLiveCardSetup } from '@/lib/ordinary-stripe-live-card-adapter';
 import { bindOrdinaryBookedLiveCard, ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
+import { hasUnresolvedOrdinaryLiveBookingHold, ordinaryLiveBookingHoldConsentKey } from '@/lib/ordinary-live-booking-hold-gate';
 import { ordinaryLiveSetupKey } from '@/lib/ordinary-stripe-live-card-record';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { operationalTestCheckoutLoopbackOrigin } from '@/lib/operational-test-card-browser-settings';
@@ -424,6 +425,12 @@ export async function POST(request: Request, { params }: Params) {
       || (saved.context.operationalHostedCardTestFixture === true) !== (stripe?.lane === 'hosted-preview')
       || (saved.context.operationalOrdinaryCardTestEligible === true) !== Boolean(ordinary)) return unavailable();
     const { db, row, context } = saved;
+    if (hasUnresolvedOrdinaryLiveBookingHold(context) && (input.action === 'propose'
+      || input.action === 'decline'
+      || input.action === 'start_ordinary_live_card_setup')) return respond({
+      error: 'The earlier card hold must be reconciled before changing this request.',
+      code: 'booking_hold_needs_review',
+    }, 409);
     const fictionalHold = input.action === 'accept' && fictionalHoldBookingAllowed(local, saved);
     if (input.action === 'accept' && input.fictionalHoldConsent && !fictionalHold) return unavailable();
     if (accepting && (context.operationalBookingHoldCheckoutFixture === true || fictionalHold)
@@ -655,7 +662,7 @@ export async function POST(request: Request, { params }: Params) {
       const { operationalBookingAlternate: _previousAlternate, operationalPreBookingCard: _oldCard, operationalPreBookingStripeCard: _oldStripe,
           [operationalBookedStripeTestCardKey]: _oldBookedStripe, [ordinarySetupKey]: _oldOrdinaryCard, [ordinaryAcceptanceKey]: _oldOrdinaryAcceptance, [ordinaryLiveSetupKey]: _oldLiveCard,
           [ordinaryBookedLiveCardKey]: _oldLiveAssociation, [visitTotalReviewTermsKey]: _oldReviewTerms,
-          [holdConsentKey]: _oldHoldConsent, ...prior } = context;
+          [holdConsentKey]: _oldHoldConsent, [ordinaryLiveBookingHoldConsentKey]: _oldLiveHoldConsent, ...prior } = context;
       patch = { intake_context: { ...prior, workflow, timeSuggestion: suggestion, operationalBookingOffer: {
         offer, routeCheck: check.routeCheck }, ...protectedVisitNoticePatch(context, 'quote_ready', workflow.revision) } };
       result = { proposed: true, revision: workflow.revision, suggestionId: suggestion.id };

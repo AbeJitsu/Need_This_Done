@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyAdmin } from '@/lib/api-auth';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
+import { hasUnresolvedOrdinaryLiveBookingHold } from '@/lib/ordinary-live-booking-hold-gate';
 import { ordinaryBookingHoldAttemptKey } from '@/lib/ordinary-visit-booking-hold';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { operationalVisitBookingSettings, readOperationalBookingContext } from '@/lib/operational-visit-booking';
@@ -54,7 +55,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ref
     const context = readOperationalBookingContext(row.intake_context);
     if (!context || context.workflow.revision !== input.data.revision
       || context.operationalHostedCardTestFixture === true || context.operationalOrdinaryCardTestEligible === true) return conflict();
-    if ([ordinaryBookingHoldAttemptKey, 'operationalOrdinaryStripeTestHoldDispatch'].some(key =>
+    if (hasUnresolvedOrdinaryLiveBookingHold(context) || [ordinaryBookingHoldAttemptKey, 'operationalOrdinaryStripeTestHoldDispatch'].some(key =>
       Object.prototype.hasOwnProperty.call(context, key))) return respond({
       error: 'Review the existing card hold before declining this request.', code: 'booking_hold_needs_review',
     }, 409);

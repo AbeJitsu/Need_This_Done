@@ -3,6 +3,7 @@
 import { takeRepeatVisitPreference } from '@/lib/repeat-visit-preference';
 import { isVisitClaimPath, visitRequestScheduleId } from '@/lib/visit-link';
 import { defaultVisitHelperPreference, isVisitHelperPreference, visitHelperPreferences, type VisitHelperPreference } from '@/lib/visit-helper-preference';
+import FictionalVisitHelperProfiles from '@/components/public/FictionalVisitHelperProfiles';
 import MeteredVisitEstimate from "@/components/public/MeteredVisitEstimate";
 import { estimateMeteredVisit, visitEstimateSettings, visitMeteredRates } from "@/lib/visit-pricing";
 import { useEffect, useRef, useState } from "react";
@@ -185,6 +186,7 @@ export default function CalmerQuoteRequest({ testSubmissionEnabled = false, mete
             </select>
             <p id="quote-helper-note">{showFictionalHelper ? 'Preview only. This choice isn’t sent or saved. ' : ''}
               A preference doesn’t guarantee a helper or change your estimate.</p>
+            {showFictionalHelper && <FictionalVisitHelperProfiles />}
           </div>}
           <p>We plan to serve Citrus County. Dates and time blocks are preferences. We confirm an agreed time after checking daylight and travel between visits.</p>
         </fieldset>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { estimateMeteredVisit, formatVisitPrice, visitMeteredRates, visitEstimateSettings } from '@/lib/visit-pricing';
 
+import FictionalVisitHelperProfiles from '@/components/public/FictionalVisitHelperProfiles';
 import { CALMER_OUTCOMES } from '@/lib/calmer-public';
 import { defaultVisitHelperPreference, isVisitHelperPreference, visitHelperPreferences, type VisitHelperPreference } from '@/lib/visit-helper-preference';
 
@@ -92,12 +93,8 @@ export default function DemoBooking({ onNext, onRequest, quote, onReply }: { onN
               {visitHelperPreferences.map(helper => <option key={helper}>{helper}</option>)}
             </select>
           </label>
-          <details className="demo-helper-profiles"><summary>Meet the helpers</summary><div className="grid gap-2" aria-label="Sample helper profiles">
-            <article className="rounded border p-3"><strong>Abe</strong><p>Everyday help, home organization and technology. We’ll agree on the task together.</p></article>
-            <article className="rounded border p-3"><strong>Andrea</strong><p>Organization and practical home support, subject to availability and agreement.</p></article>
-            <p className="text-sm">Request both for tasks where two helpers would be useful.</p>
-          </div></details>
-          <p className="text-sm">Preferences are not guaranteed. Your quote will confirm who is available and what it costs. Use sample contact details only.</p>
+          <FictionalVisitHelperProfiles />
+          <p className="text-sm">Your quote will confirm who is available and what it costs. Use sample contact details only.</p>
           <button type="submit" className={button} disabled={!validRequest}>Review request</button>
           <button type="button" className="pf-text-link" onClick={() => setStage('request')}>Back to visit details</button>
         </form>

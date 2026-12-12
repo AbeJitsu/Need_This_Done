@@ -1,3 +1,4 @@
+import { ownerExpensePreviewOwner } from '@/lib/owner-expense-preview';
 import Link from 'next/link';
 import OperationalCustomerIntakeNoticeStatus from '@/components/dashboard/OperationalCustomerIntakeNoticeStatus';
 import OperationalOwnerIntakeAlertStatus from '@/components/dashboard/OperationalOwnerIntakeAlertStatus';
@@ -89,6 +90,14 @@ export default async function OperationalVisitProposalPage({ params }: { params:
     <h1>{declined ? "Request declined" : canceled ? "Visit canceled" : change ? "Manage visit"
       : workflow.success && workflow.data.state === 'completed' ? "Completed visit" : showClock ? "Booked visit"
         : inboxOnly ? "Visit request" : "Visit proposal"}</h1>
+    <label className="block">Job reference
+      <input className="block w-full max-w-md" readOnly value={ref.data} />
+    </label>
+    {ownerExpensePreviewOwner() === owner.id && <p>
+      <Link className="pf-text-link" href={'/admin/operations/expenses?job=' + ref.data} prefetch={false}>
+        Open receipt preview for this job
+      </Link>
+    </p>}
     {showClock && <p><Link className="pf-text-link" href={'/admin/operations/clock/' + ref.data}>Open timer and checkout</Link></p>}
     {context && <p className="whitespace-pre-wrap break-words">{context.goals}</p>}
     {helper && <p>Preferred helper: <strong>{helper}</strong>. Preference only; no helper assigned.</p>}

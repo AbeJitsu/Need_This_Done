@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Finish the approved helper preferences and job-linked receipt prototype
+The protected quote has first-name profiles and optional helper preferences. Operations exposes the exact existing job reference and prefills only the matching fictional expense receipt tool. The preview never uploads a photo or bills materials; public profile wording, actual assignment and durable expense storage remain separate. The ordinary live hold adapter is mocked and default-off. Unresolved hold records now block quote, card and cancellation changes or a competing full-amount checkout. Reservation/hold-backed capture remain unwired. Code progress: 17 of 24 checked.
+
 ### 2026-12-12 · Connect the separate ordinary tip journey
 After verified base payment, the ordinary receipt can obtain explicit authorization for an exact labor-only tip, prepare a separate intent, confirm it once, handle a bank challenge and record independently verified settlement. Uncertain replies use read-only recovery, not another charge. All gates remain off and the entire sequence was tested with mocks. Code progress: 15 of 24 checked.
 
