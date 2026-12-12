@@ -39,10 +39,10 @@ vi.mock('@/lib/ordinary-stripe-test-card-setup', () => ({
   startOrdinaryStripeTestCardSetup: ordinary.start, verifyOrdinaryStripeTestCardSetup: ordinary.verify,
   ordinaryStripeTestCardProofForHold: ordinary.proof,
 }));
-const holds = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), read: vi.fn() }));
+const holds = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), read: vi.fn(), handoff: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-test-booking-hold', () => ({
   ordinaryStripeTestBookingHoldEnabled: holds.enabled, startOrdinaryStripeTestBookingHold: holds.start,
-  readOrdinaryStripeTestBookingHold: holds.read,
+  readOrdinaryStripeTestBookingHold: holds.read, readOrdinaryStripeTestBookingHoldIssuerHandoff: holds.handoff,
 }));
 const live = vi.hoisted(() => ({ enabled: vi.fn(), start: vi.fn(), verify: vi.fn(), canReserve: vi.fn(), proof: vi.fn(), status: vi.fn() }));
 vi.mock('@/lib/ordinary-stripe-live-card-adapter', () => ({
@@ -361,6 +361,7 @@ describe('ordinary visit booking', () => {
     const testAccept = { ...accepted(suggestionId), action: 'accept_ordinary_stripe_test_quote' };
     const start = { ...quoteAction, action: 'start_ordinary_stripe_test_booking_hold' };
     const read = { ...quoteAction, action: 'read_ordinary_stripe_test_booking_hold' };
+    const bank = { ...quoteAction, action: 'start_ordinary_stripe_test_hold_bank_verification' };
     expect((await action(consent)).status).toBe(404);
     vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_ENABLED', 'true');
     holds.enabled.mockReturnValue(true);
@@ -368,6 +369,8 @@ describe('ordinary visit booking', () => {
     expect((await action({ ...consent, amountCents: 5100 })).status).toBe(400);
     expect((await action(testAccept)).status).toBe(428);
     expect((await action(start)).status).toBe(428);
+    expect((await action(bank)).status).toBe(428);
+    expect(holds.handoff).not.toHaveBeenCalled();
     expect(holds.start).not.toHaveBeenCalled();
 
     expect(await (await action(consent)).json()).toEqual({
@@ -400,6 +403,19 @@ describe('ordinary visit booking', () => {
     });
     expect(await (await action(start)).json()).toMatchObject({ outcome: 'test_hold_verified' });
     expect(holds.start).toHaveBeenCalledOnce();
+    const handoff = { outcome: 'verify_test_hold_with_bank', revision: 1, amountCents: 5000,
+      account: 'acct_A', publishableKey: 'pk_test_Fictional', clientSecret: 'pi_Test_secret_Fictional' };
+    holds.handoff.mockResolvedValueOnce(handoff);
+    const writeCount = write.mock.calls.length;
+    const response = await action(bank);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await response.json()).toEqual(handoff);
+    expect(holds.handoff).toHaveBeenCalledWith(expect.objectContaining({
+      savedAttempt: expect.objectContaining({ intentId: 'pi_Test' }),
+    }), 1);
+    expect(write).toHaveBeenCalledTimes(writeCount);
+    expect(holds.start).toHaveBeenCalledOnce();
+    expect(JSON.stringify(await (await action(read)).json())).not.toContain(handoff.clientSecret);
     holds.read.mockResolvedValueOnce({ ...evidence, status: 'requires_action', amountCapturable: 0, captureBeforeMs: null });
     expect((await action(testAccept)).status).toBe(428);
     expect(await (await action(testAccept)).json()).toMatchObject({ outcome: 'test_quote_accepted', reserved: false });

@@ -39,7 +39,7 @@ function loadStripe() {
   return loading;
 }
 
-export async function runVisitBankVerification(handoff: z.infer<typeof stripeIssuerVerificationResult>) {
+export async function runVisitBankVerification(handoff: Pick<z.infer<typeof stripeIssuerVerificationResult>, 'publishableKey' | 'account' | 'clientSecret'>) {
   const factory = await loadStripe();
   // The caller always checks the exact saved payment on the server afterwards.
   // Neither a Stripe.js response nor a redirect query marks the visit paid.

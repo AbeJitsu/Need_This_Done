@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { visitBookingHoldPolicy } from '@/lib/visit-pricing';
 
 const quantity = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const revision = quantity.max(Number.MAX_SAFE_INTEGER - 1);
@@ -32,11 +33,20 @@ export const stripeIssuerVerificationInput = ordinaryVisitPaymentApprovalInput.e
   action: z.literal('start_visit_bank_verification'),
 });
 
-export const stripeIssuerVerificationResult = z.object({
-  outcome: z.literal('verify_with_bank'), revision, totalCents: quantity.positive(),
-  publishableKey: z.string().regex(/^pk_live_[A-Za-z0-9]+$/),
+const stripeIssuerHandoff = z.object({
   account: z.string().regex(/^acct_[A-Za-z0-9]{1,120}$/),
   clientSecret: z.string().regex(/^pi_[A-Za-z0-9]{1,120}_secret_[A-Za-z0-9]{1,180}$/),
+}).strict();
+
+export const stripeIssuerVerificationResult = stripeIssuerHandoff.extend({
+  outcome: z.literal('verify_with_bank'), revision, totalCents: quantity.positive(),
+  publishableKey: z.string().regex(/^pk_live_[A-Za-z0-9]+$/),
+}).strict();
+
+export const stripeTestHoldIssuerVerificationResult = stripeIssuerHandoff.extend({
+  outcome: z.literal('verify_test_hold_with_bank'), revision: revision.positive(),
+  amountCents: z.literal(visitBookingHoldPolicy.amountCents),
+  publishableKey: z.string().regex(/^pk_test_[A-Za-z0-9]+$/),
 }).strict();
 
 export const visitChargeStatusSchema = z.object({

@@ -32,7 +32,7 @@ import { customerApprovedCheckoutMode, savedVisitTotalReviewTerms, visitTotalRev
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold, readExactOrdinaryBookingHoldClaim,
   readOrdinaryBookingHoldConsent } from '@/lib/ordinary-visit-booking-hold';
 import { ordinaryStripeTestBookingHoldEnabled, readOrdinaryStripeTestBookingHold,
-  startOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
+  readOrdinaryStripeTestBookingHoldIssuerHandoff, startOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
 import { visitBookingHoldPolicy } from '@/lib/visit-pricing';
 import { checkVisitReservation } from '@/lib/visit-reservation-check';
 
@@ -200,7 +200,9 @@ async function saveTestHoldConsent(saved: ScopedBooking, proposal: BookingPropos
     : stored === 'failed' ? failed() : conflict();
 }
 
-async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings, readOnly: boolean) {
+async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, settings: ScopeSettings,
+  action: 'start_ordinary_stripe_test_booking_hold' | 'read_ordinary_stripe_test_booking_hold'
+    | 'start_ordinary_stripe_test_hold_bank_verification') {
   const hold = scopedTestHold(saved, proposal, settings);
   const revision = saved.context.workflow.revision;
   if (!hold) return holdUnavailable();
@@ -209,7 +211,13 @@ async function submitTestHold(saved: ScopedBooking, proposal: BookingProposal, s
     return ordinaryStripeTestBookingHoldEnabled(settings.origin) && current && isDeepStrictEqual(current.row, expected.row)
       && readOperationalProposal(current.context, Date.now()) ? current : null;
   };
-  if (hold.alreadyDispatched || readOnly) {
+  if (action === 'start_ordinary_stripe_test_hold_bank_verification') {
+    if (!hold.alreadyDispatched || !hold.claim.attempt.intentId) return holdUnavailable();
+    const handoff = await readOrdinaryStripeTestBookingHoldIssuerHandoff(hold.input, revision);
+    if (!await refreshed(saved)) return conflict();
+    return handoff ? respond(handoff) : holdUnavailable();
+  }
+  if (hold.alreadyDispatched || action === 'read_ordinary_stripe_test_booking_hold') {
     const checked = await readExactTestHold(saved, proposal, settings);
     if (!await refreshed(saved)) return conflict();
     const status = checked?.outcome === 'held' ? 'test_hold_verified'
@@ -336,7 +344,8 @@ export async function POST(request: Request, { params }: Params) {
       || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote')
       && (!ordinary || /[?#]/.test(request.url))) return unavailable();
     const testHoldAction = input.action === 'authorize_ordinary_stripe_test_booking_hold'
-      || input.action === 'start_ordinary_stripe_test_booking_hold' || input.action === 'read_ordinary_stripe_test_booking_hold';
+      || input.action === 'start_ordinary_stripe_test_booking_hold' || input.action === 'read_ordinary_stripe_test_booking_hold'
+      || input.action === 'start_ordinary_stripe_test_hold_bank_verification';
     if ((testHoldAction || (ordinary && testHoldRequired() && input.action === 'accept_ordinary_stripe_test_quote'))
       && (!ordinary || /[?#]/.test(request.url) || !ordinaryStripeTestBookingHoldEnabled(settings.origin))) return unavailable();
     const liveCard = input.action === 'start_ordinary_live_card_setup' || input.action === 'verify_ordinary_live_card_setup';
@@ -449,7 +458,8 @@ export async function POST(request: Request, { params }: Params) {
     if (input.action === 'start_ordinary_stripe_test_card_setup' || input.action === 'verify_ordinary_stripe_test_card_setup'
       || input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote'
       || input.action === 'authorize_ordinary_stripe_test_booking_hold' || input.action === 'start_ordinary_stripe_test_booking_hold'
-      || input.action === 'read_ordinary_stripe_test_booking_hold') {
+      || input.action === 'read_ordinary_stripe_test_booking_hold'
+      || input.action === 'start_ordinary_stripe_test_hold_bank_verification') {
       if (!ordinary) return unavailable();
       const proposal = readOperationalProposal(context, now);
       if (!proposal || input.suggestionId !== proposal.suggestion.id) return conflict();
@@ -462,11 +472,12 @@ export async function POST(request: Request, { params }: Params) {
       if (quota.unavailable) return failed();
       if (!quota.allowed) return respond({ error: 'Try again shortly.' }, 429);
       if (input.action === 'authorize_ordinary_stripe_test_booking_hold' || input.action === 'start_ordinary_stripe_test_booking_hold'
-        || input.action === 'read_ordinary_stripe_test_booking_hold') {
+        || input.action === 'read_ordinary_stripe_test_booking_hold'
+        || input.action === 'start_ordinary_stripe_test_hold_bank_verification') {
         if (previous?.state !== 'verified') return holdUnavailable();
         return input.action === 'authorize_ordinary_stripe_test_booking_hold'
           ? await saveTestHoldConsent(saved, proposal, ordinary, binding, previous.sessionId)
-          : await submitTestHold(saved, proposal, ordinary, input.action === 'read_ordinary_stripe_test_booking_hold');
+          : await submitTestHold(saved, proposal, ordinary, input.action);
       }
       if (input.action === 'check_ordinary_stripe_test_availability' || input.action === 'accept_ordinary_stripe_test_quote') {
         const accepting = input.action === 'accept_ordinary_stripe_test_quote';

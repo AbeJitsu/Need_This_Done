@@ -4,7 +4,8 @@ import OperationalVisitBooking from '@/components/public/OperationalVisitBooking
 import OperationalVisitProposal from '@/components/dashboard/OperationalVisitProposal';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+const { refresh, verifyBank } = vi.hoisted(() => ({ refresh: vi.fn(), verifyBank: vi.fn() }));
+vi.mock('@/lib/stripe-visit-bank-verification', () => ({ runVisitBankVerification: verifyBank }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const reference = '00000000-0000-4000-8000-000000000001';
 const suggestionId = '00000000-0000-4000-8000-000000000002';
@@ -515,12 +516,28 @@ describe('private Stripe booking hold', () => {
   it('uses a status-only read after reload and does not accept a bank challenge as a hold', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(json({ ...holdQuote,
       ordinaryStripeTestBookingHold: { ...holdQuote.ordinaryStripeTestBookingHold, consentSaved: true, attemptRecorded: true },
-    })).mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_bank_verification_required' }));
+    })).mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_bank_verification_required' }))
+      .mockResolvedValueOnce(json({ outcome: 'verify_test_hold_with_bank', revision: 2, amountCents: 5000,
+        account: 'acct_Fake', publishableKey: 'pk_test_Fake', clientSecret: 'pi_Fake_secret_Fake' }))
+      .mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_bank_verification_required' }))
+      .mockResolvedValueOnce(json({ ...holdResult, outcome: 'test_hold_verified' }));
     vi.stubGlobal('fetch', fetcher);
     render(<OperationalVisitBooking reference={reference} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Check test hold' }));
     expect(await screen.findByText(/Stripe needs bank verification/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Accept test quote without booking' })).toBeDisabled();
     expect(JSON.parse(fetcher.mock.calls[1][1].body).action).toBe('read_ordinary_stripe_test_booking_hold');
+    verifyBank.mockRejectedValueOnce(new Error('The test bank dialog closed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify test hold with bank' }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check test hold' })).toBeEnabled());
+    expect(verifyBank).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Accept test quote without booking' })).toBeDisabled();
+    expect(fetcher.mock.calls.slice(2).map(call => JSON.parse(call[1].body).action)).toEqual([
+      'start_ordinary_stripe_test_hold_bank_verification', 'read_ordinary_stripe_test_booking_hold',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Check test hold' }));
+    expect(await screen.findByText('Test hold verified. No payment was taken.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Accept test quote without booking' })).toBeEnabled();
   });
 });

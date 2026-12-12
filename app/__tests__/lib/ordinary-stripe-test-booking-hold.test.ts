@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold } from '@/lib/ordinary-stripe-test-booking-hold';
+import { startOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHold, readOrdinaryStripeTestBookingHoldIssuerHandoff } from '@/lib/ordinary-stripe-test-booking-hold';
 import { planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 
 const mocks = vi.hoisted(() => ({ settings: vi.fn(), link: vi.fn(), method: vi.fn(), read: vi.fn(),
@@ -109,5 +109,28 @@ it('uses an exact linked read for bank checks and expiration, never to submit ag
   expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ off_session: true, capture_method: 'manual' }),
     { stripeAccount: 'acct_A', idempotencyKey: renewal.idempotencyKey });
   expect(mocks.create).toHaveBeenCalledOnce();
+  expect(mocks.capture).not.toHaveBeenCalled();
+});
+
+it('hands only the exact pending test challenge to Stripe.js, without creating or capturing', async () => {
+  const linked = { ...input, savedAttempt: { ...first.next, intentId: 'pi_Hold' } };
+  const challenge = { ...stripe, status: 'requires_action', amount_capturable: 0, latest_charge: null,
+    next_action: { type: 'use_stripe_sdk' }, client_secret: 'pi_Hold_secret_Fictional' };
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_PUBLISHABLE_KEY', 'pk_live_NotAllowed');
+  expect(await readOrdinaryStripeTestBookingHoldIssuerHandoff(linked, 2)).toBeNull();
+  expect(mocks.read).not.toHaveBeenCalled();
+  vi.stubEnv('CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_PUBLISHABLE_KEY', 'pk_test_Fictional');
+  mocks.read.mockResolvedValueOnce(challenge);
+  expect(await readOrdinaryStripeTestBookingHoldIssuerHandoff(linked, 2)).toEqual({
+    outcome: 'verify_test_hold_with_bank', revision: 2, amountCents: 5000,
+    account: 'acct_A', publishableKey: 'pk_test_Fictional', clientSecret: 'pi_Hold_secret_Fictional',
+  });
+  for (const changed of [{ livemode: true }, { customer: 'cus_Other' }, { amount: 5100 },
+    { client_secret: 'pi_Other_secret_Fictional' }, { next_action: { type: 'redirect_to_url' } }]) {
+    mocks.read.mockResolvedValueOnce({ ...challenge, ...changed });
+    expect(await readOrdinaryStripeTestBookingHoldIssuerHandoff(linked, 2)).toBeNull();
+  }
+  expect(await readOrdinaryStripeTestBookingHoldIssuerHandoff(linked, 2)).toBeNull();
+  expect(mocks.create).not.toHaveBeenCalled();
   expect(mocks.capture).not.toHaveBeenCalled();
 });

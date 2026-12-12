@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { estimateMeteredVisit, formatVisitPrice, visitBookingHoldPolicy, visitMeteredRateVersion } from '@/lib/visit-pricing';
 import { visitSandboxCheckoutUrl } from '@/lib/visit-sandbox-checkout-url';
-import { visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
+import { stripeTestHoldIssuerVerificationResult, visitTotalReviewTermsVersion } from '@/lib/visit-payment-review';
 import { formatVisitStart } from '@/lib/visit-scheduling';
 
 const minutes = z.object({ travel: z.number().int().nonnegative(), work: z.number().int().positive() }).strict();
@@ -129,9 +129,10 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
     }
   }
 
-  async function checkTestHold(readOnly: boolean) {
+  async function checkTestHold(readOnly: boolean, verifyBank = false) {
     const hold = quote?.ordinaryStripeTestBookingHold;
     if (!quote || !hold || hostedTestCard || quote.cardSetup !== 'test_verified' || active.current || (readOnly && !hold.consentSaved)
+      || (verifyBank && (!readOnly || testHoldStatus !== 'test_hold_bank_verification_required'))
       || (!readOnly && (hold.attemptRecorded || (!hold.consentSaved && !agreeToHold)))) return;
     active.current = true;
     setBusy(true);
@@ -141,18 +142,30 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, revision: quote.revision, suggestionId: quote.suggestionId, ...extra }),
       });
-      const result = testHoldResponse.safeParse(response.ok ? await response.json() : null);
+      return response.ok ? await response.json() : null;
+    };
+    const readResult = async (action: string, extra: object = {}) => {
+      const result = testHoldResponse.safeParse(await send(action, extra));
       if (!result.success || result.data.revision !== quote.revision || result.data.amountCents !== hold.amountCents) throw Error('Unverified test hold');
       return result.data.outcome;
     };
     try {
       if (!readOnly && !hold.consentSaved) {
-        const consent = await send('authorize_ordinary_stripe_test_booking_hold', { amountCents: hold.amountCents,
+        const consent = await readResult('authorize_ordinary_stripe_test_booking_hold', { amountCents: hold.amountCents,
           holdTermsVersion: hold.version, acceptTestBookingHold: true, renewAfterExpiry: true });
         if (consent !== 'test_hold_consent_saved') throw Error('Consent not verified');
         setQuote({ ...quote, ordinaryStripeTestBookingHold: { ...hold, consentSaved: true } });
       }
-      const status = await send(readOnly ? 'read_ordinary_stripe_test_booking_hold' : 'start_ordinary_stripe_test_booking_hold');
+      if (verifyBank) {
+        const handoff = stripeTestHoldIssuerVerificationResult.safeParse(await send('start_ordinary_stripe_test_hold_bank_verification'));
+        if (!handoff.success || handoff.data.revision !== quote.revision || handoff.data.amountCents !== hold.amountCents) {
+          throw Error('Bank verification unavailable');
+        }
+        const { runVisitBankVerification } = await import('@/lib/stripe-visit-bank-verification');
+        // A closed or successful Stripe dialog is not proof. Always reread the saved hold.
+        await runVisitBankVerification(handoff.data).catch(() => {});
+      }
+      const status = await readResult(readOnly ? 'read_ordinary_stripe_test_booking_hold' : 'start_ordinary_stripe_test_booking_hold');
       if (status === 'test_hold_consent_saved') throw Error('Test hold not verified');
       setTestHoldStatus(status);
       setQuote({ ...quote, ordinaryStripeTestBookingHold: { ...hold, consentSaved: true, attemptRecorded: true } });
@@ -354,7 +367,12 @@ export default function OperationalVisitBooking({ reference, hostedTestCard = fa
         </label>}
         {testHoldStatus === 'test_hold_verified' ? <p role="status">Test hold verified. No payment was taken.</p>
           : <>
-            {testHoldStatus === 'test_hold_bank_verification_required' && <p role="status">Stripe needs bank verification. The test quote is not accepted.</p>}
+            {testHoldStatus === 'test_hold_bank_verification_required' && <>
+              <p role="status">Stripe needs bank verification. The test quote is not accepted.</p>
+              <button type="button" className="pf-button" disabled={busy} onClick={() => { void checkTestHold(true, true); }}>
+                Verify test hold with bank
+              </button>
+            </>}
             {testHoldStatus === 'test_hold_needs_review' && <>
               <p role="status">Hold not verified. No new hold will be submitted automatically.</p>
               <button type="button" className="pf-button" onClick={reloadQuote}>Reload quote</button>

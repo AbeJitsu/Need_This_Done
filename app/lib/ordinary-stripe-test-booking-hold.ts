@@ -8,6 +8,7 @@ import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-cu
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
 import { ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, readExactOrdinaryBookingHoldClaim } from '@/lib/ordinary-visit-booking-hold';
 import { isVerifiedAttachedSetupCard } from '@/lib/visit-card-setup';
+import { stripeTestHoldIssuerVerificationResult } from '@/lib/visit-payment-review';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
 
 const intentId = z.string().regex(/^pi_[A-Za-z0-9]{1,120}$/);
@@ -116,5 +117,26 @@ export async function readOrdinaryStripeTestBookingHold(input: Input) {
     const raw = await stripeClient(target.config).paymentIntents.retrieve(target.attempt.intentId, { expand: ['latest_charge'] },
       { stripeAccount: target.config.stripeAccountId });
     return isDeepStrictEqual(scope(input, Date.now()), target) ? evidence(raw, target, Date.now()) : null;
+  } catch { return null; }
+}
+
+/** Never create an authorization here or expose secrets through status reads. */
+export async function readOrdinaryStripeTestBookingHoldIssuerHandoff(input: Input, revision: number) {
+  const key = process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_PUBLISHABLE_KEY;
+  const target = scope(input, Date.now());
+  if (!key || !/^pk_test_[A-Za-z0-9]+$/.test(key) || !target?.attempt.intentId) return null;
+  try {
+    const raw = await stripeClient(target.config).paymentIntents.retrieve(target.attempt.intentId,
+      { stripeAccount: target.config.stripeAccountId });
+    if (!isDeepStrictEqual(scope(input, Date.now()), target)
+      || process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOLD_PUBLISHABLE_KEY !== key
+      || evidence(raw, target, Date.now())?.status !== 'requires_action'
+      || raw.next_action?.type !== 'use_stripe_sdk'
+      || !raw.client_secret?.startsWith(target.attempt.intentId + '_secret_')) return null;
+    const handoff = stripeTestHoldIssuerVerificationResult.safeParse({
+      outcome: 'verify_test_hold_with_bank', revision, amountCents: policy.amountCents,
+      account: target.config.stripeAccountId, publishableKey: key, clientSecret: raw.client_secret,
+    });
+    return handoff.success ? handoff.data : null;
   } catch { return null; }
 }
