@@ -144,33 +144,40 @@ function activeUncapturedHold(result: HoldEvidence, saved: z.infer<typeof ordina
     && (saved.captureBeforeMs === null || result.captureBeforeMs === saved.captureBeforeMs);
 }
 
-/** Server-only decision, no writes or Stripe transport. The caller must pass an
- * independently verified saved booking/card, approved frozen checkout, and fresh
- * provider read. A separate payment path already claimed for the visit blocks this one.
- * Callers must atomically stage exactly one settlement and recheck before dispatch.
- */
-export function planOrdinaryBookingHoldCheckout(args: {
-  currentBooking: unknown; savedConsent: unknown; savedAttempt: unknown; providerHold: unknown; now: number;
-  checkout: { approvedBasis: unknown; approvedAtMs: number; authorizedTotalCents: number; settlementState: 'none' | 'started' | 'unknown' };
-}) {
+type Checkout = {
+  approvedBasis: unknown; approvedAtMs: number; authorizedTotalCents: number;
+  settlementState: 'none' | 'started' | 'unknown';
+};
+type CheckoutInput = {
+  currentBooking: unknown; savedConsent: unknown; savedAttempt: unknown; now: number; checkout: Checkout;
+};
+
+function exactCheckoutScope(args: CheckoutInput) {
   const { now, checkout } = args;
-  const scope = matchHoldConsent(args.currentBooking, args.savedConsent, now, false);
-  const saved = ordinaryBookingHoldAttempt.safeParse(args.savedAttempt);
+  const scope = readExactOrdinaryBookingHoldClaim(args.currentBooking, args.savedConsent, args.savedAttempt, now, 'checkout');
   const basis = ordinaryVisitPaymentApprovalBasis.safeParse(checkout.approvedBasis);
-  if (!scope || !saved.success || !basis.success || checkout.settlementState !== 'none'
-    || saved.data.bindingDigest !== scope.digest || saved.data.captureBeforeMs === null || !saved.data.intentId
-    || saved.data.claimedAtMs < scope.acceptedAtMs || saved.data.claimedAtMs >= scope.booking.startsAtMs
+  if (!scope || !basis.success || scope.attempt.captureBeforeMs === null || !scope.attempt.intentId
     || basis.data.visitId !== scope.booking.visitId || basis.data.userId !== scope.booking.userId
     || basis.data.bookingId !== scope.booking.proposalId || basis.data.approvalRevision !== scope.booking.quoteRevision
     || basis.data.travelCents + basis.data.onSiteCents !== basis.data.totalCents
     || basis.data.endedAtMs < scope.booking.startsAtMs || !instant.safeParse(checkout.approvedAtMs).success
     || checkout.approvedAtMs < basis.data.endedAtMs || checkout.approvedAtMs > now
-    || checkout.authorizedTotalCents !== basis.data.totalCents) return attention;
-  const result = exactHoldReadback(args.providerHold, scope, saved.data, now);
-  if (!result || !activeUncapturedHold(result, saved.data, now) || result.readAtMs < checkout.approvedAtMs) return attention;
+    || checkout.authorizedTotalCents !== basis.data.totalCents) return null;
+  return { scope, basis: basis.data, deadlineMs: scope.attempt.captureBeforeMs, intentId: scope.attempt.intentId };
+}
 
-  const { totalCents, agreementId, rateVersion, currency } = basis.data;
-  const binding = { intentId: result.intentId, generation: saved.data.generation, deadlineMs: result.captureBeforeMs,
+/** Server-only decision; never sends, writes, or pays. The caller must pass
+ * an independently verified booking, frozen approval, and fresh provider read. */
+export function planOrdinaryBookingHoldCheckout(args: CheckoutInput & { providerHold: unknown }) {
+  const { now, checkout } = args;
+  const scoped = exactCheckoutScope(args);
+  if (!scoped || checkout.settlementState !== 'none') return attention;
+  const { scope, basis } = scoped;
+  const result = exactHoldReadback(args.providerHold, scope, scope.attempt, now);
+  if (!result || !activeUncapturedHold(result, scope.attempt, now) || result.readAtMs < checkout.approvedAtMs) return attention;
+
+  const { totalCents, agreementId, rateVersion, currency } = basis;
+  const binding = { intentId: result.intentId, generation: scope.attempt.generation, deadlineMs: result.captureBeforeMs,
     agreementId, rateVersion, totalCents, currency };
   if (totalCents <= policy.amountCents) return { outcome: 'capture_existing_hold', ...binding,
     releaseRemainderCents: policy.amountCents - totalCents } as const;
@@ -178,4 +185,37 @@ export function planOrdinaryBookingHoldCheckout(args: {
   // must be a full manual authorization, with the original released before settlement.
   return { outcome: 'authorize_replacement', ...binding, releaseOriginalBeforeCapture: true,
     replacementCaptureMethod: 'manual' } as const;
+}
+
+
+const captureDispatchSchema = z.object({
+  kind: z.literal('ordinary_test_hold_capture_dispatch_v1'),
+  digest: z.string().regex(/^[a-f0-9]{64}$/), generation: sequence, intentId, deadlineMs: instant,
+  basis: ordinaryVisitPaymentApprovalBasis, approvedAtMs: instant, dispatchedAtMs: instant,
+}).strict();
+export type OrdinaryTestHoldCaptureDispatch = z.infer<typeof captureDispatchSchema>;
+export const ordinaryTestHoldCaptureDispatchKey = 'operationalOrdinaryTestHoldCaptureDispatch';
+
+function exactDispatchBinding(args: CheckoutInput) {
+  const current = exactCheckoutScope(args);
+  if (!current || current.scope.booking.card.mode !== 'test' || current.basis.totalCents > policy.amountCents) return null;
+  return { kind: 'ordinary_test_hold_capture_dispatch_v1', digest: current.scope.digest,
+    generation: current.scope.attempt.generation, intentId: current.intentId, deadlineMs: current.deadlineMs,
+    basis: current.basis, approvedAtMs: args.checkout.approvedAtMs } as const;
+}
+
+export function stageOrdinaryTestHoldCapture(args: CheckoutInput): OrdinaryTestHoldCaptureDispatch | null {
+  const binding = exactDispatchBinding(args);
+  if (!binding || args.checkout.settlementState !== 'none' || args.now >= binding.deadlineMs) return null;
+  return { ...binding, dispatchedAtMs: args.now };
+}
+
+/** The saved dispatch can be reconciled after expiry, never executed again. */
+export function readOrdinaryTestHoldCaptureDispatch(args: CheckoutInput, stored: unknown) {
+  const binding = exactDispatchBinding(args);
+  const saved = captureDispatchSchema.safeParse(stored);
+  if (!binding || !saved.success || args.checkout.settlementState !== 'started') return null;
+  const { dispatchedAtMs, ...expected } = saved.data;
+  return dispatchedAtMs >= binding.approvedAtMs && dispatchedAtMs < binding.deadlineMs && dispatchedAtMs <= args.now
+    && isDeepStrictEqual(expected, binding) ? saved.data : null;
 }

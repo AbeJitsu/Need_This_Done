@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { TIMEOUT_LIMITS } from '@/lib/api-timeout';
 import { loadOrdinaryStripeCustomerLink } from '@/lib/ordinary-booking-stripe-customer-link-loader';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
-import { ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, readExactOrdinaryBookingHoldClaim, planOrdinaryBookingHoldCheckout } from '@/lib/ordinary-visit-booking-hold';
+import { ordinaryBookingHoldEvidence, ordinaryBookingHoldRequestKey, readExactOrdinaryBookingHoldClaim, planOrdinaryBookingHoldCheckout,
+  readOrdinaryTestHoldCaptureDispatch, stageOrdinaryTestHoldCapture, type OrdinaryTestHoldCaptureDispatch } from '@/lib/ordinary-visit-booking-hold';
 import { isVerifiedAttachedSetupCard } from '@/lib/visit-card-setup';
 import { stripeTestHoldIssuerVerificationResult } from '@/lib/visit-payment-review';
 import { visitBookingHoldPolicy as policy } from '@/lib/visit-pricing';
@@ -173,7 +174,7 @@ const captureEnabled = () => process.env.CALMER_ORDINARY_STRIPE_TEST_BOOKING_HOL
  * and atomically claim this exact dispatch. Only a separate provider read
  * verifies capture. Never fall back to a new charge after an uncertain result. */
 export async function captureOrdinaryStripeTestBookingHold(input: Input, checkout: Checkout,
-  canDispatch: (plan: CaptureBinding) => Promise<boolean>) {
+  canDispatch: (plan: CaptureBinding, record: OrdinaryTestHoldCaptureDispatch) => Promise<boolean>) {
   if (!captureEnabled()) return null;
   const target = scope(input, Date.now(), 'checkout');
   if (!target?.attempt.intentId) return null;
@@ -188,7 +189,9 @@ export async function captureOrdinaryStripeTestBookingHold(input: Input, checkou
     const verifiedAt = Date.now();
     const plan = planOrdinaryBookingHoldCheckout({ ...input, checkout,
       providerHold: evidence(raw, target, verifiedAt), now: verifiedAt });
-    if (plan.outcome !== 'capture_existing_hold' || !await canDispatch(plan)
+    if (plan.outcome !== 'capture_existing_hold') return null;
+    const dispatch = stageOrdinaryTestHoldCapture({ ...input, checkout, now: Date.now() });
+    if (!dispatch || !await canDispatch(plan, dispatch)
       || !fresh() || Date.now() >= Math.min(plan.deadlineMs, verifiedAt + 60_000)) return null;
     const idempotencyKey = ordinaryBookingHoldRequestKey(target.digest, target.attempt.generation) + ':final-capture';
     await stripe.paymentIntents.capture(id, { amount_to_capture: plan.totalCents, final_capture: true }, { stripeAccount, idempotencyKey });
@@ -197,4 +200,24 @@ export async function captureOrdinaryStripeTestBookingHold(input: Input, checkou
   } catch {
     return null;
   }
+}
+
+
+/** Recover an uncertain capture without issuing another request to capture or
+ * setting up another charge. The receipt must supply the saved dispatch and
+ * the independently recomputed, already-approved frozen checkout. */
+export async function readOrdinaryStripeTestBookingHoldCapture(input: Input, checkout: Checkout, storedDispatch: unknown) {
+  if (!captureEnabled()) return null;
+  const now = Date.now();
+  const target = scope(input, now, 'checkout');
+  const old = readOrdinaryTestHoldCaptureDispatch({ ...input, checkout, now }, storedDispatch);
+  if (!target?.attempt.intentId || !old) return null;
+  try {
+    const raw = await stripeClient(target.config).paymentIntents.retrieve(old.intentId,
+      { expand: ['latest_charge'] }, { stripeAccount: target.config.stripeAccountId });
+    const readAt = Date.now();
+    if (!captureEnabled() || !isDeepStrictEqual(scope(input, readAt, 'checkout'), target)
+      || !isDeepStrictEqual(readOrdinaryTestHoldCaptureDispatch({ ...input, checkout, now: readAt }, storedDispatch), old)) return null;
+    return verifiedCapture(raw, target, old.basis.totalCents);
+  } catch { return null; }
 }
