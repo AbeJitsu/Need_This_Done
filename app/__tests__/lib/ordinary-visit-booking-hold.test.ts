@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { planOrdinaryVisitBookingHold, planOrdinaryBookingHoldCheckout } from '@/lib/ordinary-visit-booking-hold';
+import { planOrdinaryVisitBookingHold, planOrdinaryBookingHoldCheckout, stageOrdinaryTestHoldReplacement,
+  readOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementRequestKey, planOrdinaryTestHoldReplacementProgress } from '@/lib/ordinary-visit-booking-hold';
 
 vi.mock('server-only', () => ({}));
 
@@ -84,6 +85,51 @@ describe('checkout using the verified booking hold', () => {
     expect(planOrdinaryBookingHoldCheckout({ ...args, checkout: { ...args.checkout, approvedBasis } })).toEqual({ outcome: 'needs_review' });
     expect(planOrdinaryBookingHoldCheckout({ ...args, checkout: { ...args.checkout, approvedBasis, authorizedTotalCents: 5500 } }))
       .toMatchObject({ outcome: 'authorize_replacement', totalCents: 5500, replacementCaptureMethod: 'manual', releaseOriginalBeforeCapture: true });
+  });
+
+  it('binds a higher test total to one replacement and only permits capture after verified release', () => {
+    const testCard = { ...card, mode: 'test' };
+    const testBooking = { ...booking, card: testCard };
+    const testConsent = { ...consent, booking: testBooking };
+    const testStart = planOrdinaryVisitBookingHold({ ...base, currentBooking: testBooking, savedConsent: testConsent });
+    if (testStart.outcome !== 'claim_authorization') throw new Error('Missing test hold');
+    const testHold = { ...hold, bindingDigest: testStart.next.bindingDigest };
+    const testProvider = { ...fresh, bindingDigest: testStart.next.bindingDigest, card: testCard };
+    const input = { ...args, currentBooking: testBooking, savedConsent: testConsent, savedAttempt: testHold, providerHold: testProvider,
+      checkout: { ...args.checkout, approvedBasis: { ...basis, onSiteCents: 5000, totalCents: 5500 }, authorizedTotalCents: 5500 } };
+    const dispatch = stageOrdinaryTestHoldReplacement(input);
+    expect(dispatch).toMatchObject({ intentId: 'pi_A', replacementIntentId: null, basis: { totalCents: 5500 } });
+    if (!dispatch) throw new Error('Missing replacement claim');
+    expect(stageOrdinaryTestHoldReplacement({ ...input, checkout: { ...input.checkout, settlementState: 'started' } })).toBeNull();
+    expect(stageOrdinaryTestHoldReplacement({ ...input, currentBooking: booking, savedConsent: consent,
+      savedAttempt: hold, providerHold: fresh })).toBeNull();
+    expect(stageOrdinaryTestHoldReplacement({ ...input, checkout: args.checkout })).toBeNull();
+    const next = { ...input, now: checkoutAt + 1000, checkout: { ...input.checkout, settlementState: 'started' as const } };
+    expect(readOrdinaryTestHoldReplacement(next, { ...dispatch, generation: 2 })).toBeNull();
+    const replacement = { intentId: 'pi_Replacement', requestKey: ordinaryTestHoldReplacementRequestKey(dispatch),
+      card: testCard, readAtMs: next.now, status: 'requires_capture', captureMethod: 'manual', currency: 'usd',
+      amountCents: 5500, amountCapturable: 5500, amountReceived: 0, captureBeforeMs: deadline + 1000 };
+    const progress = { ...next, storedDispatch: dispatch, providerReplacement: replacement };
+    const recorded = planOrdinaryTestHoldReplacementProgress(progress);
+    expect(recorded).toMatchObject({ outcome: 'record_replacement', next: { replacementIntentId: 'pi_Replacement' } });
+    if (recorded.outcome !== 'record_replacement') throw new Error('Replacement not recorded');
+    const persisted = { ...progress, storedDispatch: recorded.next };
+    expect(planOrdinaryTestHoldReplacementProgress(persisted)).toEqual({ outcome: 'release_original', intentId: 'pi_A' });
+    const released = { ...testProvider, status: 'canceled', canceledAtMs: checkoutAt, readAtMs: next.now,
+      cancellationReason: 'requested_by_customer', captureBeforeMs: null, amountCapturable: 0 };
+    expect(planOrdinaryTestHoldReplacementProgress({ ...persisted, providerHold: released })).toMatchObject({
+      outcome: 'capture_replacement', intentId: 'pi_Replacement', totalCents: 5500,
+    });
+    for (const wrong of [
+      { providerHold: null },
+      { providerHold: { ...released, amountReceived: 1 } },
+      { providerHold: { ...released, intentId: 'pi_Unrelated' } },
+      { providerReplacement: { ...replacement, amountCents: 500 } },
+      { providerReplacement: { ...replacement, intentId: 'pi_Unrelated' } },
+      { providerReplacement: { ...replacement, requestKey: 'another_attempt' } },
+      { providerReplacement: { ...replacement, card } },
+      { providerReplacement: { ...replacement, captureBeforeMs: next.now } },
+    ]) expect(planOrdinaryTestHoldReplacementProgress({ ...persisted, providerHold: released, ...wrong })).toEqual({ outcome: 'needs_review' });
   });
 
   it('never plans another settlement for expired, mismatched, previously used, or unverifiable evidence', () => {

@@ -188,11 +188,13 @@ export function planOrdinaryBookingHoldCheckout(args: CheckoutInput & { provider
 }
 
 
-export const ordinaryTestHoldCaptureDispatchSchema = z.object({
-  kind: z.literal('ordinary_test_hold_capture_dispatch_v1'),
+const checkoutDispatchFields = z.object({
   digest: z.string().regex(/^[a-f0-9]{64}$/), generation: sequence, intentId, deadlineMs: instant,
   basis: ordinaryVisitPaymentApprovalBasis, approvedAtMs: instant, dispatchedAtMs: instant,
 }).strict();
+export const ordinaryTestHoldCaptureDispatchSchema = checkoutDispatchFields.extend({
+  kind: z.literal('ordinary_test_hold_capture_dispatch_v1'),
+});
 export type OrdinaryTestHoldCaptureDispatch = z.infer<typeof ordinaryTestHoldCaptureDispatchSchema>;
 export const ordinaryTestHoldCaptureDispatchKey = 'operationalOrdinaryTestHoldCaptureDispatch';
 
@@ -218,4 +220,79 @@ export function readOrdinaryTestHoldCaptureDispatch(args: CheckoutInput, stored:
   const { dispatchedAtMs, ...expected } = saved.data;
   return dispatchedAtMs >= binding.approvedAtMs && dispatchedAtMs < binding.deadlineMs && dispatchedAtMs <= args.now
     && isDeepStrictEqual(expected, binding) ? saved.data : null;
+}
+
+
+const replacementDispatchSchema = checkoutDispatchFields.extend({
+  kind: z.literal('ordinary_test_hold_replacement_dispatch_v1'),
+  replacementIntentId: intentId.nullable(),
+});
+type ReplacementDispatch = z.infer<typeof replacementDispatchSchema>;
+export const ordinaryTestHoldReplacementDispatchKey = 'operationalOrdinaryTestHoldReplacementDispatch';
+
+function replacementBinding(args: CheckoutInput) {
+  const current = exactCheckoutScope(args);
+  if (!current || current.scope.booking.card.mode !== 'test' || current.basis.totalCents <= policy.amountCents) return null;
+  return { current, binding: { kind: 'ordinary_test_hold_replacement_dispatch_v1', digest: current.scope.digest,
+    generation: current.scope.attempt.generation, intentId: current.intentId, deadlineMs: current.deadlineMs,
+    basis: current.basis, approvedAtMs: args.checkout.approvedAtMs } as const };
+}
+
+/** The future adapter must durably win this exact claim before creating the
+ * full replacement authorization. No partial settlement and no I/O here. */
+export function stageOrdinaryTestHoldReplacement(args: CheckoutInput & { providerHold: unknown }): ReplacementDispatch | null {
+  const target = replacementBinding(args);
+  if (!target || planOrdinaryBookingHoldCheckout(args).outcome !== 'authorize_replacement') return null;
+  return { ...target.binding, dispatchedAtMs: args.now, replacementIntentId: null };
+}
+
+export function readOrdinaryTestHoldReplacement(args: CheckoutInput, stored: unknown) {
+  const target = replacementBinding(args);
+  const saved = replacementDispatchSchema.safeParse(stored);
+  if (!target || !saved.success || args.checkout.settlementState !== 'started') return null;
+  const { dispatchedAtMs, replacementIntentId, ...actual } = saved.data;
+  if (dispatchedAtMs < target.binding.approvedAtMs || dispatchedAtMs >= target.binding.deadlineMs || dispatchedAtMs > args.now
+    || replacementIntentId === target.binding.intentId || !isDeepStrictEqual(actual, target.binding)) return null;
+  return { ...target, dispatch: saved.data };
+}
+
+export function ordinaryTestHoldReplacementRequestKey(dispatch: ReplacementDispatch) {
+  const digest = createHash('sha256').update(JSON.stringify([
+    dispatch.digest, dispatch.generation, dispatch.intentId, dispatch.basis, dispatch.approvedAtMs,
+  ])).digest('hex');
+  return 'calmer-test-hold-replacement-v1:' + digest;
+}
+
+// Server-normalized provider evidence. Neither this object nor a provider ID
+// may be supplied by the receipt browser. A lookup cannot create an intent.
+const replacementEvidence = z.object({
+  intentId, requestKey: z.string(), card: holdCard, readAtMs: instant,
+  status: z.literal('requires_capture'), captureMethod: z.literal('manual'), currency: z.literal(policy.currency),
+  amountCents: cents, amountCapturable: cents, amountReceived: z.literal(0), captureBeforeMs: instant,
+}).strict();
+
+export function planOrdinaryTestHoldReplacementProgress(args: CheckoutInput & {
+  storedDispatch: unknown; providerHold: unknown; providerReplacement: unknown;
+}) {
+  const exact = readOrdinaryTestHoldReplacement(args, args.storedDispatch);
+  const replacement = replacementEvidence.safeParse(args.providerReplacement);
+  if (!exact || !replacement.success) return attention;
+  const { dispatch, current } = exact;
+  const next = replacement.data;
+  if (next.intentId === dispatch.intentId || (dispatch.replacementIntentId && next.intentId !== dispatch.replacementIntentId)
+    || next.requestKey !== ordinaryTestHoldReplacementRequestKey(dispatch)
+    || !isDeepStrictEqual(next.card, current.scope.booking.card) || next.readAtMs < dispatch.dispatchedAtMs
+    || next.readAtMs > args.now || args.now - next.readAtMs > 60_000 || next.captureBeforeMs <= args.now
+    || next.amountCents !== current.basis.totalCents || next.amountCapturable !== current.basis.totalCents) return attention;
+
+  // Persist the verified replacement identity before either subsequent action.
+  if (!dispatch.replacementIntentId) return { outcome: 'record_replacement', next: { ...dispatch, replacementIntentId: next.intentId } } as const;
+  const original = exactHoldReadback(args.providerHold, current.scope, current.scope.attempt, args.now);
+  if (!original || original.readAtMs < dispatch.dispatchedAtMs) return attention;
+  if (activeUncapturedHold(original, current.scope.attempt, args.now)) return { outcome: 'release_original', intentId: original.intentId } as const;
+  if (original.status !== 'canceled' || original.amountCapturable !== 0 || !original.cancellationReason
+    || original.canceledAtMs === null || original.canceledAtMs < Math.floor(dispatch.dispatchedAtMs / 1000) * 1000
+    || original.canceledAtMs > original.readAtMs) return attention;
+  return { outcome: 'capture_replacement', intentId: next.intentId, totalCents: current.basis.totalCents,
+    deadlineMs: next.captureBeforeMs } as const;
 }

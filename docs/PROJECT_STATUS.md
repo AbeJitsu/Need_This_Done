@@ -1,5 +1,9 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Bind a larger test authorization to the approved total
+The test checkout planner now creates a distinct replacement dispatch for the full approved total above $50. It matches the original hold, customer, card, booking and frozen checkout. A replacement must be verified and recorded before releasing the original, and capture is allowed by the planner only after a fresh read proves the original is canceled and uncaptured. No route calls this planner yet and it performs no provider or database operations. Next: connect the restricted Stripe test adapter and atomic receipt writes; public bookings remain closed.
+
+
 ### 2026-12-12 · Connect the private $50 test hold to the customer receipt
 The existing signed-in appointment summary now shows one designated preview customer's saved itemized total and lets them explicitly confirm that amount against the Stripe test hold. If the attempt is already recorded, reloading offers only a status check; reading the summary does not call Stripe. An expired hold or a total above $50 cannot be confirmed here. The screen projects no provider identifiers, tips or other writes. Revert this commit or leave the receipt flag off to disable the screen. Next: wire a replacement authorization for totals above $50 without settling twice, then connect optional tips and completion delivery. Hosted verification and live billing are not complete; public bookings stay closed.
 
