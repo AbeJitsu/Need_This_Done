@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { TIMEOUT_LIMITS, withTimeout } from '@/lib/api-timeout';
 import { operationalVisitMode } from '@/lib/operational-visit-access';
 import { localOperationalClockNoticeSettings } from '@/lib/operational-visit-clock';
+import { readOperationalReceipt, receiptRow } from '@/lib/operational-visit-receipt';
 import { simulateOperationalVisitLifecycleNotice } from '@/lib/operational-visit-lifecycle-simulation';
 import { protectedVisitNoticeAtRevision } from '@/lib/protected-visit-notice-intents';
 import { getSupabaseAdmin } from '@/lib/supabase';
@@ -65,8 +66,11 @@ async function simulateSavedNotice(input: NoticeInput, lane: 'clock' | 'booking'
   try {
     const db = getSupabaseAdmin();
     const readCurrent = async () => {
-      const row = await withTimeout(Promise.resolve(db.from('projects')
-        .select('id,user_id,email,updated_at,intake_context').eq('id', input.reference).eq('user_id', input.userId)
+      const projects = db.from('projects');
+      const selected = input.event === 'checkout'
+        ? projects.select('id,user_id,email,updated_at,intake_context,visit_scheduled_start,visit_scheduled_end,visit_change_request')
+        : projects.select('id,user_id,email,updated_at,intake_context');
+      const row = await withTimeout(Promise.resolve(selected.eq('id', input.reference).eq('user_id', input.userId)
         .eq('service', 'visit-request').eq('intake_context->>requestMode', operationalVisitMode)
         .maybeSingle()), TIMEOUT_LIMITS.DATABASE, 'Verify local visit notice snapshot');
       if (row.error) throw new Error('Visit notice snapshot unavailable');
@@ -77,6 +81,15 @@ async function simulateSavedNotice(input: NoticeInput, lane: 'clock' | 'booking'
       if (!context.success || context.data.workflow.revision !== input.revision || !recipient.success
         || !visitTestCanSimulateEmail(recipient.data)
         || protectedVisitNoticeAtRevision(row.data.intake_context, input.revision)?.event !== input.event) return null;
+      // A completed timer and a staged notice alone do not prove that the
+      // exact signed-in customer can open the promised visit summary.
+      if (input.event === 'checkout') {
+        const receiptSource = receiptRow.safeParse(row.data);
+        if (!receiptSource.success || receiptSource.data.intake_context.operationalHostedCardTestFixture === true
+          || receiptSource.data.intake_context.operationalOrdinaryCardTestEligible === true) return null;
+        const receipt = readOperationalReceipt(receiptSource.data, settings.ownerId, Date.now());
+        if (receipt?.outcome !== 'completed' || receipt.revision !== input.revision) return null;
+      }
       const account = await withTimeout(db.auth.admin.getUserById(input.userId), TIMEOUT_LIMITS.DATABASE, 'Verify local visit notice account');
       if (account.error) throw new Error('Visit notice account unavailable');
       const user = account.data.user;

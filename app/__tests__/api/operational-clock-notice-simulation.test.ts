@@ -4,13 +4,20 @@ const mocks = vi.hoisted(() => ({
   settings: vi.fn(), fake: vi.fn(), db: vi.fn(), send: vi.fn(), getUser: vi.fn(), row: vi.fn(), ledger: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/operational-visit-clock', () => ({ localOperationalClockNoticeSettings: mocks.settings }));
+vi.mock('@/lib/operational-visit-clock', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/operational-visit-clock')>(),
+  localOperationalClockNoticeSettings: mocks.settings,
+}));
 vi.mock('@/lib/supabase', () => ({ getSupabaseAdmin: mocks.db }));
 vi.mock('@/lib/operational-visit-lifecycle-simulation', () => ({ simulateOperationalVisitLifecycleNotice: mocks.fake }));
 vi.mock('@/lib/transactional-email-service', () => ({ sendDurableTransactionalEmail: mocks.send }));
 vi.mock('@/lib/visit-notifications', () => ({ visitTestCanSimulateEmail: (email: string) => email.endsWith('.invalid') }));
 
 import { simulateSavedOperationalChangeNotice, simulateSavedOperationalBookingNotice, simulateSavedOperationalClockNotice } from '@/lib/operational-clock-notice-simulation';
+import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
+import { prepareTestMeteredOffer, snapshotTestMeteredConsent } from '@/lib/visit-billing-consent';
+import { initialVisitWorkflow } from '@/lib/visit-workflow';
+import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 import type { DurableTransactionalEmail } from '@/lib/transactional-email-service';
 
 const reference = '00000000-0000-4000-8000-000000000001';
@@ -99,6 +106,45 @@ describe('saved local clock notice', () => {
     expect(mocks.ledger).toHaveBeenCalledExactlyOnceWith(2);
     expect(mocks.row).toHaveBeenCalledTimes(2);
     expect(mocks.getUser).toHaveBeenCalledTimes(2);
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith(fakeMessage);
+  });
+
+  it('hands off a completion notice only for a readable saved receipt, even on the final recheck', async () => {
+    const base = Date.parse('2026-12-09T15:00:00Z');
+    const stamp = (minute: number) => new Date(base + minute * 60_000).toISOString();
+    const slot = { start: stamp(-10), end: stamp(60), scope: 'Visit', revision: 2 };
+    const bookingId = '00000000-0000-4000-8000-000000000005';
+    const agreementId = '00000000-0000-4000-8000-000000000006';
+    const offer = prepareTestMeteredOffer({ estimateMinutes: { travel: 8, work: 30 }, capMinutes: { travel: 10, work: 40 } }, slot);
+    const agreement = snapshotTestMeteredConsent(offer, { agreementId, userId, consentedAt: slot.start });
+    const completed: ReceiptRow = { ...row, visit_scheduled_start: slot.start, visit_scheduled_end: slot.end,
+      visit_change_request: null, intake_context: {
+        kind: 'visit_request', requestMode: 'operational_visit_v1', operationalBookingPaymentMode: 'no_charge',
+        goals: slot.scope, workflow: { ...initialVisitWorkflow(slot.start), state: 'accepted', revision: 3 },
+        timeSuggestion: { id: bookingId, start: slot.start, end: slot.end, date: '2026-12-09', time: '09:50', reply: 'works' },
+        customerBookedSuggestionId: bookingId, billingApprovalRevision: 2,
+        meteredBillingOffer: offer, meteredBillingConsentHistory: [agreement],
+      },
+    };
+    let revision = 3;
+    for (const [i, step] of (['depart', 'arrive', 'with_customer', 'checkout'] as const).entries()) {
+      const planned = planOperationalVisitClock(completed, { step, revision, ...(step === 'checkout' ? { confirmCheckout: true } : {}) },
+        ownerId, base + [0, 8, 9, 20][i] * 60_000);
+      if (!planned) throw new Error('Invalid clock fixture: ' + step);
+      completed.intake_context = planned.next;
+      revision = planned.revision;
+    }
+    const checkout = { ...input, event: 'checkout', revision } as const;
+    const broken = { ...completed, visit_scheduled_start: stamp(-5) };
+    mocks.row.mockResolvedValueOnce({ data: broken });
+    expect(await simulateSavedOperationalClockNotice(checkout)).toBe('needs_review');
+    expect(mocks.fake).not.toHaveBeenCalled();
+    mocks.row.mockResolvedValueOnce({ data: completed }).mockResolvedValueOnce({ data: broken });
+    expect(await simulateSavedOperationalClockNotice(checkout)).toBe('needs_review');
+    expect(mocks.send).not.toHaveBeenCalled();
+    mocks.row.mockResolvedValue({ data: completed });
+    expect(await simulateSavedOperationalClockNotice(checkout)).toBe('simulated');
+    expect(mocks.fake).toHaveBeenLastCalledWith(expect.objectContaining({ expectedEvent: 'checkout', clockMilestone: 'checkout' }), expect.anything());
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith(fakeMessage);
   });
 
