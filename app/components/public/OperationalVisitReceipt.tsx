@@ -72,9 +72,10 @@ const testHoldTipReview = z.object({ saved: exactTestTip.nullable(), preparation
     && (!tip.confirmation || tip.preparation === 'check'));
 const testTipPreparationReply = z.object({
   revision: amount, totalCents: amount, tipCents: amount, charge: z.literal('disabled'),
-  outcome: z.enum(['test_hold_tip_prepared', 'test_hold_tip_preparation_unverified', 'test_hold_tip_not_prepared']),
+  outcome: z.enum(['test_hold_tip_prepared', 'test_hold_tip_preparation_unverified', 'test_hold_tip_not_prepared', 'test_hold_tip_confirmation_recorded']),
   confirmation: testTipConfirmation,
-}).strict().refine(result => result.confirmation !== 'ready' || result.outcome === 'test_hold_tip_prepared');
+}).strict().refine(result => (result.confirmation !== 'ready' || result.outcome === 'test_hold_tip_prepared')
+  && (result.outcome !== 'test_hold_tip_confirmation_recorded' || result.confirmation === 'check'));
 const testTipConfirmationReply = z.object({
   revision: amount, totalCents: amount, tipCents: amount, charge: z.literal('disabled'),
   outcome: z.enum(['test_hold_tip_confirmation_saved', 'test_hold_tip_settlement_verified',
@@ -88,6 +89,7 @@ const testTipConfirmationCopy: Record<z.infer<typeof testTipConfirmationReply>['
 };
 const testTipPreparationCopy: Record<z.infer<typeof testTipPreparationReply>['outcome'], string> = {
   test_hold_tip_prepared: 'Your test tip was prepared. No tip was collected.',
+  test_hold_tip_confirmation_recorded: 'A test tip confirmation was recorded. Check its payment status.',
   test_hold_tip_preparation_unverified: 'Test tip preparation could not be verified. No tip was collected. You can check its status.',
   test_hold_tip_not_prepared: 'No test tip attempt was found. Reload your summary before trying again.',
 };

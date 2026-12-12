@@ -3,7 +3,7 @@ import 'server-only';
 import { visitOptionalTipChoices, visitTipPercent } from '@/lib/visit-feedback';
 import { z } from 'zod';
 import { readOrdinaryStripeTestCardSetupSettings } from '@/lib/ordinary-stripe-test-card-setup-settings';
-import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep, testHoldTipPaymentRecord, testTipConfirmationChoice, testTipConfirmationClaim, type TestHoldBase } from '@/lib/ordinary-stripe-test-booking-hold';
+import { ordinaryStripeTestBookingHoldCaptureEnabled, testHoldReplacementStep, testHoldTipPaymentRecord, ordinaryTestHoldTipPreparationKey, testTipConfirmationChoice, testTipConfirmationClaim, type TestHoldBase } from '@/lib/ordinary-stripe-test-booking-hold';
 import { ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey, ordinaryTestHoldCaptureDispatchKey,
   ordinaryTestHoldCaptureDispatchSchema, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementDispatchSchema, readExactOrdinaryBookingHoldClaim,
   readOrdinaryBookingHoldConsent, ordinaryTestHoldReplacementRequestKey, readOrdinaryTestHoldReplacement, readOrdinaryTestHoldCaptureDispatch,
@@ -158,9 +158,10 @@ export function readTestHoldTipPayment(row: ReceiptRow, scope: ReceiptScope, now
 
 export const testHoldTipConfirmationKey = 'operationalOrdinaryTestHoldTipConfirmation';
 
-export function readTestHoldTipConfirmation(row: ReceiptRow, payment: z.infer<typeof testHoldTipPaymentRecord>, now: number) {
+export function readTestHoldTipConfirmation(row: ReceiptRow, scope: ReceiptScope, payment: z.infer<typeof testHoldTipPaymentRecord>, now: number) {
   if (!Object.prototype.hasOwnProperty.call(row.intake_context, testHoldTipConfirmationKey)) return null;
   const parsed = testTipConfirmationClaim.safeParse(row.intake_context[testHoldTipConfirmationKey]);
-  return parsed.success && parsed.data.tipIntentId === payment.tipIntentId && parsed.data.tipCents === payment.dispatch.cents
+  const key = ordinaryTestHoldTipPreparationKey(scope.input.currentBooking.card.stripeAccountId, row.id, payment.dispatch);
+  return parsed.success && parsed.data.preparationKey === key && parsed.data.tipIntentId === payment.tipIntentId && parsed.data.tipCents === payment.dispatch.cents
     && parsed.data.confirmedAtMs >= payment.dispatch.dispatchMs && parsed.data.confirmedAtMs <= now ? parsed.data : undefined;
 }

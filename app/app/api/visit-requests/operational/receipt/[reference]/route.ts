@@ -519,7 +519,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const preparation = tipPreparation(row, scope, now);
       const savedTip = preparation === 'check' && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin)
         ? readTestHoldTipPayment(row, scope, now) : null;
-      const confirmed = savedTip?.payment && readTestHoldTipConfirmation(row, savedTip.payment, now);
+      const confirmed = savedTip?.payment && readTestHoldTipConfirmation(row, scope, savedTip.payment, now);
       return { ...tip.view, ...(preparation ? { preparation } : {}), ...(confirmed ? { confirmation: 'check' } : {}) };
     };
     if (chosen.action === 'save_test_hold_tip_choice') {
@@ -554,6 +554,16 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       if (!initial) return unavailable();
       const { tip, proof, payment } = initial;
       if (chosen.action === 'prepare_test_hold_tip_payment' && (chosen.percent !== tip.percent || chosen.tipCents !== tip.cents)) return conflict();
+      if (Object.prototype.hasOwnProperty.call(saved.row.intake_context, testHoldTipConfirmationKey)) {
+        const confirmed = payment && readTestHoldTipConfirmation(saved.row, exact, payment, Date.now());
+        if (!confirmed || !ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin)) return conflict();
+        const latest = await load();
+        if (!allowed() || !ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin)
+          || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();
+        // The intent might no longer be in its original prepared state. Use
+        // the dedicated read-only settlement action; don't prepare it again.
+        return reply({ ...view, tipCents: tip.cents, outcome: 'test_hold_tip_confirmation_recorded', confirmation: 'check' });
+      }
       const savePayment = async (dispatch: TestHoldTipPaymentDispatch, tipIntentId: string | null) => {
         const next = { dispatch, tipIntentId };
         const hypothetical = { ...expected, intake_context: { ...expected.intake_context, [testHoldTipPaymentKey]: next } };
@@ -576,7 +586,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       if (!final) return conflict();
       const prepared = Boolean(verified?.tipIntentId && verified.tipIntentId === final.payment?.tipIntentId);
       const confirmation = final.payment && ordinaryStripeTestHoldTipConfirmationEnabled(pin.origin)
-        ? readTestHoldTipConfirmation(latest.row, final.payment, now) : undefined;
+        ? readTestHoldTipConfirmation(latest.row, scope, final.payment, now) : undefined;
       const next = confirmation ? 'check' : confirmation === null && prepared ? 'ready' : undefined;
       return reply({ ...view, tipCents: tip.cents, outcome: prepared ? 'test_hold_tip_prepared'
         : final.payment ? 'test_hold_tip_preparation_unverified' : 'test_hold_tip_not_prepared',
@@ -589,7 +599,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
       const initial = readTestHoldTipPayment(saved.row, exact, now);
       if (!initial?.payment?.tipIntentId) return conflict();
       const { tip, proof, payment } = initial;
-      const recorded = readTestHoldTipConfirmation(saved.row, payment, now);
+      const recorded = readTestHoldTipConfirmation(saved.row, exact, payment, now);
       if (recorded === undefined) return conflict();
 
       if (chosen.action === 'save_test_hold_tip_confirmation') {
@@ -603,7 +613,7 @@ async function handleStripeTestHoldReceipt(request: Request, params: Params, pin
           // before recording a single confirmation through the existing row CAS.
           const prepared = await readPreparedOrdinaryStripeTestHoldTip(exact.input, exact.checkout, proof, tip, payment);
           if (!isDeepStrictEqual(prepared, payment) || !await persist(testHoldTipConfirmationKey, planned, allowed)
-            || !isDeepStrictEqual(readTestHoldTipConfirmation(expected, payment, Date.now()), planned)) return conflict();
+            || !isDeepStrictEqual(readTestHoldTipConfirmation(expected, exact, payment, Date.now()), planned)) return conflict();
         }
         const latest = await load();
         if (!allowed() || !latest || !isDeepStrictEqual(latest.row, expected)) return conflict();

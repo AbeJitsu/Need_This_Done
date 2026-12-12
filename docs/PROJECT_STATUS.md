@@ -1,5 +1,8 @@
 # NeedThisDone — Project Status
 
+### 2026-12-12 · Resume an already-confirmed test tip at payment status
+A private receipt with an exact saved tip confirmation now directs preparation retries to the dedicated read-only settlement check. A mismatched confirmation key stops without reading or writing payment state. A stored confirmation is still not proof of payment. No tip was charged.
+
 ### 2026-12-12 · Keep completion emails off when a private preview takes over the receipt page
 The customer receipt page, owner readiness, and existing guarded sender now share the ordinary receipt availability rule. A saved visit may be readable in the database while a private preview takes over that customer URL; in that case the owner sees delivery unavailable and the sender cannot hand an unusable link to Resend. No hosted email was sent.
 

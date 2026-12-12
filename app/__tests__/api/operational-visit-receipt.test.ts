@@ -50,7 +50,8 @@ import { prepareOperationalBookedStripeTestCheckout } from '@/lib/operational-vi
 import { hasOperationalVisitTestPaymentConsent, operationalVisitTestPaymentConsentKey } from '@/lib/operational-visit-test-payment-consent';
 import { createOrdinaryBookingHoldConsent, ordinaryBookingHoldAttemptKey, ordinaryBookingHoldConsentKey,
   planOrdinaryVisitBookingHold, stageOrdinaryTestHoldCapture, ordinaryTestHoldCaptureDispatchKey, stageOrdinaryTestHoldReplacement, ordinaryTestHoldReplacementDispatchKey, ordinaryTestHoldReplacementRequestKey } from '@/lib/ordinary-visit-booking-hold';
-import { testHoldReplacementCaptureKey, testHoldReplacementReleaseKey, testHoldTipPaymentKey } from '@/lib/operational-stripe-test-hold-receipt';
+import { ordinaryTestHoldTipPreparationKey } from '@/lib/ordinary-stripe-test-booking-hold';
+import { testHoldReplacementCaptureKey, testHoldReplacementReleaseKey, testHoldTipPaymentKey, testHoldTipConfirmationKey } from '@/lib/operational-stripe-test-hold-receipt';
 import { bookingHoldCheckoutRehearsalKey, bookingHoldTipRehearsalKey } from '@/lib/operational-booking-hold-checkout-rehearsal';
 import { visitMeteredRates } from '@/lib/visit-pricing';
 import { planOperationalVisitClock } from '@/lib/operational-visit-clock';
@@ -714,7 +715,8 @@ describe('ordinary no-charge visit receipt', () => {
     expect(await (await checkSettlement()).json()).toMatchObject({ outcome: 'test_hold_tip_not_confirmed' });
     expect(mockHold.readSettledTip).not.toHaveBeenCalled();
     const claim = { kind: 'ordinary_test_hold_tip_confirmation_v1', tipIntentId: 'pi_Tip',
-      preparationKey: 'calmer-test-hold-tip-v1:' + 'a'.repeat(64), tipCents: recorded.tipChoice.cents, confirmedAtMs: Date.now() };
+      preparationKey: ordinaryTestHoldTipPreparationKey(booking.card.stripeAccountId, id, db.saved().intake_context[testHoldTipPaymentKey].dispatch),
+      tipCents: recorded.tipChoice.cents, confirmedAtMs: Date.now() };
     mockHold.planTipConfirmation.mockImplementation((_scope, _checkout, _proof, _tip, _payment, selection) =>
       selection.tipCents === claim.tipCents && selection.percent === 7 ? claim : null);
     expect((await confirmTip({ tipCents: claim.tipCents + 1 })).status).toBe(409);
@@ -727,6 +729,18 @@ describe('ordinary no-charge visit receipt', () => {
     expect(db.update).toHaveBeenCalledTimes(5);
     expect(await (await request('check_test_booking_hold_capture')).json())
       .toMatchObject({ optionalTip: { saved: recorded.tipChoice, preparation: 'check', confirmation: 'check' } });
+    const prepReads = mockHold.readTip.mock.calls.length;
+    expect(await (await request('check_test_hold_tip_payment')).json()).toMatchObject({
+      outcome: 'test_hold_tip_confirmation_recorded', confirmation: 'check',
+    });
+    expect(await (await prepareTip()).json()).toMatchObject({ outcome: 'test_hold_tip_confirmation_recorded' });
+    expect(mockHold.readTip).toHaveBeenCalledTimes(prepReads);
+    const savedClaim = db.saved().intake_context[testHoldTipConfirmationKey];
+    db.saved().intake_context[testHoldTipConfirmationKey] = { ...savedClaim, preparationKey: 'calmer-test-hold-tip-v1:' + '0'.repeat(64) };
+    expect((await checkSettlement()).status).toBe(409);
+    expect((await prepareTip()).status).toBe(409);
+    expect(mockHold.readSettledTip).not.toHaveBeenCalled();
+    db.saved().intake_context[testHoldTipConfirmationKey] = savedClaim;
     expect(await (await checkSettlement()).json()).toMatchObject({ outcome: 'test_hold_tip_settlement_unverified' });
     mockHold.readSettledTip.mockResolvedValue({ outcome: 'test_hold_tip_settlement_verified', tipCents: claim.tipCents });
     expect(await (await checkSettlement()).json()).toEqual({ revision: 7, totalCents: 2000,

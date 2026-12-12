@@ -525,11 +525,15 @@ function testTipPaymentScope(input: Input, checkout: Checkout, basePayment: Test
   return { now, target, choice: choice.data, basis, baseIntentId };
 }
 
-function tipPaymentMetadata(target: Scope, visitId: string, dispatch: TestHoldTipPaymentDispatch) {
-  const key = 'calmer-test-hold-tip-v1:' + createHash('sha256').update(JSON.stringify([
-    target.config.stripeAccountId, visitId, dispatch.base, dispatch.baseIntentId, dispatch.percent, dispatch.cents,
+export function ordinaryTestHoldTipPreparationKey(stripeAccountId: string, visitId: string, dispatch: TestHoldTipPaymentDispatch) {
+  return 'calmer-test-hold-tip-v1:' + createHash('sha256').update(JSON.stringify([
+    stripeAccountId, visitId, dispatch.base, dispatch.baseIntentId, dispatch.percent, dispatch.cents,
   ])).digest('hex');
-  return { calmer_purpose: 'ordinary_booking_hold_tip_test_v1', calmer_hold_tip_key: key };
+}
+
+function tipPaymentMetadata(target: Scope, visitId: string, dispatch: TestHoldTipPaymentDispatch) {
+  return { calmer_purpose: 'ordinary_booking_hold_tip_test_v1',
+    calmer_hold_tip_key: ordinaryTestHoldTipPreparationKey(target.config.stripeAccountId, visitId, dispatch) };
 }
 
 function verifiedPreparedTip(raw: unknown, target: Scope, id: string, amount: number, metadata: Record<string, string>) {
