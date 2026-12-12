@@ -220,6 +220,8 @@ const captureWitness = z.object({
 
 const captureEnabled = () => process.env.CALMER_ORDINARY_STRIPE_LIVE_BOOKING_HOLD_CAPTURE_ENABLED === 'true';
 
+export const ordinaryLiveHoldCaptureEnabled = (origin: string) => captureEnabled() && Boolean(configuration(origin));
+
 function captureScope(row: ReceiptRow, ownerId: string, origin: string, requested: unknown, now: number) {
   const selected = captureInput.safeParse(requested);
   const context = row.intake_context;
@@ -316,7 +318,12 @@ function matchedHoldCaptureWitness(row: ReceiptRow, ownerId: string, origin: str
     || data.generation !== exact.generation || data.dispatchedAtMs !== exact.dispatchedAtMs
     || data.totalCents !== exact.basis.totalCents || data.stripeAccountId !== scope.target.config.account
     || data.verifiedAtMs < exact.dispatchedAtMs || data.verifiedAtMs > now) return null;
-  return { witness: data, basis: exact.basis, revision: exact.revision };
+  return { witness: data, basis: exact.basis, revision: exact.revision, card: scope.target.booking.card, requested };
+}
+
+/** Internal verified binding used by the existing separate-tip adapter. */
+export function readOrdinaryLiveHoldPaidTipBase(row: ReceiptRow, ownerId: string, origin: string, now: number) {
+  return matchedHoldCaptureWitness(row, ownerId, origin, row.intake_context[ordinaryLiveHoldPaidWitnessKey], now);
 }
 
 /** Read immutable paid-at-checkout receipt evidence. No provider access or mutations. */

@@ -5,6 +5,9 @@ import { executeOrdinaryPaidTip, ordinaryPaidTipExecutionDispatchKey, prepareOrd
 import type { ReceiptRow } from '@/lib/operational-visit-receipt';
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/ordinary-stripe-live-booking-hold', () => ({
+  ordinaryLiveHoldPaidWitnessKey: 'operationalOrdinaryLiveHoldPaidWitness',
+}));
 const mocks = vi.hoisted(() => ({ scope: vi.fn(), base: vi.fn(), witness: vi.fn(), card: vi.fn(),
   enabled: vi.fn(), paidEnabled: vi.fn(), customerEnabled: vi.fn(), create: vi.fn(), retrieve: vi.fn(), confirm: vi.fn(), list: vi.fn() }));
 vi.mock('stripe', () => ({ default: class { paymentIntents = { create: mocks.create, retrieve: mocks.retrieve, confirm: mocks.confirm, list: mocks.list }; } }));

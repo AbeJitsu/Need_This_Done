@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { receiptRow } from '@/lib/operational-visit-receipt';
+import { ordinaryLiveHoldPaidWitnessKey, readOrdinaryLiveHoldPaidTipBase } from '@/lib/ordinary-stripe-live-booking-hold';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -30,24 +32,43 @@ const preparationDispatchRecord = authorizationRecord.extend({
 const owns = (row: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(row, key);
 const sha = (parts: (string | number)[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 
-function readTipBasis(row: unknown, ownerId: string, now: number) {
-  if (!Number.isSafeInteger(now) || now <= 0 || now > 8.64e15) return null;
+/** A hold marker commits the row to that lane. Invalid/mixed evidence never falls through. */
+export function readOrdinaryTipPaidBase(row: unknown, ownerId: string, now: number, origin?: string) {
+  if (typeof row === 'object' && row !== null && 'intake_context' in row
+    && typeof row.intake_context === 'object' && row.intake_context !== null
+    && owns(row.intake_context as Record<string, unknown>, ordinaryLiveHoldPaidWitnessKey)) {
+    const parsed = receiptRow.safeParse(row);
+    if (!origin || !parsed.success) return null;
+    const hold = readOrdinaryLiveHoldPaidTipBase(parsed.data, ownerId, origin, now);
+    if (!hold) return null;
+    return { lane: 'hold' as const, ...hold, row: parsed.data, paymentRevision: hold.revision,
+      verifiedAt: new Date(hold.witness.verifiedAtMs).toISOString() };
+  }
   const scope = readOrdinaryPaidCheckoutScope(row, ownerId, now);
   const paid = scope && readSavedOrdinaryPaidCheckout(scope, now);
-  if (!scope || !paid || scope.card.mode !== 'live') return null;
-  const { basis, card, consent } = scope;
+  return scope && paid ? { lane: 'ordinary' as const, ...scope, ...paid,
+    paymentRevision: scope.consent.revision, verifiedAt: paid.witness.verifiedAt } : null;
+}
+
+function readTipBasis(row: unknown, ownerId: string, now: number, origin?: string) {
+  if (!Number.isSafeInteger(now) || now <= 0 || now > 8.64e15) return null;
+  const scope = readOrdinaryTipPaidBase(row, ownerId, now, origin);
+  if (!scope || scope.card.mode !== 'live') return null;
+  const { basis, card, witness, paymentRevision } = scope;
   const context = scope.row.intake_context;
   const choice = savedChoice.safeParse(context.operationalVisitTip);
-  if (!choice.success || !cents.safeParse(basis.onSiteCents).success || !revision.safeParse(consent.revision).success
+  if (!choice.success || !cents.safeParse(basis.onSiteCents).success || !revision.safeParse(paymentRevision).success
     || choice.data.cents !== previewVisitTip(basis.onSiteCents, choice.data.percent)
-    || Date.parse(choice.data.selectedAt) < Date.parse(paid.witness.verifiedAt) || Date.parse(choice.data.selectedAt) > now) return null;
+    || Date.parse(choice.data.selectedAt) < Date.parse(scope.verifiedAt) || Date.parse(choice.data.selectedAt) > now) return null;
   const { percent, cents: tipCents, selectedAt } = choice.data;
-  const bound = { percent, tipCents, paymentRevision: consent.revision };
+  const bound = { percent, tipCents, paymentRevision };
   return { context, bound, selectedAt, basisDigest: sha([
     'ordinary_live_tip_basis_v1', scope.row.id, scope.row.user_id, basis.bookingId, basis.agreementId,
-    card.stripeAccountId, card.stripeCustomerId, card.paymentMethodId, paid.witness.intentId, paid.witness.chargeId,
-    paid.witness.stageDigest, paid.witness.authorizedAt, paid.witness.currency, paid.witness.totalCents,
-    paid.witness.verifiedAt, consent.revision, basis.rateVersion, basis.onSiteCents, percent, tipCents, selectedAt,
+    card.stripeAccountId, card.stripeCustomerId, card.paymentMethodId, witness.intentId, witness.chargeId,
+    ...(scope.lane === 'hold'
+      ? ['hold', scope.witness.bindingDigest, scope.witness.generation, scope.witness.dispatchedAtMs]
+      : [scope.witness.stageDigest, scope.witness.authorizedAt]), witness.currency, witness.totalCents,
+    scope.verifiedAt, paymentRevision, basis.rateVersion, basis.onSiteCents, percent, tipCents, selectedAt,
   ]) };
 }
 type Basis = NonNullable<ReturnType<typeof readTipBasis>>;
@@ -77,8 +98,8 @@ function readDispatch(basis: Basis, record: Authorization, now: number) {
 }
 
 /** Customer-safe projection. A recorded authorization or preparation claim never implies payment. */
-export function readOrdinaryPaidTipAuthorization(row: unknown, ownerId: string, now: number) {
-  const basis = readTipBasis(row, ownerId, now);
+export function readOrdinaryPaidTipAuthorization(row: unknown, ownerId: string, now: number, origin?: string) {
+  const basis = readTipBasis(row, ownerId, now, origin);
   if (!basis) return null;
   const record = readAuthorization(basis, now);
   if (record === undefined || (!record && owns(basis.context, ordinaryPaidTipPreparationDispatchKey))) return null;
@@ -89,14 +110,14 @@ export function readOrdinaryPaidTipAuthorization(row: unknown, ownerId: string, 
 
 /** Server-only plan. Caller authenticates the exact receipt owner and must CAS the unchanged row.
  * No tip execution, provider access, preparation, or charge is permitted by this function. */
-export function planOrdinaryPaidTipAuthorization(row: unknown, ownerId: string, now: number, input: unknown) {
+export function planOrdinaryPaidTipAuthorization(row: unknown, ownerId: string, now: number, input: unknown, origin?: string) {
   const request = ordinaryPaidTipAuthorizationInput.safeParse(input);
-  const basis = readTipBasis(row, ownerId, now);
+  const basis = readTipBasis(row, ownerId, now, origin);
   if (!request.success || !basis) return null;
   const { authorizeExactTip: _explicit, ...bound } = request.data;
   if (!isDeepStrictEqual(bound, basis.bound)) return null;
   const record = readAuthorization(basis, now);
-  const view = readOrdinaryPaidTipAuthorization(row, ownerId, now);
+  const view = readOrdinaryPaidTipAuthorization(row, ownerId, now, origin);
   if (!view) return null;
   if (record) return { state: 'unchanged', view } as const;
   const next = authorizationRecord.parse({ ...basis.bound, basisDigest: basis.basisDigest,
@@ -109,8 +130,8 @@ export function planOrdinaryPaidTipAuthorization(row: unknown, ownerId: string, 
  * a later default-off adapter must independently recheck the unrefunded paid
  * base and saved card, then CAS this plan before contacting any provider.
  * An existing claim can only be reconciled, NEVER grants another dispatch. */
-export function planOrdinaryPaidTipPreparation(row: unknown, ownerId: string, now: number) {
-  const basis = readTipBasis(row, ownerId, now);
+export function planOrdinaryPaidTipPreparation(row: unknown, ownerId: string, now: number, origin?: string) {
+  const basis = readTipBasis(row, ownerId, now, origin);
   if (!basis) return null;
   const record = readAuthorization(basis, now);
   if (!record) return null;
@@ -125,8 +146,8 @@ export function planOrdinaryPaidTipPreparation(row: unknown, ownerId: string, no
 
 /** Internal-only exact preparation claim for an adapter's read or reconciliation.
  * Never send this to a client or use it as permission to create again. */
-export function readSavedOrdinaryPaidTipPreparation(row: unknown, ownerId: string, now: number) {
-  const basis = readTipBasis(row, ownerId, now);
+export function readSavedOrdinaryPaidTipPreparation(row: unknown, ownerId: string, now: number, origin?: string) {
+  const basis = readTipBasis(row, ownerId, now, origin);
   const record = basis && readAuthorization(basis, now);
   return basis && record ? readDispatch(basis, record, now) ?? null : null;
 }

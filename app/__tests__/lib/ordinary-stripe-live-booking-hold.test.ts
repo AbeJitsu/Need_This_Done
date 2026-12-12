@@ -1,3 +1,5 @@
+import { ordinaryPaidTipExecutionDispatchKey, executeOrdinaryPaidTip, prepareOrdinaryPaidTip } from '@/lib/ordinary-paid-tip-stripe-preparation';
+import { planOrdinaryPaidTipAuthorization } from '@/lib/ordinary-paid-tip-authorization';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ordinaryBookedLiveCardKey } from '@/lib/ordinary-booked-live-card';
 import {
@@ -11,9 +13,9 @@ import { captureOrdinaryStripeLiveBookingHold, ordinaryLiveHoldFinalCaptureKey, 
   readOrdinaryStripeLiveBookingHoldCapture, readOrdinaryStripeLiveBookingHold, recoverOrdinaryStripeLiveBookingHold, startOrdinaryStripeLiveBookingHold } from '@/lib/ordinary-stripe-live-booking-hold';
 import { createOrdinaryBookingHoldConsent, planOrdinaryVisitBookingHold } from '@/lib/ordinary-visit-booking-hold';
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), link: vi.fn(), create: vi.fn(), retrieve: vi.fn(), capture: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn(), review: vi.fn() }));
+const mocks = vi.hoisted(() => ({ confirm: vi.fn(), list: vi.fn(), link: vi.fn(), create: vi.fn(), retrieve: vi.fn(), capture: vi.fn(), recheck: vi.fn(), booking: vi.fn(), enabled: vi.fn(), review: vi.fn() }));
 vi.mock('server-only', () => ({}));
-vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { list: mocks.list, create: mocks.create, retrieve: mocks.retrieve, capture: mocks.capture }; } }));
+vi.mock('stripe', () => ({ default: class Stripe { paymentIntents = { confirm: mocks.confirm, list: mocks.list, create: mocks.create, retrieve: mocks.retrieve, capture: mocks.capture }; } }));
 vi.mock('@/lib/ordinary-booking-stripe-customer-link-loader', () => ({ loadOrdinaryStripeCustomerLink: mocks.link }));
 vi.mock('@/lib/operational-visit-booking', () => ({ operationalVisitBookingSettings: mocks.booking }));
 vi.mock('@/lib/ordinary-visit-payment-approval', async importOriginal => ({
@@ -235,6 +237,56 @@ describe('ordinary live hold final checkout (SDK fully mocked)', () => {
     expect(readOrdinaryLiveHoldPaidCheckout(moved, ownerId, origin, Date.now())).toBeNull();
     expect(readOrdinaryLiveHoldPaidCheckout({ ...saved, intake_context: { ...saved.intake_context,
       [ordinaryLiveHoldPaidWitnessKey]: { ...observed, dispatchedAtMs: Date.now() - 999 } } }, ownerId, origin, Date.now())).toBeNull();
+  });
+
+  it('uses one exact settled hold for a separately authorized labor-only tip through one verified settlement', async () => {
+    const { row, held, paid, request } = checkoutFixture();
+    vi.stubEnv('CALMER_ORDINARY_PAID_TIP_PREPARATION_ENABLED', 'true');
+    vi.stubEnv('CALMER_ORDINARY_PAID_TIP_EXECUTION_ENABLED', 'true');
+    vi.stubEnv('CALMER_ORDINARY_STRIPE_LIVE_INTENT_SECRET_KEY', 'rk_live_FictionalTip');
+    mocks.retrieve.mockResolvedValueOnce(held).mockResolvedValue(paid);
+    let current = row;
+    await captureOrdinaryStripeLiveBookingHold(row, ownerId, origin, request, async expected => {
+      current = { ...row, intake_context: { ...row.intake_context, [ordinaryLiveHoldFinalCaptureKey]: expected } };
+      return current;
+    });
+    const observed = await readOrdinaryStripeLiveBookingHoldCaptureWitness(current, ownerId, origin, request);
+    const stored = planOrdinaryLiveHoldPaidWitness(current, ownerId, origin, observed, Date.now());
+    if (stored?.state !== 'new') throw Error('No saved hold witness');
+    const choice = { paymentRevision: 7, percent: 7, tipCents: 105 };
+    const selectedAt = new Date().toISOString();
+    current = { ...current, intake_context: { ...stored.next, operationalVisitTip: { percent: 7, cents: 105, selectedAt } } };
+    const save = vi.fn(async intake_context => (current = { ...current, intake_context }));
+    expect(await prepareOrdinaryPaidTip(current, ownerId, origin, save, () => true)).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(planOrdinaryPaidTipAuthorization(current, ownerId, Date.now(), { ...choice, tipCents: 140, authorizeExactTip: true }, origin)).toBeNull();
+    expect(planOrdinaryPaidTipAuthorization(current, ownerId, Date.now(), { ...choice, authorizeExactTip: true }, 'https://other.invalid')).toBeNull();
+    const mixed = { ...current, intake_context: { ...current.intake_context, [ordinaryUnconfirmedStripeKey]: {} } };
+    expect(planOrdinaryPaidTipAuthorization(mixed, ownerId, Date.now(), { ...choice, authorizeExactTip: true }, origin)).toBeNull();
+    const auth = planOrdinaryPaidTipAuthorization(current, ownerId, Date.now(), { ...choice, authorizeExactTip: true }, origin);
+    if (auth?.state !== 'new') throw Error('No tip authorization');
+    await save(auth.next);
+    mocks.retrieve.mockResolvedValueOnce({ ...paid, latest_charge: { ...paid.latest_charge, refunded: true, amount_refunded: 100 } });
+    expect(await prepareOrdinaryPaidTip(current, ownerId, origin, save, () => true)).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    mocks.create.mockResolvedValue({ id: 'pi_Tip', livemode: true });
+    const tip = () => ({ ...paid, id: 'pi_Tip', capture_method: 'automatic', amount: 105,
+      status: 'requires_confirmation', amount_received: 0, latest_charge: null, metadata: mocks.create.mock.calls[0][0].metadata });
+    mocks.retrieve.mockImplementation(async id => id === 'pi_A' ? paid
+      : mocks.confirm.mock.calls.length ? { ...tip(), status: 'succeeded', amount_received: 105,
+        latest_charge: { ...paid.latest_charge, id: 'ch_Tip', payment_intent: 'pi_Tip', amount: 105,
+          amount_captured: 105, created: Math.floor(Date.now() / 1000) } } : tip());
+    const link = await prepareOrdinaryPaidTip(current, ownerId, origin, save, () => true);
+    expect(link).toMatchObject({ intentId: 'pi_Tip' });
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ amount: 105, confirm: false,
+      customer: 'cus_A', payment_method: 'pm_A' }), expect.objectContaining({ stripeAccount: 'acct_A' }));
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(await executeOrdinaryPaidTip(current, ownerId, origin, link, { ...choice, confirmExactTip: true }, save, () => true))
+      .toEqual({ status: 'paid', tipCents: 105 });
+    expect(current.intake_context[ordinaryPaidTipExecutionDispatchKey]).toMatchObject({ intentId: 'pi_Tip', tipCents: 105 });
+    expect(await executeOrdinaryPaidTip(current, ownerId, origin, link, { ...choice, confirmExactTip: true }, save, () => true)).toBeNull();
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.capture).toHaveBeenCalledTimes(1);
   });
 
   it('never captures wrong/over-policy totals, routes with competing intents, or unverified claims', async () => {

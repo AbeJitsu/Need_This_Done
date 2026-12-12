@@ -3,6 +3,9 @@ import { ordinaryPaidTipAuthorizationKey, ordinaryPaidTipPreparationDispatchKey,
   planOrdinaryPaidTipPreparation, readOrdinaryPaidTipAuthorization } from '@/lib/ordinary-paid-tip-authorization';
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/ordinary-stripe-live-booking-hold', () => ({
+  ordinaryLiveHoldPaidWitnessKey: 'operationalOrdinaryLiveHoldPaidWitness',
+}));
 const evidence = vi.hoisted(() => ({ scope: vi.fn(), paid: vi.fn() }));
 vi.mock('@/lib/ordinary-paid-checkout-evidence', () => ({
   readOrdinaryPaidCheckoutScope: evidence.scope,

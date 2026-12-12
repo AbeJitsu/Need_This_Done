@@ -115,27 +115,27 @@ function ordinaryPaidFollowUpEnabled(config: NonNullable<ReturnType<typeof setti
 
 function ordinaryTipView(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>, now: number) {
   if (process.env.CALMER_ORDINARY_PAID_TIP_ENABLED !== 'true') return undefined;
-  const authorization = readOrdinaryPaidTipAuthorization(row, config.ownerId, now);
+  const authorization = readOrdinaryPaidTipAuthorization(row, config.ownerId, now, config.origin);
   if (!authorization) return undefined;
-  if (authorization.state === 'authorized' && ordinaryPaidTipPreparationEnabled(config.origin)) {
+  if (authorization.state === 'authorized' && ordinaryPaidTipPreparationEnabled(config.origin, row)) {
     return { ...authorization, canPrepare: true } as const;
   }
   const linked = preparedOrdinaryTipLink.safeParse(row.intake_context[ordinaryPaidTipPreparedLinkKey]);
-  const claim = readSavedOrdinaryPaidTipPreparation(row, config.ownerId, now);
+  const claim = readSavedOrdinaryPaidTipPreparation(row, config.ownerId, now, config.origin);
   if (authorization.state !== 'preparation_claimed') return authorization;
   if (!linked.success || linked.data.operationKey !== claim?.operationKey) {
-    return { ...authorization, ...(ordinaryPaidTipPreparationEnabled(config.origin) ? { canRecover: true } : {}) } as const;
+    return { ...authorization, ...(ordinaryPaidTipPreparationEnabled(config.origin, row) ? { canRecover: true } : {}) } as const;
   }
   const execution = Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipExecutionDispatchKey);
   if (!execution) return { ...authorization, state: 'prepared',
-    ...(ordinaryPaidTipExecutionEnabled(config.origin) ? { canPay: true } : {}) } as const;
+    ...(ordinaryPaidTipExecutionEnabled(config.origin, row) ? { canPay: true } : {}) } as const;
   const paid = ordinaryTipSettlement.safeParse(row.intake_context[ordinaryPaidTipSettlementKey]);
   const verified = paid.success && paid.data.intentId === linked.data.intentId && paid.data.operationKey === linked.data.operationKey
     && paid.data.tipCents === authorization.tipCents && Date.parse(paid.data.verifiedAt) >= Date.parse(claim.dispatchedAt)
     && Date.parse(paid.data.verifiedAt) <= now;
   return verified ? { ...authorization, state: 'paid' } as const
-    : { ...authorization, state: 'settlement_pending', ...(ordinaryPaidTipExecutionEnabled(config.origin) ? { canCheck: true } : {}),
-      ...(ordinaryPaidTipIssuerEnabled(config.origin) ? { canVerifyWithBank: true } : {}) } as const;
+    : { ...authorization, state: 'settlement_pending', ...(ordinaryPaidTipExecutionEnabled(config.origin, row) ? { canCheck: true } : {}),
+      ...(ordinaryPaidTipIssuerEnabled(config.origin, row) ? { canVerifyWithBank: true } : {}) } as const;
 }
 
 function paidHoldFollowUpOrigin(row: ReceiptRow, config: NonNullable<ReturnType<typeof settings>>) {
@@ -153,7 +153,7 @@ function ordinaryPaidFollowUpView(row: ReceiptRow, config: NonNullable<ReturnTyp
   return { outcome: 'completed', revision: follow.revision, travelMinutes, onSiteMinutes, travelCents, onSiteCents, totalCents,
     payment: 'verified_at_checkout', rating: follow.rating, review: follow.review, tip: follow.tipChoice,
     tipAllowed: true, rebookingDismissed: follow.rebookingDismissed,
-    ...(!holdOrigin && follow.tipChoice?.cents ? { ordinaryTip: ordinaryTipView(row, config, now) } : {}),
+    ...(follow.tipChoice?.cents ? { ordinaryTip: ordinaryTipView(row, config, now) } : {}),
   } as const;
 }
 
@@ -1045,12 +1045,13 @@ export async function POST(request: Request, params: Params) {
       const view = visiblePaymentReview(committed.row, config, now);
       return view?.approval === 'approved' ? reply(view, 201) : failed();
     }
+    const exactOrdinaryTipFollowUp = () => Boolean(paidHoldFollowUpOrigin(row, config) || ordinaryPaidFollowUpEnabled(config));
     if (input.data.action === 'authorize_ordinary_paid_tip') {
-      const active = () => process.env.CALMER_ORDINARY_PAID_TIP_ENABLED === 'true' && ordinaryPaidFollowUpEnabled(config)
+      const active = () => process.env.CALMER_ORDINARY_PAID_TIP_ENABLED === 'true' && exactOrdinaryTipFollowUp()
         && isDeepStrictEqual(settings(), config);
       if (!active() || /[?#]/.test(request.url)) return unavailable();
       const { action: _action, ...requestChoice } = input.data;
-      const plan = planOrdinaryPaidTipAuthorization(row, config.ownerId, now, requestChoice);
+      const plan = planOrdinaryPaidTipAuthorization(row, config.ownerId, now, requestChoice, config.origin);
       if (!plan) return conflict();
       if (plan.state === 'unchanged') {
         const view = ordinaryPaidFollowUpView(row, config, now);
@@ -1067,13 +1068,13 @@ export async function POST(request: Request, params: Params) {
       || input.data.action === 'read_ordinary_paid_tip' || input.data.action === 'start_ordinary_paid_tip_bank_verification') {
       const intent = input.data;
       const preparing = intent.action === 'prepare_ordinary_paid_tip';
-      const active = () => process.env.CALMER_ORDINARY_PAID_TIP_ENABLED === 'true' && ordinaryPaidFollowUpEnabled(config)
-        && (preparing ? ordinaryPaidTipPreparationEnabled(config.origin) : ordinaryPaidTipExecutionEnabled(config.origin))
+      const active = () => process.env.CALMER_ORDINARY_PAID_TIP_ENABLED === 'true' && exactOrdinaryTipFollowUp()
+        && (preparing ? ordinaryPaidTipPreparationEnabled(config.origin, row) : ordinaryPaidTipExecutionEnabled(config.origin, row))
         && isDeepStrictEqual(settings(), config);
       if (!active() || /[?#]/.test(request.url)) return unavailable();
       const issuer = intent.action === 'start_ordinary_paid_tip_bank_verification';
-      if (issuer && !ordinaryPaidTipIssuerEnabled(config.origin)) return unavailable();
-      const authorization = readOrdinaryPaidTipAuthorization(row, config.ownerId, now);
+      if (issuer && !ordinaryPaidTipIssuerEnabled(config.origin, row)) return unavailable();
+      const authorization = readOrdinaryPaidTipAuthorization(row, config.ownerId, now, config.origin);
       if (!authorization || authorization.state === 'not_authorized' || authorization.percent !== input.data.percent
         || authorization.tipCents !== input.data.tipCents || authorization.paymentRevision !== input.data.paymentRevision) return conflict();
       let expected = row;
@@ -1098,7 +1099,7 @@ export async function POST(request: Request, params: Params) {
         if (issuer) {
           if (!execution || Object.prototype.hasOwnProperty.call(row.intake_context, ordinaryPaidTipSettlementKey)) return conflict();
           const handoff = await readOrdinaryPaidTipIssuerHandoff(row, config.ownerId, config.origin, existing.data, amount);
-          return handoff && ordinaryPaidTipIssuerEnabled(config.origin) && await check() ? reply(handoff) : conflict();
+          return handoff && ordinaryPaidTipIssuerEnabled(config.origin, row) && await check() ? reply(handoff) : conflict();
         }
         const confirmed = execution || intent.action === 'read_ordinary_paid_tip'
           ? execution ? await readSettledOrdinaryPaidTip(row, config.ownerId, config.origin, existing.data) : null
@@ -1139,7 +1140,7 @@ export async function POST(request: Request, params: Params) {
         : await recoverOrdinaryPreparedTip(row, config.ownerId, config.origin);
       const fresh = await check();
       const parsedLink = preparedOrdinaryTipLink.safeParse(linked);
-      const claim = fresh && readSavedOrdinaryPaidTipPreparation(fresh.row, config.ownerId, Date.now());
+      const claim = fresh && readSavedOrdinaryPaidTipPreparation(fresh.row, config.ownerId, Date.now(), config.origin);
       if (!parsedLink.success || !fresh || !claim || parsedLink.data.operationKey !== claim.operationKey) return conflict();
       const committed = await persistPrivateReceiptChoice(fresh, { ...fresh.row.intake_context,
         [ordinaryPaidTipPreparedLinkKey]: parsedLink.data }, Date.now());
